@@ -14,10 +14,10 @@ import { itemStateOk } from '../document/app.ts'
 import {
   UNSAFE_FIELDS,
   isObj,
+  rowValue,
   VALUE_WORD_MAX,
-  wellFormed,
 } from '../document/rules.ts'
-import { SEARCH_SLOTS, searchOf, type Search } from '../document/search.ts'
+import { searchOf, type Search } from '../document/search.ts'
 import { retarget, templateIndex } from '../document/tree.ts'
 import { tagLost, tagWords } from '../document/listTools.ts'
 import { keyHex } from '../registry/dataSource.ts'
@@ -30,6 +30,9 @@ import {
 import { readRef, rowsOf, textOf, type Data } from './query.ts'
 
 export { unrollInstances }
+
+/** The rows of a search list before anything is typed, and what its template holds in place of each field. */
+type SearchParts = { rows: (s: Search) => Row[]; slots: Row }
 
 // ponytail: `isObj` refuses arrays; expand has always taken an array in these places as an object whose keys are its indexes (unvalidated input only), so the sites that read keys or spread keep `|| Array.isArray`.
 
@@ -65,6 +68,9 @@ function suffix(w: Node, token: string) {
 const fieldIs = (v: unknown, is: unknown) =>
   Array.isArray(v) ? v.includes(is) : v === is
 
+/** `type` is the type the field had no value of; without it the field is too long. */
+type Unset = { id: string; field: string; rows: number; type?: string }
+
 type Pass = {
   data: Data
   values: Record<string, unknown>
@@ -79,12 +85,13 @@ type Pass = {
   /** The registry's sources by name: one that declares a key names its copies by it. */
   sources?: ReadonlyMap<string, DataSource>
   seen: Budget
-  /** The rows of a search list before anything is typed. */
-  search?: (s: Search) => Row[]
+  search?: SearchParts
   /** Bound tags that lost a word, by node id. */
   lost: Map<string, Set<string>>
-  /** Fields too long for the site value a click sets from them, with in how many rows, by node id. */
-  long: Map<string, { field: string; rows: number }>
+  /** The type of each site value, by name. */
+  types: ReadonlyMap<string, string>
+  /** Fields a click cannot set its site value from, with in how many rows and why, by node id, field and reason. */
+  unset: Map<string, Unset>
 }
 
 /** Whether a reference reads the row a live list's script fills. */
@@ -120,6 +127,7 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   delete out.showIf
   delete out.showIfAny
   if (w.props) out.props = structuredClone(w.props)
+  let off = false
   // Internal targets are renamed per copy, so each copy owns its programs.
   if (w.on) {
     out.on = structuredClone(w.on)
@@ -129,16 +137,25 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       if (isObj(d) && 'value' in d && isObj(d.to)) {
         const r = d.to as Ref
         if (fromLiveRow(c, r)) continue
-        const v = scalar(readRef(held(c, r), scope))
-        d.to = typeof v === 'string' ? wellFormed(v) : v
-        if (String(v).length <= VALUE_WORD_MAX) continue
+        const type = c.types.get(String(d.value)) ?? 'text'
+        const v = rowValue(type, readRef(held(c, r), scope))
+        d.to = v
+        if (v !== undefined && String(v).length <= VALUE_WORD_MAX) {
+          if (c.lower && t.on === 'click')
+            (out.rowSets ??= []).push(String(d.value))
+          continue
+        }
         const id = w.id.split('~')[0]!
-        c.long.set(id, {
+        const key = `${id} ${r.field} ${v === undefined}`
+        c.unset.set(key, {
+          id,
           field: r.field,
-          rows: (c.long.get(id)?.rows ?? 0) + 1,
+          rows: (c.unset.get(key)?.rows ?? 0) + 1,
+          ...(v === undefined && { type }),
         })
         // a cut word could be another row's; and with only the value left out, a load of the same click would send the row chosen before
         out.on = out.on.filter(x => x.on !== t.on)
+        off = t.on === 'click' && w.kind === 'button'
         break
       }
     }
@@ -156,6 +173,16 @@ function node(w: Node, c: Pass, depth: number): Node | null {
         continue
       }
       const v = readRef(held(c, ref), scope)
+      if (w.kind === 'field' && (k === 'value' || k === 'checked')) {
+        const p = (out.props ??= {})
+        // the page's follow part keeps the control at the site value
+        if (ref?.from === 'value') (out.bind ??= {})[k] = ref
+        // only the visitor ticks a box that asks for consent
+        if (k === 'checked') p.checked = v === true && p.required !== true
+        else if (p.input !== 'range') p.value = textOf(v)
+        else if (Number.isFinite(v)) p.value = v as number
+        continue
+      }
       if (k === 'link') {
         const url = textOf(v)
         if (url || !out.props?.link) (out.props ??= {})[k] = { url } as never
@@ -166,11 +193,30 @@ function node(w: Node, c: Pass, depth: number): Node | null {
           c.lost.get(id)!.add(x)
         }
         ;(out.props ??= {}).tag = tagWords(v)
-      } else (out.props ??= {})[k] = scalar(v) as never
+      } else
+        (out.props ??= {})[k] = (
+          k === 'tip' || w.kind === 'shape' ? textOf(v) : scalar(v)
+        ) as never
       // a label or summary that comes from data is never a sample, whatever mark the stored node carries
       if ((k === 'label' || k === 'summary') && out.props?.sample === true)
         out.props.sample = false
     }
+  // after the bound settings: one that is false does not switch it on again
+  if (off) {
+    ;(out.props ??= {}).disabled = true
+    // a link has no disabled state: followed without the value, it would open a page that names the row pressed before
+    delete out.props.link
+    delete out.bind?.link
+    delete out.rowSets
+    // nor does a `when` entry switch it on
+    if (out.style?.when)
+      out.style = {
+        ...out.style,
+        when: out.style.when.map(x =>
+          x.props ? { ...x, props: { ...x.props, disabled: undefined } } : x,
+        ),
+      }
+  }
   // which `when` layers on a field of the row hold; in a template the page's script says it for each row
   const when = Array.isArray(w.style?.when) ? w.style.when : []
   if (!c.row && when.some(x => itemStateOk(x?.state)))
@@ -221,11 +267,11 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       const k = node(kids[0]!, { ...c, items: [row, ...c.items] }, depth + 1)
       return k ? [suffix(k, token)] : []
     }
-    out.children = (c.search?.(search) ?? []).flatMap((r, i) =>
+    out.children = (c.search?.rows(search) ?? []).flatMap((r, i) =>
       copy(r, String(i)),
     )
     // the row the page's script copies for each hit, last as a live list's is
-    if (c.lower) out.children.push(...copy(SEARCH_SLOTS, 'q'))
+    if (c.lower && c.search) out.children.push(...copy(c.search.slots, 'q'))
     return out
   }
   if (!repeat) {
@@ -316,8 +362,8 @@ export function expand(
     lower?: boolean
     /** A surface passes the registry's sources; without them every copy is named by position. */
     sources?: ReadonlyMap<string, DataSource>
-    /** The rows of a search list before anything is typed; none without it. */
-    search?: (s: Search) => Row[]
+    /** None without it: a surface has no search list. */
+    search?: SearchParts
     /** The row a page is made from: what an item reference outside every list reads. */
     row?: Row
   },
@@ -327,10 +373,10 @@ export function expand(
   depth: number
   over: boolean
   lostTags: { id: string; words: string[] }[]
-  longWords: { id: string; field: string; rows: number }[]
+  unset: Unset[]
 } {
   const lost = new Map<string, Set<string>>()
-  const long: Pass['long'] = new Map()
+  const unset: Pass['unset'] = new Map()
   const seen: Budget = { n: 0, over: false }
   const unroll: Budget = { n: 0, over: false }
   const unrolled = unrollInstances(
@@ -359,7 +405,8 @@ export function expand(
       search: ctx.search,
       seen,
       lost,
-      long,
+      types: new Map((ctx.values ?? []).map(v => [v.name, v.type])),
+      unset,
     },
     1,
   )!
@@ -376,6 +423,6 @@ export function expand(
     depth,
     over: seen.over,
     lostTags: [...lost].map(([id, words]) => ({ id, words: [...words] })),
-    longWords: [...long].map(([id, x]) => ({ id, ...x })),
+    unset: [...unset.values()],
   }
 }

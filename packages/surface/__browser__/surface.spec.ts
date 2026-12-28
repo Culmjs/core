@@ -273,7 +273,7 @@ test('CUJ 9 and security: the page storage and styles are untouched', async () =
     localStorage.a = '1'
     sessionStorage.b = '2'
     document.cookie = 'c=1'
-    document.querySelector('[data-host]').style.cssText = 'width: 300px; display: inline; contain: none; color: red !important'
+    document.querySelector('[data-host]').style.cssText = 'width: 300px; contain: none; color: red !important'
   }`)
   const before = (await pageState()) as Record<string, unknown> & {
     inline: [string, string, string][]
@@ -315,14 +315,11 @@ test('CUJ 9 and security: the page storage and styles are untouched', async () =
     true,
   )
   const keep = (rows: [string, string, string][]) =>
-    rows.filter(([k]) => k !== 'display' && k !== 'contain')
+    rows.filter(([k]) => k !== 'contain')
   assert.deepEqual(keep(during.inline), keep(before.inline))
   assert.deepEqual(
-    during.inline.filter(([k]) => k === 'display' || k === 'contain').sort(),
-    [
-      ['contain', 'layout paint', 'important'],
-      ['display', 'block', 'important'],
-    ],
+    during.inline.filter(([k]) => k === 'display' || k === 'contain'),
+    [['contain', 'layout paint', 'important']],
   )
 
   await p.page.evaluate('window.views.host.destroy()')
@@ -524,7 +521,7 @@ const read = async (state: Patch, o: Parameters<Product['load']>[0] = {}) => {
 
 test("the product page's inherited styles and variables change no computed value, through the mount", async () => {
   const state = rich()
-  const css = state.css!
+  const css = state.css as string
   const reset = css.slice(0, css.indexOf('}') + 1)
   assert.match(reset, /^:where\(\.s-site\)\{all:initial;/)
   const named = names(reset, /;(--[\w-]+):initial/g)

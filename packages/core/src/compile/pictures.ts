@@ -2,7 +2,7 @@ import type { Decl, FlowSlot, Node, SiteDocument } from '../document/index.ts'
 import { declsOf, WIDTH_LAYERS } from '../document/layers.ts'
 import type { Frame, Step } from '../document/motion.ts'
 import { hiddenEverywhere } from '../document/names.ts'
-import { find, orderedChildren, walk } from '../document/tree.ts'
+import { find, orderedChildren, stepMotions, walk } from '../document/tree.ts'
 import { WIDTHS } from '../layout/display.ts'
 
 /** What is known of a picture file: its size, and the `srcset` of the file with the smaller copies kept beside it. */
@@ -12,9 +12,10 @@ export type Picture = { width: number; height: number; srcset?: string }
 export type PicturePlan = {
   /**
    * `now`: near the top of the page. `last`: with the page but after its own pictures, for one a visitor reaches with no warning to the
-   * browser. `near`: every other picture, when it comes near the window.
+   * browser. `wait`: in a block that scrolls or in a layer, just before a visitor reaches it, which the page's script sees coming.
+   * `near`: every other picture, when it comes near the window.
    */
-  load: 'now' | 'last' | 'near'
+  load: 'now' | 'last' | 'wait' | 'near'
   /** Hidden until a state changes, as in a tab that is closed at first: it opens where the visitor looks. */
   closed: boolean
   /**
@@ -81,7 +82,7 @@ function showsAtOnce(
   if (dark && st?.dark?.hidden) hidden = true
   for (const [i, x] of (st?.when ?? []).entries())
     if (opening.has(`${x.state}=${x.is}`) || w.rowLayers?.includes(i))
-      hidden = (dark ? x.dark?.hidden : undefined) ?? x.decl.hidden ?? hidden
+      hidden = (dark ? x.dark?.hidden : undefined) ?? x.decl?.hidden ?? hidden
   // how wide its block is, is not known here, so an entry that shows or hides counts both ways
   if (st?.atWidth?.some(x => x.decl.hidden !== undefined)) hidden = !at
   return !hidden
@@ -89,20 +90,35 @@ function showsAtOnce(
 
 const EAGER_IN_SECTION = 4
 
+const scrolls = (d: Decl | undefined) =>
+  d?.overflow === 'scroll-x' || d?.overflow === 'scroll-y'
+/** Whether a block scrolls at a width: the narrowest layer that says. */
+const scrollsAt = ({ style: st }: Node, width: View['width']) =>
+  scrolls(
+    [
+      st?.base,
+      ...WIDTH_LAYERS.slice(0, WIDTHS.indexOf(width)).map(l => st?.[l]),
+    ]
+      .filter(d => d?.overflow !== undefined)
+      .at(-1),
+  )
+
 /**
- * The pictures near the top in one view: the header's, the page's first, and a few of its first section.
+ * The pictures near the top in one view: the header's, the page's first, and a few of its first section, of which a block that scrolls
+ * shows one.
  */
 function nearTop(root: Node, header: Node, view: View, site: Opening): Node[] {
+  // those of a block that scrolls after its first: they count, and wait
+  const behind = new Set<Node>()
   const kids = (w: Node, opening: Opening) =>
     orderedChildren(w).filter(c => showsAtOnce(c, view, openingOf(c, opening)))
   const pictures = (w: Node, above: Opening): Node[] => {
     const opening = openingOf(w, above)
-    return w.kind !== 'image'
-      ? kids(w, opening).flatMap(c => pictures(c, opening))
-      : // a live row's picture has no file until the answer comes
-        w.bind?.src
-        ? []
-        : [w]
+    // a live row's picture has no file until the answer comes
+    if (w.kind === 'image') return w.bind?.src ? [] : [w]
+    const found = kids(w, opening).flatMap(c => pictures(c, opening))
+    if (scrollsAt(w, view.width)) for (const n of found.slice(1)) behind.add(n)
+    return found
   }
   // the header's states are the whole site's
   const all = openingOf(header, site)
@@ -114,35 +130,57 @@ function nearTop(root: Node, header: Node, view: View, site: Opening): Node[] {
     ...(shown(header) ? pictures(header, site) : []),
     ...sections.flatMap(c => pictures(c, inRoot)).slice(0, 1),
     ...(first ? pictures(first, inRoot) : []).slice(0, EAGER_IN_SECTION),
-  ]
+  ].filter(n => !behind.has(n))
 }
 
-const shifts = (f: Frame) => !!(f.xPx || f.xPercent || f.yPx)
+const shifts = (f: Frame) =>
+  !!(f.xPx || f.xPercent || f.yPx || f.yPercent || f.along)
 
 /** The blocks a motion or a state moves, by the block it targets. */
 function movedIn(trees: Node[]): Set<Node> {
   const moved = new Set<Node>()
   for (const tree of trees)
     walk(tree, w => {
-      if (w.style?.when?.some(x => x.decl.move)) moved.add(w)
-      const m = w.motion
-      if (!m || 'gpu' in m) return
-      const targets: Step['target'][] =
+      if (w.style?.when?.some(x => x.decl?.move)) moved.add(w)
+      const targets = stepMotions(w).flatMap((m): Step['target'][] =>
         'steps' in m
           ? m.steps
               .filter(s => shifts(s.from) || shifts(s.to))
               .map(s => s.target)
           : // what an effect moves is known only to its plug-in
-            ['self', 'children']
-      for (const t of targets)
-        for (const n of typeof t === 'object'
-          ? [find(w, t.id)]
-          : t === 'children'
-            ? (w.children ?? [])
-            : [w])
+            ['self', 'children'],
+      )
+      for (const t of targets) {
+        const at = typeof t === 'object' ? find(w, t.id) : w
+        for (const n of (typeof t === 'object' ? t.part : t) === 'children'
+          ? (at?.children ?? [])
+          : [at])
           if (n) moved.add(n)
+      }
     })
   return moved
+}
+
+/** The states that something other than a click sets too, so that no press of a visitor announces what they show. */
+function unannounced(trees: Node[]): Set<string> {
+  const found = new Set(['live'])
+  for (const tree of trees)
+    walk(tree, w => {
+      for (const { on, do: d } of w.on ?? []) {
+        const state =
+          'set' in d
+            ? d.set
+            : 'toggle' in d
+              ? d.toggle
+              : 'step' in d
+                ? d.step
+                : undefined
+        if (state && on !== 'click') found.add(state)
+      }
+      for (const arm of [w.live?.then ?? [], w.live?.else ?? []].flat())
+        if ('show' in arm) found.add(arm.show)
+    })
+  return found
 }
 
 const COLUMNS = new Set(['column', 'list', 'form'])
@@ -222,7 +260,30 @@ function steadyIn(w: Node, p: Node): boolean {
   return p.kind === 'box' || COLUMNS.has(p.kind)
 }
 
-/** The plan of every picture of a published page. */
+/** The states, `name=value` as `name:value`, that show a block and that a press sets. */
+function opensOf(
+  w: Node,
+  choices: ReadonlyMap<string, readonly string[]>,
+  sudden: ReadonlySet<string>,
+): string {
+  const found = (w.style?.when ?? []).flatMap(({ state, is, decl, dark }) =>
+    sudden.has(state) || state.startsWith('site.')
+      ? []
+      : (decl?.hidden ?? dark?.hidden) === false
+        ? [`${state}:${is}`]
+        : decl?.hidden
+          ? (choices.get(state) ?? [])
+              .filter(v => v !== is)
+              .map(v => `${state}:${v}`)
+          : [],
+  )
+  return [...new Set(found)].join(' ')
+}
+
+/** What the page's script reads on a block that holds waiting pictures: `data-near` when it scrolls, `data-opens` for the states that show it. */
+export type PictureMark = { 'data-near'?: true; 'data-opens'?: string }
+
+/** The plan of every picture of a published page, and the marks of the blocks around them. */
 export function planPictures(
   root: Node,
   header: Node,
@@ -231,54 +292,76 @@ export function planPictures(
   measured: boolean,
   /** The site's values, which a `when` reads as `site.<name>`. */
   values: SiteDocument['values'],
-): Map<Node, PicturePlan> {
+): { plans: Map<Node, PicturePlan>; marks: Map<Node, PictureMark> } {
   const site = new Set(
     (values ?? []).map(
       v => `site.${v.name}=${v.secret ? 'unset' : String(v.initial)}`,
     ),
   )
   const now = new Set(VIEWS.flatMap(view => nearTop(root, header, view, site)))
-  const moved = movedIn([header, root, footer])
+  const trees = [header, root, footer]
+  const moved = movedIn(trees)
+  const sudden = unannounced(trees)
   const plans = new Map<Node, PicturePlan>()
-  // `last`: it opens, scrolls or moves into sight inside another block, which a browser does not look ahead into
+  const marks = new Map<Node, PictureMark>()
+  // the values of each state met so far
+  const choices = new Map<string, readonly string[]>()
+  // `held`: it opens, scrolls or moves into sight inside another block, which a browser does not look ahead into
   const visit = (
     w: Node,
     p: Node | undefined,
     steady: boolean,
-    last: boolean,
+    held: 'last' | 'wait' | undefined,
     clipped: boolean,
     closed: boolean,
     above: Opening,
   ) => {
     const opening = openingOf(w, above)
-    closed ||=
-      !!w.style?.when?.some(x => x.decl.hidden !== undefined) &&
+    const shuts =
+      !!w.style?.when?.some(x => x.decl?.hidden !== undefined) &&
       !VIEWS.every(view => showsAtOnce(w, view, opening))
-    last ||= clipped && moved.has(w)
+    closed ||= shuts
+    for (const s of w.state ?? [])
+      choices.set(s.name, s.values === 'on-off' ? ['on', 'off'] : s.values)
+    if (clipped && moved.has(w)) held = 'last'
     if (w.kind === 'image')
       plans.set(w, {
-        load: measured || now.has(w) ? 'now' : last ? 'last' : 'near',
+        load: measured || now.has(w) ? 'now' : (held ?? 'near'),
         closed,
         fit: fitOf(w, p),
         steady,
       })
     const decls = declsOf(w.style)
-    last ||=
-      w.props?.layer !== undefined ||
-      decls.some(d => d.overflow === 'scroll-x' || d.overflow === 'scroll-y')
+    const near = decls.some(scrolls)
+    if (near || w.props?.layer !== undefined) held ??= 'wait'
+    const opens = shuts ? opensOf(w, choices, sudden) : ''
+    if (!measured && (near || opens))
+      marks.set(w, {
+        ...(near ? { 'data-near': true } : {}),
+        ...(opens ? { 'data-opens': opens } : {}),
+      })
     clipped ||= decls.some(d => d.overflow === 'clip' || d.clip)
     for (const c of w.children ?? [])
-      visit(c, w, steady && steadyIn(c, w), last, clipped, closed, opening)
+      visit(c, w, steady && steadyIn(c, w), held, clipped, closed, opening)
   }
-  for (const tree of [header, root, footer])
-    visit(tree, undefined, true, false, false, false, openingOf(header, site))
-  return plans
+  for (const tree of trees)
+    visit(
+      tree,
+      undefined,
+      true,
+      undefined,
+      false,
+      false,
+      openingOf(header, site),
+    )
+  return { plans, marks }
 }
 
 /** When an `img` is fetched. A page whose pictures all wait would leave the ones a visitor opens or slides to blank at first. */
 const LOADING: Record<PicturePlan['load'], Record<string, string>> = {
   now: {},
   last: { fetchpriority: 'low', decoding: 'async' },
+  wait: { loading: 'lazy', decoding: 'async', fetchpriority: 'low' },
   near: { loading: 'lazy', decoding: 'async' },
 }
 
@@ -312,6 +395,11 @@ export function pictureAttrs(
     widths.every(v => typeof v === 'object' && v.unit === 'px')
   const shaped =
     (width !== undefined || based) && w.style?.base?.aspect !== undefined
+  // a width and a height are its shape, which the page's CSS says too
+  const high =
+    fit || tall || shaped || (width !== undefined && height !== undefined)
+  const wide =
+    width !== undefined || based || (fit && (fit === 'sized' || plan.steady))
   const copies =
     file?.srcset &&
     // these draw it by its natural width, which `sizes` changes
@@ -344,9 +432,10 @@ export function pictureAttrs(
       ...(file && copies
         ? { srcset: file.srcset!, sizes: `min(100vw, ${drawn}px)` }
         : {}),
-      // with no room kept for it, the tab would open flat and jump
+      // with no room kept for it, the tab would open flat and jump, and a strip or a dialog would grow as it comes
       ...LOADING[
-        plan.load === 'near' && plan.closed && !fit && !tall && !shaped
+        (plan.load === 'near' && plan.closed && !high) ||
+        (plan.load === 'wait' && !(high && wide))
           ? 'last'
           : plan.load
       ],

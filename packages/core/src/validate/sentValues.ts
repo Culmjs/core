@@ -4,9 +4,11 @@
  */
 import type { Color, Decl, Node, SiteDocument } from '../document/index.ts'
 import type { Frame } from '../document/motion.ts'
+import { asDrawn } from '../document/languages.ts'
 import { declsOf } from '../document/layers.ts'
 import { reasonOf } from '../document/required.ts'
 import { isObj } from '../document/rules.ts'
+import { stepMotions } from '../document/tree.ts'
 import { resolveEffect } from '../registry/effect.ts'
 import type { Registry } from '../registry/index.ts'
 import { chain, type Spot } from './effects.ts'
@@ -73,9 +75,18 @@ const rests = (f: Frame) =>
   (f.opacity ?? 1) >= FAINTEST &&
   !sized(f.scale) &&
   !sized(f.scaleX) &&
+  !sized(f.scaleY) &&
   !far(f.xPx ?? 0, NEAR) &&
   !far(f.yPx ?? 0, NEAR) &&
   !far({ n: f.xPercent ?? 0, unit: '%' }, NEAR) &&
+  !far({ n: f.yPercent ?? 0, unit: '%' }, NEAR) &&
+  !f.clipTop &&
+  !f.clipRight &&
+  !f.clipBottom &&
+  !f.clipLeft &&
+  !faint(f.color) &&
+  // on a line of its own, wherever that leads
+  f.along === undefined &&
   !turned(f.rotateDeg) &&
   (f.blur ?? 0) <= 1
 
@@ -142,40 +153,44 @@ const framesOf = (
   spots: Spot[],
   registry: Registry,
 ) =>
-  up.flatMap((owner, i) => {
-    const { motion } = owner.node
-    if (!motion || 'gpu' in motion) return []
-    const steps =
-      'steps' in motion
-        ? motion.steps
-        : resolveEffect(
-            registry.effect(motion.effect),
-            motion.settings,
-            () => {},
+  up.flatMap((owner, i) =>
+    stepMotions(owner.node).flatMap(motion => {
+      const steps =
+        'steps' in motion
+          ? motion.steps
+          : resolveEffect(
+              registry.effect(motion.effect),
+              motion.settings,
+              () => {},
+            )
+      const once =
+        (motion.trigger === 'load' || motion.trigger === 'enter-view') &&
+        !motion.repeat
+      const frames: { at: number; frame: Frame }[] = []
+      const ends = new Map<string, { at: number; frame: Frame }>()
+      for (const { target, from, to } of steps ?? []) {
+        let at =
+          target === 'children' ? i - 1 : target === 'path' ? Infinity : i
+        if (isObj(target)) {
+          // a named effect has the id a block had before a piece or an insert put a prefix to it
+          const named = ({ node: { id } }: Spot) =>
+            id === target.id || id.endsWith(`.${target.id}`)
+          at = up.slice(0, i).findIndex(named)
+          // an id that no block below this one has is in doubt, and counts as the text's
+          if (
+            at < 0 &&
+            !spots.some(s => named(s) && chain(s.up).includes(owner))
           )
-    const once =
-      (motion.trigger === 'load' || motion.trigger === 'enter-view') &&
-      !motion.repeat
-    const frames: { at: number; frame: Frame }[] = []
-    const ends = new Map<string, { at: number; frame: Frame }>()
-    for (const { target, from, to } of steps ?? []) {
-      let at = target === 'children' ? i - 1 : target === 'path' ? Infinity : i
-      if (isObj(target)) {
-        // a named effect has the id a block had before a piece or an insert put a prefix to it
-        const named = ({ node: { id } }: Spot) =>
-          id === target.id || id.endsWith(`.${target.id}`)
-        at = up.slice(0, i).findIndex(named)
-        // an id that no block below this one has is in doubt, and counts as the text's
-        if (at < 0 && !spots.some(s => named(s) && chain(s.up).includes(owner)))
-          at = 0
+            at = 0
+        }
+        if (at < 0 || at > form) continue
+        if (!once) frames.push({ at, frame: from }, { at, frame: to })
+        const key = JSON.stringify(target)
+        ends.set(key, { at, frame: { ...ends.get(key)?.frame, ...to } })
       }
-      if (at < 0 || at > form) continue
-      if (!once) frames.push({ at, frame: from }, { at, frame: to })
-      const key = JSON.stringify(target)
-      ends.set(key, { at, frame: { ...ends.get(key)?.frame, ...to } })
-    }
-    return [...frames, ...ends.values()]
-  })
+      return [...frames, ...ends.values()]
+    }),
+  )
 
 /** Whether styles and motions of blocks inside each other make the text too faint or too small together. */
 const faded = (up: Spot[], form: number, frames: ReturnType<typeof framesOf>) =>
@@ -209,6 +224,7 @@ const shows = (form: Spot, spots: Spot[], value: string, registry: Registry) =>
     return (
       s.node.kind === 'text' &&
       Array.isArray(runs) &&
+      // no state puts other words in the place of a value (`when`)
       (runs as Record<string, unknown>[]).some(
         r =>
           isObj(r) &&
@@ -231,7 +247,7 @@ const shows = (form: Spot, spots: Spot[], value: string, registry: Registry) =>
 /** Each site value that a waiting form sends and does not show, on the pages as composed. */
 export const unseenValues = (doc: SiteDocument, registry: Registry) =>
   doc.pages.flatMap(p => {
-    const { spots } = compose(doc, registry, p.id)!
+    const { spots } = compose(asDrawn(doc, p), registry, p.id)!
     return spots
       .filter(s => s.node.kind === 'form' && s.node.tool?.confirm === 'visitor')
       .flatMap(s =>

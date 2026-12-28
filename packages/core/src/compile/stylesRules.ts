@@ -5,17 +5,22 @@ import {
   type KindSpec,
   type Node,
   type Run,
+  type Style,
   type SiteStyles,
 } from '../document/index.ts'
 import {
+  ENDS,
   LIGHT_STATES,
   WIDTH_LAYERS,
   declsOf,
   whenDecls,
+  type WidthLayer,
 } from '../document/layers.ts'
+import { shortHash } from '../document/hash.ts'
 import { ICONS } from '../document/icons.ts'
 import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
+import { wordings, type WordRun } from '../document/whenProps.ts'
 import { EASES, PROPS, colorCss } from '../style/decl.ts'
 import { slideRules, type Late, type Opening } from './opening.ts'
 
@@ -60,6 +65,7 @@ export type CompileKind =
   | 'field-rthumb'
   | 'field-gthumb'
   | 'field-ph'
+  | 'field-legend'
   | 'field-pick'
   | 'pattern'
   | 'run'
@@ -138,6 +144,7 @@ export const PSEUDO: Partial<Record<CompileKind, string>> = {
   'field-rthumb': '::-webkit-slider-thumb',
   'field-gthumb': '::-moz-range-thumb',
   'field-ph': '::placeholder',
+  'field-legend': '>legend',
 }
 /** The kinds of a field's control element (a rule of a state it is in, not its row's): the native box, a drawn one, a switch, and their marks. */
 export const ON_CONTROL = new Set<CompileKind>([
@@ -197,6 +204,7 @@ export const VARIANTS = [
   'focusWithin',
   'disabled',
   'phone',
+  'print',
 ] as const
 export type Variant = (typeof VARIANTS)[number]
 export type Rules = Record<Variant, string[]>
@@ -223,6 +231,8 @@ export const PRESSED_SEL = ':where([aria-current="page"],[aria-pressed="true"])'
 /** The current layer of a tab: it also shows while the tab's panel is the open one (the states script sets `aria-selected`). */
 export const SELECTED_SEL =
   ':where([aria-current="page"],[aria-selected="true"])'
+/** The current layer on a page with `current: "auto"`: a link of the open page, of the part being read, or the text that holds it. */
+export const MARKED_SEL = ':where([aria-current],:has([aria-current]))'
 /** Added to a page that uses the list tools only: the ring a busy button shows, and the end cue of a `turn` button. */
 /** The line that says how many hits a search has takes no room before it says anything, and is there for a screen reader to watch. */
 export const SEARCH_CSS = '.s-q{margin:0}.s-q:empty{position:absolute}'
@@ -237,6 +247,7 @@ export const OWN = (spec: KindSpec, v: Variant) =>
   v === 'md' ||
   v === 'sm' ||
   v === 'phone' ||
+  v === 'print' ||
   v === 'hover' ||
   v === 'dark' ||
   v === 'darkHover' ||
@@ -272,11 +283,27 @@ export function withTextStyle(
     w.kind === 'text' && typeof w.props?.textStyle === 'string'
       ? styles.find(x => x.id === w.props!.textStyle)
       : undefined
-  return ts
-    ? { ...w.style, base: { ...ts.decl, ...w.style?.base } }
-    : (w.style ?? {})
+  if (!ts) return w.style ?? {}
+  const own = w.style?.base
+  const { fluidSize, ...decl } = ts.decl
+  return {
+    ...w.style,
+    // `fluidSize` is written after `size`: the text style's would win over the block's own size
+    base: {
+      ...decl,
+      ...(fluidSize && own?.size === undefined && { fluidSize }),
+      ...own,
+    },
+  }
 }
 
+/** Whether a `textFill` block has a fill of its own on any layer, or clips it: then the fill is drawn in its box, and not inside the letters only. */
+export const hasOwnBox = (st: Style): boolean =>
+  declsOf(st).some(d =>
+    (['bg', 'gradient', 'bgImage', 'bgClip'] as const).some(
+      k => d[k] !== undefined,
+    ),
+  )
 export const pick = (
   d: Decl | undefined,
   keys: readonly (keyof Decl)[],
@@ -336,6 +363,8 @@ export const MARKERS = new Set<unknown>([
   'lower-roman',
   'upper-roman',
   'lower-alpha',
+  'persian',
+  'arabic-indic',
 ])
 export const markerRules =
   (
@@ -431,31 +460,55 @@ const DARK_HI =
   'oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4))'
 const DARK_MID = `color-mix(in oklch,${DARK_HI},currentColor 50%)`
 export const SHIMMER_DARK = `background-image:linear-gradient(110deg,currentColor calc(50% - 3ch - 40px),${DARK_MID} calc(50% - 1.5ch - 20px),${DARK_HI} 50%,${DARK_MID} calc(50% + 1.5ch + 20px),currentColor calc(50% + 3ch + 40px))`
-/** The words a text or button shows, after bound data was filled in (expand), for sizing a line to its parent. */
-export const wordsOf = (w: Node) =>
-  w.kind === 'button'
-    ? String(w.props?.label ?? '')
-    : Array.isArray(w.props?.runs)
-      ? (w.props.runs as Run[]).map(r => r?.text ?? '').join('')
-      : ''
+/**
+ * The first letter of the texts with a `dropCap`: `sel` is their `::first-letter`. The block's layers set --s-di (the lines) and --s-df, and with no --s-di
+ * every value here is invalid, which leaves the letter as it was. An em there is the text's own, whatever the lines. Firefox has no `initial-letter`: a float as tall as the lines, its numbers tuned there.
+ */
+export const dropCapCss = (sel: string) =>
+  `${sel}{-webkit-initial-letter:var(--s-di);initial-letter:var(--s-di);margin-inline-end:calc(.1em*var(--s-di));color:var(--s-dc,inherit);font-family:var(--s-dt,inherit)}@supports not ((initial-letter:3) or (-webkit-initial-letter:3)){${sel}{float:var(--s-df);font-size:calc(((var(--s-di) - 1)*1lh + .7em)/.7);line-height:calc(.62 + 0*var(--s-di));margin-inline-end:calc(.06em + 0em*var(--s-di));margin-block-start:calc(.09em + 0em*var(--s-di))}}`
+/** The mark that opens a text with `hangQuotes`: with no width of its own it stands outside the edge. */
+export const HANG_QUOTES =
+  '.s-hq{display:inline-flex;width:var(--s-hq,auto);justify-content:flex-end}'
+/** The words a text or button shows, after bound data was filled in (expand), for sizing a line to its parent: the longest of them where a `when` entry has words of its own. */
+export const wordsOf = (w: Node) => {
+  const all: string[] = []
+  const add = (runs: WordRun[], at = 0) =>
+    runs.forEach(r => {
+      const i = at + (r?.w ?? 0)
+      all[i] = (all[i] ?? '') + (r?.text ?? '')
+    })
+  if (w.kind === 'button') all.push(String(w.props?.label ?? ''))
+  else if (Array.isArray(w.props?.runs)) add(w.props.runs as WordRun[])
+  for (const x of wordings(w))
+    if (x.label !== undefined) all.push(x.label)
+    else add(x.runs!, all.length)
+  return all.reduce((a, b) => (b.length > a.length ? b : a), '')
+}
 /**
  * `fitWidth`: one line that spans its parent, with CSS only. The parent is a size container (the `:has(>.cls)` rule in compileStyles) and the size is
- * 100cqw over the line's width in em, which is the number of characters times an average advance. ponytail: 0.56em suits mixed-case sans type and 0.68em
- * capitals; a very narrow or very wide face, or wide letter spacing, lands a little under or over, so it is an estimate, not a measurement. Add a measuring
- * script only if that matters; the page script budget has no room. The vw line first is for a browser without container units, which drops the second.
+ * 100cqw over the line's width in em, which is the number of characters times an average advance: 0.56em suits mixed-case sans type and 0.68em
+ * capitals. An estimate, for a line `fitsExactly` (fitExact.ts) leaves out and a browser without `FIT_CSS`. The vw line first is for a browser without container units, which drops the second.
  * The parent must have a width of its own (a block, Fill): a container shrinks to nothing when its width comes from its content.
  */
-export const fitSize = (chars: number, caps: boolean) => {
+export const fitSize = (chars: number, caps: boolean, exact = false) => {
   const k = Math.round((caps ? 0.68 : 0.56) * Math.max(1, chars) * 100) / 100
-  return `font-size:clamp(8px,calc(100vw / ${k}),1000px);font-size:clamp(8px,calc(100cqw / ${k}),1000px)`
+  return `${exact ? `--s-f0:calc(33cqw / ${k});` : ''}font-size:clamp(8px,calc(100vw / ${k}),1000px);font-size:clamp(8px,calc(100cqw / ${k}),1000px)`
 }
 
-/** A details marker drawn in CSS: a plus that turns to a cross, or a chevron that turns over, at the end of the summary. `slide` (the details' `transition.opening`) slides the content's height, before the fold rules so a fold wins. `foldOn` keeps the content shown (and the summary inert) where the browser can show a closed details' content: from the tablet width up for "phone", everywhere for "never". */
+/** Whether a block lays its children side by side: a row, or a column whose base says so. */
+export const isRow = (w: Node): boolean =>
+  (w.style?.base?.direction ?? w.kind) === 'row'
+
+/** Declarations written so that they win over a state, a width or an animation. */
+export const important = (css: string) =>
+  css.replace(/;(?![^()]*\))|$/g, m => `!important${m}`)
+
+/** A details marker drawn in CSS: a plus that turns to a cross, or a chevron that turns over, at the end of the summary. `slide` (the details' `transition.opening`) slides the content's height, before the fold rules so a fold wins. `foldOn` keeps the content shown (and the summary inert) where the browser can show a closed details' content: past the end of the width layer it names, everywhere for "never". */
 export const detailsRules =
   (
     marker: 'plus' | 'chevron' | undefined,
     ms: number,
-    fold: 'phone' | 'never' | undefined,
+    fold: WidthLayer | 'never' | undefined,
     slide?: Opening,
     more: SummaryMore = {},
   ) =>
@@ -502,7 +555,7 @@ export const detailsRules =
     if (slide) css += slideRules([cls], slide, fold)
     if (fold) {
       const inert = `.${cls}::details-content{content-visibility:visible;height:auto;overflow:visible}${bare}.${cls}>summary{pointer-events:none;cursor:default}.${cls}>summary::after{display:none}`
-      css += `@supports selector(::details-content){${fold === 'phone' ? `@media (min-width:601px){${inert}}` : inert}}`
+      css += `@supports selector(::details-content){${fold === 'never' ? inert : `@media (min-width:${ENDS[fold] + 1}px){${inert}}`}}`
     }
     return css
   }
@@ -520,22 +573,20 @@ export type SummaryMore = {
 }
 /** A menu folded into a native disclosure: the panel hangs under the summary, or above it with data-up. */
 export const dropdownRules =
-  (fold?: 'phone', toggle?: string) => (cls: string) =>
+  (fold?: WidthLayer, toggle?: string) => (cls: string) =>
     `.${cls} details{position:relative}.${cls} summary{display:inline-flex;align-items:center;gap:.4em;cursor:pointer;list-style:none}.${cls} summary::-webkit-details-marker{display:none}` +
     `.${cls} summary::after{content:"";width:.45em;height:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.1em) rotate(45deg)}.${cls} details[open]>summary::after{transform:translateY(.1em) rotate(225deg)}` +
     `.${cls} details>div{position:absolute;inset-inline-start:0;top:calc(100% + 6px);z-index:30;display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:max-content;padding:6px;--dot-x:2px;background-color:var(--s-bg);border:1px solid var(--s-line);border-radius:var(--s-radius);box-shadow:0 8px 24px rgb(0 0 0/.12)}` +
     // where the browser can anchor and scope the anchor name to its own details (else two dropdowns share one name and a panel takes the last summary), the panel is placed against the summary and flips to its other side when it would leave the screen (fixed, so a short sticky header does not hold it); `[open]` lets the upward rule outrank the one below. Elsewhere it hangs from its start edge, as before.
     `@supports (position-try-fallbacks:flip-inline) and (anchor-scope:--s-dd){.${cls} details{anchor-scope:--s-dd}.${cls} summary{anchor-name:--s-dd}.${cls} details>div{position:fixed;position-anchor:--s-dd;top:calc(anchor(bottom) + 6px);inset-inline:anchor(start) auto;position-try-fallbacks:flip-inline}.${cls} details[data-up][open]>div{top:auto;bottom:calc(anchor(top) + 6px)}}` +
     `.${cls} details[data-up]>div{top:auto;bottom:calc(100% + 6px)}${fold ? '' : `.${cls} details>div a{padding:.35em .7em}`}` +
-    // `foldOn: phone`: the summary and the links are 44 px tall; from the tablet width up, where a closed details can show its content, the panel is the link row (the menu's own flex, gap and wrap) and the summary is gone. Elsewhere it stays the dropdown.
+    // `foldOn`: the summary and the links are 44 px tall up to the end of the width layer it names; past it, where a closed details can show its content, the panel is the link row (the menu's own flex, gap and wrap) and the summary is gone. Elsewhere it stays the dropdown.
     (fold
-      ? `.${cls} summary{min-height:44px}@media (max-width:600px){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports not selector(::details-content){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports selector(::details-content){@media (min-width:601px){.${cls} details,.${cls} details>div{gap:inherit;flex-wrap:inherit}.${cls} details::details-content{content-visibility:visible;height:auto;overflow:visible;gap:inherit}.${cls} summary{display:none}.${cls} details>div{position:static;flex-direction:row;align-items:inherit;min-width:0;padding:0;--dot-x:inherit;background:none;border:0;border-radius:0;box-shadow:none}}}`
+      ? `.${cls} summary{min-height:44px}@media (max-width:${ENDS[fold]}px){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports not selector(::details-content){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports selector(::details-content){@media (min-width:${ENDS[fold] + 1}px){.${cls} details,.${cls} details>div{gap:inherit;flex-wrap:inherit}.${cls} details::details-content{content-visibility:visible;height:auto;overflow:visible;gap:inherit}.${cls} summary{display:none}.${cls} details>div{position:static;flex-direction:row;align-items:inherit;min-width:0;padding:0;--dot-x:inherit;background:none;border:0;border-radius:0;box-shadow:none}}}`
       : '') +
     (toggle
       ? `.${cls} summary{justify-content:center;width:44px;min-height:44px;padding:0;box-sizing:border-box;${toggle === 'box' ? 'background:color-mix(in srgb,currentColor 10%,transparent);border-radius:4px' : toggle === 'outline' ? 'border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:4px' : ''}}.${cls} summary::after{display:none}`
       : '')
-/** Where each width layer ends, as its media block says. */
-export const ENDS = { tablet: 1024, md: 767, sm: 639, phone: 600 } as const
 /** An item of a divided block that is no motion mark. */
 const ITEM = ':not([data-cm-m])'
 /** The lines of a divided block for one layout: `x` (side by side), `y` (stacked) or `gN` (a grid of N columns). */
@@ -708,3 +759,18 @@ const mapLayers = (s: Node['style'], turn: (d: Decl) => Decl): Node['style'] =>
           : v,
     ]),
   )
+
+/**
+ * Names for the classes of a surface, made of what each one says and not of its place: a card put first then renames no other, and a
+ * patch sends none again. Two keys with one hash get two names.
+ */
+export function classNames(hash = shortHash) {
+  const names = new Map<string, string>()
+  return (start: string, key: string): string => {
+    const full = start + hash(key)
+    let name = full
+    for (let i = 1; (names.get(name) ?? key) !== key; i++) name = `${full}-${i}`
+    names.set(name, key)
+    return name
+  }
+}

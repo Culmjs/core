@@ -15,11 +15,12 @@ import {
   renderGpuRefusals,
   renderGpuWorker,
   renderMount,
+  renderPage,
   renderFrame,
 } from '../gen-scripts.ts'
 import { renderWasmModule } from '../gen-gpu-wasm.ts'
 import { WASM_LIMITS } from '../../packages/core/src/registry/gpu.ts'
-import { byteLength } from '../../packages/core/src/compile/budgets.ts'
+import { BUDGETS, byteLength } from '../../packages/core/src/compile/budgets.ts'
 import { PROBE_SCRIPT } from '../../packages/core/src/measure/probeMin.ts'
 import {
   RIPPLE_WASM_BASE64,
@@ -33,9 +34,12 @@ import {
   HOVER_SCRIPT,
   KEYS_SCRIPT,
   OPEN_SCRIPT,
+  READ_SCRIPT,
   STATES_SCRIPT,
+  PICTURES_SCRIPT,
   TIMELINE_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   LIVE_SCRIPT,
   LIVE_INTEGRITY,
   NAV_SCRIPT,
@@ -198,17 +202,27 @@ test('every selection of inline scripts authorizes exactly the executable bytes 
         HOVER_SCRIPT,
         KEYS_SCRIPT + HOVER_SCRIPT,
       ])
-        for (const states of [false, true])
+        for (const states of [
+          [],
+          ['states'],
+          ['pictures'],
+          ['states', 'pictures'],
+        ] as const)
           for (const timeline of [
             '',
             TIMELINE_SCRIPT,
             PLAYBACK_TIMELINE_SCRIPT,
+            TRIGGERS_TIMELINE_SCRIPT,
           ])
             for (const gpu of [false, true]) {
               const scripts: PageScript[] = [
                 { name: 'base', code: BASE_SCRIPT + open + email + keys },
               ]
-              if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
+              for (const name of states)
+                scripts.push({
+                  name,
+                  code: name === 'states' ? STATES_SCRIPT : PICTURES_SCRIPT,
+                })
               if (timeline) scripts.push({ name: 'timeline', code: timeline })
               if (gpu)
                 scripts.push({ name: 'gpuLoader', code: GPU_LOADER_SCRIPT })
@@ -238,7 +252,7 @@ test('a script that is not one of the shipped ones gets no hash: a base, states,
     KEYS_SCRIPT + BASE_SCRIPT,
   ])
     refused({ name: 'base', code })
-  for (const name of ['states', 'timeline', 'gpuLoader'] as const)
+  for (const name of ['states', 'pictures', 'timeline', 'gpuLoader'] as const)
     refused(base, { name, code: 'alert(1)' })
   refused(base, { name: 'states', code: STATES_SCRIPT + ';alert(1)' })
   refused(base, { name: 'timeline', code: STATES_SCRIPT })
@@ -251,9 +265,12 @@ test('the shipped scripts use no syntax newer than ES2017 and make no request an
     EMAIL_SCRIPT,
     KEYS_SCRIPT,
     HOVER_SCRIPT,
+    READ_SCRIPT,
     STATES_SCRIPT,
+    PICTURES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
+    TRIGGERS_TIMELINE_SCRIPT,
   ]) {
     // esbuild lowers newer syntax instead of throwing: if es2017 output differs from esnext output, something was lowered
     const out = (target: string) =>
@@ -324,6 +341,7 @@ function listenersOnPage(script: string): {
     setAttribute() {},
     addEventListener: () => void onElements++,
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    dataset: {},
     style: { setProperty() {} },
     querySelectorAll: () => [],
     showPopover() {},
@@ -337,6 +355,7 @@ function listenersOnPage(script: string): {
   const document = {
     querySelectorAll: () => list,
     getElementById: () => el,
+    createTreeWalker: () => ({ nextNode() {} }),
     addEventListener: (t: string) => void onPage.push('document ' + t),
   }
   const window = {
@@ -405,9 +424,12 @@ test('the premises of the nav script hold: no other shipped script has the email
     OPEN_SCRIPT,
     KEYS_SCRIPT,
     HOVER_SCRIPT,
+    READ_SCRIPT,
     STATES_SCRIPT,
+    PICTURES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
+    TRIGGERS_TIMELINE_SCRIPT,
     GPU_LOADER_SCRIPT,
     LIVE_SCRIPT,
     ROWS_SCRIPT,
@@ -462,6 +484,39 @@ test('the keys script puts its four listeners (click, toggle, pointermove, keydo
   }
 })
 
+test('the pictures script puts its listeners on document, once, even when document.addEventListener is hidden, and looks again at the pictures of a page swapped in', () => {
+  const add = EventTarget.prototype.addEventListener
+  const on: string[] = []
+  EventTarget.prototype.addEventListener = function (type, ...rest) {
+    on.push(type)
+    return add.call(this, type, ...(rest as [never]))
+  }
+  try {
+    let looked = 0
+    const doc = Object.assign(new EventTarget(), {
+      addEventListener: () => {},
+      querySelectorAll: () => (looked++, []),
+    })
+    const run = () =>
+      new Function('document', 'window', PICTURES_SCRIPT)(doc, {
+        innerHeight: 800,
+      })
+    run()
+    run()
+    assert.deepEqual(on, [
+      'load',
+      'scroll',
+      'click',
+      'pointerover',
+      'pointerdown',
+      'focusin',
+    ])
+    assert.equal(looked, 2)
+  } finally {
+    EventTarget.prototype.addEventListener = add
+  }
+})
+
 test('the hover script puts its listeners on document, once, even when document.addEventListener is hidden, as the keys script does', () => {
   const add = EventTarget.prototype.addEventListener
   const on: string[] = []
@@ -487,6 +542,31 @@ test('the hover script puts its listeners on document, once, even when document.
       'focusin',
       'focusout',
     ])
+  } finally {
+    EventTarget.prototype.addEventListener = add
+  }
+})
+
+test('the reading script puts its listeners on window, once: a swap runs the page text again, which only marks the page', () => {
+  const on: string[] = []
+  const add = EventTarget.prototype.addEventListener
+  EventTarget.prototype.addEventListener = function (type) {
+    on.push(type)
+  }
+  try {
+    let frames = 0
+    const doc = {}
+    const run = () =>
+      new Function('document', 'window', 'requestAnimationFrame', READ_SCRIPT)(
+        doc,
+        {},
+        () => ++frames,
+      )
+    run()
+    run()
+    assert.deepEqual(on, ['scroll', 'resize', 'hashchange', 'load'])
+    // one frame is asked for at a time
+    assert.equal(frames, 1)
   } finally {
     EventTarget.prototype.addEventListener = add
   }
@@ -571,4 +651,16 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
     /innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment|document\.write|setHTMLUnsafe/,
   )
   assert.doesNotMatch(js, /ui\/open-link|clientInfo/)
+})
+
+test('the module of a surface in a page is generated, self-contained and under its ceiling', t => {
+  const text = readFileSync(
+    new URL('../../packages/surface/src/page.js', import.meta.url),
+    'utf8',
+  )
+  assert.equal(text, renderPage(), 'run `npm run gen:scripts`')
+  t.diagnostic(`page.js: ${byteLength(text)} bytes`)
+  assert.ok(byteLength(text) <= BUDGETS.surface)
+  assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/)
+  assert.match(text, /export\s*\{[^}]*\bas default\s*\}/)
 })

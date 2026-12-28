@@ -48,6 +48,20 @@ test('states={{ focusWithin }} is the style.focusWithin of a container, and emit
   )
 })
 
+test('print={{ }} and states={{ print }} are both the style.print of the node', () => {
+  const registry = createRegistry()
+  for (const jsx of [
+    '<Text id="t" print={{ hidden: true }}>Hi</Text>',
+    '<Text id="t" states={{ print: { hidden: true } }}>Hi</Text>',
+  ]) {
+    const b = buildWrite(emptySite('S', LOOK), registry, { page: 'home', jsx })
+    assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+    const node = b.ops.find(o => o.op === 'add')!.node as Node
+    assert.deepEqual(node.style!.print, { hidden: true })
+    assert.match(emit(node, '', registry), /print: \{ hidden: true \}/)
+  }
+})
+
 test('a when entry keeps its hover, dark and darkHover: written, emitted, and changed or cleared on a block that is on the page', () => {
   const registry = createRegistry()
   const doc = emptySite('S', LOOK)
@@ -94,6 +108,55 @@ test('a when entry keeps its hover, dark and darkHover: written, emitted, and ch
       [at('darkHover'), { bg: null }],
     ],
   )
+})
+
+test('a when entry keeps its props: written, emitted, changed and removed', () => {
+  const registry = createRegistry()
+  const doc = emptySite('S', LOOK)
+  const write = (on: SiteDocument, entry: string) => {
+    const b = buildWrite(on, registry, {
+      page: 'home',
+      jsx: `<Column id="c" state={[{ name: "s", values: "on-off", initial: "off" }]}><Text id="t" states={{ when: [${entry}] }}>£12</Text></Column>`,
+    })
+    assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+    const r = plan(on, registry, {
+      site: 's',
+      baseRevision: 0,
+      key: 'k',
+      ops: b.ops as never[],
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.doc
+  }
+  const text = (d: SiteDocument) => find(d.pages[0]!.root, 't')!
+  const first = write(
+    doc,
+    '{ state: "s", is: "on", props: { runs: [{ text: "£120" }] } }',
+  )
+  assert.deepEqual(text(first).style!.when![0]!.props, {
+    runs: [{ text: '£120' }],
+  })
+  assert.match(
+    emit(text(first), '', registry),
+    /props: \{ runs: \[\{ text: "£120" \}\] \}/,
+  )
+  const second = write(
+    first,
+    '{ state: "s", is: "on", decl: { color: "brand" }, props: { runs: [{ text: "£99" }] } }',
+  )
+  assert.deepEqual(text(second).style!.when![0], {
+    state: 's',
+    is: 'on',
+    decl: { color: 'brand' },
+    props: { runs: [{ text: '£99' }] },
+  })
+  const third = write(
+    second,
+    '{ state: "s", is: "on", decl: { color: "ink" } }',
+  )
+  assert.deepEqual(text(third).style!.when, [
+    { state: 's', is: 'on', decl: { color: 'ink' } },
+  ])
 })
 
 test('states={{ expanded }} is the style.expanded of a button that opens a layer, and emit writes it back the same way', () => {
@@ -267,7 +330,7 @@ test('two when entries of one state and value: an unchanged write leaves them, o
   }
 })
 
-test('an unchanged write leaves atWidth and has as they are, two entries of one width or kind included, and a changed order is refused', () => {
+test('an unchanged write leaves atWidth and has as they are, two entries of one width or kind included, and a changed order is written', () => {
   const registry = createRegistry()
   const lists = {
     atWidth: [
@@ -323,6 +386,10 @@ test('an unchanged write leaves atWidth and has as they are, two entries of one 
       json: box({ ...lists, [k]: lists[k].toReversed() }),
     } as never)
     assert.ok(b.ok)
-    assert.match(b.errors[0]!.message, new RegExp(`^${k} cannot be changed`))
+    assert.deepEqual(b.errors, [])
+    assert.deepEqual(
+      b.ops.filter(o => o.op === 'setStyle').map(o => [o.id, o.layer, o.list]),
+      [['c', k, lists[k].toReversed()]],
+    )
   }
 })

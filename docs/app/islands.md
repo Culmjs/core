@@ -8,11 +8,14 @@ There are three kinds, by where the code can run:
 2. **In-page island.** Your own module, running in the page. It is fully trusted, the same as the rest of the site's code.
 3. **Framed island.** A module in a sandboxed frame with scripts allowed and nothing else. It is the default for an island that comes from a package.
 
+A runtime surface has one more, which no page of a site can hold: an island the product that mounts the surface draws itself (`drawn: "host"`), see [surfaces.md](surfaces.md#what-the-page-draws-itself).
+
 ## Making an island
 
 An island is two files in the project's `islands/` folder, `islands/<name>.js` and `islands/<name>.json`. The name is 1 to 32 lower-case letters, digits and dashes, starting with a letter. The `.js` is read as text, never run by Culm and never judged for syntax. One thing in it is refused: an import by a bare name (`import x from 'lit'`, `node:fs`), which a browser cannot find, unless the module catches its failure (`try { await import('lit') } catch {}`), so bundle the module into the one file (`esbuild --bundle --format=esm`). A `require('lit')` that the module runs first thing is refused too; one that may never run (behind `typeof require`, as in a UMD library, or in a function) is let by, and `check` and `build` print a warning. When the folder is loaded, in `build`, `dev`, `check` and the MCP server alike, Culm minifies it with esbuild (comments go, a licence comment stays, `export default` stays). The minified text is the module: its budget, the page's `appScripts` count, its hash, its integrity and the file served are all of it, and the build identity is of the file as written. A module that does not parse is kept as it is. The descriptor holds:
 
 - `budget`: the most bytes the module may be once minified, at most 20,000.
+- `module`: in place of the `.js` and of `budget`, only `"@culmjs/surface/page"`: a runtime surface in the page, see [surface-in-a-page.md](surface-in-a-page.md).
 - `size`: `{ h, w?, maxH? }`. `h` is the height in pixels reserved before it mounts, so the page does not jump.
 - `load`: `now`, `idle`, `visible` or `interact`.
 - `acts`: optional. Things the module can be asked to do, each `{ name, description, class, input? }`: see [Acts](#acts).
@@ -51,9 +54,11 @@ In a kept island, every element of the fallback whose node id is plain (lowercas
 
 `fetch: "self"` says the module reads files of its own site, with `fetch('/…')`. A page that draws such an island in the page puts `'self'` in `connect-src` ([policy.md](policy.md)). The policy is one text for the whole site, so every page of a site that draws one anywhere has it. It opens only the site's own origin: other origins stay closed unless the site declares them as backends. A framed island ignores `fetch`: its frame has an opaque origin, so the site is not its own, and the policy does not open for it.
 
+Culm does not see what such a `fetch` brings, so it alone does not make a page [check itself on Back](live-data.md#a-page-that-comes-back): for personal data, declare the address as a live source with `cookies: true`, name it in the island's `sources` and load it with `ctx.load`, or let the module call `location.reload()` on a `pageshow` event whose `persisted` is true.
+
 ### Acts
 
-An in-page island can declare **acts**, which a page offers as tools with `acts: ["name"]` on the island node ([actions.md](actions.md)). A framed island offers none.
+An in-page island can declare **acts**, which a page offers as tools with `acts: ["name"]` on the island node, each always or [while a state or a site value holds](actions.md). A framed island offers none.
 
 ```json fragment
 "acts": [

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Node, SiteDocument } from '../../src/index.ts'
-import { node } from '../kit.ts'
+import { compilePage, type Node, type SiteDocument } from '../../src/index.ts'
+import { node, siteWith } from '../kit.ts'
 import {
   details,
   item,
@@ -9,6 +9,7 @@ import {
   LIVE_SITE,
   page,
   problems,
+  registry,
   said,
   sheet,
   trains,
@@ -133,4 +134,139 @@ test('each is refused where nothing would fill the layer, and a sheet where it w
     ]).length,
     1,
   )
+})
+
+test('a mail address in the data of a row is not in the page in the clear, as a link to one is not', () => {
+  const link: Node = {
+    ...node('m', 'text'),
+    props: { level: 'p', runs: [{ text: 'Write', bindHref: item('link') }] },
+  }
+  const { html } = page(
+    [
+      trains([link, details()]),
+      sheet([title, { ...link, id: 'm2' }, said('s', 'to')]),
+    ],
+    {},
+    [{ code: 'N1', to: 'ada@example.com', link: 'mailto:ada@example.com' }],
+  )
+  const data = html.match(/data-r="(\{[^"]*\})"/)![1]!
+  assert.ok(!html.includes('mailto:ada@'))
+  assert.ok(!data.includes('@'), data)
+  assert.deepEqual(JSON.parse(data.replaceAll('&quot;', '"')), {
+    to: 'ada@example.com',
+    link: 'mailto:ada@example.com',
+  })
+})
+
+test('a sheet does not open on hover, and a popover of the row does', () => {
+  const over = (opens: string) =>
+    details({
+      props: {
+        label: 'Details',
+        opens,
+        command: 'toggle-popover',
+        openOn: 'hover',
+      },
+    })
+  const pop = { layer: 'popover-auto' }
+  assert.deepEqual(
+    problems([trains([over('sheet')]), sheet([title], { props: pop })]),
+    [
+      '"sheet" is filled from the row when its button is pressed, so it does not open on hover: remove openOn, or put a popover of its own in the row.',
+    ],
+  )
+  assert.deepEqual(
+    problems([
+      trains([over('own'), { ...node('own', 'box', [title]), props: pop }]),
+    ]),
+    [],
+  )
+})
+
+test("a sheet's button is in the row that repeats: not in a table's header, nor in a grouped list", () => {
+  const far =
+    'This button opens "sheet", which shows a row of "trains", but the button is in no row of "trains".'
+  const row = (id: string, children: Node[]) =>
+    node(id, 'table-row', [node(`${id}c`, 'table-cell', children)])
+  const table = (head: Node[], body: Node[]): Node => ({
+    ...node('tb', 'table', [row('h', head), row('b', body)]),
+    props: { header: true },
+    repeat: { source: 'trains' },
+  })
+  const with0 = (n: Node) => problems([n, sheet([title])])
+  assert.deepEqual(with0(table([], [details()])), [])
+  assert.deepEqual(with0(table([details()], [said('t', 'to')])), [far])
+  assert.deepEqual(
+    with0(
+      trains(
+        [details()],
+        {},
+        {
+          repeat: { source: 'trains', group: { field: 'status' } },
+        },
+      ),
+    ),
+    [far],
+  )
+})
+
+test("a picture's field that names a file of the site is written as the address of the file", () => {
+  const picture: Node = {
+    ...node('ph', 'image'),
+    bind: { src: item('photo'), alt: item('to') },
+  }
+  const doc = siteWith([
+    trains([said('t', 'photo'), details()]),
+    sheet([title, picture]),
+  ])
+  const r = compilePage(doc, 'home', {
+    registry,
+    mode: 'live',
+    links: { page: s => s, file: f => `/files/${f}` },
+    data: {
+      rows: {
+        trains: [
+          { code: 'N1', to: 'Wien', photo: 'wien.jpg' },
+          { code: 'N2', to: 'Rome', photo: 'https://example.com/rome.jpg' },
+        ],
+      },
+    },
+  })
+  assert.ok(r.ok)
+  assert.deepEqual(
+    [...r.html.matchAll(/data-r="(\{[^"]*\})"/g)].map(
+      m => JSON.parse(m[1]!.replaceAll('&quot;', '"')).photo,
+    ),
+    ['/files/wien.jpg', 'https://example.com/rome.jpg'],
+  )
+})
+
+test('in a sheet, as in a live row, only a click takes a value from the row', () => {
+  const book: Node = {
+    ...node('book', 'column', [node('sp', 'divider')]),
+    live: {
+      source: 'book',
+      load: 'trigger',
+      send: { code: { value: 'train' } },
+    },
+  }
+  const act = (on: string): Node => ({
+    ...node('b', 'button'),
+    props: { label: 'Book' },
+    on: [
+      { on, do: { value: 'train', to: item('code') } },
+      { on, do: { load: 'book' } },
+    ] as Node['on'],
+  })
+  const inSheet = (on: string) =>
+    problems([trains([details()]), sheet([title, act(on)]), book], LIVE_SITE)
+  assert.deepEqual(inSheet('click'), [])
+  for (const on of ['hover', 'enter-view', 'leave-view'])
+    assert.deepEqual(
+      inSheet(on),
+      [
+        'In a sheet, only a click takes a value from the row it shows: write "on": "click", or a fixed value in to.',
+      ],
+      on,
+    )
 })

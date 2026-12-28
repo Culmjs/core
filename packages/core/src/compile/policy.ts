@@ -62,7 +62,11 @@ const list = (sources: string[], none = "'none'") =>
 export function sitePolicy(input: PolicyInput): string {
   const backends = unique(
     (input.backends ?? []).map(b =>
-      backendUrlOk(b.url) ? new URL(b.url).origin : undefined,
+      !backendUrlOk(b.url)
+        ? undefined
+        : b.url.startsWith('/')
+          ? "'self'"
+          : new URL(b.url).origin,
     ),
   )
   const assets = unique((input.assetOrigins ?? []).map(plain))
@@ -109,7 +113,7 @@ export function sitePolicy(input: PolicyInput): string {
 
 /** The policy as a response header: it adds `frame-ancestors`, which a `<meta>` ignores, and a `report-uri` when a backend takes reports. */
 export function policyHeader(site: { policy: string; reportUri?: string }) {
-  return `${site.policy}; frame-ancestors 'self'${site.reportUri && /^https?:\/\/[^\s\x00-\x1f\x7f;,]+$/.test(site.reportUri) ? `; report-uri ${site.reportUri}` : ''}`
+  return `${site.policy}; frame-ancestors 'self'${site.reportUri && /^(?:https?:\/\/|\/(?!\/))[^\s\x00-\x1f\x7f;,]+$/.test(site.reportUri) ? `; report-uri ${site.reportUri}` : ''}`
 }
 
 /** The `form-action` source for the address a form posts to: `'self'` for an address on this site, the origin for another, nothing for one that is not allowed. */

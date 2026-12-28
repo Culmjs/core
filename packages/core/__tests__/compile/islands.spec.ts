@@ -1,3 +1,4 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
@@ -13,7 +14,14 @@ import {
 import { BUDGETS, byteLength } from '../../src/compile/budgets.ts'
 import { toElements } from '../../src/compile/elements.ts'
 import { writeHtml } from '../../src/compile/index.ts'
-import { DEMO_PLUGIN, projectsList, siteWith, text, twoPages } from '../kit.ts'
+import {
+  DEMO_PLUGIN,
+  node,
+  projectsList,
+  siteWith,
+  text,
+  twoPages,
+} from '../kit.ts'
 import {
   counter,
   island,
@@ -158,6 +166,51 @@ test('the manifest lists each module with its bytes and pages, and the site carr
   assert.ok(header.includes(integrity(def.module)))
 })
 
+test('a page with live data, an island and any of the list tools fits appScripts', () => {
+  // the shape of halyard-ops' shipments page, which one tools script for every page put 7 bytes over the limit
+  const button = (id: string, act: object) =>
+    ({
+      ...node(id, 'button'),
+      props: { label: id },
+      on: [{ on: 'click', do: act }],
+    }) as Node
+  const module = 'export default function mount(el){el.textContent="0"}'
+  const def = counter({ module: module + `/*${'x'.repeat(86)}*/` })
+  assert.equal(byteLength(def.module), 143)
+  const rows = projectsList('rows')
+  const scheme = button('dark', { scheme: 'toggle' })
+  const filter = button('all', { filter: 'rows' })
+  for (const [name, tools] of [
+    ['page', [scheme]],
+    ['list-tools', [filter, rows]],
+    ['tools', [scheme, filter, rows]],
+  ] as const) {
+    const live = {
+      ...projectsList(),
+      live: { source: 'items', load: 'view', rows: 'rows' },
+    } as Node
+    const doc = siteWith([live, island('a'), ...tools], {
+      backends: [API],
+      liveSources: [ITEMS],
+    })
+    const registry = registryWith(def)
+    registry.use(DEMO_PLUGIN)
+    const r = compilePage(doc, 'home', {
+      registry,
+      links,
+      data: { rows: { projects: [] } },
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    // past the limit the page still compiles, with a problem
+    assert.deepEqual(r.problems, [], name)
+    for (const s of ['live', 'islands', name])
+      assert.ok(
+        r.scripts.some(x => x.name === s || x.src === `/_culm/${s}.js`),
+        `${s}: ${r.scripts.map(x => x.name).join()}`,
+      )
+  }
+})
+
 test('the page total counts the module bytes and is RESOURCE_LIMIT_EXCEEDED past appScripts', () => {
   const fits = 'export default 1;//' + 'x'.repeat(9_000)
   const ok = compile(
@@ -293,12 +346,14 @@ test('fails closed: an island of a plug-in that is not in-page, or a package isl
   const html = (
     trust: 'in-page' | 'framed' | 'declarative',
     props: Record<string, unknown>,
+    given: { parts?: typeof SITE_PARTS } = { parts: SITE_PARTS },
   ) => {
     const def = { ...counter(), trust, plugin: 'pkg' }
     const e = toElements(island('a', props), {
       doc: { pages: [] },
       links,
       mode: 'live',
+      ...given,
       classOf: new Map(),
       islands: new Map([['counter', def]]),
     })
@@ -310,6 +365,12 @@ test('fails closed: an island of a plug-in that is not in-page, or a package isl
     ['framed', { run: 'in-page' }],
   ] as const) {
     const out = html(trust, props)
+    assert.ok(!/data-i|data-f|iframe/.test(out), out)
+    assert.match(out, /Fallback/)
+  }
+  // without the site's parts, and on no surface, even one it may run is the fallback
+  for (const trust of ['in-page', 'framed', 'declarative'] as const) {
+    const out = html(trust, {}, {})
     assert.ok(!/data-i|data-f|iframe/.test(out), out)
     assert.match(out, /Fallback/)
   }
@@ -341,6 +402,22 @@ test('identity_follows_the_module: an island a component use sets to another isl
   assert.ok(html.ok && /data-i="other"/.test(html.html))
   const id = (m: string) => buildIdentity(doc, { rows: {} }, reg(m))
   assert.notEqual(await id(base), await id(base.replace('1', '2')))
+  // and one that only a second language's header names
+  const two = siteWith([text('t', 'x')])
+  two.header.children = [island('hi')]
+  two.pages[0]!.lang = 'en'
+  two.languages = [
+    { code: 'fa' },
+    { code: 'en', overrides: { hi: { props: { island: 'other' } } } },
+  ]
+  const en = compilePage(two, 'home', { registry: r, links })
+  assert.ok(en.ok && /data-i="other"/.test(en.html))
+  const ids = await Promise.all(
+    [base, base.replace('1', '2')].map(m =>
+      buildIdentity(two, { rows: {} }, reg(m)),
+    ),
+  )
+  assert.notEqual(ids[0], ids[1])
 })
 
 test('identity_follows_the_module: an island no node, override or variant names does not move the identity of a site that has an island and a component use', async () => {

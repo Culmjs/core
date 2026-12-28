@@ -160,7 +160,7 @@ const entryOf = (p: ToolPlan, trap: string) => ({
     : {}),
   ...(p.state === undefined ? {} : { s: `data-s-${p.state}` }),
   // on the root, where the page's own script writes it
-  ...(p.verb === 'scheme' && { s: 'data-scheme' }),
+  ...(p.verb === 'scheme' && { s: 'class^=s-site' }),
   // the script leaves these words out of the text it returns
   ...(p.returns === 'text' ? { x: trap || UI.trap } : {}),
   ...(p.values && { v: p.values }),
@@ -176,6 +176,8 @@ export function lowerTools(
   root: HtmlNode,
   plans: ToolPlan[],
   trap = UI.trap,
+  /** Acts the page starts without: the table lists them, and the page's follow part marks the island when their time comes. */
+  held: ReadonlySet<string> = new Set(),
 ): { node: HtmlNode; bytes: number; more: boolean; rows: boolean } | undefined {
   const tools = written(root, 'data-tm', written(root, 'data-t'))
   const fires = written(root, 'data-tf')
@@ -187,7 +189,7 @@ export function lowerTools(
       (p.fire === undefined || fires.has(p.name)) &&
       (!p.goes || to.has(p.name)),
   )
-  prune(root, new Set(kept.map(p => p.name)))
+  prune(root, new Set(kept.map(p => p.name).filter(n => !held.has(n))))
   if (!kept.length) return
   const values = picked(root)
   const table = kept.map(p =>

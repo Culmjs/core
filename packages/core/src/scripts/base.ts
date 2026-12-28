@@ -4,8 +4,8 @@ export const BASE_SOURCE = `document.querySelectorAll("[data-s-pattern]").forEac
 /** Added only when the page has a popover marked open: popovers cannot start open without script. */
 export const OPEN_SOURCE = `;document.querySelectorAll("[popover][data-s-open]").forEach(function(e){if(e.showPopover)e.showPopover()})`
 
-/** Added only when the page has a hidden email address (a link with data-u and data-d): the first touch joins the address into the link and the words. */
-export const EMAIL_SOURCE = `;["pointerdown","focusin","keydown","click"].map(t=>document.addEventListener(t,e=>{var a=e.target.closest&&e.target.closest("[data-u]"),m;if(a&&a.getAttribute("href")=="#"){m=a.dataset.u+"@"+a.dataset.d;a.href="mailto:"+m;if(a.textContent.indexOf("[at]")>0)a.textContent=m}},1))`
+/** Added only when the page has a hidden email address (a link with data-u and data-d): the words `name [at] site` become the address as the page loads, and the first touch joins it into the link. `navHost.ts` finds this text by its first letters. */
+export const EMAIL_SOURCE = `;["pointerdown","focusin","keydown","click"].map((t,i)=>{var join=a=>{var x=a.dataset,m=x.u+"@"+x.d,w=document.createTreeWalker(a,4),n;for(;n=w.nextNode();)if(n.data==x.u+" [at] "+x.d)n.data=m;return m};document.addEventListener(t,e=>{var a=e.target.closest&&e.target.closest("[data-u]");if(a&&a.getAttribute("href")=="#")a.href="mailto:"+join(a)},1);i||document.querySelectorAll("[data-u]").forEach(join)})`
 
 /**
  * Added only when the page has a container with `keys` (`data-keys`): delegated listeners on the document, put there once (a swap runs this text again, and one from a page with a hidden address hides `document.addEventListener`, so they are added through the prototype). The arrow keys, Home and End move focus between the buttons and links of the container that holds the focused one, and from the button that opened an open popover into the container inside it.
@@ -125,6 +125,26 @@ if(h){h._first=h._first||{};h._first[k]=h._first[k]||h.getAttribute(k)}
 })())`
 
 /**
+ * Added only when the page has a link to a part of itself that `current: "auto"` marks (`data-read`): as the page scrolls, `aria-current="location"` goes to the links of the part being read, the last one whose top has passed the header's room and an eighth of the window.
+ * At the foot of the page it is the last part, or the one the address names when that shows. The parts are read in the order they stand on the page.
+ * Listeners on the window, put there once (see `KEYS_SOURCE`); a page swapped in runs this text again, which only marks it.
+ */
+export const READ_SOURCE = `;document._R||(document._R=1,(()=>{
+var d=document,w,at=a=>d.getElementById(decodeURIComponent(a.hash.slice(1))),
+mark=()=>{
+w=0;
+var r=d.documentElement,links=[...d.querySelectorAll("[data-read]")],
+top=(parseFloat(getComputedStyle(r).scrollPaddingTop)||0)+innerHeight/8,
+end=r.scrollHeight-innerHeight-scrollY<2&&scrollY>0,
+all=links.map(at).filter((t,i,l)=>t&&t.getClientRects().length&&l.indexOf(t)==i).map(t=>[t,t.getBoundingClientRect().top]).sort((a,b)=>a[1]-b[1]),
+now=(end?all.find(x=>"#"+encodeURIComponent(x[0].id)==location.hash&&x[1]>=0)||all[all.length-1]:all.filter(x=>x[1]<=top).pop()||[])[0];
+links.forEach(a=>now&&at(a)==now?a.setAttribute("aria-current","location"):a.removeAttribute("aria-current"))
+},soon=()=>w=w||requestAnimationFrame(mark);
+["scroll","resize","hashchange","load"].map(n=>EventTarget.prototype.addEventListener.call(window,n,soon,{passive:true}));
+document._Rm=soon
+})()),document._Rm()`
+
+/**
  * Added only when the page needs it: a dialog opened from inside a popover, a menu folded into a details, or a button that its own click hides. It keeps the keyboard's place; listeners on the document, put there once.
  * A closed dialog gives the focus back to its opener, which a popover that closed under it no longer draws: the button that opened that popover gets it.
  * A button that hid itself hands the focus to the nearest one that changes the same state or value.
@@ -159,3 +179,374 @@ var m=e.key=="Escape"&&!e.isComposing&&[...d.querySelectorAll(menus)].pop();
 if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").focus()}
 })
 })())`
+
+/**
+ * Added only when the page needs it: a state that follows a field, or `disabled` and `current` in a `when` entry. Listeners on the document, put there once; it finds its elements anew at each change.
+ * `data-sf` on a holder: `<state>:<data-fo of the field or block>:<none>.<value>…`. A choice gives its value, a tick on or off, any other field and a block whether they are right.
+ * `data-w`: `[<attribute>, <value>, { d: disabled, c: current, o: hidden }]`, a later entry over an earlier one; with an act's name in the fourth place, that act is offered (a word of `data-t`) while one such entry holds. A control in a block that is hidden so is switched off (`data-no`): it is not sent, checked or read, and gives no answer.
+ * The block is marked too (`data-nb`): nobody was asked what is in it, so a state that follows it is off, while a hidden field inside a block that shows counts as right.
+ * A run repeats until nothing changes, at most once for each state and once more, so a chain settles in any order and a circle ends. It then drops what it wrote from the observer, or a circle would start the next run for ever.
+ * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
+ * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
+ * The history entry keeps which fields the visitor changed (`f`: its name, or its key in a live form, and its place among those of the same), never what is in them. On a page they come back to, those fields hold what the browser gives back, also when that is empty
+ * or not ticked, and the script writes to none of them. Each change saves at once, and so does each step over a `#` link: its entry has a state of its own, empty or with an older list. A page nobody changed writes nothing, and a state that is no object is another script's and stays. As the page goes it saves again only where another script has taken the entry's state since: in WebKit a write at that time can fall on the entry the visitor steps to, always on `pagehide`, and on `beforeunload` when they step on at once. An iPhone fires no `beforeunload`, so there, and only where another script has replaced the state after the last change, the list is lost. The browser knows a changed field by its default, so `put` leaves the default alone and a reset puts value and choice again.
+ * Chrome gives the text back after the scripts have run, and never to a control that is switched off: until `pageshow` a hidden one is marked only (`soft`). A press or a send ends that at once, so a hidden answer is never sent.
+ * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
+ */
+export const FOLLOW_SOURCE = `;document._W||(document._W=1,(function(){
+var d=document,E=Element.prototype,C="input,select,textarea",on=(n,g)=>EventTarget.prototype.addEventListener.call(d,n,g,true),
+all=(s,f,e)=>[...E.querySelectorAll.call(e||d.documentElement,s)].forEach(f),up=(e,s)=>E.closest.call(e,s),A=(e,k)=>E.getAttribute.call(e,k),S=(e,k,v)=>E.setAttribute.call(e,k,v),
+first=t=>E.querySelector.call(up(t,"fieldset")||up(t,"label")||t,C)||t,
+mark=i=>i.name||A(i,"data-key"),
+like=k=>[...E.querySelectorAll.call(d.documentElement,C)].filter(i=>mark(i)==k),
+save=e=>{
+var f=[],s=history.state||{};
+all(C,i=>{if(i._fu)f.push([mark(i),like(mark(i)).indexOf(i)])});
+if(typeof s!="object"||e&&(s.f?e.type<"c":!f[0]))return;
+try{history.replaceState(Object.assign({},history.state,{f:f}),"")}catch(e){}
+},
+val=t=>{
+var x,c=[...E.querySelectorAll.call(t,C)],i=c[0]||{},no=i.localName&&A(i,"data-no")!=null;
+if(t.localName=="fieldset")return !no&&(x=c.find(y=>y.checked))?x.value:"";
+if(t.localName!="label")x=!up(t,"[data-nb]")&&c.every(y=>y.disabled||A(y,"data-no")!=null||y.validity.valid);
+else if(i.localName=="select")return no?"":i.value;
+else x=!no&&(i.type=="checkbox"?i.checked:i.value&&i.validity.valid);
+return x?"on":"off"
+},
+at=e=>A(d.documentElement,"data-v-"+A(e,"data-vf")),
+put=(i,v)=>{
+if(i._cs)return;
+if(i.type=="checkbox")i.checked=v=="true";
+else if(i.type=="radio")i.checked=i.value==v;
+else{
+i.value=v;
+if(i.options&&!i.value)i.value="";
+if(i._cz)i._cz()
+}
+},
+run=()=>{
+var n=2,m=1;
+all("[data-vf]",e=>{
+var v=at(e);
+if(v==null||first(e)._fu||e._fv===v)return;
+e._fv=v;
+all(C,i=>put(i,v),e)
+});
+all("[data-sf]",h=>n+=A(h,"data-sf").split(" ").length);
+for(;m&&n--;){
+m=0;
+all("[data-sf]",h=>A(h,"data-sf").split(" ").forEach(s=>{
+var p=s.split(":"),k="data-s-"+p[0],l=p[2].split("."),t=E.querySelector.call(h,'[data-fo="'+p[1]+'"]'),v=t&&val(t);
+if(!t)return;
+if(!l.includes(v))v=l[0];
+if(A(h,k)!=v){m=1;S(h,k,v)}
+}));
+var off=new Map;
+all("[data-w]",e=>{
+var o={},t={__proto__:null},w=A(e,"data-t")||"";
+(e._ft=e._ft||JSON.parse(A(e,"data-w"))).forEach(x=>{
+var k="data-"+x[0],h=x[0]&&(x[0][0]=="v"?d.documentElement:up(e,"["+k+"]")),y=!x[0]||h&&A(h,k)==x[1];
+if(x[3])t[x[3]]=t[x[3]]||y;
+else if(y)Object.assign(o,x[2])
+});
+var a=w.split(" ").filter(n=>n&&!(n in t)).concat(Object.keys(t).filter(n=>t[n])).join(" ");
+if(a!=w)S(e,"data-t",a);
+if("c"in o)o.c?S(e,"aria-current","page"):E.removeAttribute.call(e,"aria-current");
+if(e.localName=="button"){if("d"in o)e.disabled=!!o.d}
+else if("d"in o||"o"in o){
+if("o"in o&&(e._fh||0)!=o.o){e._fh=o.o;e.toggleAttribute("data-nb",!!o.o);m=1}
+all(C,c=>{
+if(c._fd==null)c._fd=c.disabled;
+var s=off.get(c)||[c._fd,0];
+if("d"in o)s[0]=o.d;
+s[1]=s[1]||o.o;
+off.set(c,s)
+},e)
+}
+});
+off.forEach((s,c)=>{
+var no=!!s[1],x=soft?c.disabled:!!(s[0]||no),v=A(c,"data-pre");
+if(!no&&v!=null&&!c._fp){c._fp=1;if(!first(c)._fu&&(c.type=="radio"||c.type=="checkbox"||!c.value))put(c,v);m=1}
+if(c.disabled!=x||no!=(A(c,"data-no")!=null))m=1;
+c.disabled=x;
+c.toggleAttribute("data-no",no);
+if(A(c,"data-req")!=null)c.required=!no
+})
+}
+M.takeRecords()
+},
+M=new MutationObserver(l=>l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName))&&run());
+["input","change"].map(n=>on(n,e=>{
+var i=e.target;
+if(i.localName&&!(i=first(i))._fu){i._fu=1;save()}
+run()
+}));
+on("reset",e=>setTimeout(()=>{all(C,i=>i._fu=i._fp=0,e.target);all("[data-vf]",x=>x._fv=null,e.target);save();run()}));
+var back=(performance.getEntriesByType("navigation")[0]||{}).type=="back_forward",soft=back,hard=()=>{if(soft){soft=0;run()}};
+on("click",hard);
+on("submit",hard);
+addEventListener("beforeunload",save);
+addEventListener("hashchange",save);
+if(back)try{history.state.f.forEach(x=>(like(x[0])[x[1]]||{})._fu=1)}catch(e){}
+M.observe(d.documentElement,{attributes:true,subtree:true,childList:true});
+try{run()}catch(e){}
+addEventListener("pageshow",()=>{
+soft=0;
+if(back)all("[data-vf]",e=>e._fv=null);
+run()
+});
+})())`
+
+/**
+ * Added only when the page needs it: a block that says its words when they change (`data-say`), or a state that ends by itself
+ * (`data-ls="<state>:<ms>:<initial>"` on its holder). One empty `role="status"` stands at the end of the page, and of each dialog
+ * that needs one, before any words do. It looks only when words, a state, a site value or `open` change, so a motion does not wake it.
+ */
+export const SAY_SOURCE = `;document._Y||(document._Y=1,(function(){
+var d=document,T=new Map,
+say=e=>{
+var x=(e.getClientRects().length?e.innerText:"").trim().replace(/\\s+/g," "),p=e.closest("dialog")||d.body,g;
+if(e._sy===x)return;
+g=[...p.children].find(c=>c._sr);
+if(!g){g=d.createElement("div");g._sr=1;g.className="s-vh";g.setAttribute("role","status");p.append(g)}
+if(e._sy!=null&&x)setTimeout(()=>{var i=d.createElement("p");i.textContent=x;g.append(i);setTimeout(()=>i.remove(),5e3)},50);
+e._sy=x
+},
+run=l=>{
+d.querySelectorAll("[data-say]").forEach(say);
+l.forEach(m=>{
+var h=m.target,k=m.attributeName,s=k&&h.getAttribute("data-ls");
+if(s)s.split(" ").forEach(t=>{
+var p=t.split(":");
+if("data-s-"+p[0]!=k)return;
+var o=T.get(h)||{},end=()=>{
+if(d.hidden||[h,...h.querySelectorAll("[data-say]")].some(e=>e.hasAttribute("data-say")&&e.matches(":hover,:focus-within")))return o[k]=setTimeout(end,1e3);
+d._P?d._P(h,k,p[2]):h.setAttribute(k,p[2])
+};
+T.set(h,o);clearTimeout(o[k]);
+if(h.getAttribute(k)!=p[2])o[k]=setTimeout(end,+p[1])
+})
+})
+};
+new MutationObserver(l=>(l=l.filter(m=>m.type!="attributes"?!m.target._sr:/^(data-[sv]-|open$)/.test(m.attributeName)))[0]&&run(l)).observe(d.documentElement,{attributes:true,subtree:true,childList:true,characterData:true});
+try{run([])}catch(e){}
+})())`
+
+/**
+ * Added only on a site with a value that an address may give (`query`). `data-share` on the site element lists them:
+ * `[<value>, <name in the address>, <t, n or b>, <session or local>, <pattern>]`. It writes the value where the live script reads it, before that
+ * script starts, so the first request has it. After a page swap this runs again, and then the live script takes the value at once.
+ */
+export const SHARE_SOURCE = `;(function(){
+var w=window,q=new URLSearchParams(location.search),go=(n,x)=>w.__culm&&w.__culm.set(n,x);
+try{var e=document.querySelector("[data-share]");e&&JSON.parse(e.getAttribute("data-share")).forEach(v=>{
+var x=q.get(v[1]);
+if(!x||x.length>200||/[\\0-\\x1f\\x7f]/.test(x)||v[4]&&!RegExp("^(?:"+v[4]+")$","u").test(x))return;
+if(v[2]=="n"){x=x.trim()?+x:NaN;if(!isFinite(x))return}
+if(v[2]=="b"){if(x!="true"&&x!="false")return;x=x=="true"}
+try{w[v[3]+"Storage"].setItem("culm-v-"+v[0],JSON.stringify(x))}catch(e){}
+go(v[0],x);w.addEventListener("DOMContentLoaded",()=>go(v[0],x))
+})}catch(e){}
+})()`
+
+/**
+ * Added only for a page with the live script on a site that keeps a value for `visits`: such a value follows the other open tabs.
+ * It reads what the storage holds now, not what the event says, so a tab never writes back a text that another tab has replaced:
+ * `set` then finds the same text there, which makes no new event. A text of another type is not ours and changes nothing.
+ * Another person may stand behind any new text, so a live block that sends the value first loses its rows and lets go of the request on its way, and then asks again.
+ * A block that waits for a submit or a press does not ask, and loses its rows too. A write on its way goes on and keeps its state, for the visitor has to learn how it ended; the live script draws no rows for a value that has changed since.
+ * Tabs whose replies store different texts would make each other ask for ever. So what a visitor does in any tab is stamped in the storage (`culm-t`), and under one stamp
+ * a tab asks for a text once in a minute. When it comes back sooner, a block shows its error, with no rows, and asks once a visitor acts in this tab. `initial` always asks.
+ * It asks through `scan`, with a load trigger of its own: `run` is the live script's.
+ */
+export const TABS_SOURCE = `;(function(){
+var w=window,d=document,Z,Y,G,H=[],put=(i,k,v)=>Element.prototype.setAttribute.call(i,k,v),
+ask=i=>{
+var b=d.createElement("p"),u=d.createElement("p"),o=i.id;
+b.append(u);
+put(i,"id","culm-t");put(u,"data-l-on","x:load:culm-t");
+w.__culm.scan(b);u.dispatchEvent(new Event("x"));
+o?put(i,"id",o):i.removeAttribute("id")
+};
+if(d._Q)return;
+d._Q=1;
+["click","input","submit","visibilitychange"].map(n=>addEventListener(n,e=>{if(e.isTrusted){try{w.localStorage.setItem("culm-t",Date.now())}catch(e){}H.splice(0).map(ask)}},true));
+addEventListener("storage",e=>{try{
+var s=w.localStorage,z=s.getItem("culm-t"),j=JSON.parse(d.getElementById("culm-live").textContent),y=performance.now();
+if(!G||z!=Z||y-Y>6e4){Z=z;Y=y;G={}}
+if(e.storageArea==s)for(let n in j.v)try{
+var k="culm-v-"+n,a=j.v[n],x=a[1],t=s.getItem(k),no=0;
+if(a[2]!="visits"||a[3]||e.key!=null&&e.key!=k)continue;
+if(t!=null){t=JSON.parse(t);if(typeof t!=typeof x||t===1/0||t===-1/0)continue;x=t}
+if(w.__culm.get(n)===x)continue;
+if(x!==a[1]){no=G[k+x];G[k+x]=1}
+var l=[...d.querySelectorAll("[data-l]")].filter(i=>i._a&&Object.values(i._c.send||{}).some(x=>x.value==n)).filter(i=>{
+var c=i._c,q=c.load=="submit"||c.load=="trigger"&&(j.s[c.source]||[])[2]=="POST";
+if(!q){i._a.abort();i._a=new AbortController}
+if(!q||i._d&&!i._L)put(i,"data-s-live",no&&!q?i._d?"error":"ready":"loading");
+i._d=i._d&&i._d.map(r=>r.remove())&&[];
+return !q
+});
+w.__culm.set(n,x);
+if(no)l.map(i=>{clearTimeout(i._t);H.includes(i)||H.push(i)})
+}catch(e){}
+}catch(e){}})
+})()`
+
+/**
+ * Added only for a page with the live script that asks a source with cookies, or on a site that has a secret or a value kept for the tab or between visits. A page that Back brings
+ * from the browser's cache still holds what it had, though the visitor may have signed out since. It is hidden as it leaves, all of it: a block with its own `visible`, a mark, a tip or a dialog too, so a style of its own takes them; and it looks before it shows:
+ * a secret that changed, that is gone, or that was never stored (nobody can say if it holds), a value that is gone, any change on a page with live data, or
+ * a source that sends cookies: it loads again (a text that is gone parses to null, which is no value). Other new values are set in place, and what was typed stays, but never a password.
+ * It never stays blank: as it leaves it gets an empty state, its title as a link to itself, which an animation shows after 2 s. That needs no script, so it comes too
+ * when scripts are off by then, and when the new load brings no page. What the page held is taken out first.
+ */
+export const BACK_SOURCE = `;(function(){
+var w=window,d=document,h=d.documentElement,R,N,S,wait=()=>N.animate({visibility:["hidden","visible"]},{delay:2e3,duration:1,fill:"both"});
+if(d._J)return;
+d._J=1;
+var conf=()=>JSON.parse(d.getElementById("culm-live").textContent),
+text=(n,a)=>{try{return w[{tab:"sessionStorage",visits:"localStorage"}[a[2]]].getItem("culm-v-"+n)}catch(e){return null}};
+addEventListener("pagehide",e=>{
+if(!e.persisted)return;
+h.style.visibility="hidden";
+R=0;
+try{
+N=d.createElement("a");N.href=location.pathname+location.search;N.textContent=d.title;
+N.style.cssText="position:fixed;inset:0;z-index:99999;display:grid;place-content:center;background:Canvas;color:LinkText";
+S=d.createElement("style");S.textContent="body{opacity:0!important}:is(#a,body,body *),:is(#a,body *)::before,:is(#a,body *)::after,::backdrop{visibility:hidden!important;transition:none!important}";
+h.append(S,N);wait();
+var v=conf().v,r={};for(var n in v)r[n]=text(n,v[n]);R=r}catch(e){}
+});
+addEventListener("pageshow",e=>{
+if(!e.persisted)return;
+var ok=R,put=[];
+try{
+var c=conf(),s=Object.values(c.s);
+if(s.some(x=>x[3]))ok=0;
+for(let n in c.v){
+var a=c.v[n],t=text(n,a),x;
+if(a[2]=="view"&&!a[3]||(t==null?R[n]==null&&h.getAttribute("data-v-"+n)==(a[3]?"unset":""+a[1]):t==R[n]))continue;
+if(a[3]||s[0]||typeof(x=JSON.parse(t))!=typeof a[1]||JSON.stringify(x)!=t)ok=0;
+put.push([n,x])
+}
+if(ok){
+put.map(p=>w.__culm.set(p[0],p[1]));
+d.querySelectorAll("[type=password]").forEach(i=>i.value="");
+N.remove();S.remove();h.style.visibility=""
+}
+}catch(e){ok=0}
+if(!ok){location.reload();d.body.textContent="";wait()}
+})
+})()`
+
+/**
+ * Added only for a date field with `"today"` or `days`. `data-day` on its input: `{ min?: 1, max?: 1, days?: <0 is Sunday>[], say? }`.
+ * It listens in the bubble phase: the form part clears a field's message in the capture phase of the same event.
+ */
+export const DAYS_SOURCE = `;document._K||(document._K=1,(function(){
+var d=document,L=d.documentElement.lang||"en",
+now=()=>{var t=new Date;return new Date(t-t.getTimezoneOffset()*6e4).toISOString().slice(0,10)},
+name=n=>new Intl.DateTimeFormat(L,{weekday:"long",timeZone:"UTC"}).format(Date.UTC(2023,0,1+n)),
+set=e=>{
+var o=JSON.parse(e.getAttribute("data-day"));
+["min","max"].map(k=>{if(o[k]&&e[k]!=now())e[k]=now()});
+if(e._dy){e._dy=0;e.setCustomValidity("")}
+if(o.days&&e.value&&!o.days.includes(new Date(e.value+"T00:00Z").getUTCDay())){
+e._dy=1;e.setCustomValidity(o.say.replace("{days}",new Intl.ListFormat(L,{type:"disjunction"}).format(o.days.map(name))))
+}
+},
+all=()=>{try{d.querySelectorAll("input[data-day]").forEach(set)}catch(e){}};
+["input","change","focusin"].map(n=>EventTarget.prototype.addEventListener.call(d,n,all));
+new MutationObserver(all).observe(d.documentElement,{childList:true,subtree:true});
+all()
+})())`
+
+/**
+ * Added only for a date field with a `calendar` (`data-cal` on its input): three selects, day, month and year, stand in for the browser's own
+ * control, which stays in the form out of sight and holds the day as YYYY-MM-DD. Names and digits come from `Intl` in the page's language.
+ * The days part runs before it, so a `min` of today is there to read. `_cz` on the input shows its value in the selects: the follow part calls it.
+ * Once one of the three is chosen the others are required, or a half date would be sent as none.
+ * A browser that does not know the calendar, or a word for the three, leaves this before anything is changed and keeps its own control.
+ */
+export const CALENDAR_SOURCE = `;document._Z||(document._Z=1,(function(){
+var d=document,L=d.documentElement.lang||"en",D=864e5,
+F=(l,o)=>new Intl.DateTimeFormat(l+"-u-ca-persian",Object.assign({timeZone:"UTC"},o)),P,
+at=t=>{var o={};(P=P||F("en",{year:"numeric",month:"numeric",day:"numeric"})).formatToParts(t).forEach(p=>o[p.type]=parseInt(p.value));return[o.year,o.month,o.day]},
+start=y=>{for(var t=Date.UTC(y+621,2,18);;t+=D){var a=at(t);if(a[1]==1&&a[2]==1)return t}},
+day=(y,m)=>start(y)+(m<7?(m-1)*31:186+(m-7)*30)*D,
+size=(y,m)=>m<7?31:m<12?30:(start(y+1)-day(y,12))/D,
+num=n=>new Intl.NumberFormat(L,{useGrouping:false}).format(n),
+name=k=>new Intl.DisplayNames(L,{type:"dateTimeField"}).of(k),
+make=i=>{
+if(F(L,{}).resolvedOptions().calendar!="persian")return;
+var g=d.createElement("span"),l=i.closest("label"),A=k=>i.getAttribute(k),S={},busy,rq=i.required,dr=A("data-req")!=null,
+a=i.min?Date.parse(i.min):-9e15,b=i.max?Date.parse(i.max):9e15,wd=JSON.parse(A("data-day")||"{}").days,
+no=t=>t<a||t>b||wd&&!wd.includes(new Date(t).getUTCDay()),
+y1=i.min?at(a)[0]:at(Date.now())[0]-100,y2=i.max?at(b)[0]:at(Date.now())[0]+10,
+opt=(s,l)=>{var v=s.value;s.replaceChildren(new Option(s.getAttribute("aria-label"),""),...l.map(x=>{var o=new Option(x[1],x[0]);o.disabled=!!x[2];return o}));s.value=l.some(x=>x[0]==v&&!x[2])?v:""},
+fill=()=>{var y=+S.year.value,m=+S.month.value;opt(S.day,[...Array(y&&m?size(y,m):31)].map((_,k)=>[k+1,num(k+1),y&&m&&no(day(y,m)+k*D)]))},
+need=x=>{for(var k in S){S[k].setCustomValidity("");if(!dr)S[k].required=rq||!!x}},
+out=()=>{
+fill();
+var y=+S.year.value,m=+S.month.value,x=+S.day.value,v=y&&m&&x?new Date(day(y,m)+(x-1)*D).toISOString().slice(0,10):"";
+need(y||m||x);
+if(i.value==v)return;
+i.value=v;busy=1;
+["input","change"].map(n=>i.dispatchEvent(new Event(n,{bubbles:true})));
+busy=0
+},
+show=()=>{
+if(busy)return;
+var t=Date.parse(i.value),x=at(t||0);
+if(!i.value||no(t)||x[0]<y1||x[0]>y2)x=["","",i.value=""];
+S.year.value=x[0];S.month.value=x[1];fill();S.day.value=x[2];
+need(i.value)
+};
+g.className="s-cal";g.setAttribute("role","group");
+A("aria-labelledby")?g.setAttribute("aria-labelledby",A("aria-labelledby")):g.setAttribute("aria-label",A("aria-label")||l.firstChild.textContent);
+if(A("aria-describedby"))g.setAttribute("aria-describedby",A("aria-describedby"));
+["day","month","year"].map(k=>{
+var s=S[k]=d.createElement("select");
+s.setAttribute("aria-label",name(k));
+["class","data-req","aria-invalid"].map(n=>A(n)!=null&&s.setAttribute(n,A(n)));
+s.required=i.required;s.disabled=i.disabled;s._fd=i._fd;s._cs=1;g.append(s)
+});
+opt(S.month,[...Array(12)].map((_,k)=>[k+1,F(L,{month:"long"}).format(day(1400,k+1))]));
+opt(S.year,[...Array(y2-y1+1)].map((_,k)=>[y1+k,num(y1+k)]));
+["required","min","max","data-day","data-req"].map(k=>i.removeAttribute(k));
+i.setCustomValidity("");i.style.display="none";i.after(g);i._cz=show;show();
+g.addEventListener("change",e=>{e.stopPropagation();out()});
+["input","change"].map(n=>i.addEventListener(n,show))
+},
+all=()=>d.querySelectorAll("input[data-cal]").forEach(i=>{if(!i._cd){i._cd=1;try{make(i)}catch(e){}}});
+EventTarget.prototype.addEventListener.call(d,"reset",()=>setTimeout(()=>d.querySelectorAll("input[data-cal]").forEach(i=>i._cz&&i._cz())));
+new MutationObserver(all).observe(d.documentElement,{childList:true,subtree:true});
+try{all()}catch(e){}
+})())`
+
+/**
+ * Added only when the page has a video with `autoplay` (`data-auto`, which names the attribute of the state it writes). It plays while it is in view and the tab is shown, never by itself under reduced motion or Save-Data, and not again once the visitor has stopped it.
+ * A pause button that its own state hides hands the focus to the button that takes its place. A swap runs this text again: a video already wired is left alone, and one that the swap's parser made, with no address of its own to load from, is loaded again.
+ */
+export const FILM_SOURCE = `;document.querySelectorAll("video[data-auto]").forEach(v=>{
+if(v._film)return;
+v._film=1;
+if(v.error)v.load();
+var d=document,k=v.getAttribute("data-auto"),h=k&&v.closest("["+k+"]"),still=matchMedia("(prefers-reduced-motion:reduce)"),net=navigator.connection||{},seen,off,own,
+go=()=>{
+if(!seen||d.hidden||still.matches){if(!v.paused)own=1,v.pause()}
+else if(!off&&!net.saveData&&v.paused)v.muted=true,v.play().catch(()=>{})
+},
+say=()=>{
+var s=v.paused?"off":"on",b=d.activeElement,q='[data-s-on~="click:play:'+v.id+'"],[data-s-on~="click:pause:'+v.id+'"]',x=e=>e.getClientRects().length;
+if(!h)return;
+d._P?d._P(h,k,s):h.setAttribute(k,s);
+if(b&&b.matches(q)&&!x(b)&&(b=[...d.querySelectorAll(q)].find(x)))b.focus()
+};
+v.addEventListener("pause",()=>{if(!own)off=1;own=0;say()});
+v.addEventListener("play",()=>{off=0;say()});
+new IntersectionObserver(e=>{seen=e.pop().isIntersecting;go()}).observe(v);
+d.addEventListener("visibilitychange",go);
+still.addEventListener("change",go)
+})`

@@ -431,7 +431,7 @@ test('a list tool action that names an unwritten id is refused as before', async
     )
   const l = await load({ 'pages/menu.json': at(`{ "turn": "${target}" }`) })
   assert.equal(l.doc, undefined)
-  assert.match(l.problems[0]!.message, /no written id/)
+  assert.ok(l.problems.some(p => /no written id/.test(p.message)))
 })
 
 test('a JSON syntax error in a file the loader owns is one problem and the load returns no document', async () => {
@@ -613,7 +613,7 @@ test('a link in pages/, blocks/ or data/ that leaves the project is refused at t
     const l = await loadFolder(dir, registry)
     assert.deepEqual(
       l.problems.map(p => [p.file, p.line, p.code]),
-      ['pages/zz.json', 'blocks/zz.json', 'data/zz.json'].map(f => [
+      ['blocks/zz.json', 'data/zz.json', 'pages/zz.json'].map(f => [
         f,
         1,
         'POLICY_VIOLATION',
@@ -742,7 +742,10 @@ test('a tool on a component use is refused: it belongs on the component', async 
   const p = l.problems[0]
   assert.ok(p, 'refused')
   assert.equal(p.file, 'pages/menu.json')
-  assert.match(p.message, /component use cannot carry a tool/)
+  assert.match(
+    p.message,
+    /piece use cannot carry a tool itself\. Write it in "overrides"/,
+  )
 })
 
 test('a site.json whose "name" is not text, or whose "look" is not an object, is a problem at the key', async () => {
@@ -818,7 +821,7 @@ test('a key of the wrong shape is a problem at the key, never dropped', async ()
       f => f,
       'centreMaxWidth',
       'yes',
-      '"centreMaxWidth" must be true or false.',
+      '"centreMaxWidth" must be true, false or "all".',
     ],
   ]
   for (const [name, at, key, value, message] of cases)

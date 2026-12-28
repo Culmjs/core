@@ -20,7 +20,11 @@ import {
   CONTROL_FIELDS,
   changeFor,
   applyOverride,
+  handDown,
+  landed,
   looksOn,
+  settingEnd,
+  slotOf,
   runChange,
 } from '../document/components.ts'
 import { blockIds, resolvePart } from '../document/tree.ts'
@@ -62,6 +66,8 @@ type Env = {
   kinds?: ReadonlyMap<string, KindSpec>
   /** Detach needs checked local references before this master's ids change. */
   masterRoot?: (root: Node) => Node
+  /** Told of each part a use gives a tool: the tool is that use's, and not the component's. */
+  toolOf?: (part: Node, use: Node) => void
 }
 export { DEPTH_GUARD }
 /** How much has been added so far, against `MAX_NODES`. */
@@ -111,7 +117,11 @@ function write(
     o = (o[k] ??= {}) as Record<string, unknown>
   // A default or instance value belongs to the stored document. Later bindings can edit its runs.
   o[path.at(-1)!] = typeof val === 'object' ? structuredClone(val) : val
-  if (given && (p.field === 'text' || p.field === 'label') && part.props)
+  if (
+    given &&
+    (p.field === 'text' || p.field === 'label' || p.field === 'summary') &&
+    part.props
+  )
     part.props = touched(part.props)
 }
 
@@ -208,6 +218,10 @@ export function unrollInstances(
       }
     for (const p of plain)
       if (Object.hasOwn(set, p.key)) apply(p, set[p.key] as PropValue, true)
+    for (const [id, to] of handDown(c, set)) {
+      const use = parts.get(id)
+      if (use) use.set = { ...use.set, ...to }
+    }
     let rootBound = false
     const binds =
       isObj(inst.bind) || Array.isArray(inst.bind)
@@ -216,6 +230,16 @@ export function unrollInstances(
     for (const [key, ref] of Object.entries(binds)) {
       const p = plain.find(x => x.key === key)
       const part = p?.part ? parts.get(p.part) : undefined
+      if (p && part && p.setting !== undefined) {
+        // the use inside binds it in turn, in place of a value of its own
+        const own = { ...part.set }
+        delete own[p.setting]
+        part.set = own
+        part.bind = { ...part.bind, [p.setting]: ref }
+        const end = settingEnd(byId, c, p)
+        if (end?.id === tree.id && end.prop.field === 'hidden') rootBound = true
+        continue
+      }
       if (!p || !part || !p.field) continue
       if (p.run !== undefined) {
         const runs = part.props?.runs as Run[] | undefined
@@ -232,9 +256,6 @@ export function unrollInstances(
       else if (BIND_KEY[p.field])
         part.bind = { ...part.bind, [BIND_KEY[p.field]!]: ref }
     }
-    const slots = props
-      .filter(p => p.type === 'slot' && p.part && parts.has(p.part))
-      .map(p => p.part!)
     const nested = go(tree, [...stack, c.id], depth + 1)
     if (!nested) return null
     // Overrides go on last, so one can reach a part inside a nested component by its unrolled id (`<nestedInstanceId>.<partId>`).
@@ -253,8 +274,13 @@ export function unrollInstances(
       while (!all.has(at) && at.includes('.'))
         at = at.slice(0, at.lastIndexOf('.'))
       const target = all.get(at)
-      if (master && target && !overrideProblem(o, master.kind, env, target)) {
+      if (
+        master &&
+        target &&
+        !overrideProblem(o, master.kind, env, target, true)
+      ) {
         applyOverride(target, o)
+        if (o.tool) env.toolOf?.(target, inst)
         if (target === nested) topHide = { ...topHide, ...o.hide }
       }
     }
@@ -289,14 +315,15 @@ export function unrollInstances(
       hidden.set(out, topHide)
     }
     // Slot children belong to the page, so they keep their own ids and go in after the parts are named.
-    const kids = (inst.children ?? []).flatMap(
-      k => go(k, stack, depth + 1) ?? [],
-    )
-    for (const id of slots) {
-      const want = id === c.root.id ? inst.id : `${inst.id}.${id}`
-      let hit: Node | undefined
-      walk(out, x => void (x.id === want && (hit ??= x)))
-      if (hit && kids.length) hit.children = [...(hit.children ?? []), ...kids]
+    const named = new Map<string, Node>()
+    if (inst.children?.length) walk(out, x => void named.set(x.id, x))
+    for (const k of inst.children ?? []) {
+      const kid = go(k, stack, depth + 1)
+      const p = slotOf(c, k)
+      const id = p && settingEnd(byId, c, p)?.id
+      const hit =
+        id && named.get(id === c.root.id ? inst.id : `${inst.id}.${id}`)
+      if (kid && hit) hit.children = [...(hit.children ?? []), landed(kid)]
     }
     return out
   }

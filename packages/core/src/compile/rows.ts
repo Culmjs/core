@@ -9,18 +9,21 @@ import type { HtmlNode } from './html.ts'
 
 /**
  * What the rows of a published page carry for the rows script: `data`, the text of a row's `data-r`, by the row's node, with only the fields
- * that a filter or a sort of its list compares, or that a sheet its button opens reads; `sheets`, the ids of the layers that are filled so (`each`); and `sorted`, the lists something sorts. A live row keeps its data in memory.
+ * that a filter or a sort of its list compares, or that a sheet its button opens reads; `sheets`, the ids of the layers that are filled so (`each`), with the key of their source; `sorted`, the lists something sorts; and `counted`, those a filter works on and a text counts. A live row keeps its data in memory.
  * `file` gives the address of a file of the site: a picture's field may hold its name.
  */
 export function rowMarks(
   shell: Node,
   file: (id: string) => string | undefined,
+  sources: readonly { name: string; key?: string }[],
 ): RowMarks {
   const data = new Map<Node, string>()
   /** By sheet: the fields it reads, and whether each is a picture's address. */
   const sheets = new Map<string, Map<string, boolean>>()
+  const keys = new Map<string, string | undefined>()
   walk(shell, w => {
     if (w.each === undefined) return
+    keys.set(w.id, sources.find(s => s.name === w.each)?.key)
     const fields = new Map<string, boolean>()
     const read = (x: Node) => {
       const src = x.bind?.src
@@ -35,7 +38,11 @@ export function rowMarks(
   /** By list: the fields a filter or a sort compares. */
   const compared = new Map<string, Set<string>>()
   const sorted = new Set<string>()
+  const filtered = new Set<string>()
+  const counts = new Set<string>()
   walk(shell, w => {
+    for (const r of Array.isArray(w.props?.runs) ? (w.props.runs as Run[]) : [])
+      if (isObj(r) && r.bind?.from === 'list') counts.add(r.bind.list)
     for (const t of Array.isArray(w.on) ? w.on : []) {
       if (!isObj(t?.do) || !byData(t.on, t.do)) continue
       const d = t.do as { filter?: string; sort?: string; field?: unknown }
@@ -43,6 +50,7 @@ export function rowMarks(
       const fields = compared.get(id) ?? new Set<string>()
       compared.set(id, fields)
       if (d.sort !== undefined) sorted.add(id)
+      else filtered.add(id)
       // a select that sorts names the fields in its options
       const options =
         d.sort !== undefined && t.on === 'change'
@@ -82,11 +90,17 @@ export function rowMarks(
             ]
           }),
         ),
-      ),
+        // no mail address in the clear: a link's is kept in two halves (compile/links.ts), and JSON has this spelling for the sign between them
+      ).replaceAll('@', '\\u0040'),
     )
   }
   rowsIn(shell, undefined)
-  return { data, sheets: new Set(sheets.keys()), sorted }
+  return {
+    data,
+    sheets: keys,
+    sorted,
+    counted: new Set([...filtered].filter(id => counts.has(id))),
+  }
 }
 
 /** Writes the counts of the page's lists into the runs that show them: as the page is drawn, with no script. */
@@ -129,12 +143,24 @@ export function lowerRows(site: HtmlNode): boolean {
     if (typeof e === 'string') return false
     // a sheet is a row once it is filled, and a live list in it has rows of its own
     sheet ||= e.attrs?.['data-r'] === '' && e.tag !== 'template'
-    let used = MARKS.some(k => e.attrs?.[k] !== undefined)
+    let used =
+      MARKS.some(k => e.attrs?.[k] !== undefined) ||
+      // the live script does not hear a middle click, which opens a link in a new tab
+      (e.tag === 'a' && e.attrs?.['data-r-to'] !== undefined)
     for (const c of e.children ?? []) used = visit(c, sheet) || used
     const row = e.tag === 'template' && e.children?.[0]
     if ((used || sheet) && row && typeof row !== 'string')
       row.attrs = { ...row.attrs, 'data-r': '' }
     return used
   }
-  return visit(site)
+  const used = visit(site)
+  if (!used) bare(site)
+  return used
+}
+
+/** A page with no rows script carries no mark for it. */
+const bare = (e: HtmlNode | string): void => {
+  if (typeof e === 'string') return
+  if (e.attrs?.['data-r-to'] !== undefined) delete e.attrs['data-r-to']
+  e.children?.forEach(bare)
 }

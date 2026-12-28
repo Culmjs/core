@@ -82,7 +82,10 @@ type Said = {
   message: string
   nodeId?: string
   path?: string
+  allowed?: string[]
 }
+/** Operations a surface has taken since beta.11: the refusal of an unknown one offers them too. */
+const NEW_OPS = ['replace', 'setStates', 'bindData', 'reset']
 const UNIT_HOVER =
   'A per-unit hover needs a motion that splits this text into letters or words.'
 /**
@@ -91,6 +94,11 @@ const UNIT_HOVER =
  */
 const asBefore = (now: Said, was: Said | undefined): Said => {
   if (!was || now.nodeId !== was.nodeId) return now
+  if (was.message.startsWith('Unknown operation '))
+    return {
+      ...now,
+      allowed: now.allowed?.filter(o => !NEW_OPS.includes(o)),
+    }
   if (was.message === UNIT_HOVER && now.rule === 'surface.motion') return was
   const same = now.message.startsWith(`${was.message} `)
   return was.rule?.startsWith('surface.') &&
@@ -106,7 +114,7 @@ test('client.js refuses what it refused at d2ebe8d3, with the same problems', as
   const dir = mkdtempSync(join(tmpdir(), 'culm-parity-'))
   try {
     const file = join(dir, 'client.js')
-    writeFileSync(file, renderClient())
+    writeFileSync(file, await renderClient())
     const got = runProbes((await import(pathToFileURL(file).href)) as Client)
     assert.deepEqual(Object.keys(BASELINE.probes), Object.keys(PROBES))
     for (const [name, was] of Object.entries(BASELINE.probes)) {

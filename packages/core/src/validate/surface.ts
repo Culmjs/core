@@ -1,5 +1,5 @@
 /** What differs between a site and a runtime surface: `checkDocument` runs one of these two. */
-import { whenDecls } from '../document/layers.ts'
+import { foldsOn, whenDecls } from '../document/layers.ts'
 import { MAX_DEPTH, MAX_NODES } from '../document/index.ts'
 import type {
   Node,
@@ -8,14 +8,16 @@ import type {
   SurfaceProfile,
 } from '../document/index.ts'
 import { nameOk } from '../document/app.ts'
-import { choices, isObj } from '../document/rules.ts'
+import { PAGE_MENUS } from '../document/pageMenus.ts'
+import { choices, isObj, oneOf } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
 import { isToolName, textBad } from '../document/tools.ts'
 import { kindSpec } from '../document/kinds.ts'
 import { templateIndex } from '../document/tree.ts'
-import { ASSET_RE } from '../style/decl.ts'
+import { ASSET_RE, checkColor } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
 import { idOf, type Obj } from './common.ts'
+import { startBad } from './consent.ts'
 import {
   ANCHOR_ONLY,
   anchorsOf,
@@ -24,6 +26,7 @@ import {
   EXPANDED_ONLY,
 } from './opening.ts'
 import { unrollEnv, unrollInstances } from './unroll.ts'
+import { runLists } from '../document/whenProps.ts'
 
 /** What `unitHover` is refused with on a text no motion splits. */
 export const UNIT_HOVER =
@@ -80,7 +83,7 @@ function visit(
 }
 
 /** Every node of every tree. The top-level site shape (`header`, `footer`, `pages`, `components`) must already have passed. */
-function eachNode(
+export function eachNode(
   doc: SiteDocument,
   depthLimit: number,
   fn: (w: Obj, around: Around) => void,
@@ -109,9 +112,9 @@ const present = (v: unknown) =>
   !(typeof v === 'object' && v !== null && !Object.keys(v).length)
 const objects = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : [])
 /** A declaration that takes its block out of the surface and fixes it to the window. */
-/** The refusal of `toggle` on a menu that does not fold on phone: a site (`rows.ts`) and a surface give it in these words. */
+/** The refusal of `toggle` on a menu that does not fold: a site (`rows.ts`) and a surface give it in these words. */
 export const TOGGLE =
-  'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.'
+  'The button style toggle only applies to a menu that folds: set foldOn to "phone", "sm", "md" or "tablet", or remove toggle.'
 const pinned = (decl: unknown) =>
   isObj(decl) && (decl.pin !== undefined || decl.position === 'fixed')
 
@@ -125,15 +128,36 @@ const scrolls = (decl: unknown) => isObj(decl) && decl.appearAfter !== undefined
 const notAsset = (v: unknown) =>
   v !== undefined && !(typeof v === 'string' && ASSET_RE.test(v))
 const badFile = (link: unknown) => isObj(link) && notAsset(link.file)
+/** Whether a setting of an island the product draws could hand its code an address; one of type text is only words, which the docs tell it. */
+const settingAddress = (type: string | undefined, v: unknown) =>
+  type === 'asset'
+    ? notAsset(v)
+    : type === 'link'
+      ? !isObj(v) || badFile(v)
+      : type === 'color' && checkColor(v) === undefined
 
 const linked = (w: Obj) =>
   (isObj(w.props) && w.props.link !== undefined) ||
   (isObj(w.bind) && w.bind.link !== undefined)
-const actionOk = (a: unknown) =>
+const actionOk = (a: unknown): a is Obj =>
   isObj(a) &&
-  Object.keys(a).length === 2 &&
+  Object.keys(a).every(k =>
+    ['name', 'description', 'value', 'moves'].includes(k),
+  ) &&
   isToolName(a.name) &&
   !textBad(a.description)
+const rowKey =
+  'Rows that can be used need a top-level, ungrouped repeat over a source with a key.'
+/** Whether a person can use it so that it reports: a form, a button, a field, a details, or a block whose state a click changes. */
+const reports = (w: Obj) =>
+  ['form', 'button', 'field', 'details'].includes(w.kind as string) ||
+  present(w.state)
+/** A half of a pair of characters is no text: it changes on its way to the server. */
+const valueOk = (v: unknown) =>
+  typeof v === 'string' &&
+  v.length > 0 &&
+  v.length <= 200 &&
+  !/[\ud800-\udfff]/u.test(v)
 const isField = (w: Obj) => w.kind === 'field'
 /** Presses the form: nothing else happens on it. The compiler writes `type="submit"` by this too. */
 export const submits = (w: Obj) =>
@@ -217,6 +241,7 @@ function kindsOf(registry: Registry, profile: SurfaceProfile): string[] {
       kindSpec(k, registry.kinds()),
   )
   if (profile.pieces?.length) kinds.push('instance')
+  if (profile.islands?.length) kinds.push('island')
   return [...new Set(kinds)].slice(0, 50)
 }
 
@@ -237,11 +262,13 @@ export const isMoot = (p: Problem, own: readonly Problem[]) =>
     o =>
       o.nodeId !== undefined &&
       o.nodeId === p.nodeId &&
-      // a node whose kind has to change is not told to complete that kind; a form in a form keeps its kind: it moves
-      (o.path === 'kind'
-        ? o.rule !== 'surface.nestedForm' && p.path?.startsWith('props.')
-        : /^surface\.(overlay|trigger|cursor)$/.test(o.rule ?? '') &&
-          MOOT.test(p.message)),
+      // the binding of a required box, which the tree's checks refuse in the same words
+      ((o.rule === 'surface.consent' && o.path === p.path) ||
+        // a node whose kind has to change is not told to complete that kind; a form in a form keeps its kind: it moves
+        (o.path === 'kind'
+          ? o.rule !== 'surface.nestedForm' && p.path?.startsWith('props.')
+          : /^surface\.(overlay|trigger|cursor)$/.test(o.rule ?? '') &&
+            MOOT.test(p.message))),
   )
 
 /** The list of choices in a sentence without those a surface refuses. */
@@ -350,7 +377,7 @@ export function surfaceProblems(
   for (const k of ['cache', 'dnsPrefetch'] as const)
     if ((page?.[k] ?? doc[k]) !== undefined)
       refuse('document', `A surface cannot set ${k}.`)
-  for (const k of ['url', 'redirects'] as const)
+  for (const k of ['hideEmails', 'print', 'url', 'redirects'] as const)
     if (doc[k] !== undefined) refuse('document', `A surface cannot set ${k}.`)
   for (const k of [
     'description',
@@ -399,6 +426,15 @@ export function surfaceProblems(
     repeat.group === undefined &&
     !!registry.source(repeat.source)?.key
 
+  const hosted = profile.islands ?? []
+  for (const name of hosted)
+    if (registry.island(name)?.drawn !== 'host')
+      refuse(
+        'island',
+        `The profile lists the island "${name.slice(0, 40)}", which is not registered with drawn "host".`,
+        undefined,
+        { code: 'INVALID_DOCUMENT', path: 'profile.islands' },
+      )
   const kinds = kindsOf(registry, profile)
   const check = (w: Obj, around: Around) => {
     const id = idOf(w)
@@ -416,8 +452,25 @@ export function surfaceProblems(
       })
     const { kind } = w
     const OTHER = 'Use one of the allowed kinds.'
-    if (kind === 'island') no('island', 'an island', 'kind', OTHER, kinds)
-    else if (kind === 'embed')
+    if (kind === 'island' && (!hosted.length || around.piece))
+      no('island', 'an island', 'kind', OTHER, kinds)
+    else if (kind === 'island') {
+      if (!hosted.includes((w.props as Obj | undefined)?.island as string))
+        no(
+          'island',
+          'an island its profile does not list',
+          'props.island',
+          'Use one of the allowed islands.',
+          hosted.slice(0, 50),
+        )
+      else if (around.repeat)
+        no(
+          'island',
+          'an island in repeated rows',
+          'kind',
+          'Move it out of them.',
+        )
+    } else if (kind === 'embed')
       no(
         'embed',
         'an embed',
@@ -441,6 +494,31 @@ export function surfaceProblems(
     if (w.tool !== undefined || w.acts !== undefined)
       no('tool', 'tools', w.tool !== undefined ? 'tool' : 'acts')
     if (w.live !== undefined) no('backend', 'live data', 'live')
+    if (objects(w.state).some(s => s.follows !== undefined))
+      refuse(
+        'trigger',
+        'A surface runs no form script, so a state there cannot follow a field: set it with a button.',
+        id,
+        { path: 'state' },
+      )
+    if (objects(w.state).some(s => s.lasts !== undefined))
+      refuse(
+        'trigger',
+        'A surface runs no timer, so a state there cannot have lasts: set it back with a button.',
+        id,
+        { path: 'state' },
+      )
+    if (isObj(w.style))
+      objects(w.style.when).forEach((x, i) => {
+        for (const k of ['disabled', 'current'])
+          if (isObj(x.props) && x.props[k] !== undefined)
+            refuse(
+              'trigger',
+              'A surface runs no script for this: show one of two buttons with hidden.',
+              id,
+              { path: `style.when.${i}.props.${k}` },
+            )
+      })
     if (w.each !== undefined)
       no(
         'backend',
@@ -495,14 +573,49 @@ export function surfaceProblems(
       if (!actionOk(w.action))
         refuse(
           'action',
-          'An action is a name and a plain-text description, and nothing else.',
+          'An action is a name, a plain-text description and, on a button, a value or moves.',
           id,
           { code: 'INVALID_DOCUMENT', path: 'action' },
         )
-      else if (kind !== 'form' && kind !== 'button')
-        refuse('action', 'Only a form or a button can have an action.', id, {
-          path: 'action',
+      else if (!reports(w))
+        refuse(
+          'action',
+          'Only a form, a button, a field, a details or a block with a state can have an action.',
+          id,
+          { path: 'action' },
+        )
+      else if (
+        (w.action.value !== undefined || w.action.moves !== undefined) &&
+        kind !== 'button'
+      )
+        refuse(
+          'action',
+          "Only a button's action has a value. A field and a state report their own.",
+          id,
+          {
+            path: `action.${w.action.value !== undefined ? 'value' : 'moves'}`,
+          },
+        )
+      else if (w.action.moves !== undefined && w.action.moves !== 'row')
+        refuse('action', 'moves is "row", or leave it out.', id, {
+          path: 'action.moves',
         })
+      else if (w.action.moves && w.action.value !== undefined)
+        refuse(
+          'action',
+          'A button that moves its row reports the row, so it has no value. Remove value.',
+          id,
+          { path: 'action.value' },
+        )
+      else if (w.action.moves && !around.repeat && !around.piece)
+        refuse('rowKey', rowKey, id, { path: 'action.moves' })
+      else if (w.action.value !== undefined && !valueOk(w.action.value))
+        refuse(
+          'action',
+          "An action's value is a text of 1 to 200 characters.",
+          id,
+          { path: 'action.value' },
+        )
     }
     if (around.actionForm && isField(w) && !nameOk(p.key))
       refuse('fieldKey', 'A field of a form with an action needs a key.', id, {
@@ -549,12 +662,7 @@ export function surfaceProblems(
         holds(template, depth, interactive) &&
         (around.repeat || !keyed(w.repeat))
       )
-        refuse(
-          'rowKey',
-          'Rows that can be used need a top-level, ungrouped repeat over a source with a key.',
-          id,
-          { path: 'repeat' },
-        )
+        refuse('rowKey', rowKey, id, { path: 'repeat' })
     }
     // the compiler writes a submit button only in a form with an action, so anywhere else the setting does nothing
     if (
@@ -571,10 +679,10 @@ export function surfaceProblems(
       )
     /** Where a run holds one of these keys. */
     const inRun = (key: string) => {
-      const i = Array.isArray(p.runs)
-        ? p.runs.findIndex(r => isObj(r) && r[key] !== undefined)
-        : -1
-      return i < 0 ? undefined : `props.runs.${i}.${key}`
+      for (const [at, runs] of runLists(w as unknown as Node)) {
+        const i = runs.findIndex(r => isObj(r) && key in r)
+        if (i >= 0) return `${at}.${i}.${key}`
+      }
     }
     if (kind === 'field' && p.input === 'password')
       no(
@@ -583,6 +691,10 @@ export function surfaceProblems(
         'props.input',
         'Remove the field: a password is asked for on a page of the product.',
       )
+    else {
+      const start = startBad(w as unknown as Node)
+      if (start) refuse('consent', start[1], id, { path: start[0] })
+    }
     // a surface posts nothing, so a post name has nowhere to go
     if (kind === 'field' && p.post !== undefined)
       refuse(
@@ -591,6 +703,19 @@ export function surfaceProblems(
         id,
         { path: 'props.post' },
       )
+    if (kind === 'field' && p.calendar !== undefined)
+      refuse(
+        'trigger',
+        "A surface runs no date script, so a field there takes the browser's calendar: remove calendar.",
+        id,
+        { path: 'props.calendar' },
+      )
+    if (kind === 'field')
+      for (const k of ['days', 'min', 'max'])
+        if (k === 'days' ? p.days !== undefined : p[k] === 'today')
+          refuse('trigger', 'A surface runs no date script: give a date.', id, {
+            path: `props.${k}`,
+          })
     // a surface's mount takes no `dir` (surface/describe.ts leaves it out), so a text's direction would do nothing
     if (kind === 'text' && p.dir !== undefined)
       refuse(
@@ -609,6 +734,20 @@ export function surfaceProblems(
           { path },
         )
     }
+    if (p.announce !== undefined)
+      refuse(
+        'trigger',
+        'A surface announces its own changes: remove announce.',
+        id,
+        { path: 'props.announce' },
+      )
+    if (p.current === 'auto')
+      refuse(
+        'current',
+        'A surface has no pages, so no link in it is the open one: remove current.',
+        id,
+        { path: 'props.current' },
+      )
     if (kind === 'text' && p.anchor !== undefined)
       refuse(
         'anchor',
@@ -616,9 +755,16 @@ export function surfaceProblems(
         id,
         { path: 'props.anchor' },
       )
-    // a surface menu folds on phone and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
-    if (kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
+    // a surface menu folds and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
+    if (kind === 'menu' && p.toggle !== undefined && !foldsOn(p.foldOn))
       refuse('toggle', TOGGLE, id, { path: 'props.toggle' })
+    if (kind === 'menu' && oneOf(p.which, PAGE_MENUS))
+      refuse(
+        'menu',
+        `A surface is one page, so a menu with "which": "${String(p.which)}" has nothing to list: remove it.`,
+        id,
+        { path: 'props.which' },
+      )
     const math = inRun('math')
     if (math) no('math', 'math', math, 'Write it as text.')
     const file = [
@@ -628,13 +774,34 @@ export function surfaceProblems(
       notAsset(p.poster) && 'props.poster',
       badFile(p.link) && 'props.link.file',
       badFile(p.viewAll) && 'props.viewAll.file',
-      ...(Array.isArray(p.runs) ? p.runs : []).map(
-        (r, i) => isObj(r) && badFile(r.link) && `props.runs.${i}.link.file`,
+      ...runLists(w as unknown as Node).flatMap(([at, runs]) =>
+        runs.map(
+          (r, i) => isObj(r) && badFile(r.link) && `${at}.${i}.link.file`,
+        ),
       ),
     ].find(x => typeof x === 'string')
     const FILE =
       'Name a file the product supplies by its plain id (an image takes it as assetId), or leave it out.'
     if (file) no('src', 'an image or file address', file, FILE)
+    if (kind === 'island' && isObj(p.settings)) {
+      const types = new Map(
+        registry
+          .island(p.island as string)
+          ?.settings?.map(s => [s.key, s.type] as const),
+      )
+      for (const [key, v] of Object.entries(p.settings))
+        if (settingAddress(types.get(key), v))
+          no(
+            'src',
+            types.get(key) === 'color'
+              ? 'a colour Culm does not know'
+              : 'an image or file address',
+            `props.settings.${key}`,
+            types.get(key) === 'color'
+              ? 'Write #rrggbb, #rrggbbaa or a colour name of the look such as brand, or leave it out.'
+              : FILE,
+          )
+    }
     const LAYER = ['layer', 'opens', 'command']
     if (kind === 'button') LAYER.push('openOn')
     // what is left behind without the layer is refused next, so it is named with it
@@ -680,6 +847,17 @@ export function surfaceProblems(
         'a setting that moves focus with the arrow keys',
         'props.keys',
       )
+    // the base script starts a film, and a surface does not run it
+    if (kind === 'video') {
+      const film = setOf(['autoplay', 'playing'])
+      if (film)
+        no(
+          'trigger',
+          'a film that starts by itself',
+          film.path,
+          `${film.fix} Leave its controls on, or let a button play it.`,
+        )
+    }
     // a surface runs no pointer or list-tools script, so these would do nothing
     const tools = setOf(['tag', 'chunk', 'showFirst', 'done', 'busy'])
     const TOOLS = 'a list, clipboard, scheme or progress setting'
@@ -766,24 +944,5 @@ export function surfaceProblems(
     if (more > 0)
       last.message += ` The same is wrong in ${more} more ${more === 1 ? 'place' : 'places'} of this block.`
   }
-  return out
-}
-
-/** `action` belongs to runtime surfaces. */
-export function siteActionProblems(
-  doc: SiteDocument,
-  registry: Registry,
-): Problem[] {
-  const out: Problem[] = []
-  eachNode(doc, registry.limits.depth, w => {
-    if (w.action !== undefined)
-      out.push({
-        code: 'POLICY_VIOLATION',
-        message: 'Only a runtime surface can have an action.',
-        rule: 'surface.action',
-        nodeId: idOf(w),
-        path: 'action',
-      })
-  })
   return out
 }

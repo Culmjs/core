@@ -12,15 +12,17 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { basename, dirname, join, posix, resolve } from 'node:path'
+import { basename, dirname, join, posix, resolve, sep } from 'node:path'
 import {
   FONTS,
   buildIdentity,
   compileSite,
   policyHeader,
   walk,
+  chromeRoots,
 } from '@culmjs/core'
 import type {
+  PageReuse,
   Problem,
   CompiledSite,
   Manifest,
@@ -28,6 +30,7 @@ import type {
   SiteDocument,
   SiteFonts,
 } from '@culmjs/core'
+import { ownPath } from '@culmjs/core/internal/projection'
 import { silentLosses } from '@culmjs/core/measure'
 import { SOURCES, mediaAddresses, mediaPictures } from '../shared.ts'
 import {
@@ -38,8 +41,9 @@ import {
   type MediaFile,
 } from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
+import { linkedHistory } from '../folder/links.ts'
 import { journalDamaged, withFolderLock } from '../folder/store.ts'
-import type { Loaded } from '../folder/load.ts'
+import { inFileOrder, type Loaded } from '../folder/load.ts'
 import type { Located } from '../folder/plugins.ts'
 import type { Project } from '../folder/project.ts'
 import { trackerOptions } from '../folder/trackers.ts'
@@ -47,6 +51,7 @@ import { LOCK_FILE } from '../packages/lock.ts'
 import { fileHashes as packageHashes } from '../packages/facts.ts'
 import { readPackages } from '../packages/read.ts'
 import { packagesOf } from '../packages/view.ts'
+import { pagesOnDisk } from './pageCache.ts'
 
 export const MANIFEST_FILE = 'culm-manifest.json'
 /** The file in a build's staging folder that names, by absolute path, the output it was made for. */
@@ -93,7 +98,7 @@ export async function buildFiles(
   const site = compileSite(doc, siteOptions(project, hashes, data))
   return [
     ...hashed(site.files, hashes, project.held.fonts),
-    ...(await islandHashes(project.dir)),
+    ...(await islandHashes(project.dir, project.registry)),
     ...packageInputs(doc, project.loaded, project.registry),
   ]
 }
@@ -173,6 +178,10 @@ export const damagedJournal: Located = {
   message:
     'The commit journal .culm/journal.json is damaged and cannot be read, so the folder was not read. Check that your files are as you want them, delete that file, then run it again.',
 }
+/** Why the folder's `.culm/` stops a build or a check: a link in it, or a damaged journal. */
+const historyProblem = async (dir: string): Promise<Located | undefined> =>
+  (await linkedHistory(dir)) ??
+  ((await journalDamaged(dir)) ? damagedJournal : undefined)
 /** Whether two reads list the same files, in the same order, with the same bytes. */
 export const sameMedia = (
   a: { path: string; sha256: string }[],
@@ -224,8 +233,7 @@ export function usedPackages(
       visit(c.root)
     })
   for (const p of doc.pages) visit(p.root)
-  visit(doc.header)
-  visit(doc.footer)
+  chromeRoots(doc).forEach(visit)
   return used
 }
 
@@ -267,6 +275,9 @@ const oldFile = (from: string) => {
   const path = decodeURIComponent(from.slice(1))
   return /\.html?$/i.test(path) ? path : `${path}/index.html`
 }
+/** A path as a disk that ignores case, or how an accent is written, reads it. */
+const onDisk = (path: string) =>
+  path.toLowerCase().toUpperCase().normalize('NFC').toLowerCase()
 /** The hosts that read redirects from a file of their own; any other gets a page at each old address. */
 const TOLD: Project['config']['host'][] = [
   'vercel',
@@ -283,25 +294,30 @@ export function redirectFileProblems(
 ): Located[] {
   const olds = Object.keys(doc.redirects ?? {})
   if (!olds.length) return []
-  // a disk may ignore case, and then two names are one file
+  // a page's file, and its Markdown twin
   const files = new Map(
-    rowPages(doc, loaded.data?.rows).doc.pages.flatMap(p =>
-      p.on && !p.notFound
-        ? [[`${p.slug.slice(1)}/index.html`.toLowerCase(), p.slug] as const]
-        : [],
-    ),
+    rowPages(doc, loaded.data?.rows).doc.pages.flatMap(p => {
+      if (!p.on || p.notFound) return []
+      const file = `${p.slug}/index.html`.replace(/^\/+/, '')
+      return [
+        [file, p.slug] as const,
+        [`${file}.md`, `${p.slug}, in Markdown`] as const,
+      ]
+    }),
   )
   return olds.flatMap(from => {
     const say = (message: string) => [
       loaded.map.locateProblem(bad(message, { path: `redirects.${from}` })),
     ]
-    const top = from.split('/')[1]!
+    const told = TOLD.includes(host)
+    const first = from.split('/')[1]!
+    const top = told ? first : onDisk(decodeURIComponent(first))
     if (WRITTEN.includes(top) || (doc.pages.length && top === 'llms.txt'))
       return say(
         `The redirect "${from}" starts at a path the build writes ("${top}").`,
       )
-    if (TOLD.includes(host)) return []
-    const file = oldFile(from).toLowerCase()
+    if (told) return []
+    const file = onDisk(oldFile(from))
     const other =
       files.get(file) ??
       [...files].find(
@@ -316,11 +332,84 @@ export function redirectFileProblems(
   })
 }
 
+/** The redirects to a full address on the site's own `url` where Culm knows nothing: another app, or a misspelt address. One note for all. */
+function strayRedirects(
+  { redirects, url }: SiteDocument,
+  site: CompiledSite,
+  media: string[],
+): Problem[] {
+  const known = new Set([
+    MANIFEST_FILE,
+    ...site.files.map(f => f.path),
+    ...media.map(f => (f.startsWith('fonts/') ? `_${f}` : f)),
+    ...Object.keys(redirects ?? {}).map(f => decodeURIComponent(f.slice(1))),
+  ])
+  const stray = Object.entries(redirects ?? {}).filter(([, to]) => {
+    const path = ownPath(to, url)?.slice(1)
+    return (
+      path !== undefined &&
+      !known.has(path) &&
+      !known.has(path ? `${path}/index.html` : 'index.html')
+    )
+  })
+  if (!stray.length) return []
+  const more = stray.length - 3
+  return [
+    bad(
+      `Culm knows no page or file at ${stray
+        .slice(0, 3)
+        .map(([, to]) => `"${to.slice(0, 200)}"`)
+        .join(
+          ', ',
+        )}${more > 0 ? ` and ${more} more` : ''}, where a redirect leads. Check the spelling, unless another app answers there.`,
+      { path: `redirects.${stray[0]![0]}` },
+    ),
+  ]
+}
+
+/** The redirects from `/a.html` that a host may give a visitor of `/a`, where `/a` is a page or leads elsewhere: a note for each. */
+function hidingRedirects(doc: SiteDocument, site: CompiledSite): Problem[] {
+  const all = doc.redirects ?? {}
+  const page = (to: string) =>
+    to.startsWith('/') ? to.split('#')[0] : (ownPath(to, doc.url) ?? to)
+  return Object.entries(all).flatMap(([from, to]) => {
+    const at = from.replace(/\.html$/i, '')
+    const right =
+      all[at] ?? (site.files.some(f => f.path === oldFile(at)) ? at : undefined)
+    return at === from ||
+      right === undefined ||
+      [at, page(right)].includes(page(to))
+      ? []
+      : [
+          bad(
+            `"${from}" leads to "${to.slice(0, 200)}", and some hosts answer "${at}" with the file at "${from}", so a visitor of "${at}" could land there too. Give both one new address, or name the host under "host" in culm.json (vercel, firebase, netlify or cloudflare).`,
+            { path: `redirects.${from}` },
+          ),
+        ]
+  })
+}
+
+/**
+ * The new address with its last slash where a page of the site, or of another redirect, stands: a host may answer `/about` with
+ * `about.html`, and that page would then lead to itself.
+ */
+const withSlash = (to: string, files: Set<string>, url?: string) => {
+  const at = to.search(/[?#]|$/)
+  const path = to.startsWith('/')
+    ? decodeURIComponent(to.slice(0, at))
+    : ownPath(to, url)
+  return path !== undefined &&
+    to[at - 1] !== '/' &&
+    files.has(`${path.slice(1)}/index.html`)
+    ? `${to.slice(0, at)}/${to.slice(at)}`
+    : to
+}
+
 const escaped = (s: string) =>
   s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 /** A page at an old address: it leads on at once, tells a search engine where the page is, and holds a link for a browser that stays. */
-const oldPage = (to: string, url = '') => {
-  const at = escaped(to)
+const oldPage = (to: string, files: Set<string>, url = '') => {
+  const at = escaped(withSlash(to, files, url))
   const full = escaped(to.startsWith('/') ? url + to : to)
   return `<!doctype html><html><head><meta charset="utf-8"><title>${at}</title><meta name="robots" content="noindex"><link rel="canonical" href="${full}"><meta http-equiv="refresh" content="0;url=${at}"><meta name="viewport" content="width=device-width"></head><body><a href="${at}">${at}</a></body></html>\n`
 }
@@ -444,9 +533,13 @@ export function hostFiles(
           },
         ]
       : []
+  const files = new Set([
+    ...site.files.map(f => f.path),
+    ...redirects.map(r => oldFile(r.from)),
+  ])
   const pages = redirects.map(({ from, to }) => ({
     path: oldFile(from),
-    content: oldPage(to, url),
+    content: oldPage(to, files, url),
   }))
   // GitHub Pages' branch deploy runs Jekyll, which leaves out `_culm/` and `_fonts/` unless this file is there
   return host === 'github-pages'
@@ -665,7 +758,7 @@ async function packageDrift(
  */
 export async function buildPreflight(
   project: Project,
-  opts?: { out?: string; checking?: true },
+  opts?: { out?: string; checking?: true; reuse?: PageReuse },
 ): Promise<{
   problems: Located[]
   site: CompiledSite
@@ -676,7 +769,8 @@ export async function buildPreflight(
   const doc = loaded.doc!
   const target = resolve(dir, opts?.out ?? project.config.out)
   const problems: Located[] = []
-  if (await journalDamaged(dir)) problems.push(damagedJournal)
+  const history = await historyProblem(dir)
+  if (history) problems.push(history)
 
   // the folder build may clear is never the project folder or one that holds it
   if (await outRefused(dir, target))
@@ -700,14 +794,41 @@ export async function buildPreflight(
 
   const { files, refused, hashes } = await media(dir)
   for (const [rel, why] of refused) problems.push(refusal(rel, why))
-  const site = compileSite(
-    doc,
-    siteOptions(project, hashes, loaded.data),
-    project.config.features,
-  )
+  const site = compileSite(doc, siteOptions(project, hashes, loaded.data), {
+    ...project.config.features,
+    ...(opts?.reuse && { reuse: opts.reuse }),
+  })
   problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
+  if (!problems.length) {
+    const sent = shipped(site.files, hashes).map(f => f.path)
+    const said = [
+      ...strayRedirects(doc, site, sent),
+      ...(TOLD.includes(project.config.host) ? [] : hidingRedirects(doc, site)),
+    ]
+    if (said.length) site.notices = [...(site.notices ?? []), ...said]
+  }
   problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
   return { problems, site, hashes, media: files }
+}
+
+/**
+ * The problems of a project that did not load, with what only a compile finds (a size, a file that is missing) in the rest of the site.
+ * The compiled pages are thrown away.
+ */
+export async function everyProblem(project: Project): Promise<Located[]> {
+  const { loaded } = project
+  const { rest, problems } = loaded
+  if (!rest || !problems.length) return problems
+  const more = await buildPreflight(
+    { ...project, loaded: { ...loaded, doc: rest.doc, problems: [] } },
+    { checking: true },
+  )
+  const key = (p: Located) => `${p.file}|${p.line}|${p.nodeId}|${p.message}`
+  const told = new Set(problems.map(key))
+  return inFileOrder([
+    ...problems,
+    ...more.problems.filter(p => !told.has(key(p)) && !rest.follows(p)),
+  ])
 }
 
 /** A language after the first that no page is in: its direction and its labels are used nowhere. */
@@ -735,6 +856,22 @@ export const lossNotices = (
   ].map(p => loaded.map.locateProblem(p))
 
 /**
+ * Writes one file of the output, below `dir` whatever sent its path: a path that leads out of the folder, or to the folder itself, is
+ * refused before anything is written. Every file of a build goes through here.
+ */
+export async function writeOutput(
+  dir: string,
+  path: string,
+  write: (to: string) => Promise<void>,
+): Promise<void> {
+  const to = resolve(dir, path)
+  if (!to.startsWith(resolve(dir) + sep))
+    throw new Error(`the file "${path}" is outside the output folder.`)
+  await mkdir(dirname(to), { recursive: true })
+  await write(to)
+}
+
+/**
  * Stages a complete bundle before replacing `out` (default: the project's `out`). Only a missing,
  * empty or previously built destination can be replaced.
  */
@@ -742,7 +879,11 @@ export async function buildSite(
   project: Project,
   out?: string,
   // the media the caller's snapshot hashed: a build that finds others refuses, as nothing it was asked to build is on disk any more
-  opts?: { hashes?: { path: string; sha256: string }[] },
+  opts?: {
+    hashes?: { path: string; sha256: string }[]
+    /** Compile every page: take none from the last build. */
+    fresh?: boolean
+  },
 ): Promise<
   | {
       ok: true
@@ -755,28 +896,37 @@ export async function buildSite(
       tools: ShippedTools
       swap?: CompiledSite['swap']
       search?: CompiledSite['search']
+      /** How many of the site's pages were taken from the last build, when any was. */
+      reused?: { pages: number; of: number }
+      surface?: CompiledSite['surface']
     }
   | { ok: false; problems: Located[] }
 > {
   const { dir, loaded, registry } = project
-  if (await journalDamaged(dir))
-    return { ok: false, problems: [damagedJournal] }
+  const history = await historyProblem(dir)
+  if (history) return { ok: false, problems: [history] }
   const target = resolve(dir, out ?? project.config.out)
   const doc = loaded.doc
   if (!doc || loaded.problems.length)
     return {
       ok: false,
       problems: loaded.problems.length
-        ? loaded.problems
+        ? await everyProblem(project)
         : [bad('The project could not be loaded.')],
     }
 
+  const reuse = await pagesOnDisk(project)
   const {
     problems,
     site,
     hashes,
     media: media_,
-  } = await buildPreflight(project, { out: target })
+  } = await buildPreflight(project, {
+    out: target,
+    ...(reuse && {
+      reuse: opts?.fresh ? { ...reuse, get: () => undefined } : reuse,
+    }),
+  })
   const held = packagesOf(registry)
   if (opts?.hashes && !sameMedia(hashes, opts.hashes))
     return { ok: false, problems: [staleRead] }
@@ -794,7 +944,7 @@ export async function buildSite(
       registry,
       [
         ...hashed(site.files, hashes, project.held.fonts),
-        ...(await islandHashes(dir)),
+        ...(await islandHashes(dir, registry)),
         ...packageInputs(doc, loaded, registry),
       ],
       undefined,
@@ -822,8 +972,8 @@ export async function buildSite(
     let backup: string | undefined
     try {
       // run again under the folder lock: a `culm add` or an interrupted commit can land while the build waits for it
-      if (await journalDamaged(dir))
-        return { ok: false, problems: [damagedJournal] }
+      const damaged = await historyProblem(dir)
+      if (damaged) return { ok: false, problems: [damaged] }
       const late = await packageDrift(dir, held)
       if (late.length) return { ok: false, problems: late }
       await mkdir(dirname(target), { recursive: true })
@@ -846,16 +996,20 @@ export async function buildSite(
       await writeFile(join(staging, STAGING_FILE), target)
       const next = join(staging, 'next')
       await mkdir(next)
-      for (const f of written) {
-        await mkdir(dirname(join(next, f.path)), { recursive: true })
-        await writeFile(join(next, f.path), f.content)
-      }
+      for (const f of written)
+        await writeOutput(next, f.path, to => writeFile(to, f.content))
       // regular files only: a link in the project is copied as the file it names, never written as a link
       for (const { path: rel, sha256 } of sent) {
-        const to = join(next, rel.startsWith('fonts/') ? `_${rel}` : rel)
-        await mkdir(dirname(to), { recursive: true })
-        await copyFile(media_.get(rel)!, to)
-        if ((await fileDigest(to)) !== sha256)
+        let same = false
+        await writeOutput(
+          next,
+          rel.startsWith('fonts/') ? `_${rel}` : rel,
+          async to => {
+            await copyFile(media_.get(rel)!, to)
+            same = (await fileDigest(to)) === sha256
+          },
+        )
+        if (!same)
           return {
             ok: false,
             problems: [
@@ -866,9 +1020,8 @@ export async function buildSite(
             ],
           }
       }
-      await writeFile(
-        join(next, MANIFEST_FILE),
-        JSON.stringify(manifest, null, 2) + '\n',
+      await writeOutput(next, MANIFEST_FILE, to =>
+        writeFile(to, JSON.stringify(manifest, null, 2) + '\n'),
       )
       // checked again here: what is at the output now is what the swap replaces
       if (await foreign(target))
@@ -916,6 +1069,7 @@ export async function buildSite(
     }
   })
   if (failed) return failed
+  await reuse?.keep()
 
   return {
     ok: true,
@@ -924,7 +1078,10 @@ export async function buildSite(
     policyDelivery: policyDelivery(project.config.host),
     notices: [
       ...loaded.notices.filter(
-        n => n.file === LOCK_FILE || n.file?.startsWith('islands/'),
+        n =>
+          n.file === LOCK_FILE ||
+          n.path === 'link' ||
+          n.file?.startsWith('islands/'),
       ),
       ...lossNotices(project, site),
       // a named host is not Cloudflare: that one refused above
@@ -940,6 +1097,10 @@ export async function buildSite(
     tools: shippedTools(doc, project, site),
     ...(site.swap && { swap: site.swap }),
     ...(site.search && { search: site.search }),
+    ...(site.reused && {
+      reused: { pages: site.reused, of: site.manifest.pages.length },
+    }),
+    ...(site.surface && { surface: site.surface }),
     files: [
       ...written.map(f => f.path),
       ...sent.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),

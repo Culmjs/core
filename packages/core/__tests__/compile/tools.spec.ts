@@ -1,4 +1,6 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { toElements } from '../../src/compile/elements.ts'
 import type { ElementCtx } from '../../src/compile/elementsBase.ts'
@@ -13,7 +15,6 @@ import { toolPlans, type ToolPlan } from '../../src/validate/index.ts'
 import { ACT_EVENT, API_VERSION, type SiteDocument } from '../../src/index.ts'
 import type { Node } from '../../src/index.ts'
 import { integrityOf } from '../../src/registry/island.ts'
-import { LIVE_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
 import {
   agentRegistry,
@@ -48,6 +49,7 @@ const ctx = (extra: Partial<ElementCtx> = {}): ElementCtx => ({
   doc: { pages: [] } as ElementCtx['doc'],
   links: { page: s => s, file: s => s, form: () => '/_forms' },
   mode: 'live',
+  parts: SITE_PARTS,
   classOf: new Map(),
   ...extra,
 })
@@ -286,10 +288,18 @@ test('component_part_id', () => {
     plans.map(p => p.node),
     ['u1.part'],
   )
-  const p = prepare(doc, [doc.pages[0]!.root], {
-    registry,
-    links: { page: s => s, file: s => s },
-  })
+  const p = prepare(
+    doc,
+    [doc.pages[0]!.root],
+    {
+      registry,
+      links: { page: s => s, file: s => s },
+    },
+    undefined,
+    undefined,
+    undefined,
+    SITE_PARTS,
+  )
   const root = toElements(p.trees[0]!, ctx({ ...toolMarks(plans), ids: true }))!
   assert.match(
     writeHtml(root),
@@ -726,7 +736,14 @@ test('a component root fires a trigger-loaded tool by the id of its use, and its
 test('pins of API version 2: what core writes and the tool script reads', () => {
   assert.equal(API_VERSION, 2)
   assert.equal(ACT_EVENT, 'culm-act')
-  assert.match(LIVE_SCRIPT, /"loading"/)
+  // the source and not the minified text, where a word that others begin with may be written in two parts
+  assert.match(
+    readFileSync(
+      new URL('../../src/scripts/liveHost.ts', import.meta.url),
+      'utf8',
+    ),
+    /'data-s-live', e\._L \? 'sending' : 'loading'/,
+  )
   const out = lowerTools(tree(marked('a'), marked(undefined, 'a')), [
     plan('a', {
       kind: 'trigger',
@@ -947,14 +964,15 @@ test("an act input's enum and bounds reach the table", () => {
   })
 })
 
-test('the scheme a tool sets is read from the root, with no rows script', () => {
+test('the scheme a tool sets is read from the class of the page, with no rows script', () => {
   const button = kinded('dark', 'button', {
     props: { label: 'Dark' },
     tool: { name: 'dark', description: 'Make it dark.' },
     on: [{ on: 'click', do: { scheme: 'dark' } }],
   })
   const html = file(site(toolSite([button])), 'index.html')
-  assert.match(html, /"k":"c","s":"data-scheme"/)
+  assert.match(html, /"k":"c","s":"class\^=s-site"/)
+  assert.match(html, /<div class="s-site s-scheme-\w+[ "]/)
   assert.ok(!html.includes('rows.js'))
 })
 
@@ -995,7 +1013,10 @@ test('a tool of a row button stands on the list once, and names up to 50 rows th
     read1([
       {
         tag: 'button',
-        attrs: { 'data-r-tool': 'choose', 'data-r-set': '[["train","code"]]' },
+        attrs: {
+          'data-r-tool': 'choose',
+          'data-r-set': '["click:load:w-book",["train","code","text"]]',
+        },
       },
     ])[0].i.properties.code.enum,
     undefined,

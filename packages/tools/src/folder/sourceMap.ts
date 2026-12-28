@@ -1,6 +1,7 @@
 import type { Problem, TreeRef } from '@culmjs/core'
 import type { JsonPath, Place } from './jsonc.ts'
 import type { ShaderFiles } from './shaders.ts'
+import { writtenAt, type Long } from './short.ts'
 
 export type Origin = {
   file: string
@@ -10,6 +11,8 @@ export type Origin = {
   block?: string
   /** the id is in the file */
   written: boolean
+  /** The places the file spells short, each with its long form. */
+  short?: Long['short']
   /** The node is in a file of an approved package: which one, and the version approved. */
   package?: { name: string; version: string }
 }
@@ -56,6 +59,8 @@ const SITE_KEYS = [
   'navigation',
   'cache',
   'dnsPrefetch',
+  'hideEmails',
+  'print',
   'url',
   'redirects',
 ]
@@ -81,11 +86,23 @@ export function makeSourceMap(r: Recorded): SourceMap {
     r.origins.get(`${treeKey(tree)}|${id}`)
   // The nearest place that exists: a path the file lacks falls back to its parent.
   const spot = (file: string, path: JsonPath): Spot => {
-    for (let n = path.length; n >= 0; n--) {
-      const p = r.at(file, path.slice(0, n))
-      if (p) return { file, line: p.line, column: p.column }
+    // a Markdown page knows the places of its blocks, not of every step to them
+    let known = path.length
+    while (known && !r.at(file, path.slice(0, known))) known--
+    let done = path.slice(0, known)
+    let p = r.at(file, done)
+    for (let i = known, n = 1; i + n <= path.length;) {
+      // a key may hold a dot itself, such as `<use>.<part>`
+      const step = n === 1 ? path[i]! : path.slice(i, i + n).join('.')
+      const next = r.at(file, [...done, step])
+      if (next) {
+        p = next
+        done = [...done, step]
+        i += n
+        n = 1
+      } else n++
     }
-    return { file, line: 1, column: 1 }
+    return { file, line: p?.line ?? 1, column: p?.column ?? 1 }
   }
   // A part of an instance (`visit1.line`) has no entry of its own: the outermost instance is where it comes from.
   const find = (tree: TreeRef, id: string) => {
@@ -103,12 +120,16 @@ export function makeSourceMap(r: Recorded): SourceMap {
     if (!hit) return undefined
     const { o, exact } = hit
     if (!exact || o.form === 'in-short' || !field) return spot(o.file, o.path)
-    return spot(
-      o.file,
-      o.form === 'short' || o.form === 'use'
-        ? [...o.path, field]
-        : [...o.path, ...steps(field)],
-    )
+    return spot(o.file, [
+      ...o.path,
+      ...(o.form === 'short'
+        ? [field]
+        : // a use writes its values beside `use`, not in `set`
+          writtenAt(
+            o.short,
+            steps(o.form === 'use' ? field.replace(/^set\./, '') : field),
+          )),
+    ])
   }
   // Ids are expected unique across header, footer and pages, though duplicates are preserved to avoid clobbering.
   const treesOf = (id: string): TreeRef[] => {
@@ -222,6 +243,17 @@ export function makeSourceMap(r: Recorded): SourceMap {
           return { ...p, ...spot(origin.descriptor, segs.slice(2)) }
         }
       }
+      // a text style the file does not write breaks the range the file sets
+      if (
+        p.rule === 'textRange' &&
+        segs[1] === 'text' &&
+        !r.at('site.json', ['styles', 'text'])
+      )
+        return {
+          ...p,
+          path: 'styles.textRange',
+          ...spot('site.json', ['styles', 'textRange']),
+        }
       if (SITE_KEYS.includes(segs[0] ?? ''))
         return {
           ...p,

@@ -24,6 +24,7 @@ import {
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
+  BACK_SCRIPT,
 } from '../../src/scripts/scriptsMin.ts'
 import {
   agentRegistry,
@@ -154,9 +155,11 @@ test('live_page_adds_one_script', () => {
   assert.ok(r.html.includes(`integrity="${computed}"`))
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['states', 'live'],
+    ['base', 'states', 'live'],
   )
-  const live = r.scripts[1]!
+  // the site keeps a value for longer than the view, so a page the browser held for Back asks again
+  assert.equal(r.scripts[0]!.code, BACK_SCRIPT)
+  const live = r.scripts[2]!
   assert.deepEqual(live, {
     name: 'live',
     src: `/${LIVE_PATH}`,
@@ -305,7 +308,8 @@ test('every row binding is marked in the template or refused by validation', () 
   let marked = 0
   for (const [kind, spec] of Object.entries(KINDS))
     for (const key of spec.bindable) {
-      if (!Object.hasOwn(spec.props, key)) continue
+      // a field stands in a form: `boundFields.spec.ts` holds its refusal
+      if (!Object.hasOwn(spec.props, key) || kind === 'field') continue
       const flag = ['pressed', 'current', 'disabled'].includes(key)
       const bound: Node = {
         ...node('b', kind as Node['kind']),
@@ -319,6 +323,22 @@ test('every row binding is marked in the template or refused by validation', () 
         ),
         bind: { [key]: { from: 'item', field: flag ? 'on' : 'title' } },
       } as Node
+      if (kind === 'shape') bound.props!.geometry = { type: 'rect' }
+      if (key === 'tip') {
+        // a cell, a menu and a field stand only in a table, a header and a form, and an embed needs a provider
+        if (['free', 'table-cell', 'menu', 'field', 'embed'].includes(kind))
+          continue
+        const cell = node('e', 'table-cell', [node('g', 'box')])
+        bound.children =
+          kind === 'table'
+            ? [node('d', 'table-row', [cell])]
+            : kind === 'list' || kind === 'details'
+              ? [node('d', 'box')]
+              : kind === 'form'
+                ? [{ ...node('d', 'button'), props: { label: 'x' } }]
+                : undefined
+        if (kind === 'icon') bound.props!.name = 'mail'
+      }
       const list: Node = {
         ...liveList(),
         repeat: { source: 'flags' },
@@ -335,10 +355,14 @@ test('every row binding is marked in the template or refused by validation', () 
       const tpl = /<template>(.*)<\/template>/s.exec(compile(doc).html)![1]!
       assert.match(
         tpl,
-        flag ? /data-r-prop=/ : /data-l-(text|href|src)="title"/,
+        flag
+          ? /data-r-prop=/
+          : key === 'tip'
+            ? /data-r-tip="title"/
+            : /data-l-(text|href|src)="title"/,
         `${kind}.${key}`,
       )
-      marked++
+      if (key !== 'tip') marked++
     }
   // an image's source and link, a button's label, link and three settings, and the link of a row, a column and a box
   assert.equal(marked, 10)
@@ -447,6 +471,33 @@ test('secret_never_in_html', () => {
   assert.match(r.html, /<html [^>]*data-v-token="unset"/)
 })
 
+test('a store map is written out as single entries, which the live script reads', () => {
+  const node = (then: unknown[]) =>
+    ({
+      ...liveList(),
+      live: { source: 'items', load: 'view', rows: 'rows', then },
+    }) as Node
+  const values = [THEME, { ...THEME, name: 'eta' }]
+  const last = { clear: 'theme' }
+  assert.equal(
+    compile(
+      withApp([node([{ store: { theme: 'a', eta: 'b' } }, last])], { values }),
+    ).html,
+    compile(
+      withApp(
+        [
+          node([
+            { store: 'theme', field: 'a' },
+            { store: 'eta', field: 'b' },
+            last,
+          ]),
+        ],
+        { values },
+      ),
+    ).html,
+  )
+})
+
 test('form_has_no_action', () => {
   const form: Node = {
     id: 'f',
@@ -553,7 +604,7 @@ test('values_and_whens: a when layer on a site value is a root-scoped rule, its 
   // only this layer needs the script: no live node, but the values are in the config
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['live'],
+    ['base', 'live'],
   )
   assert.deepEqual(configOf(r.html).v, { theme: ['text', 'light', 'tab'] })
   // a page that reads no value carries nothing
@@ -582,7 +633,7 @@ test('values_and_whens: a text bound to a value shows its initial and is marked'
   assert.match(r.html, /<[a-z]+ [^>]*data-v-text="theme">light<\//)
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['live'],
+    ['base', 'live'],
   )
 })
 

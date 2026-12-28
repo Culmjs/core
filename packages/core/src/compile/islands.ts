@@ -30,12 +30,12 @@ export type IslandUse = {
  * brokers its messages (`data-f` names the island, `data-f-x` is the most the frame may grow to, `data-f-c` is what `init` tells it). The
  * editor and a measured page do not run it: they draw the fallback and the reserved height. A node that runs nowhere is the fallback alone.
  */
-export function islandElement(b: Build): HtmlNode {
+export function siteIsland(b: Build): HtmlNode {
   const { p, ctx, attrs } = b
   const def =
     typeof p.island === 'string' ? ctx.islands?.get(p.island) : undefined
   const a: Attrs = { ...attrs }
-  const where = def ? runsIn(def, p) : 'refused'
+  const where = def && !def.drawn ? runsIn(def, p) : 'refused'
   const reserve = (h: number) =>
     `${attrs.style ? attrs.style + ';' : ''}min-height:${h}px`
   // Fails closed: only an island that runs in the page is given to the page's script, and only one that runs framed gets a frame. Validation says why for the rest.
@@ -137,6 +137,11 @@ const importMap = (used: IslandUse[]) =>
     ),
   })
 
+/** The islands with a file each: those that share one count once. */
+const withFiles = (used: IslandUse[]) => [
+  ...new Map(used.map(u => [u.file.path, u])).values(),
+]
+
 export const islandScripts = (
   used: IslandUse[],
   frames: FrameUse[] = [],
@@ -151,7 +156,7 @@ export const islandScripts = (
         }))(new TextEncoder().encode(importMap(used))),
       ]
     : []),
-  ...used.map((u): PageScript => ({
+  ...withFiles(used).map((u): PageScript => ({
     name: `islands/${u.def.name}`,
     src: `/${u.file.path}`,
     integrity: u.file.integrity,
@@ -178,7 +183,7 @@ export const islandTags = (used: IslandUse[]): HtmlNode[] => [
       ]
     : []),
   ...[
-    ...used.map(u => ({
+    ...withFiles(used).map(u => ({
       type: 'module' as const,
       src: `/${u.file.path}`,
       integrity: u.file.integrity,
@@ -198,7 +203,7 @@ export const islandTags = (used: IslandUse[]): HtmlNode[] => [
 /** The files these add to the site. */
 export const islandAssets = (used: IslandUse[]) => [
   { path: ISLANDS_PATH, content: ISLANDS_SCRIPT },
-  ...used.map(u => ({ path: u.file.path, content: u.def.module })),
+  ...withFiles(used).map(u => ({ path: u.file.path, content: u.def.module })),
 ]
 
 const LAYOUTS = ['desktop', 'tablet', 'phone'] as const

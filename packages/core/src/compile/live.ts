@@ -37,8 +37,35 @@ export const countElements = (e: HtmlNode | string, rows = false): number =>
             0,
           ))
 
+/** The site values an address may give, as the share part of the page script reads them; nothing when there are none. */
+export function addressValues(doc: SiteDocument): string | undefined {
+  const list = (doc.values ?? []).flatMap(v =>
+    v.query === undefined
+      ? []
+      : [
+          [
+            v.name,
+            v.query,
+            v.type[0],
+            v.keep === 'visits' ? 'local' : 'session',
+            ...(v.pattern === undefined ? [] : [v.pattern]),
+          ],
+        ],
+  )
+  return list.length ? JSON.stringify(list) : undefined
+}
+
 /** The attributes that make a page need the live script. */
 const LIVE_ATTRS = ['data-l', 'data-l-on', 'data-v-text', 'data-r-set']
+/** The live source an element asks. */
+export const sourceOf = (e: HtmlNode): string | undefined => {
+  const l = e.attrs?.['data-l']
+  const source = typeof l === 'string' ? parse(l).source : undefined
+  return typeof source === 'string' ? source : undefined
+}
+/** Whether an element makes its page need the live script. */
+export const isLive = (e: HtmlNode): boolean =>
+  LIVE_ATTRS.some(k => e.attrs?.[k] !== undefined)
 
 /** What Task 7 adds: islands with their own sources. */
 export type LiveExtra = {
@@ -91,10 +118,11 @@ export function lowerLive(
   const visit = (e: HtmlNode | string) => {
     if (typeof e === 'string') return
     const a = e.attrs ?? {}
-    if (LIVE_ATTRS.some(k => a[k] !== undefined)) used = true
+    if (isLive(e)) used = true
+    const source = sourceOf(e)
+    if (source) sources.add(source)
     if (typeof a['data-l'] === 'string') {
       const live = parse(a['data-l'])
-      if (typeof live.source === 'string') sources.add(live.source)
       for (const key of ['then', 'else'])
         for (const r of Array.isArray(live[key]) ? live[key] : [])
           if (isObj(r) && typeof r.goTo === 'string') goTos.add(r.goTo)

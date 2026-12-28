@@ -1,5 +1,6 @@
 export { emptySite } from './empty.ts'
 export { CHECK_IDS, NEVER_ACCEPTED } from './checkIds.ts'
+export { asDrawn, chromeRoots, languageTarget } from './languages.ts'
 export type { CheckId } from './checkIds.ts'
 export {
   EMBEDS,
@@ -77,6 +78,8 @@ export {
   replace,
   TARGET_KEYS,
   targetOf,
+  motionsOf,
+  stepRefs,
   walk,
 } from './tree.ts'
 export type {
@@ -111,9 +114,10 @@ export type {
   Layout,
   Link,
   Look,
-  LookFamily,
   Node,
   Override,
+  UseOverride,
+  LanguageChange,
   Page,
   Pattern,
   Placement,
@@ -137,6 +141,7 @@ export type {
   Slot,
   Space,
   SpaceBox,
+  Offered,
   StateDecl,
   Style,
   StyleLayer,
@@ -144,7 +149,6 @@ export type {
   SurfaceProfile,
   Tool,
   ToolField,
-  Offered,
   Track,
   Trigger,
   TriggerDo,
@@ -153,3 +157,4 @@ export type {
   AtWidth,
   Has,
 } from './types.ts'
+export { LOOK_FAMILIES, type LookFamily } from './lookFamilies.ts'

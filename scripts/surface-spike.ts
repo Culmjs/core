@@ -1,6 +1,7 @@
 // Runtime surfaces spike (stage 8, phase 0): a throwaway measurement run in the repository's Chromium. Production code never imports this file.
 //   node --conditions=@culmjs/source --import tsx scripts/surface-spike.ts
 // A row it could not observe prints `not answered: <reason>` and is never a pass.
+import { SITE_PARTS } from '../packages/core/src/compile/siteParts.ts'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { arch, cpus, loadavg, release, tmpdir, totalmem, type } from 'node:os'
 import { join } from 'node:path'
@@ -267,6 +268,10 @@ export function compileFragment(
     checked.doc,
     [page.root, checked.doc.header, checked.doc.footer],
     options,
+    undefined,
+    undefined,
+    undefined,
+    SITE_PARTS,
   )
   if (p.over) throw new Error('the page was cut at the element or depth limit')
   // the compiler's type requires `mail`; without it an address is written whole

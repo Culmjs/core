@@ -27,6 +27,8 @@ export const MARKERS = [
   'lower-roman',
   'upper-roman',
   'lower-alpha',
+  'persian',
+  'arabic-indic',
 ]
 
 export const scalar = (t: unknown): t is 'text' | 'number' | 'boolean' =>
@@ -223,6 +225,8 @@ export function checkData(
       for (const [k, r] of Object.entries(w.bind)) {
         if (!bindAllowed(c, w, spec, k))
           say(bindBad(c, w, spec, k), `bind.${k}`)
+        else if (w.kind === 'field' && fieldBindBad(c, e, k, r))
+          say(fieldBindBad(c, e, k, r)!, `bind.${k}`)
         else if (ref(r, `Its binding for "${k}"`, `bind.${k}`)) {
           // a use's show-or-hide property becomes the part's show condition; a secret is already refused above
           if (bindsShow(c, w, k))
@@ -247,6 +251,33 @@ export function checkData(
       say('Its show-if-any list needs 1 to 8 fields.', 'showIfAny')
     else l.forEach((r, i) => ref(r, 'A show condition', `showIfAny.${i}`, true))
   }
+}
+
+/** Why a field may not start from that reference. */
+function fieldBindBad(c: Ctx, { w, items }: Entry, k: string, r: unknown) {
+  const p = isObj(w.props) ? w.props : {}
+  const tick = p.input === 'checkbox' || p.input === 'switch'
+  if (p.input === 'password') return 'A password field takes no value.'
+  if (tick !== (k === 'checked'))
+    return tick
+      ? `A ${String(p.input)} binds "checked", not "value".`
+      : 'Only a checkbox and a switch bind "checked": bind "value".'
+  if (tick && p.required === true)
+    return 'Only the visitor ticks a required box: remove the binding.'
+  if (p[k] !== undefined)
+    return `Its ${k} is written and bound: remove one of the two.`
+  const to = lookup(r, items, c.app.values)
+  if (to === 'secret') return 'A secret cannot fill a field.'
+  const type =
+    isObj(r) && r.from === 'value'
+      ? c.app.values.get(String(r.field))?.type
+      : to
+  if (
+    tick &&
+    typeof type === 'string' &&
+    !['boolean', 'site', 'shape'].includes(type)
+  )
+    return 'Its binding for "checked" needs a field that is true or false.'
 }
 
 /** What a kind, or the component of a use, may bind instead. A text binds in its runs. */

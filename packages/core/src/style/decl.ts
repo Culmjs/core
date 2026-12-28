@@ -24,6 +24,7 @@ import {
   STATES,
   WHEN_PARTS,
   declsOf,
+  foldsOn,
   whenDecls,
   type WhenPart,
 } from '../document/layers.ts'
@@ -296,6 +297,13 @@ const flag = (css: string) => ({
   check: bool,
   css: (v: boolean) => (v ? css : ''),
 })
+/** A key that is on or absent: a layer cannot take it back. */
+const only1 = (css: string) => ({
+  forms: 'true',
+  example: true,
+  check: (v: unknown) => (v === true ? v : undefined),
+  css: () => css,
+})
 const map = <T extends string>(name: string, values: Record<T, string>) => ({
   forms: `one of ${Object.keys(values).join(', ')}`,
   example: Object.keys(values)[0],
@@ -322,6 +330,14 @@ const SUMMARY_KEYS = [
   'shadow',
   'gap',
   'transition',
+] as const
+const LEGEND_KEYS = [
+  'size',
+  'weight',
+  'color',
+  'font',
+  'lineHeight',
+  'letterSpacing',
 ] as const
 const only = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every(k => keys.includes(k))
@@ -507,7 +523,11 @@ const SIDE_PROPS = [
   'borderBottom',
   'borderLeft',
 ] as const
-const sideBorder = (side: string): Prop => ({
+type Line = { width: number; style?: string; color: C }
+const lineCss = (v: Line) =>
+  `${v.width}px ${v.style ?? 'solid'} ${colorCss(v.color)}`
+/** One line: a side's border, or the rule between text columns. */
+const LINE = {
   forms: `{"width":0 to 64,"color":${COLOR_FORMS},"style"?:"solid"|"dashed"|"dotted"|"double"}`,
   example: { width: 1, color: 'line' },
   check: (v: unknown) => {
@@ -527,8 +547,10 @@ const sideBorder = (side: string): Prop => ({
       color: c,
     }
   },
-  css: (v: { width: number; style?: string; color: C }) =>
-    `border-${side}:${v.width}px ${v.style ?? 'solid'} ${colorCss(v.color)}`,
+}
+const sideBorder = (side: string): Prop => ({
+  ...LINE,
+  css: (v: Line) => `border-${side}:${lineCss(v)}`,
 })
 
 /** The words of an `anchor` (compile/anchor.ts writes each): the side of the opener, where along it, and what the layer's width follows. */
@@ -543,6 +565,11 @@ export const ANCHOR_LAYERS = [
   'style.sm',
   'style.phone',
 ]
+/** The layers that may dress the start of a text: a pointer or a state does not lay its lines out again. */
+const START_LAYERS = [...ANCHOR_LAYERS, 'style.dark', 'style.print']
+
+/** The largest text, in px: a word across a wide window. A control's own text (`input.size`) keeps 240. */
+export const MAX_TEXT = 600
 
 export const PROPS = {
   width: sz('width'),
@@ -813,6 +840,25 @@ export const PROPS = {
         .filter(Boolean)
         .join(';'),
   },
+  // Written on the `legend` of a radio group, a class of its own like the placeholder's.
+  legend: {
+    forms:
+      '{"size"?,"weight"?,"color"?,"font"?,"lineHeight"?,"letterSpacing"?}, each in the form of its own decl, at least one; a radio field only',
+    example: { size: 24, weight: 700 },
+    check: (v: unknown): Record<string, unknown> | undefined => {
+      if (!isObj(v) || !Object.keys(v).length || !only(v, [...LEGEND_KEYS]))
+        return undefined
+      const out: Record<string, unknown> = {}
+      for (const k of LEGEND_KEYS) {
+        if (v[k] === undefined) continue
+        const x: unknown = PROPS[k].check(v[k])
+        if (x === undefined) return undefined
+        out[k] = x
+      }
+      return out
+    },
+    css: (v: NonNullable<Decl['legend']>, c: StyleCtx) => declCss(v as Decl, c),
+  },
   // Written on the `::placeholder` of the control, a class of its own (compile/styles.ts), so each layer of it is written by the one machinery.
   placeholder: {
     forms: COLOR_FORMS,
@@ -1062,7 +1108,7 @@ export const PROPS = {
       return f ? `font-family:${f}` : ''
     },
   },
-  size: px('font-size', 8, 240, 16),
+  size: px('font-size', 8, MAX_TEXT, 16),
   weight: {
     forms: '100 to 900 in steps of 100',
     example: 700,
@@ -1102,6 +1148,10 @@ export const PROPS = {
   },
   underlineOffset: px('text-underline-offset', 0, 20, 4),
   baseline: map('vertical-align', { super: 'super', sub: 'sub' }),
+  figures: map('font-variant-numeric', {
+    tabular: 'tabular-nums',
+    normal: 'normal',
+  }),
   smallCaps: flag('font-variant-caps:small-caps'),
   // Keeps a chip, a date or a figure on one line.
   nowrap: flag('white-space:nowrap'),
@@ -1239,15 +1289,18 @@ export const PROPS = {
       `position:fixed;inset:auto;${v}:0;left:0;right:0;margin:0;width:auto;max-width:none;z-index:50`,
   },
   overflow: {
-    forms: 'one of visible, clip, scroll-x, scroll-y',
+    forms:
+      'one of visible, clip, scroll-x, scroll-y, scroll: scroll is what CSS calls auto and clip what it calls hidden',
     example: 'clip',
-    check: oneOf('visible', 'clip', 'scroll-x', 'scroll-y'),
+    check: oneOf('visible', 'clip', 'scroll-x', 'scroll-y', 'scroll'),
     css: (v: string) =>
       v === 'scroll-x'
         ? 'overflow-x:auto'
         : v === 'scroll-y'
           ? 'overflow-y:auto;overscroll-behavior:contain'
-          : `overflow:${v}`,
+          : v === 'scroll'
+            ? 'overflow:auto;overscroll-behavior:contain'
+            : `overflow:${v}`,
   },
   snap: flag('scroll-snap-type:x mandatory'),
   scrollbar: map('scrollbar-width', { none: 'none', thin: 'thin' }),
@@ -1565,7 +1618,7 @@ export const PROPS = {
   },
   fluidSize: {
     forms:
-      '{"min":8 to 240,"max":8 to 240} px, max at least min, optional vw (0 to 100) for the preferred size',
+      '{"min":8 to 600,"max":8 to 600} px, max at least min, optional vw (0 to 100) for the preferred size',
     example: { min: 24, max: 48 },
     check: (v: unknown) => {
       if (
@@ -1574,7 +1627,7 @@ export const PROPS = {
         (v.vw !== undefined && num(v.vw, 0, 100) === undefined)
       )
         return undefined
-      const [min, max] = [num(v.min, 8, 240), num(v.max, 8, 240)]
+      const [min, max] = [num(v.min, 8, MAX_TEXT), num(v.max, 8, MAX_TEXT)]
       return min === undefined || max === undefined || max < min
         ? undefined
         : { min, max, ...(v.vw !== undefined ? { vw: v.vw as number } : {}) }
@@ -1585,18 +1638,87 @@ export const PROPS = {
         ? `font-size:clamp(${v.min}px, calc(${v.min}px + (${v.max} - ${v.min}) * ((100vw - 390px) / 890)), ${v.max}px)`
         : `font-size:clamp(${v.min}px,${v.vw}vw,${v.max}px)`,
   },
+  // A later layer that gives the number alone changes the count and keeps the gap and the rule.
   textColumns: {
-    forms: 'a whole number from 1 to 4',
-    example: 2,
-    check: (v: unknown) => int(v, 1, 4),
-    css: (v: number) => `column-count:${v}`,
+    forms:
+      'a whole number from 1 to 4, or {"count":1 to 4,"gap"?:the forms of gap,"rule"?:{"width":0 to 64,"color":<colour>,"style"?:"solid"|"dashed"|"dotted"|"double"}}',
+    example: { count: 2, gap: 32, rule: { width: 1, color: 'line' } },
+    check: (v: unknown) => {
+      if (!isObj(v)) return int(v, 1, 4)
+      if (!only(v, ['count', 'gap', 'rule'])) return undefined
+      const [count, gap, rule] = [
+        int(v.count, 1, 4),
+        space(200)(v.gap),
+        LINE.check(v.rule),
+      ]
+      return count === undefined ||
+        (v.gap !== undefined && gap === undefined) ||
+        (v.rule !== undefined && rule === undefined)
+        ? undefined
+        : {
+            count,
+            ...(gap !== undefined && { gap }),
+            ...(rule !== undefined && { rule }),
+          }
+    },
+    css: (v: number | { count: number; gap?: SpaceV; rule?: Line }) =>
+      typeof v === 'number'
+        ? `column-count:${v}`
+        : `column-count:${v.count}${v.gap === undefined ? '' : `;column-gap:${spaceCss(v.gap)}`}${v.rule ? `;column-rule:${lineCss(v.rule)}` : ''}`,
   },
+  // For a block inside text columns: it stays in one column, or goes across all of them.
+  keepWhole: only1('break-inside:avoid'),
+  spanColumns: only1('column-span:all'),
   clampLines: {
     forms: 'a whole number from 1 to 10',
     example: 3,
     check: (v: unknown) => int(v, 1, 10),
     css: (v: number) =>
       `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${v};overflow:hidden`,
+  },
+  // Custom properties only: the text's own `::first-letter` rule (styles.ts) reads them, and `initial` leaves each at the browser's value.
+  dropCap: {
+    forms: `{"lines":2 to 6,"color"?:${COLOR_FORMS},"font"?:the forms of font}, or "none"`,
+    example: { lines: 3 },
+    check: (v: unknown) => {
+      if (v === 'none') return v
+      if (!isObj(v) || !only(v, ['lines', 'color', 'font'])) return undefined
+      const [lines, c, font] = [
+        int(v.lines, 2, 6),
+        color(v.color),
+        PROPS.font.check(v.font),
+      ]
+      return lines === undefined ||
+        (v.color !== undefined && c === undefined) ||
+        (v.font !== undefined && font === undefined)
+        ? undefined
+        : { lines, ...(c && { color: c }), ...(font && { font }) }
+    },
+    css: (v: NonNullable<Decl['dropCap']>, ctx: StyleCtx): string => {
+      if (v === 'none') return '--s-di:initial;--s-df:none'
+      const font = v.font && ctx.fontFamily(v.font)
+      return `--s-di:${v.lines};--s-df:inline-start${v.color === undefined ? '' : `;--s-dc:${colorCss(v.color)}`}${font ? `;--s-dt:${font}` : ''}`
+    },
+  } as Prop,
+  hangQuotes: {
+    forms: 'true or false',
+    example: true,
+    check: bool,
+    css: (v: boolean) => `--s-hq:${v ? '0px' : 'auto'}`,
+  },
+  indent: {
+    forms: 'a number from 0 to 8, in em, for the first line',
+    example: 1.5,
+    check: (v: unknown) => num(v, 0, 8),
+    css: (v: number) => `text-indent:${v}em`,
+  },
+  // Before `balance`, whose `text-wrap` wins on a heading that sets both.
+  hyphens: {
+    forms: 'one of auto, manual',
+    example: 'auto',
+    check: oneOf('auto', 'manual'),
+    css: (v: 'auto' | 'manual') =>
+      `-webkit-hyphens:${v};hyphens:${v};text-wrap:${v === 'auto' ? 'pretty' : 'wrap'}`,
   },
   balance: flag('text-wrap:balance'),
   // Only the strength is written here; compile.ts draws the noise in one shared rule per page (a ::before under the content).
@@ -1647,10 +1769,20 @@ export const PROPS = {
   },
   // Only a marker is written here; compile.ts lays the site out as a left column of this width on wide live pages.
   side: {
-    forms: 'a width in px, 160 to 480',
-    example: 280,
-    check: (v: unknown) => int(v, 160, 480),
-    css: (v: number) => `--s-sd:${v}px`,
+    forms:
+      'a width in px, 160 to 480, or {"width":160 to 480,"foldOn":"phone"|"sm"|"md"|"tablet"}',
+    example: { width: 280, foldOn: 'tablet' },
+    check: (v: unknown) => {
+      if (!isObj(v)) return int(v, 160, 480)
+      const width = int(v.width, 160, 480)
+      return only(v, ['width', 'foldOn']) &&
+        width !== undefined &&
+        foldsOn(v.foldOn)
+        ? { width, foldOn: v.foldOn }
+        : undefined
+    },
+    css: (v: number | { width: number }) =>
+      `--s-sd:${typeof v === 'number' ? v : v.width}px`,
   },
   // The pointer script (scripts/pointerHost.ts) writes --pdx, --pdy (-1 to 1 from the middle of the nearest container with `track`) and --pin (1 while the pointer is inside); they are 0 until it does, so without it the block stands still.
   // The individual translate, rotate and scale properties join the block's own `transform`. `lag` is a CSS transition on them, so the block trails the pointer. Before `transition`, so a transition the block sets wins.
@@ -1763,6 +1895,47 @@ export const PROPS = {
       return x === undefined || y === undefined ? undefined : { x, y }
     },
     css: (v: { x: number; y: number }) => `object-position:${v.x}% ${v.y}%`,
+  },
+  // Only custom properties are written here, which the texts inside inherit; the base rule of `s-a` reads them.
+  links: {
+    forms: `{"color"?:"inherit"|${COLOR_FORMS},"underline"?:true|false,"hover"?:{"color"?,"underline"?}}, at least one`,
+    example: { color: 'ink', hover: { color: 'brand' } },
+    check: (v: unknown) => {
+      const part = (x: unknown, keys: string[]) => {
+        if (!isObj(x) || !Object.keys(x).length || !only(x, keys))
+          return undefined
+        const c = x.color === 'inherit' ? 'inherit' : color(x.color)
+        if (
+          (x.color !== undefined && c === undefined) ||
+          (x.underline !== undefined && bool(x.underline) === undefined)
+        )
+          return undefined
+        return {
+          ...(c === undefined ? {} : { color: c }),
+          ...(x.underline === undefined ? {} : { underline: x.underline }),
+        }
+      }
+      const rest = part(v, ['color', 'underline', 'hover'])
+      if (!rest || !isObj(v) || v.hover === undefined) return rest
+      const hover = part(v.hover, ['color', 'underline'])
+      return hover && { ...rest, hover }
+    },
+    css: ({ hover, ...rest }: NonNullable<Decl['links']>) => {
+      const c = (x: C | 'inherit') =>
+        // `--x:inherit` would inherit the variable, not the colour
+        x === 'inherit' ? 'currentColor' : colorCss(x)
+      const line = (x: boolean) => (x ? 'underline' : 'none')
+      // a colour or a line at rest is the hover's too, so a block never keeps the hover made for the page round it
+      const over = { ...rest, ...hover }
+      return [
+        rest.color !== undefined && `--s-lc:${c(rest.color)}`,
+        over.color !== undefined && `--s-lh:${c(over.color)}`,
+        rest.underline !== undefined && `--s-lu:${line(rest.underline)}`,
+        over.underline !== undefined && `--s-lv:${line(over.underline)}`,
+      ]
+        .filter(Boolean)
+        .join(';')
+    },
   },
   // Only custom properties are written here; compile.ts turns them into the links' rules (a menu has no per-link style of its own).
   linkHover: {
@@ -2031,6 +2204,17 @@ const UNIVERSAL: readonly StyleLayer[] = [
   'hover',
   'dark',
   'darkHover',
+  'print',
+]
+/** What a printed page has no use for: nothing moves on it and nobody points at it. */
+const NOT_PRINTED: readonly string[] = [
+  'transition',
+  'animate',
+  'cursor',
+  'sticky',
+  'pin',
+  'follow',
+  'anchor',
 ]
 
 /** What each decl `md` and `sm` refuse would do (`BAND_REFUSED`). */
@@ -2087,6 +2271,9 @@ export const RESERVED = new Set([
   'scope',
   'pattern',
 ])
+/** How long a state may last before it goes back to its `initial`, in ms: under 3 s nobody has read it. */
+export const lastsOk = (v: unknown): v is number =>
+  Number.isInteger(v) && (v as number) >= 3000 && (v as number) <= 60000
 /** A state's name: the grammar, and not a reserved word. */
 export const stateNameOk = (v: unknown): v is string =>
   typeof v === 'string' && STATE_NAME.test(v) && !RESERVED.has(v)
@@ -2174,9 +2361,19 @@ export function checkStyle(
         )
       else if (label !== 'style.base' && BASE_ONLY.has(k))
         problems.push(`${label}.${k} applies on the base layer only`)
+      else if (label === 'style.print' && NOT_PRINTED.includes(k))
+        problems.push(`${label}.${k} has no use in print: remove it`)
       else if (k === 'anchor' && !ANCHOR_LAYERS.includes(label))
         problems.push(
           `${label}.anchor applies in the base, tablet, md, sm and phone layers only: move it to one of them`,
+        )
+      else if (
+        (k === 'dropCap' || k === 'hangQuotes') &&
+        allowed.has(k) &&
+        !START_LAYERS.includes(label)
+      )
+        problems.push(
+          `${label}.${k} applies in the base, tablet, md, sm, phone, dark and print layers only: move it to one of them`,
         )
       else if (!allowed.has(k))
         problems.push(
@@ -2277,9 +2474,12 @@ export function checkStyle(
       const when: When[] = []
       s.when.forEach((w, i) => {
         const label = `style.when[${i}]`
-        if (isObj(w) && w.decl === undefined && whenDecls(w).length)
+        const props = isObj(w) ? w.props : undefined
+        if (isObj(w) && w.decl === undefined && props === undefined)
           return void problems.push(
-            `${label} has no decl: give it one, which may be empty, as "decl": {}`,
+            whenDecls(w).length
+              ? `${label} has no decl: give it one, which may be empty, as "decl": {}`
+              : `${label} needs decl or props`,
           )
         if (
           !isObj(w) ||
@@ -2287,14 +2487,15 @@ export function checkStyle(
             k =>
               k !== 'state' &&
               k !== 'is' &&
+              k !== 'props' &&
               !WHEN_PARTS.includes(k as WhenPart),
           ) ||
-          !isObj(w.decl)
+          !(isObj(w.decl) || (w.decl === undefined && isObj(props)))
         )
           return void problems.push(
             `${label} is not a state, a value and a style`,
           )
-        for (const k of WHEN_PARTS)
+        for (const k of [...WHEN_PARTS, 'props'])
           if (w[k] !== undefined && !isObj(w[k]))
             return void problems.push(`${label}.${k} must be an object`)
         const row = itemStateOk(w.state)
@@ -2318,6 +2519,7 @@ export function checkStyle(
               layer(`${label}.${k}`, d as Record<string, unknown>),
             ]),
           ),
+          ...(isObj(props) && { props }),
         })
       })
       style.when = when

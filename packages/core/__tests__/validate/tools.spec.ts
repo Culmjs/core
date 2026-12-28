@@ -1304,6 +1304,25 @@ test('returns names the site values the reply stores, each with the reply that s
   ])
 })
 
+test('a reply that stores several values at once counts as one entry for each', () => {
+  const get = (map: Record<string, string>, returns?: string[]) => {
+    const kids = search()
+    Object.assign(kids[0]!, {
+      tool: { ...tool('search'), ...(returns && { returns }) },
+      live: { ...kids[0]!.live, then: [{ store: map }] },
+    })
+    const doc = app([waiting([says('code')]), ...kids])
+    assert.deepEqual(problems(doc), [])
+    return plansOf(doc).find(p => p.name === 'search')!
+  }
+  assert.deepEqual(get({ code: 'x', other: 'y' }, ['other']).values, [
+    ['other'],
+    [],
+  ])
+  // it keeps something, as a single store does
+  assert.equal(get({ other: 'x' }).class, 'send')
+})
+
 test('a tool is a plain name and description, and nothing else', () => {
   for (const t of [
     null,
@@ -2130,6 +2149,122 @@ test('the form and what is around it do not cut the text off', () => {
   }
 })
 
+test('no state replaces the words of a text that shows a value', () => {
+  // so the value stands there in every state, and the rule for a waiting form need not look at other wordings
+  for (const runs of [
+    [{ text: 'Too late' }],
+    [{ text: '', bind: { from: 'value', field: 'code' } }],
+  ])
+    assert.match(
+      problems(
+        app([
+          {
+            ...node('o', 'column', [
+              waiting([
+                {
+                  ...says('code'),
+                  style: {
+                    when: [{ state: 'late', is: 'on', props: { runs } }],
+                  } as never,
+                },
+              ]),
+            ]),
+            state: [{ name: 'late', values: 'on-off', initial: 'off' }],
+          },
+        ]),
+      )[0]!,
+      /These words come from data/,
+    )
+})
+
+test('a language that changes the words of a form in the header must show the value too', () => {
+  const doc = app([])
+  doc.header.children = [waiting([says('code')])]
+  assert.ok(!unseen(doc))
+  doc.languages = [
+    { code: 'en' },
+    {
+      code: 'de',
+      overrides: { said: { props: { runs: [{ text: 'Zug' }] } } },
+    },
+  ] as never
+  doc.pages[0]!.lang = 'de'
+  assert.ok(unseen(doc))
+})
+
+test('a motion of a list, and one that cuts, moves along a line or fades the colour, can leave the text unseen', () => {
+  // both frames name the same things
+  const FROM = (x: object) => ({ ...x, ...('opacity' in x && { opacity: 0 }) })
+  const plays = (...to: object[]) =>
+    app([
+      waiting([
+        {
+          ...says('code'),
+          motion: to.map(x => ({
+            trigger: 'load',
+            steps: [{ target: 'self', from: FROM(x), to: x, durationMs: 200 }],
+          })) as never,
+        },
+      ]),
+    ])
+  assert.ok(!unseen(plays({ opacity: 1 })))
+  for (const x of [
+    { clipRight: 100 },
+    { yPercent: -200 },
+    { scaleY: 0 },
+    { color: '#11223300' },
+  ])
+    assert.ok(
+      problems(plays(x)).some(m => /waits for the visitor and sends/.test(m)),
+      JSON.stringify(x),
+    )
+  assert.ok(
+    problems(plays({ opacity: 1 }, { yPx: -400 })).some(m =>
+      /waits for the visitor and sends/.test(m),
+    ),
+  )
+})
+
+test('a tool whose field a state follows is of class page where that state dresses a form that waits', () => {
+  const doc = (wrap: boolean) => {
+    const search = {
+      ...form('s', [field('kind', { key: 'kind', label: 'Kind' })], {
+        tool: tool('search'),
+        live: {
+          source: 'read',
+          load: 'trigger',
+          send: { kind: { field: 'kind' } },
+        },
+      }),
+    }
+    search.children!.push({
+      ...node('go', 'button'),
+      props: { label: 'Go', type: 'button' },
+      on: [{ on: 'click', do: { load: 's' } }],
+    })
+    const form2 = waiting([says('code')])
+    return [
+      {
+        ...node('o', 'column', [
+          search,
+          {
+            ...node('b', 'column', wrap ? [form2] : []),
+            style: {
+              when: [{ state: 'k', is: 'on', decl: { opacity: 0.6 } }],
+            } as never,
+          },
+          ...(wrap ? [] : [form2]),
+        ]),
+        state: [
+          { name: 'k', values: 'on-off', initial: 'off', follows: 'kind' },
+        ] as never,
+      },
+    ]
+  }
+  assert.equal(classOf(doc(true), 'search'), 'page')
+  assert.equal(classOf(doc(false), 'search'), 'read')
+})
+
 test('a clip cuts the text off where any block from it to the text has a limited height', () => {
   const tall = { height: { n: 90, unit: 'px' } }
   const clip = { overflow: 'clip' }
@@ -2816,6 +2951,24 @@ test('a form that waits is refused where filling its field makes another block s
     [],
   )
   assert.deepEqual(problems(doc([keep], form2)), [])
+  // a use of a piece can give one of its parts the trigger
+  const used = (on: string) =>
+    Object.assign(
+      doc(
+        [keep],
+        form2,
+        use('u1', {
+          overrides: { ct2: { on: [{ on, do: { load: 'g' } }] } },
+        } as never),
+      ),
+      card(
+        node('part', 'column', [
+          { ...node('ct2', 'column', [text('ct3', 'c')]) },
+        ]),
+      ),
+    )
+  assert.equal(refused(used('enter-view')), 1)
+  assert.equal(refused(used('click')), 0)
   // a read, a write behind the visitor's own press, and a value nothing sends
   const press = button('b', { on: [{ on: 'click', do: { load: 'blk' } }] })
   for (const d of [

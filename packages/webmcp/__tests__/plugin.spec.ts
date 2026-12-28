@@ -45,8 +45,8 @@ test('the shipped script runs: it registers the tools of a page', () => {
       modelContext: {
         registerTool: (t: { name: string }) => names.push(t.name),
       },
-      getElementById: () => ({ textContent: JSON.stringify(table) }),
-      querySelector: () => button,
+      querySelector: (s: string) =>
+        s === '#culm-tools' ? { textContent: JSON.stringify(table) } : button,
       querySelectorAll: () => [],
     },
     { addEventListener: () => {}, HTMLFormElement: class {} },

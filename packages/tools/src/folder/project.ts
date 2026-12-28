@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import type { Links, Registry } from '@culmjs/core'
 import {
   folderFingerprint,
+  inFileOrder,
   loadFiles,
   readFolder,
   type Loaded,
@@ -56,6 +57,14 @@ const filterBy = (
   m: ReadonlyMap<string, string>,
   pred: (k: string) => boolean,
 ) => new Map([...m].filter(([k]) => pred(k)))
+
+/** What the loader must know of the problems of the plug-ins: a data file that failed is one source fewer, anything else a registry that is not whole. */
+const failed = (problems: Located[]) => ({
+  registryFailed: problems.some(p => !p.file?.startsWith('data/')),
+  lostSources: problems.flatMap(
+    p => /^data\/([^/]+)\.json$/.exec(p.file ?? '')?.[1] ?? [],
+  ),
+})
 
 /** The links of a folder site: a page is at its slug, and a form posts where culm.json says. */
 const linksOf = ({ forms }: ProjectConfig): Links => ({
@@ -129,10 +138,16 @@ export async function openProject(
     const loaded = await loadFiles(
       files,
       plugins.registry,
-      { alreadyReported: true },
+      { alreadyReported: true, ...failed(plugins.problems) },
       refused,
     )
-    loaded.problems.unshift(...plugins.problems)
+    if (plugins.problems.length) {
+      const all = [...plugins.problems, ...loaded.problems]
+      // a plug-in that failed is the first thing to put right, so it stays first
+      loaded.problems = failed(plugins.problems).registryFailed
+        ? all
+        : inFileOrder(all)
+    }
     loaded.notices.unshift(...plugins.notices)
     if (useCache && !plugins.config.plugins.length) {
       touchCache(abs, {
@@ -173,7 +188,7 @@ export async function openProject(
   const loaded = await loadFiles(
     files,
     registry,
-    { alreadyReported: true },
+    { alreadyReported: true, ...failed(problems) },
     refused,
   )
   loaded.problems.unshift(unreadable, ...problems)

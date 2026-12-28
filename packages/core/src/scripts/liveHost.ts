@@ -1,11 +1,11 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page config and the answers are parsed JSON, read through own-property checks
 type J = any
 type H = HTMLElement & {
-  /** The live setting, the latest request, the rows drawn, the reload timer. */
+  /** The live setting, the latest request (an AbortController, with `<value>0` set for each value it sent that changed since), the rows drawn; the reload timer, set from the moment a value that was sent changes until the next request (-1: it does not ask by itself). */
   _c?: J
-  _a?: AbortController
+  _a?: J
   _d?: Element[]
-  _t?: number
+  _t?: number | void
   /** Marks: wired as a live node, wired for `data-l-on`; the view handlers and whether it was in view. */
   _w?: 1
   _x?: 1
@@ -13,6 +13,8 @@ type H = HTMLElement & {
   _j?: boolean
   /** A write (a POST a visitor sent) is on its way: a second press would write twice, so it waits for the answer. */
   _L?: boolean
+  /** Set by the agents' second tool script: words the visitor has not seen wait in the form, so it sends nothing. */
+  _X?: unknown
 }
 
 /**
@@ -31,8 +33,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   const V = new Map<string, J>()
   let L: H[] = []
   let io: IntersectionObserver | undefined
-  const has = Object.hasOwn,
-    isA = Array.isArray,
+  const isA = Array.isArray,
     F = (w as J).HTMLFormElement,
     // call through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods or getters
     cm = (e: J, k?: string, ...a: J[]): J => {
@@ -40,57 +41,81 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       return k ? p[k].apply(e, a) : Reflect.get(p, 'isConnected', e)
     },
     // a field of an answer: its own, never one of the prototype's
-    own = (o: J, k: string): J =>
-      o && typeof o == 'object' && has(o, k) ? o[k] : undefined,
+    own = (o: J, k: string): J => (o && Object.hasOwn(o, k) ? o[k] : undefined),
+    // nothing that can be shown or kept: null, undefined or an object
+    none = (x: J) => /^[ou]/.test(typeof x),
     vd = (n: string): J[] | undefined => own(C.v, n),
-    init = (v: J[]) => (v[3] ? '' : v[1]),
     pub = (v: J[], x: J) => (v[3] ? (x ? 'set' : 'unset') : x),
-    clr = (n: string) => {
-      const v = vd(n)
-      if (v) set(n, init(v))
-    },
+    // back to its start: a secret has the empty text there
+    clr = (n: string, by?: J) => set(n, vd(n)?.[1], by),
     st = (v: J[]): Storage | undefined =>
-      (w as J)[({ tab: 'sessionStorage', visits: 'localStorage' } as J)[v[2]]]
+      (w as J)[({ tab: 'session', visits: 'local' } as J)[v[2]] + 'Storage']
 
   // a value is mirrored on <html> (a secret only as set or unset) and in each element that shows it
   const mirror = (n: string) => {
     const v = C.v[n],
-      x = V.get(n)
+      x = '' + V.get(n)
     d.documentElement.setAttribute('data-v-' + n, pub(v, x))
     if (!v[3])
-      d.querySelectorAll('[data-v-text=' + n + ']').forEach(
-        e => (e.textContent = '' + x),
-      )
+      d.querySelectorAll('[data-v-text=' + n + ']').forEach(e => {
+        // the same words again would be read again
+        if (e.textContent != x) e.textContent = x
+      })
   }
-  const set = (n: string, x: J) => {
+  // `by`: the block that sets it by an answer whose rows it has just drawn
+  const set = (n: string, x: J, by?: J) => {
     const v = vd(n)
-    if (!v || x == null || typeof x == 'object') return
-    x = v[0][0] == 'n' ? +x : v[0][0] == 'b' ? '' + x == 'true' : '' + x
-    if (x != x || x === V.get(n)) return
+    if (!v || none(x)) return
+    // boolean, number or text
+    x = v[0] < 'c' ? '' + x == 'true' : v[0] < 'o' ? +x : '' + x
+    // `x` has the type of the value by now
+    if (x != x || x == V.get(n)) return
     V.set(n, x)
     try {
-      const s = st(v)
-      if (s)
-        if (x === init(v)) s.removeItem('culm-v-' + n)
-        else s.setItem('culm-v-' + n, JSON.stringify(x))
+      st(v)?.[x == v[1] ? 'removeItem' : 'setItem'](
+        'culm-v-' + n,
+        JSON.stringify(x),
+      )
     } catch {
       /* storage refused: the value stays in memory */
     }
     mirror(n)
-    // a live node that sends this value asks again, once, 300 ms after the last change (a form waits for its own submit, and a write for a press)
-    ;(L = L.filter(e => cm(e))).forEach(
-      e =>
+    ;(L = L.filter(e => cm(e))).forEach(e => {
+      if (
         e._a &&
-        e._c.load != 'submit' &&
-        !writes(e) &&
-        Object.values(e._c.send || {}).some((x: J) => x.value == n) &&
-        (w.clearTimeout(e._t), (e._t = w.setTimeout(() => run(e), 300))),
-    )
+        (v[3] || Object.values(e._c.send || {}).some((x: J) => x.value == n))
+      ) {
+        // an answer to before this change does not store over it
+        e._a[n + 0] = 1
+        if (v[3]) {
+          // a key that is gone is a sign-out: a good answer to before it stores nothing else either, for it may hold the person's name.
+          // The rows of a block that asks with the key go, and that answer draws none; it does not ask by itself
+          if (!x) {
+            e._c.then?.forEach((r: J) => (e._a[r.store + 0] = r.store))
+            if (C.s[e._c.source]?.[0] == v[3]) {
+              wipe(e)
+              e._t = e._t || -1
+            }
+          }
+        } else {
+          // back at its start, as at a sign-out: the rows go at once, for the next request may fail; those that the same answer brought stay
+          if (x == v[1] && e != by) wipe(e)
+          // it asks again, once, 300 ms after the last change (a form waits for its own submit, and a write for a press)
+          w.clearTimeout(e._t as number)
+          e._t =
+            e._c.load == 'submit' || writes(e)
+              ? -1
+              : w.setTimeout(() => run(e), 300)
+        }
+      }
+    })
   }
+
+  const wipe = (e: H) => (e._d = e._d?.map(r => r.remove() as J) && [])
 
   /** Whether it is a write a visitor starts: a `POST` of a form or a trigger. */
   const writes = (e: H) =>
-    /^[st]/.test(e._c.load) && own(C.s, e._c.source)?.[2] == 'POST'
+    /^[st]/.test(e._c.load) && C.s[e._c.source]?.[2] == 'POST'
 
   const read = (f: Element | null, k: string, noPass?: 1): J => {
     // a radio group is read from its chosen radio; a checkbox gives true or false; a disabled control is left out, as a form leaves it out of a post
@@ -105,40 +130,34 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     const t = i.type,
       v = i.value
     if (noPass && t == 'password') return
-    if (/number|range/.test(t)) return v.trim() && isFinite(+v) ? +v : null
+    if (/number|range/.test(t)) return v.trim() && isFinite(v as J) ? +v : null
     return t == 'checkbox' ? i.checked : v
   }
 
   /** One request to a source of this page: a secret goes only as Authorization, only to its own backend. */
-  const call = (s: string, p: J, signal?: AbortSignal): Promise<J> => {
-    if (!has(C.s, s)) return Promise.reject(Error('source'))
-    const a = C.s[s],
-      h: Record<string, string> = {},
+  const call = async (s: string, p: J, signal?: AbortSignal): Promise<J> => {
+    // a source the page does not have throws here
+    const a = own(C.s, s),
       get = a[2] == 'GET',
+      h: Record<string, string> = get
+        ? {}
+        : { 'Content-Type': 'application/json' },
       q = '' + new URLSearchParams(p)
     V.forEach(
       (t, k) => C.v[k][3] == a[0] && t && (h.Authorization = 'Bearer ' + t),
     )
-    if (!get) h['Content-Type'] = 'application/json'
-    return w
-      .fetch(C.b[a[0]] + a[1] + (get && q ? '?' + q : ''), {
-        method: a[2],
-        headers: h,
-        credentials: a[3] ? 'same-origin' : 'omit',
-        signal,
-        body: get ? undefined : JSON.stringify(p),
-      })
-      .then(r =>
-        r.ok
-          ? r.json()
-          : // a refusal may say why: its status and, where it is JSON, its body
-            r
-              .json()
-              .catch(() => {})
-              .then((j: J) => {
-                throw { s: r.status, j }
-              }),
-      )
+    const r = await w.fetch(C.b[a[0]] + a[1] + (get && q ? '?' + q : ''), {
+      method: a[2],
+      headers: h,
+      credentials: a[3] ? 'same-origin' : 'omit',
+      signal,
+      body: get ? null : JSON.stringify(p),
+      // a write of a block (it has a signal) goes on when the page is left. A browser refuses such a request above 64 KiB, all of a page together, so only a small one asks for it (`q` is ASCII and about as long as the body; an island may send objects, which it does not measure)
+      keepalive: !!signal && !get && !q[4e3],
+    })
+    if (r.ok) return r.json()
+    // a refusal may say why: its status and, where it is JSON, its body
+    throw { s: r.status, j: await r.json().catch(() => {}) }
   }
 
   const run = (e: H): void => {
@@ -150,62 +169,58 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     // a filled trap field is a robot: nothing is sent
     if (
       here &&
-      (e._L || (f && cm(f, 'querySelector', '[name=website]')?.value))
+      (e._L || e._X || (f && cm(f, 'querySelector', '[name=website]')?.value))
     )
       return
     // a node that left the page asks for nothing, and what it still has in flight is let go
-    w.clearTimeout(e._t)
+    e._t = w.clearTimeout(e._t as number)
     e._a?.abort()
     if (!here) return
     e._L = writes(e)
-    const me = (e._a = new AbortController())
+    const me: J = (e._a = new AbortController())
     cm(e, 'setAttribute', 'data-s-live', e._L ? 'sending' : 'loading')
     for (const k in c.send) {
       const s = c.send[k],
-        v = s.value && vd(s.value),
+        v = vd(s.value),
         x = s.field ? read(f, s.field) : v && !v[3] ? V.get(s.value) : s.text
       if (x != null) p[k] = x
     }
-    // `x`: what a request that failed threw, with the status of a refusal
-    const fin = (j: J, x?: J) => {
-      e._L = false
+    // `x`: what a request that failed threw, with the status of a refusal; `by`: this block, once its rows are drawn; `to`: the page a reply goes to
+    const fin = (j: J, x?: J, by?: J, to?: J) => {
+      e._L = 0 as J
       if (e._a != me || !cm(e)) return
       const rs = c.rows ? own(j, c.rows) : j,
         bad = x || (mx && !isA(rs)),
         // the status of a refusal, 0 for no answer or one that cannot be read
         no = x?.s || 0
-      // a refresh that failed keeps the rows of the last good answer, but not where the visitor may no longer see them
-      if (mx && (!bad || /40[13]/.test(no))) {
-        e._d?.forEach(x => x.remove())
+      // a refresh that failed keeps the rows of the last good answer, but not where the visitor may no longer see them;
+      // rows for a value that has changed since, perhaps another person's, are not drawn
+      if (mx && (bad ? /40[13]/.test(no) : !e._t)) {
+        wipe((by = e))
         const t = cm(e, 'querySelector', 'template'),
           row = t?.content.firstElementChild
         if (row)
-          e._d = (bad ? [] : rs).slice(0, +mx).map((o: J) => {
+          e._d = (bad ? [] : rs).slice(0, mx).map((o: J) => {
             const x = row.cloneNode(true) as Element
             // the rows script reads the row its parts follow
             ;(x as J)._R = o
-            ;[
-              x,
-              ...x.querySelectorAll('[data-l-text],[data-l-href],[data-l-src]'),
-            ].forEach(a => {
-              let k = a.getAttribute('data-l-text'),
-                v: J
-              if (k != null) {
-                v = own(o, k)
-                a.textContent = v != null && typeof v != 'object' ? '' + v : ''
-              }
-              // an address from an answer: a link may be http, https or mailto, an image http or https; anything else is not set
-              ;['href', 'src'].forEach(at => {
-                k = a.getAttribute('data-l-' + at)
-                v = k != null && own(o, k)
-                try {
-                  // anything but a text has no trim to call, and is no address
-                  const u = v.trim() && new URL(v, w.location.href).href
-                  if ((at < 's' ? /^(https?|mailto):/ : /^https?:/).test(u))
-                    a.setAttribute(at, u)
-                } catch {
-                  /* not an address */
-                }
+            ;[x, ...x.querySelectorAll('*')].forEach(a => {
+              ;['text', 'href', 'src'].forEach(at => {
+                const k = a.getAttribute('data-l-' + at)
+                if (k != null)
+                  try {
+                    const v = own(o, k)
+                    if (at > 't') a.textContent = none(v) ? '' : v
+                    else {
+                      // an address from an answer: a link may be http, https or mailto, an image http or https; anything else is not set.
+                      // Anything but a text has no trim to call, and is no address
+                      const u = v.trim() && new URL(v, w.location.href).href
+                      if (u.match('^https?:' + (at < 's' ? '|^mailto:' : '')))
+                        a.setAttribute(at, u)
+                    }
+                  } catch {
+                    /* not an address */
+                  }
               })
             })
             t.before(x)
@@ -227,37 +242,34 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       cm(e, 'querySelectorAll', '[type=password]').forEach(
         (i: Element) => ((i as HTMLInputElement).value = ''),
       )
-      // the replies, in their order, with the one `goTo` last
+      // the replies, in their order, with the `goTo` last
       const all = ((bad ? c.else : c.then) || []).filter(
-        (r: J) => (r.status ?? no) == no,
+        (r: J) => (r.status ?? no) == no && !me[r.store + 0],
       )
       // the reason of an earlier refusal does not stand for this one
       if (bad) all.forEach((r: J) => clr(r.store))
-      all
-        .sort((a: J, b: J) => +!!a.goTo - +!!b.goTo)
-        .forEach((r: J) => {
-          // a reply holds one of these; without its own, each does nothing
-          set(r.store, own(j, r.field))
-          clr(r.clear)
-          if (r.close) {
-            const h = cm(e, 'closest', 'dialog,[popover]')
-            if (h) h[h.close ? 'close' : 'hidePopover']()
-          } else if (r.show) {
-            const k = 'data-s-' + r.show,
-              h = cm(e, 'closest', '[' + k + ']')
-            // the states script's own write, when the page has it, keeps every control of the holder in step
-            if (h)
-              if ((d as J)._P) (d as J)._P(h, k, r.is)
-              else cm(h, 'setAttribute', k, r.is)
-          } else if (has(C.pages, r.goTo)) {
-            // a click on a link, not an address set: the navigation script, where the site has it, changes the page in place and the values stay
-            const a = d.createElement('a')
-            a.href = C.pages[r.goTo]
-            d.body.append(a)
-            a.click()
-            a.remove()
-          }
-        })
+      all.forEach((r: J) => {
+        // a reply holds one of these; without its own, each does nothing
+        set(r.store, own(j, r.field), by)
+        clr(r.clear, by)
+        to = r.goTo || to
+        const k = 'data-s-' + r.show,
+          h = cm(e, 'closest', r.close ? 'dialog,[popover]' : '[' + k + ']')
+        if (h)
+          if (r.close) h[h.close ? 'close' : 'hidePopover']()
+          // the states script's own write, when the page has it, keeps every control of the holder in step
+          else if (r.show)
+            if ((d as J)._P) (d as J)._P(h, k, r.is)
+            else cm(h, 'setAttribute', k, r.is)
+      })
+      if ((to = own(C.pages, to))) {
+        // a click on a link, not an address set: the navigation script, where the site has it, changes the page in place and the values stay
+        const a = d.createElement('a')
+        a.href = to
+        d.body.append(a)
+        a.click()
+        a.remove()
+      }
     }
     // no answer in a minute is no answer: the form can be sent again
     w.setTimeout(() => me.abort(), 6e4)
@@ -269,11 +281,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     ;(io =
       io ||
       new w.IntersectionObserver(es =>
-        es.forEach(x => {
-          const t = x.target as H,
-            i = x.isIntersecting
+        es.forEach(({ target: t, isIntersecting: i }: J) => {
           if (i || t._j) {
-            t._y![+!i].forEach(g => g())
+            t._y[+!i].forEach((g: J) => g())
             t._j = i
           }
         }),
@@ -289,33 +299,27 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     // the elements under `r` that match, and `r` itself when it does
     const all = (s: string, f: (e: J) => void) =>
       cm(r, 'querySelectorAll', s).forEach(f)
-    const cfg = cm(r, 'querySelector', '#culm-live')
-    if (cfg)
-      try {
-        const j = JSON.parse(cfg.textContent!)
-        ;['b', 's', 'pages'].forEach(k => Object.assign(C[k], j[k]))
-        for (const n in j.v)
-          if (!has(C.v, n)) {
-            const v = (C.v[n] = j.v[n])
-            let x = init(v)
-            try {
-              const s = st(v),
-                q = s && JSON.parse(s.getItem('culm-v-' + n)!)
-              if (typeof q == typeof x) x = q
-            } catch {
-              /* storage refused or not ours */
-            }
-            V.set(n, x)
-            mirror(n)
+    try {
+      const j = JSON.parse(cm(r, 'querySelector', '#culm-live').textContent)
+      ;['b', 's', 'pages'].forEach(k => Object.assign(C[k], j[k]))
+      for (const n in j.v)
+        if (!vd(n)) {
+          const v = (C.v[n] = j.v[n])
+          let x = v[1]
+          try {
+            // a value kept for the view has no storage, and throws here
+            const q = JSON.parse(st(v)!.getItem('culm-v-' + n)!)
+            if (typeof q == typeof x) x = q
+          } catch {
+            /* storage refused or not ours */
           }
-      } catch {
-        /* not a config: nothing new */
-      }
-    all('[data-v-text]', e => {
-      const n = e.getAttribute('data-v-text')!,
-        v = vd(n)
-      if (v && !v[3]) e.textContent = '' + V.get(n)
-    })
+          V.set(n, x)
+        }
+    } catch {
+      /* no config, or not one: nothing new */
+    }
+    // the values it brought, and those that its elements show
+    V.forEach((_, n) => mirror(n))
     all('[data-l-on]', el => {
       if (el._x) return
       el._x = 1
@@ -324,21 +328,22 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         .forEach((s: string) => {
           const [ev, a, n, h, x] = s.split(':'),
             f = () => {
-              if (a == 'value') {
+              if (a == 'load') {
+                const t = d.getElementById(n) as H | null
+                if (t?._c) run(t)
+              } else {
                 const v =
-                  h == 'to'
-                    ? decodeURIComponent(x!)
-                    : h == 'by'
-                      ? Math.max(0, +V.get(n) + +x!)
-                      : // a field outside a form reads itself
-                        read(cm(el, 'closest', 'form') || el, x!, 1)
+                  a == 'clear'
+                    ? null
+                    : h == 'to'
+                      ? decodeURIComponent(x!)
+                      : h == 'by'
+                        ? Math.max(0, V.get(n) + +x!)
+                        : // a field outside a form reads itself
+                          read(cm(el, 'closest', 'form') || el, x!, 1)
                 // an emptied number is no number: the value starts again
                 if (v === null) clr(n)
                 else set(n, v)
-              } else if (a == 'clear') clr(n)
-              else {
-                const t = d.getElementById(n) as H | null
-                if (t?._c) run(t)
               }
             }
           if (/-/.test(ev)) view(el, +(ev != 'enter-view'), f)
@@ -373,18 +378,37 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     })
   }
 
+  // A press whose write is still on its way is refused whole, before any other script sees it: the page goes on naming what was sent.
+  w.addEventListener(
+    'click',
+    e => {
+      if (
+        L.some(
+          x =>
+            x._L &&
+            (e.target as Element).closest(
+              '[data-l-on~="click:load:' + cm(x, 'getAttribute', 'id') + '"]',
+            ),
+        )
+      ) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    },
+    true,
+  )
   ;(w as unknown as { __culm: unknown }).__culm = {
     get: (n: string) => {
       const v = vd(n)
       return v && pub(v, V.get(n))
     },
     set,
-    load: (s: string, p: J = {}) =>
-      call(s, p).then(j => {
-        const r = isA(j) ? j : own(j, 'rows')
-        if (!isA(r)) throw Error('rows')
-        return r
-      }),
+    load: async (s: string, p: J = {}) => {
+      const j = await call(s, p),
+        r = isA(j) ? j : own(j, 'rows')
+      if (isA(r)) return r
+      throw Error('rows')
+    },
     scan,
   }
   scan(d)

@@ -1,11 +1,22 @@
 import {
   BASE_SCRIPT,
+  CALENDAR_SCRIPT,
+  DAYS_SCRIPT,
   EMAIL_SCRIPT,
+  FOLLOW_SCRIPT,
+  SAY_SCRIPT,
+  SHARE_SCRIPT,
+  TABS_SCRIPT,
+  BACK_SCRIPT,
   FORM_SCRIPT,
   KEYS_SCRIPT,
   LAYER_SCRIPT,
+  READ_SCRIPT,
+  FILM_SCRIPT,
   OPEN_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  PICTURES_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
   GPU_HOST_INTEGRITY,
@@ -19,7 +30,7 @@ import { sitePolicy } from './policy.ts'
 /** A script written into the page (`code`, joined with its neighbours into one inline script) or a file the page loads with an integrity hash (`src`). */
 export type PageScript =
   | {
-      name: 'base' | 'states' | 'timeline' | 'gpuLoader'
+      name: 'base' | 'states' | 'pictures' | 'timeline' | 'gpuLoader'
       code: string
       worker?: true
       src?: undefined
@@ -72,6 +83,15 @@ export const BASE_PARTS: readonly string[] = [
   HOVER_SCRIPT,
   FORM_SCRIPT,
   LAYER_SCRIPT,
+  FOLLOW_SCRIPT,
+  SAY_SCRIPT,
+  SHARE_SCRIPT,
+  TABS_SCRIPT,
+  BACK_SCRIPT,
+  DAYS_SCRIPT,
+  CALENDAR_SCRIPT,
+  READ_SCRIPT,
+  FILM_SCRIPT,
 ]
 /** Whether a text is parts of the base script, one or more, each at most once and in order, and not a character more. */
 const baseKnown = (code: string) => {
@@ -84,8 +104,11 @@ const baseKnown = (code: string) => {
 const KNOWN: Record<InlineScript['name'], (code: string) => boolean> = {
   base: baseKnown,
   states: code => code === STATES_SCRIPT,
+  pictures: code => code === PICTURES_SCRIPT,
   timeline: code =>
-    code === TIMELINE_SCRIPT || code === PLAYBACK_TIMELINE_SCRIPT,
+    code === TIMELINE_SCRIPT ||
+    code === TRIGGERS_TIMELINE_SCRIPT ||
+    code === PLAYBACK_TIMELINE_SCRIPT,
   gpuLoader: code => code === GPU_LOADER_SCRIPT,
 }
 // one entry for each selection of known texts that a page has used

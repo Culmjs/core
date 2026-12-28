@@ -1,3 +1,4 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -326,6 +327,9 @@ test('the page css written by the compiler ends with its node and page-wide rule
     [doc.pages[0].root, doc.header, doc.footer],
     { registry, mode: 'edit' },
     'a',
+    undefined,
+    undefined,
+    SITE_PARTS,
   )
   const { css, rules } = p.sheet()
   assert.ok(rules.length > 0 && css.endsWith(rules))

@@ -615,6 +615,41 @@ test('bad_link_is_dropped: an image from a data: or javascript: address is drawn
   assert.equal(r.api.calls.filter(c => c.path === '/bad-image').length, 1)
 })
 
+test('a live list that scrolls fetches the pictures of its rows as a visitor comes near them', async t => {
+  const pic: Node = {
+    ...node('pic', 'image'),
+    props: { src: '/row.png', alt: '' },
+    style: { base: { width: { n: 1300, unit: 'px' }, aspect: 4 } },
+  }
+  const list = feed('items', 'badimg')
+  const r = await open(t, [
+    { ...pic, id: 'first', style: {} },
+    {
+      ...list,
+      children: [
+        {
+          ...node('picbox', 'box', [pic]),
+          style: { base: { minWidth: { n: 1300, unit: 'px' } } },
+        },
+      ],
+      style: {
+        base: { overflow: 'scroll-x', direction: 'row' },
+        phone: { direction: 'row' },
+      },
+    },
+  ])
+  await until(r.p, `${state('badimg')}==='ready'`)
+  const third = () =>
+    r.p.evaluate<string>(`${live('badimg')}.querySelectorAll('img')[2].loading`)
+  // two rows of 1,300 px before it, in a window of 1,280
+  assert.equal(await third(), 'lazy')
+  await r.p.evaluate(`document.querySelector('[data-near]').scrollLeft = 500`)
+  await until(
+    r.p,
+    `${live('badimg')}.querySelectorAll('img')[2].loading==='eager'`,
+  )
+})
+
 test('superseded_reply_is_dropped: the rows of the later request win over a slower earlier one', async t => {
   const r = await open(
     t,
@@ -775,6 +810,73 @@ test('sign_out_clears: clearing the token removes it, and the next list request 
     await r.p.evaluate(`${live('items')}.querySelectorAll('li').length`),
     0,
   )
+})
+
+test('one press sends the sign-out and clears the key: its answer still clears, shows, closes and goes', async t => {
+  const children: Node[] = [
+    {
+      ...node('dlg', 'column', [
+        text('dh', 'Leave?'),
+        {
+          ...node('bye', 'column', [
+            button('out', 'Sign out', [
+              { on: 'click', do: { load: 'bye' } },
+              { on: 'click', do: { clear: 'token' } },
+            ]),
+          ]),
+          state: [{ name: 'gone', values: 'on-off', initial: 'off' }],
+          live: {
+            source: 'save',
+            load: 'trigger',
+            then: [
+              { clear: 'q' },
+              { show: 'gone', is: 'on' },
+              { close: true },
+              { goTo: 'two' },
+            ],
+          },
+        },
+      ]),
+      props: { layer: 'dialog', labelledBy: 'dh' },
+    },
+  ]
+  const [home] = siteWith(children).pages
+  const two = siteWith().pages[0]
+  const r = await open(
+    t,
+    children,
+    {
+      pages: [
+        home,
+        {
+          ...two,
+          id: 'two',
+          slug: '/two',
+          title: 'Two',
+          root: { ...two.root, id: 'tworoot' },
+        },
+      ],
+    },
+    { '/save': 300 },
+  )
+  // the page stays, to be read after the answer
+  await r.p.evaluate(
+    `window.went = [], addEventListener('click', e => { const a = e.target.closest('a'); if (a) e.preventDefault(), went.push(a.getAttribute('href')) }), document.querySelector('dialog').showModal(), __culm.set('token', 'T1'), __culm.set('q', 'cart')`,
+  )
+  await r.p.evaluate(click('Sign out'))
+  assert.deepEqual(
+    await r.p.evaluate(`[__culm.get('token'), __culm.get('q')]`),
+    ['unset', 'cart'],
+  )
+  await until(r.p, 'went.length')
+  assert.equal(r.calls('/save')[0]!.auth, 'Bearer T1')
+  assert.deepEqual(
+    await r.p.evaluate(
+      `[__culm.get('q'), ${live('save')}.getAttribute('data-s-gone'), document.querySelector('dialog').open, went]`,
+    ),
+    ['', 'on', false, ['/two']],
+  )
+  assert.deepEqual(r.p.errors, [])
 })
 
 test('password_never_stored: no storage entry and no data-v attribute holds the password', async t => {

@@ -181,6 +181,7 @@ function withFakeDom<T>(fn: (env: { doc: any; host: FakeElement }) => T): T {
     document: (globalThis as any).document,
     Element: (globalThis as any).Element,
     CSSStyleSheet: (globalThis as any).CSSStyleSheet,
+    MutationObserver: (globalThis as any).MutationObserver,
     HTMLInputElement: (globalThis as any).HTMLInputElement,
     HTMLTextAreaElement: (globalThis as any).HTMLTextAreaElement,
     matchMedia: (globalThis as any).matchMedia,
@@ -210,6 +211,10 @@ function withFakeDom<T>(fn: (env: { doc: any; host: FakeElement }) => T): T {
     document: doc,
     Element: FakeElement,
     CSSStyleSheet: FakeSheet,
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
     HTMLInputElement: class extends FakeElement {},
     HTMLTextAreaElement: class extends FakeElement {},
     matchMedia: () => ({ matches: false }),
@@ -235,7 +240,7 @@ const snap = (
   v: number,
   nodes: Record<string, PatchElement>,
   from = 0,
-): Patch => ({ surface: 's', from, v, nodes })
+): Patch => ({ surface: 's', from, v, revision: 0, nodes })
 
 const treeOf = (n: FakeNode): unknown =>
   n instanceof FakeText
@@ -733,7 +738,14 @@ test('compileSurface with image.link produces a valid patch accepted by checkPat
     host.shadowRoot!.dispatchEvent(click)
     assert.equal(click.defaultPrevented, true)
     assert.deepEqual(events, [
-      { kind: 'goTo', href: 'https://example.com/banner' },
+      {
+        id: events[0]!.id,
+        kind: 'goTo',
+        href: 'https://example.com/banner',
+        surface: s.id,
+        v: 2,
+        revision: 1,
+      },
     ])
     view.destroy()
   })

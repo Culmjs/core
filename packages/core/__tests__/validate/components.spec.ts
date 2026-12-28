@@ -118,32 +118,40 @@ test('a component that uses itself, or two that use each other, is reported once
   assert.deepEqual(cyclicComponents([comp('c')]), new Set())
 })
 
-test('cycle search is linear: a 24-level doubling doc checks fast', () => {
-  const N = 24
+test('cycle search is linear: a doubling doc of 24 levels takes a few times what one of 12 does', () => {
   const use = (id: string, to: number) => inst(id, `c${to}`)
-  const comps = Array.from({ length: N }, (_, i) =>
-    comp(
-      `c${i}`,
-      i + 1 < N
-        ? master([use('a', i + 1), use('b', i + 1)])
-        : master([txt('t')]),
-      { props: [] },
-    ),
-  )
-  const t0 = Date.now()
-  assert.deepEqual(
-    validateSite(withComps([using({ component: 'c0' })], ...comps), reg),
-    [],
-  )
-  const inList = put(
-    listOver('projects', [item([{ ...using({ component: 'c0' }), slot: {} }])]),
-  )
-  assert.deepEqual(
-    validateSite({ ...inList, components: comps }, reg),
-    [],
-    'and in a list, where layers are searched too',
-  )
-  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0}ms`)
+  const took = (N: number) => {
+    const comps = Array.from({ length: N }, (_, i) =>
+      comp(
+        `c${i}`,
+        i + 1 < N
+          ? master([use('a', i + 1), use('b', i + 1)])
+          : master([txt('t')]),
+        { props: [] },
+      ),
+    )
+    const inList = put(
+      listOver('projects', [
+        item([{ ...using({ component: 'c0' }), slot: {} }]),
+      ]),
+    )
+    const t0 = performance.now()
+    assert.deepEqual(
+      validateSite(withComps([using({ component: 'c0' })], ...comps), reg),
+      [],
+    )
+    assert.deepEqual(
+      validateSite({ ...inList, components: comps }, reg),
+      [],
+      'and in a list, where layers are searched too',
+    )
+    return performance.now() - t0
+  }
+  // the best of three, so a busy computer does not decide; a search of every path would take 4,096 times as long
+  const best = (N: number) => Math.min(...[1, 2, 3].map(() => took(N)))
+  const small = best(12)
+  const large = best(24)
+  assert.ok(large < 50 * small, `${small} ms, then ${large} ms`)
 })
 
 test('a component is checked as a tree, with its properties and looks', () => {
@@ -344,7 +352,7 @@ test('slot children are checked against the slot part', () => {
   )
 })
 
-test('component properties: one slot, nothing inside a repeat, binds only to bindable parts', () => {
+test('component properties: a part for each slot, nothing inside a repeat, binds only to bindable parts', () => {
   const slotProp = (key: string, part: string) => ({
     key,
     label: key,
@@ -359,11 +367,11 @@ test('component properties: one slot, nothing inside a repeat, binds only to bin
     ]),
     { props: [slotProp('one', 'a'), slotProp('two', 'b')] },
   )
-  assert.ok(
-    messages({ ...put(), components: [two] }).some(m =>
-      /only one slot/.test(m),
-    ),
-  )
+  assert.deepEqual(messages({ ...put(), components: [two] }), [])
+  two.props = [slotProp('one', 'a'), slotProp('two', 'a')]
+  assert.deepEqual(messages({ ...put(), components: [two] }), [
+    'The slots "one" and "two" point at the same part. Give each its own.',
+  ])
   const list = n({
     id: 'l',
     kind: 'list',

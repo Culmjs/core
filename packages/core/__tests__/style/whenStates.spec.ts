@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import type { Node, SiteDocument, Style } from '../../src/index.ts'
 import { validateSite } from '../../src/index.ts'
 import { plan } from '../../src/ops/index.ts'

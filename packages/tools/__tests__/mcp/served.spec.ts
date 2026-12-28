@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3803
+const DESCRIBE_REPLY = 4172
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -268,10 +268,10 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; `full` again when `expanded` did; both when the instructions said where `md` and `sm` go; both when they said a block's optional part comes back through its setting; `full` again when a page gained `cache`, and again `dnsPrefetch`; both when the instructions said a write that would lose something is refused; `full` again when a page gained `group` and `search`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; `full` again when `expanded` did; both when the instructions said where `md` and `sm` go; both when they said a block's optional part comes back through its setting; `full` again when a page gained `cache`, and again `dnsPrefetch`; both when the instructions said a write that would lose something is refused; `full` again when `replace` joined the ordered ops, and when an update took `atWidth` and `has`; `full` again when a page gained `group` and `search`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: 'df6dbbf461c1e2457dfdccc607f29b43d5aa3f503be6ae15780916bad6571b8e',
-  sections: '5d2983c49ce76cd977ff4045502cead99f65a55bb759f9e860966ff55d379cb0',
+  full: 'c1d83700c27fd723f7073c940322112fdd3a0308b9eb58a5a82055521bce3412',
+  sections: '9dfb6406f29b7510138a66ca44a49587e1eea05df9ffd4a7f65da239e2d6c8ac',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
   for (const [name, more] of [
@@ -303,19 +303,19 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     tools: (await client.listTools()).tools,
     instructions: client.getInstructions() ?? '',
   })
-  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185; `offset` in find, which is the one way past 50 matches: 6410; `darkHover` and `darkFocus` in the write schema: 6946, write schema 2911; the `disabled` layer: 6975, write schema 2940; the `md` and `sm` layers: 7021, write schema 2986; where `md` and `sm` go, in the update list: 7029, write description 986; `focusWithin` in the write schema and in the update list: 7074, write schema 3018, write description 999; a page's `cache`: 7230, write schema 3174; its `dnsPrefetch`: 7324, write schema 3268; the `expanded` layer: 7353, write schema 3297; the `tabs` and `dialog` examples: 7949, describe 199; a page's `group`: 8029), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
+  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185; `offset` in find, which is the one way past 50 matches: 6410; `darkHover` and `darkFocus` in the write schema: 6946, write schema 2911; the `disabled` layer: 6975, write schema 2940; the `md` and `sm` layers: 7021, write schema 2986; where `md` and `sm` go, in the update list: 7029, write description 986; `focusWithin` in the write schema and in the update list: 7074, write schema 3018, write description 999; a page's `cache`: 7230, write schema 3174; its `dnsPrefetch`: 7324, write schema 3268; the `expanded` layer: 7353, write schema 3297; the `tabs` and `dialog` examples: 7949, describe 199; the op `replace`: 8122, write 1007, write schema 4028; `atWidth` and `has` in an update: 8228, write schema 4134; `languages` in the op `site` and in describe: 8444, write 1159, write schema 4156, describe schema 239; a page's `group` beside those: 8608), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
   assert.deepEqual(s, {
     instructions: 116,
     perTool: {
-      describe: { description: 199, schema: 197 },
-      write: { description: 999, schema: 4027 },
+      describe: { description: 199, schema: 239 },
+      write: { description: 1159, schema: 4345 },
       find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 8113,
+    codexListing: 8633,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -360,7 +360,7 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
   ],
   motion: [
     // default: the guide in the describe reply
-    'Motion accepts {trigger:"load"|"enter-view"|"hover"|"press"|"scroll"|"pointer-x",effect:"rise",settings?:{distance:24}} or {trigger,pinPx?,startPercent?,endPercent?,repeat?:"loop",physical?:true,steps:[{target:"self"|"children"|"lines"|"words"|"letters"|"path"|{id,part?:"path"},from:{...},to:{...},durationMs,delayMs?,with?:"previous",staggerMs?,ease?:"linear"|"ease-out"|"expo-out",mask?}]} with matching from/to keys (opacity,xPx,yPx,xPercent,scale,scaleX,rotateDeg,draw,blur); rtl pages turn move.x, xPx, xPercent unless physical:true; pinPx (1–4000) needs trigger:"scroll" on a container with one visual child, startPercent/endPercent (0–100) are where an unpinned scroll motion runs on its way through the window, with starts a step together with the one before, mask is for split text, and draw (0–1) is for stroked path shapes. ',
+    'Motion accepts {trigger:"load"|"enter-view"|"hover"|"press"|"scroll"|"pointer-x",effect:"rise",settings?:{distance:24}} or {trigger,pinPx?,startPercent?,endPercent?,repeat?:"loop",physical?:true,steps:[{target:"self"|"children"|"lines"|"words"|"letters"|"path"|{id,part?:"path"|"children"},from:{...},to:{...},durationMs,delayMs?,with?:"previous",staggerMs?,ease?:"linear"|"ease-out"|"expo-out"|"in-out"|[x1,y1,x2,y2],mask?,path?:"<shape id>"}]}, or a list of 1–4 of these, with matching from/to keys (opacity,xPx,yPx,xPercent,yPercent,scale,scaleX,scaleY,rotateDeg,draw,blur,color,bg,clipTop,clipRight,clipBottom,clipLeft,along); rtl pages turn move.x, xPx, xPercent unless physical:true; pinPx (1–4000) needs trigger:"scroll" on a container with one visual child, startPercent/endPercent (0–100) are where an unpinned scroll motion runs on its way through the window, with starts a step together with the one before, mask is for split text, draw (0–1) is for stroked path shapes, clip… is the percent hidden of a side, and along (0–1) is the way along the line of path. ',
     // default: the example name in the describe description, and the write description
     ', motion',
     'Give motion as {trigger,effect,settings?}, {trigger,steps}',
@@ -368,8 +368,8 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     // every profile: the describe schema's example name
     '"motion",',
     // default and full: the write schema, insert.node then update
-    '"motion":{"type":"object"},',
-    '"motion":{"anyOf":[{"type":"object"},{"type":"null"}]},',
+    '"motion":{"type":["object","array"]},',
+    '"motion":{"type":["object","array","null"]},',
   ],
   gpu: [
     // default: the write description
@@ -394,9 +394,9 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
   default: {
     instructions: [116, 116, 116, 116],
     'describe.description': [199, 199, 191, 199],
-    'describe.schema': [197, 197, 188, 197],
-    'write.description': [999, 993, 902, 999],
-    'write.schema': [4027, 3949, 3945, 4027],
+    'describe.schema': [239, 239, 230, 239],
+    'write.description': [1159, 1153, 1062, 1159],
+    'write.schema': [4345, 4267, 4264, 4345],
     'find.description': [140, 140, 140, 140],
     'find.schema': [266, 266, 266, 266],
     'measure.description': [139, 139, 139, 139],
@@ -407,16 +407,16 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3803, 3463, 2927, 3781],
+    'describe reply': [4172, 3832, 3054, 4150],
   },
   full: {
     instructions: [7915, 7834, 7915, 7915],
     'describe.description': [133, 133, 133, 133],
-    'describe.schema': [197, 197, 188, 197],
+    'describe.schema': [239, 239, 230, 239],
     'read.description': [336, 336, 336, 336],
     'read.schema': [373, 373, 373, 373],
     'write.description': [472, 472, 472, 472],
-    'write.schema': [4675, 4597, 4593, 4675],
+    'write.schema': [4971, 4893, 4890, 4971],
     'find.description': [430, 430, 430, 430],
     'find.schema': [266, 266, 266, 266],
     'catalogue.description': [281, 281, 281, 281],
@@ -443,7 +443,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
   sections: {
     instructions: [6844, 6844, 6844, 6844],
     'describe.description': [133, 133, 133, 133],
-    'describe.schema': [197, 197, 188, 197],
+    'describe.schema': [239, 239, 230, 239],
     'write.description': [655, 655, 655, 655],
     'write.schema': [674, 674, 674, 674],
     'find.description': [430, 430, 430, 430],
@@ -459,13 +459,13 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
 Object.assign(FEATURE_SIZES, {
   'default gpu': {
     ...FEATURE_SIZES.default,
-    'write.description': [1107, 1101, 1010, 999],
-    'write.schema': [4811, 4733, 4729, 4027],
-    'describe reply': [3827, 3487, 2951, 3805],
+    'write.description': [1267, 1261, 1170, 1159],
+    'write.schema': [5129, 5051, 5048, 4345],
+    'describe reply': [4196, 3856, 3078, 4174],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
-    'write.schema': [5459, 5381, 5377, 4675],
+    'write.schema': [5755, 5677, 5674, 4971],
     'guide reply': [5075, 5075, 5075, 4711],
   },
   'sections gpu': FEATURE_SIZES.sections,
@@ -473,11 +473,11 @@ Object.assign(FEATURE_SIZES, {
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
   // without GPU, what is left of its cost is the shader data ceiling of the describe reply (every profile reports it)
-  default: { tools: 424, motion: 1072, gpu: 22 },
-  full: { tools: 177, motion: 91, gpu: 22 },
+  default: { tools: 424, motion: 1313, gpu: 22 },
+  full: { tools: 177, motion: 90, gpu: 22 },
   sections: { tools: 18, motion: 9, gpu: 22 },
-  'default gpu': { tools: 424, motion: 1072, gpu: 914 },
-  'full gpu': { tools: 177, motion: 91, gpu: 1170 },
+  'default gpu': { tools: 424, motion: 1313, gpu: 914 },
+  'full gpu': { tools: 177, motion: 90, gpu: 1170 },
   'sections gpu': { tools: 18, motion: 9, gpu: 22 },
 }
 

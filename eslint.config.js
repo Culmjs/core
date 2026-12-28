@@ -9,6 +9,8 @@ export default tseslint.config(
       '**/dist',
       '.pack',
       'packages/surface/src/mount.js',
+      'packages/surface/src/page.js',
+      'packages/surface/__browser__/fixtures/mount-beta10.js',
     ],
   },
   ...tseslint.configs.recommended,

@@ -1,3 +1,8 @@
+import {
+  asDrawn,
+  changedLanguages,
+  languageProblem,
+} from '../document/languages.ts'
 import type { Links } from '../compile/links.ts'
 import { ICON_NAME_RE } from '../compile/siteIcon.ts'
 import { pageSource, rowPages, type Data } from '../data/index.ts'
@@ -5,9 +10,10 @@ import { madeFromRow } from '../document/each.ts'
 import type { Node, Problem, SiteDocument } from '../document/index.ts'
 import { ICONS } from '../document/icons.ts'
 import { declPaths } from '../document/layers.ts'
+import { JOINED, joinsFirst } from '../document/names.ts'
 import { isObj, shown } from '../document/rules.ts'
 import { hasAddress, idsOn, sectionOf } from '../document/sections.ts'
-import { walk } from '../document/tree.ts'
+import { motionsOf, walk } from '../document/tree.ts'
 import { shownOn } from '../document/visibility.ts'
 import { cut } from '../ops/read.ts'
 import { trees } from '../ops/trees.ts'
@@ -16,7 +22,6 @@ import { submitsForm } from '../validate/origins.ts'
 /** The kinds drawn as a flex box, which `column-count` does nothing to. */
 const FLEX = ['row', 'column', 'list']
 /** The scripts whose letters join: the page's motion script leaves their text whole (`motionText.ts`). */
-const JOINED = /[\u0600-\u08ff\u1800-\u18af]/
 const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
 
 /** A document's own text as a message may hold it: in quotes, cut, and with every character that is not shown as an escape. */
@@ -34,6 +39,10 @@ function* objects(v: unknown, path: string): Generator<[string, object]> {
       yield* objects(x, path ? `${path}.${k}` : k)
   }
 }
+/** Whether the words in a block run through columns, at some width or in some state. */
+const columned = (w: Node) =>
+  !FLEX.includes(w.kind) &&
+  declPaths(w.style).some(([, d]) => d.textColumns !== undefined)
 const textIn = (w: Node): string => {
   let out = ''
   walk(w, x => {
@@ -63,12 +72,20 @@ const iconLost = (icon: unknown, icons?: object): string | undefined => {
  * what the site is compiled with; without it no form is judged. `icons` is the set icons the site holds; without it only a name no
  * set can have is judged.
  */
-export function silentLosses(
-  doc: SiteDocument,
+export function silentLosses(doc: SiteDocument, ...rest: Asked): Problem[] {
+  const out = losses(doc, ...rest)
+  const said = new Set(out.map(p => JSON.stringify(p)))
+  for (const l of changedLanguages(doc))
+    for (const p of losses(l.doc, ...rest))
+      if (!said.has(JSON.stringify(p))) out.push(languageProblem(l, p))
+  return out
+}
+type Asked = [
   data?: Pick<Data, 'rows'> & { values?: Data['values'] | null },
   links?: Pick<Links, 'form'>,
   icons?: object,
-): Problem[] {
+]
+function losses(doc: SiteDocument, ...[data, links, icons]: Asked): Problem[] {
   const out: Problem[] = []
   // the pages as they are built, those made from rows among them
   const built = rowPages(doc, data?.rows).doc.pages
@@ -128,8 +145,12 @@ export function silentLosses(
           path: `pages.${p.id}.icon`,
         })
     }
-  for (const { root } of trees(doc))
-    walk(root, w => {
+  /** Each block's parent; a component's top block has one only where it is used. */
+  const above = new Map<Node, Node | null>()
+  for (const { tree, root } of trees(doc))
+    walk(root, (w, parent) => {
+      if (parent || typeof tree === 'string' || 'page' in tree)
+        above.set(w, parent)
       const say = (path: string, message: string) =>
         out.push({ code: 'INVALID_NODE', message, nodeId: w.id, path })
       const p = w.props ?? {}
@@ -159,7 +180,10 @@ export function silentLosses(
       const lost =
         (w.kind === 'icon' || w.kind === 'button') && iconLost(p[at], icons)
       if (lost) say(`props.${at}`, lost)
-      for (const [path, o] of objects({ props: p, on: w.on }, '')) {
+      for (const [path, o] of objects(
+        { props: p, on: w.on, overrides: w.overrides },
+        '',
+      )) {
         const url = 'url' in o ? o.url : undefined
         const here = plain.get(root)
         const s =
@@ -170,7 +194,7 @@ export function silentLosses(
         if (
           s &&
           !s.id.includes('.') &&
-          !idsOn({ ...doc, pages: built }, s.slug).has(s.id)
+          !idsOn({ ...doc, pages: built }, s.slug, asDrawn).has(s.id)
         )
           say(
             path,
@@ -221,11 +245,46 @@ export function silentLosses(
               `${path}.textColumns`,
               `textColumns does nothing on a ${w.kind}, which lays out its children itself. Put the text in a box and set textColumns there.`,
             )
-      const m = w.motion
+      if (['menu', 'button', 'field'].includes(w.kind))
+        for (const [path, d] of declPaths(w.style))
+          if (d.links)
+            say(
+              `${path}.links`,
+              `links does nothing on a ${w.kind}: it is for the links in the words of a text.${w.kind === 'menu' ? ' A menu takes "linkHover", and "links": "inherit" in its props.' : ''}`,
+            )
+      if (w.kind === 'text' && w.style?.current && p.current === undefined) {
+        // a list or a column with `current: "auto"` marks the links inside it; what stands round a component is known only where it is used
+        let up = above.get(w)
+        while (up && up.props?.current === undefined) up = above.get(up)
+        if (up === null)
+          say(
+            'style.current',
+            'The current layer does nothing here: nothing marks this text. Set "current": "auto" in its props, or in those of a block around it, to mark the link to the open page or to the part being read, or true to mark it by hand; false says that none is meant, and this line is gone.',
+          )
+      }
+      const cap = declPaths(w.style).find(
+        ([, d]) => d.dropCap && d.dropCap !== 'none',
+      )
+      if (cap && joinsFirst(textIn(w)))
+        say(
+          `${cap[0]}.dropCap`,
+          'dropCap does nothing here: the letters of this script join, so the first letter cannot stand apart.',
+        )
+      const spans = declPaths(w.style).find(([, d]) => d.spanColumns)
+      if (spans) {
+        // columns reach the blocks inside plain boxes; a row, a column, a list or a grid lays out its own
+        let up = above.get(w)
+        while (up?.kind === 'box' && !columned(up)) up = above.get(up)
+        if (up !== undefined && (!up || !columned(up)))
+          say(
+            `${spans[0]}.spanColumns`,
+            'spanColumns does nothing here: the block around it has no textColumns.',
+          )
+      }
       if (
-        m &&
-        'steps' in m &&
-        m.steps.some(s => s.target === 'letters') &&
+        motionsOf(w).some(
+          m => 'steps' in m && m.steps.some(s => s.target === 'letters'),
+        ) &&
         JOINED.test(textIn(w))
       )
         say(

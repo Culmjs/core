@@ -1,15 +1,22 @@
-import type {
-  Problem,
-  SiteDocument,
-  SurfaceProfile,
+import {
+  walk,
+  type Layout,
+  type Node,
+  type Problem,
+  type SiteDocument,
+  type SurfaceProfile,
 } from '../document/index.ts'
+import { whenDecls } from '../document/layers.ts'
+import { shownOn, styleHidden } from '../document/visibility.ts'
 import { isObj } from '../document/rules.ts'
 import type { Data } from '../data/index.ts'
 import type { Registry } from '../registry/index.ts'
-import { baseCss } from '../style/baseCss.ts'
-import { fontFaceCss, type SiteFonts } from '../style/fonts.ts'
-import { baseGroups } from './baseGroups.ts'
+import { surfaceBaseCss } from '../style/baseCss.ts'
+import { fontFaceCss, fontNotices, type SiteFonts } from '../style/fonts.ts'
+import { baseGroups, baseParts } from './baseGroups.ts'
+import { surfaceActions, type SurfaceActionInfo } from '../validate/origins.ts'
 import type { HtmlNode } from './html.ts'
+import { glyph } from './elementsBase.ts'
 import type { Links } from './links.ts'
 import { countElements } from './live.ts'
 import {
@@ -22,6 +29,7 @@ import {
   siteElement,
   type CompileOptions,
 } from './page.ts'
+import { classNames } from './stylesRules.ts'
 import { iconElements, type SiteIcons } from './siteIcon.ts'
 import {
   declarations,
@@ -52,6 +60,10 @@ export type CompiledSurface =
       fonts: string
       elements: number
       depth: number
+      /** What its forms, buttons, fields and states report. */
+      actions: SurfaceActionInfo[]
+      /** What is drawn as a system font or not at all, for want of a font or an icon of the caller's. */
+      notices: Problem[]
     }
   | { ok: false; problems: Problem[] }
 
@@ -68,10 +80,87 @@ const profileOk = (p: unknown) =>
   Number.isInteger(p.elements) &&
   Number.isInteger(p.depth) &&
   (p.pieces === undefined ||
-    (Array.isArray(p.pieces) && p.pieces.every(x => typeof x === 'string')))
+    (Array.isArray(p.pieces) && p.pieces.every(x => typeof x === 'string'))) &&
+  (p.islands === undefined ||
+    (Array.isArray(p.islands) && p.islands.every(x => typeof x === 'string')))
+
+/** The id a node has in the document: a row adds `~k…` to it. */
+const storedId = (id: string) => id.replace(/~[^.~]+/g, '')
+
+/** The icons that draw nothing: neither core's table nor the caller's `icons` has a drawing. One for each name in each setting. */
+function iconNotices(shell: Node, icons?: SiteIcons): Problem[] {
+  const out = new Map<string, Problem>()
+  walk(shell, w => {
+    const p = w.props ?? {}
+    const icon: unknown = p.summaryIcon
+    for (const [path, name] of [
+      ['props.name', w.kind === 'icon' && p.name],
+      ['props.icon', (w.kind === 'button' || w.kind === 'field') && p.icon],
+      ['props.summaryIcon.name', isObj(icon) && icon.name],
+    ] as const) {
+      if (typeof name !== 'string' || !name || glyph(name, {}, icons)) continue
+      const key = `${path} ${name}`
+      if (!out.has(key))
+        out.set(key, {
+          code: 'UNSUPPORTED_CAPABILITY',
+          nodeId: storedId(w.id),
+          path,
+          message: `There is no drawing for the icon "${name.slice(0, 80)}" here, or it cannot be read. Pass it in icons.`,
+        })
+    }
+  })
+  return [...out.values()]
+}
+
+/** The required boxes that a state, a field of the row, a width, the layout or the scheme can hide. Nobody can tick one then and it is never skipped, so its form cannot be sent. */
+function consentNotices(shell: Node, layout: Layout): Problem[] {
+  const out = new Map<string, Problem>()
+  const visit = (w: Node, inForm: boolean, by?: string) => {
+    const s = w.style
+    if (inForm) {
+      const state = s?.when?.find(x =>
+        whenDecls(x).some(
+          // `hidden: false` says something only of what is hidden without it
+          ([, d]) => d.hidden || (d.hidden === false && styleHidden(s, layout)),
+        ),
+      )?.state
+      if (state) by = `"${state}"`
+      else if (s?.atWidth?.some(x => x.decl.hidden)) by = 'a width'
+      else if (
+        !shownOn(w, layout) ||
+        styleHidden(s, layout) ||
+        styleHidden(s, layout, true) ||
+        (layout === 'tablet' && (s?.md?.hidden || s?.sm?.hidden))
+      )
+        by = 'its layout or scheme'
+    }
+    const p = w.props ?? {}
+    if (
+      by &&
+      w.kind === 'field' &&
+      p.required === true &&
+      (p.input === 'checkbox' || p.input === 'switch')
+    )
+      out.set(storedId(w.id), {
+        code: 'POLICY_VIOLATION',
+        rule: 'surface.consent',
+        nodeId: storedId(w.id),
+        path: 'props.required',
+        message: `The required box "${String(p.label ?? '').slice(0, 80)}" can be hidden by ${by}. While it is hidden its form cannot be sent, and nothing says why. Hide the whole form instead, or keep the box shown.`,
+      })
+    w.children?.forEach(c => visit(c, inForm || w.kind === 'form', by))
+  }
+  visit(shell, false)
+  return [...out.values()]
+}
 
 /** Writes the tree as a renderer that takes no markup needs it: icons as elements, `vw` as pixels, and each style attribute as a class (`styles` maps the style to it, in the order first seen). */
-function finish(e: HtmlNode, width: number, styles: Map<string, string>) {
+function finish(
+  e: HtmlNode,
+  width: number,
+  styles: Map<string, string>,
+  named: ReturnType<typeof classNames>,
+) {
   if (e.raw) {
     if (e.raw.kind !== 'icon')
       throw new Error(`A surface cannot hold raw ${e.raw.kind}.`)
@@ -81,13 +170,13 @@ function finish(e: HtmlNode, width: number, styles: Map<string, string>) {
   const style = e.attrs?.style
   if (typeof style === 'string') {
     const px = vwToPx(style, width)
-    if (!styles.has(px)) styles.set(px, `s-at${styles.size}`)
+    if (!styles.has(px)) styles.set(px, named('s-at', px))
     const at = styles.get(px)!
     delete e.attrs!.style
     e.attrs!.class = e.attrs!.class ? `${e.attrs!.class} ${at}` : at
   }
   for (const c of e.children ?? [])
-    if (typeof c !== 'string') finish(c, width, styles)
+    if (typeof c !== 'string') finish(c, width, styles, named)
 }
 
 /**
@@ -128,22 +217,30 @@ export function compileSurface(
     if (checked.problems.length) return refused(checked.problems)
     const site = checked.doc
     const page = site.pages[0]!
+    const named = classNames()
     const p = prepare(
       site,
       [page.root, site.header, site.footer],
       given,
       undefined,
       // what makes the elements a surface's: keyed row ids, and no addresses or names on forms
-      { sources: new Map(registry.sources().map(s => [s.name, s])) },
+      {
+        sources: new Map(registry.sources().map(s => [s.name, s])),
+        layout: profile.layout,
+        named,
+      },
     )
     if (p.over) return refused(cutProblems(p.over, registry.limits.depth))
     if (p.lostTags.length) return refused(lostTagProblems(p.lostTags))
     const tree = siteElement(site, page, p, { used: false })
     const width = LAYOUT_WIDTH[profile.layout]
     const styles = new Map<string, string>()
-    finish(tree, width, styles)
+    finish(tree, width, styles, named)
     const css = vwToPx(
-      forLayout(baseCss(baseGroups(tree)) + p.sheet().css, profile.layout),
+      forLayout(
+        surfaceBaseCss(baseGroups(tree), baseParts(tree)) + p.sheet().css,
+        profile.layout,
+      ),
       width,
     )
     // `!important` keeps the cascade a style attribute had: it beat every other author rule
@@ -155,17 +252,21 @@ export function compileSurface(
             .join(';')}}`,
       )
       .join('')
+    const used = fontsOf(site, p.shell)
     return {
       ok: true,
       tree,
       // the reset first: the surface's own rules, some of no more weight, follow it
-      css: `${surfaceReset([css, ...styles.keys()], p.rtl)}${css}${atRules}.s-site{min-height:0}`,
-      fonts:
-        fontBase === undefined
-          ? ''
-          : fontFaceCss(fontsOf(site, p.shell), fontBase, fonts),
+      css: `${surfaceReset([css, ...styles.keys()], p.rtl)}${css}${atRules}`,
+      fonts: fontBase === undefined ? '' : fontFaceCss(used, fontBase, fonts),
       elements: countElements(tree),
       depth: p.depth,
+      actions: surfaceActions(site, registry),
+      notices: [
+        ...fontNotices(used, fontBase, fonts),
+        ...iconNotices(p.shell, icons),
+        ...consentNotices(p.shell, profile.layout),
+      ],
     }
   } catch (e) {
     return refused(failed('home', e))

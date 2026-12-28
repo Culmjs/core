@@ -4,7 +4,7 @@ import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import { pageStyle } from '../../src/compile/stylesRules.ts'
 import type { Look } from '../../src/document/index.ts'
 import { validateSite } from '../../src/index.ts'
@@ -1190,14 +1190,14 @@ test('a document that uses none of the new forms compiles byte for byte as it di
       .update(`${r.css}\n${withPattern(r.html)}`)
       .digest('hex')
   }
-  // taken at the base this task started from (885a89b7); the live page moved in beta.11 with the states script and its policy hash, and nothing else in it did
+  // taken at the base this task started from (885a89b7); the live page moved in beta.11 with the states script and its policy hash, and both pages with the exact `fitWidth` of `t1` (its last step, the two rules that hide the copy where the estimate stands): without it they are as they were
   assert.equal(
     sha('live'),
-    '15c2446258f67c5ec10193c912cf3401f8b3b9c1226fe62742d0bba3fba94ce0',
+    'bcbb33054fd85990af3afda672dd20f1f4f29dc002bae844a4d888fdb9fc84d5',
   )
   assert.equal(
     sha('edit'),
-    'da9212d76afdb52d44b7915639d337f9dcae4a7babe9efe8d718a2d1f7814153',
+    '5d246bfa7fe6c44783e6af94d5c977460b0200acaa8035473ee04d70d1e0016c',
   )
 })
 

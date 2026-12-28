@@ -1,3 +1,4 @@
+import type { asDrawn } from './languages.ts'
 import { isObj } from './rules.ts'
 import type { Node, SiteDocument } from './types.ts'
 
@@ -45,14 +46,16 @@ function written(w: Node, fn: (w: Node) => void): void {
   if (!w.repeat) for (const c of w.children ?? []) written(c, fn)
 }
 
-/** What a link may name on a page: the ids of its blocks (`block`) and the addresses of its headings (`anchor`), the header's and the footer's with them. */
+/** What a link may name on a page, with the header and the footer `draws` gives it (`asDrawn`; none on a surface, where both are empty): the ids of its blocks (`block`) and the addresses of its headings (`anchor`), the header's and the footer's with them. */
 export function idsOn(
-  doc: Pick<SiteDocument, 'pages' | 'header' | 'footer'>,
+  doc: Pick<SiteDocument, 'pages' | 'header' | 'footer' | 'languages'>,
   slug: string,
+  draws: typeof asDrawn | undefined,
 ): Map<string, 'block' | 'anchor'> {
   const ids = new Map<string, 'block' | 'anchor'>()
   const page = doc.pages.find(p => hasAddress(p) && p.slug === slug)
-  for (const root of [page?.root, doc.header, doc.footer])
+  const { header, footer } = draws?.(doc, page) ?? doc
+  for (const root of [page?.root, header, footer])
     if (root)
       written(root as Node, w => {
         ids.set(w.id, 'block')
@@ -66,15 +69,15 @@ export function idsOn(
   return ids
 }
 
-/** For each page, the parts of it that some page of the site links to by the page's address: that page gives them an id. `rows` is the data a link may come from. */
-export function sectionsAsked(
-  doc: SiteDocument,
-  rows?: unknown,
+/** The parts of the site's pages that the strings in `v` name by their address, by the slug of the page. */
+export function sectionsNamed(
+  v: unknown,
+  pages: SiteDocument['pages'],
 ): Map<string, Set<string>> {
   const asked = new Map<string, Set<string>>()
   const read = (v: unknown): void => {
     if (typeof v === 'string') {
-      const s = v.includes('#') ? sectionOf(v, doc.pages) : undefined
+      const s = v.includes('#') ? sectionOf(v, pages) : undefined
       if (!s) return
       const ids = asked.get(s.slug)
       if (ids) ids.add(s.id)
@@ -82,13 +85,24 @@ export function sectionsAsked(
     } else if (Array.isArray(v)) v.forEach(read)
     else if (isObj(v)) Object.values(v).forEach(read)
   }
-  // pages made from rows share one tree
-  read([
-    [...new Set(doc.pages.map(p => p.root))],
-    doc.header,
-    doc.footer,
-    doc.components,
-  ])
-  read(rows)
+  read(v)
   return asked
 }
+
+/** For each page, the parts of it that some page of the site links to by the page's address: that page gives them an id. `rows` is the data a link may come from. */
+export const sectionsAsked = (
+  doc: SiteDocument,
+  rows?: unknown,
+): Map<string, Set<string>> =>
+  sectionsNamed(
+    [
+      // pages made from rows share one tree
+      [...new Set(doc.pages.map(p => p.root))],
+      doc.header,
+      doc.footer,
+      doc.components,
+      doc.languages,
+      rows,
+    ],
+    doc.pages,
+  )

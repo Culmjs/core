@@ -4,6 +4,8 @@ import { choices, isObj } from '../document/rules.ts'
 import {
   only,
   oneOf,
+  OTHER_LIST,
+  otherRow,
   type Ctx,
   type Entry,
   type Obj,
@@ -83,11 +85,12 @@ const FILTERS = [
 export function filterBad(
   c: Ctx,
   t: TCtx,
-  { w }: Entry,
+  e: Entry,
   on: unknown,
   d: Obj,
   node: Node | undefined,
 ): Bad {
+  const { w } = e
   const p = isObj(w.props) ? w.props : {}
   const input = on === 'change' ? p.input : undefined
   if (on === 'change' && !oneOf(input, FILTERS))
@@ -101,6 +104,7 @@ export function filterBad(
     'A filter names a list, a table or a grid of this page that repeats its rows.',
   )
   if (no) return no
+  if (otherRow(t, e, node!.id)) return at(OTHER_LIST)
   if (!only(d, ['filter', 'field', 'is', 'bound']))
     return at('A filter takes "field", "is" and "bound", and nothing else.')
   const row = rowIn(c, t, node!)
@@ -127,6 +131,10 @@ export function filterBad(
   const fields = words && Array.isArray(d.field) ? d.field : [d.field]
   if (fields.length < 1 || fields.length > 8)
     return at('A search reads 1 to 8 fields of the row.')
+  if (Array.isArray(d.field) && !words)
+    return at(
+      'Only a search or a text field compares a list of fields: write one, "field": "…".',
+    )
   const wrong = fields.find(
     f => typeof f !== 'string' || !filterType(row, f),
   ) as unknown
@@ -155,11 +163,12 @@ export function filterBad(
 export function sortBad(
   c: Ctx,
   t: TCtx,
-  { w }: Entry,
+  e: Entry,
   on: unknown,
   d: Obj,
   node: Node | undefined,
 ): Bad {
+  const { w } = e
   const p = isObj(w.props) ? w.props : {}
   if (on === 'change' && p.input !== 'select')
     return at('A button or a select sorts a list, not another field.')
@@ -170,6 +179,7 @@ export function sortBad(
     'A sort names a list, a table or a grid of this page that repeats its rows.',
   )
   if (no) return no
+  if (otherRow(t, e, node!.id)) return at(OTHER_LIST)
   const row = rowIn(c, t, node!)
   if (!row) return null
   const can = Object.keys(row).filter(k => scalar(row[k]))

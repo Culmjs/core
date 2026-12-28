@@ -29,14 +29,9 @@ export const searchOf = (
     ? (w.props!.search as Search)
     : undefined
 
-/** What the row template holds in place of each field: an address too, so it may stand in a link. */
-export const SEARCH_SLOTS: Record<string, string> = Object.fromEntries(
-  Object.entries(SEARCH_FIELDS).map(([k, v]) => [k, `/_culm/-${v}-`]),
-)
-
 /** Whether a page is in the index of the search. */
 export const isSearched = (p: Page): boolean =>
-  hasAddress(p) && !p.notFound && p.search !== false
+  hasAddress(p) && p.search !== false
 
 /** The pages a search list shows before anything is typed. */
 export const searchPages = (doc: SiteDocument, s: Search): Page[] =>

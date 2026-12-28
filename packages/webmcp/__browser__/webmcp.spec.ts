@@ -2818,6 +2818,167 @@ test('an open call ends when its page goes or its time is over, and says that a 
   assert.deepEqual(await answer(), unknown)
 })
 
+/** The booking form, which waits and also sends the value `chosen` that a row's button sets, and `inSheet` stands in the sheet that the button opens. */
+const ofRow = (inSheet: boolean) => async (dir: string) => {
+  await returning({ confirm: 'visitor' })(dir)
+  await edit(dir, 'site.json', ['values', 99], {
+    name: 'chosen',
+    type: 'text',
+    initial: 'first',
+    keep: 'view',
+  })
+  await writeFile(
+    join(dir, 'data/pg.json'),
+    JSON.stringify({
+      fields: { title: 'text' },
+      rows: [{ title: 'A' }, { title: 'B' }],
+    }),
+  )
+  const file = 'pages/account.json'
+  const at = findNodeAtLocation(
+    parseTree(await readFile(join(dir, file), 'utf8'))!,
+    ['root', 'children'],
+  )!.children!
+  const n = at.findIndex(c => getNodeValue(c).id === 'bookform')
+  const book = getNodeValue(at[n]!)
+  book.live.send.code = { value: 'chosen' }
+  book.children.unshift({
+    id: 'told',
+    kind: 'text',
+    props: {
+      level: 'p',
+      runs: [{ text: '', bind: { from: 'value', field: 'chosen' } }],
+    },
+  })
+  if (inSheet) await edit(dir, file, ['root', 'children', n], undefined)
+  else await edit(dir, file, ['root', 'children', n], book)
+  await edit(dir, file, ['root', 'children', 99], {
+    id: 'sheet',
+    kind: 'column',
+    each: 'pg',
+    props: { layer: 'dialog', closedBy: 'any', labelledBy: 'sheeth' },
+    children: [
+      {
+        id: 'sheeth',
+        kind: 'text',
+        props: {
+          level: 'h2',
+          runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+        },
+      },
+      ...(inSheet ? [book] : []),
+    ],
+  })
+  await edit(dir, file, ['root', 'children', 99], {
+    id: 'picks',
+    kind: 'list',
+    repeat: { source: 'pg', max: 5 },
+    children: [
+      {
+        id: 'pick',
+        kind: 'column',
+        children: [
+          {
+            id: 'pickgo',
+            kind: 'button',
+            props: { label: 'Choose', opens: 'sheet', command: 'show-modal' },
+            on: [
+              {
+                on: 'click',
+                do: { value: 'chosen', to: { from: 'item', field: 'title' } },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+}
+const pickRow = (n: number) =>
+  `[...document.querySelectorAll('main li button')][${n}].click()`
+
+test('a site value that changes while a form waits is no press: the call never says that the form was sent', async t => {
+  const site = await serveSite(t, { prepare: ofRow(false) })
+  const p = await openPage(t, site.origin + '/account/', MINUTES)
+  await p.evaluate(
+    `window.first = null; ${calling('book', { password: 'R-1' })}.then(r => { window.first = r }); 0`,
+  )
+  await untilTrue(p, `opened.length === 1`)
+  await p.evaluate(
+    `window.wrote = []; new MutationObserver(() => wrote.push(document.querySelector('[data-t=book]').getAttribute('data-s-live'))).observe(document.querySelector('[data-t=book]'), { attributeFilter: ['data-s-live'] }); 0`,
+  )
+  await p.evaluate(pickRow(1))
+  await untilTrue(
+    p,
+    `document.querySelector('[data-t=book] p').textContent === 'B'`,
+  )
+  await p.evaluate(`document.querySelector('dialog').close()`)
+  await sleep(200)
+  assert.deepEqual(await p.evaluate(`wrote`), ['loading'])
+  // the visitor's own press of a row is not held
+  assert.equal(
+    await p.evaluate(
+      `document.querySelectorAll('main li button[aria-disabled]').length`,
+    ),
+    0,
+  )
+  assert.deepEqual(await call(p, 'saveAccount', { title: '' }), BUSY)
+  await p.evaluate(`opened[0]()`)
+  await untilTrue(p, `window.first !== null`)
+  assert.deepEqual(parse(await p.evaluate<string>(`window.first`)), {
+    pending: 'visitor',
+  })
+  assert.deepEqual(saves(site), [])
+  await p.evaluate(send)
+  await until(() => saves(site).length, 'the press sent nothing')
+  assert.deepEqual(saves(site), [{ password: 'R-1', code: 'B' }])
+})
+
+test('a waiting form in a sheet that another row opens is empty again: the call ends as not sent, and nothing waits', async t => {
+  const site = await serveSite(t, { prepare: ofRow(true) })
+  const p = await openPage(t, site.origin + '/account/', MINUTES)
+  const shut = `document.querySelector('dialog').close()`
+  await p.evaluate(pickRow(0))
+  await within(
+    async () => (await names(p)).includes('book'),
+    'book is not listed',
+  )
+  await p.evaluate(
+    `window.first = null; ${calling('book', { password: 'R-1' })}.then(r => { window.first = r }); 0`,
+  )
+  await untilTrue(p, `opened.length === 1`)
+  // the same row again: the words are still there, and still wait
+  await p.evaluate(shut)
+  await p.evaluate(pickRow(0))
+  await sleep(300)
+  assert.equal(await p.evaluate(`window.first`), null)
+  await p.evaluate(shut)
+  await p.evaluate(pickRow(1))
+  await untilTrue(p, `window.first !== null`)
+  assert.deepEqual(parse(await p.evaluate<string>(`window.first`)), {
+    pending: 'visitor',
+  })
+  assert.equal(
+    await p.evaluate(
+      `document.querySelector('dialog [data-key=password]').value`,
+    ),
+    '',
+  )
+  assert.deepEqual(
+    saves(site).filter(b => 'code' in (b as object)),
+    [],
+  )
+  // the visitor's own form for the new row sends as ever
+  await p.evaluate(
+    `{const i = document.querySelector('dialog [data-key=password]'); i.value = 'mine'; i.dispatchEvent(new Event('input', { bubbles: true }))}`,
+  )
+  await p.evaluate(send)
+  await until(
+    () => saves(site).some(b => (b as { code?: string }).code === 'B'),
+    'the visitor’s press sent nothing',
+  )
+})
+
 test('a link’s tool answers the address it goes to, and a button’s command opens its layer', async t => {
   const button = (id: string, props: object) => ({
     id,
@@ -3082,6 +3243,65 @@ test('an island offers the acts of the moment: listed, called, refused by their 
   assert.ok((await names(p)).includes('highlight'))
 })
 
+test('an act with a condition and a name of its own comes and goes with the value, beside the acts of the moment', async t => {
+  const site = await serveSite(t, {
+    prepare: async dir => {
+      await charting(
+        [
+          { act: 'panel', name: 'quiz' },
+          {
+            act: 'highlight',
+            name: 'mark_row',
+            when: { state: 'site.open', is: 'yes' },
+          },
+        ],
+        {
+          'islands/chart.json': text =>
+            text.replace(
+              '"acts": [',
+              '"acts": [{ "name": "panel", "description": "What it can do now.", "class": "send", "changes": true },',
+            ),
+        },
+      )(dir)
+      await edit(dir, 'site.json', ['values', 99], {
+        name: 'open',
+        type: 'text',
+        initial: 'no',
+        keep: 'view',
+      })
+    },
+  })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  const has = (...want: string[]) =>
+    within(
+      async () =>
+        (await names(p))
+          .filter(n => /^(quiz|mark_row|highlight)/.test(n))
+          .sort()
+          .join() === want.join(),
+      `not listed: ${want.join()}`,
+    )
+  const open = (v: string) => p.evaluate(`__culm.set('open', '${v}'); 0`)
+  const offer = (...list: string[]) =>
+    p.evaluate(
+      `document.querySelector('[data-i=chart]').setAttribute('data-acts', ${JSON.stringify(JSON.stringify(list.map(name => ({ name, description: 'D' }))))})`,
+    )
+  await has()
+  await offer('one')
+  await has('quiz.one')
+  await open('yes')
+  await has('mark_row', 'quiz.one')
+  assert.deepEqual(await run(p, 'mark_row', { row: 0 }), { found: true })
+  await offer('two')
+  await has('mark_row', 'quiz.two')
+  await open('no')
+  await has('quiz.two')
+  // what the island offers next does not bring back the act that is off
+  await offer('three')
+  await has('quiz.three')
+})
+
 test('a tool on the button of a row finds the row by its field, presses it and answers once what it loads has settled', async t => {
   const rows = (id: string, name: string, source: object, load?: string) => ({
     id,
@@ -3252,7 +3472,12 @@ test('a tool on the button of a row finds the row by its field, presses it and a
     ),
     { ok: false, reason: 'timeout' },
   )
-  // with nothing to load there is nothing to tell
+  // with nothing to load there is nothing to tell, once the write that sent the value has its answer: until then no press changes it
+  await within(
+    async () =>
+      !('reason' in ((await call(p, 'mark', { title: 'Three' })) as object)),
+    'the row is still busy',
+  )
   assert.deepEqual(await call(p, 'mark', { title: 'Three' }), {})
   assert.equal(
     await p.evaluate(`document.documentElement.getAttribute('data-v-chosen')`),

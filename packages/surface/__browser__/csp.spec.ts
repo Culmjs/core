@@ -90,7 +90,7 @@ const load = async (policy?: string) => {
   assert.equal(await page.evaluate('window.ready'), true)
 }
 
-const compiled = (): Patch => {
+const compiled = (): Patch & { css: string } => {
   const c = compileSurface(surfaceDoc(...styledNodes(), ...linkedNodes()), {
     registry: surfaceRegistry(),
     profile: { ...PROFILE, elements: 400 },
@@ -100,10 +100,10 @@ const compiled = (): Patch => {
   return fullState(c)
 }
 
-/** The patch as the style attributes it replaced: each `s-at<n>` class is its rule's declarations as a `style`, and the rule is gone. */
-const restyled = (state: Patch): Patch => {
+/** The patch as the style attributes it replaced: each `s-at<hash>` class is its rule's declarations as a `style`, and the rule is gone. */
+const restyled = (state: Patch & { css: string }): Patch => {
   const styles = new Map<string, string>()
-  const css = state.css!.replace(/\.(s-at\d+)\{([^}]*)\}/g, (_, c, body) => {
+  const css = state.css.replace(/\.(s-at[\w-]+)\{([^}]*)\}/g, (_, c, body) => {
     styles.set(c, body.replaceAll('!important', ''))
     return ''
   })
@@ -132,7 +132,7 @@ const computed = () =>
 
 test('a compiled surface draws the same with each class put back as a style attribute', async () => {
   const state = compiled()
-  const used = JSON.stringify(state.nodes).match(/s-at\d+/g) ?? []
+  const used = JSON.stringify(state.nodes).match(/s-at[\w-]+/g) ?? []
   assert.ok(new Set(used).size >= 8, used.join())
   assert.doesNotMatch(JSON.stringify(state.nodes), /"style"/)
 
@@ -157,7 +157,7 @@ test('a compiled surface draws the same with each class put back as a style attr
   // the control: the classes with no rules draw differently
   await load()
   await page.evaluate(
-    `window.view.patch(${lit({ ...state, css: state.css!.replace(/\.s-at\d+\{[^}]*\}/g, '') })})`,
+    `window.view.patch(${lit({ ...state, css: state.css.replace(/\.s-at[\w-]+\{[^}]*\}/g, '') })})`,
   )
   assert.notDeepEqual(await computed(), asClasses)
   // the comparison reads something: the stroked path and the gradient stops are painted
@@ -178,6 +178,14 @@ test("style-src 'self' alone: no violation, and the shapes paint", async () => {
   assert.ok(
     strokes.some(s => s !== 'none'),
     strokes.join(),
+  )
+  // the line that reads changes out is hidden through `style.cssText`, which the policy lets a script set
+  assert.deepEqual(
+    await page.evaluate(`(() => {
+      const c = getComputedStyle(document.getElementById('host').shadowRoot.querySelector('[role=status]'))
+      return ['position', 'top', 'left', 'width', 'height', 'overflow', 'clip-path'].map(p => c.getPropertyValue(p))
+    })()`),
+    ['absolute', '0px', '0px', '1px', '1px', 'hidden', 'inset(50%)'],
   )
   // the control: with the policy in force, a style attribute is refused
   const blocked = await page.evaluate<string[]>(`(() => {

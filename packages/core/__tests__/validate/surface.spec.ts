@@ -286,6 +286,7 @@ const rows: Row[] = [
     'surface.document',
     undefined,
   ],
+  ['print', withDoc({ print: true }), 'surface.document', undefined],
   [
     'dnsPrefetch',
     withDoc({ dnsPrefetch: false }),
@@ -881,7 +882,7 @@ test('a surface menu with toggle that does not fold on phone is refused; one tha
           'POLICY_VIOLATION',
           'surface.toggle',
           'm',
-          'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.',
+          'The button style toggle only applies to a menu that folds: set foldOn to "phone", "sm", "md" or "tablet", or remove toggle.',
         ],
       ],
       JSON.stringify(props),
@@ -891,6 +892,27 @@ test('a surface menu with toggle that does not fold on phone is refused; one tha
     { as: 'dropdown' },
   ])
     assert.deepEqual(client(menu(props)), [], JSON.stringify(props))
+})
+
+test('a surface refuses the menus of a set of pages where its host allows a menu', () => {
+  const profile = { ...PROFILE, kinds: [...PROFILE.kinds, 'menu'] }
+  for (const which of ['groups', 'next', 'page'])
+    assert.deepEqual(
+      checkedCore(
+        surfaceDoc(n('m', 'menu', { props: { which } })),
+        surfaceRegistry(),
+        profile,
+        undefined,
+      ).problems.map(p => [p.rule, p.nodeId, p.path, p.message]),
+      [
+        [
+          'surface.menu',
+          'm',
+          'props.which',
+          `A surface is one page, so a menu with "which": "${which}" has nothing to list: remove it.`,
+        ],
+      ],
+    )
 })
 
 test('a marked node may not sit where it may not be drawn', () => {

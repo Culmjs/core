@@ -39,6 +39,7 @@ const view = mountSurface(
         { name: 'culm_surface_event', arguments: { event } },
         draw,
       ),
+    appear: document.body.getAttribute('data-appear') as 'fade',
   },
 )
 addEventListener('message', ({ source, data: m }) => {

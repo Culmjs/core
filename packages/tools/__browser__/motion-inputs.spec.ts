@@ -7,6 +7,7 @@ import {
   type Node,
   type Step,
 } from '@culmjs/core'
+import { TRIGGERS_TIMELINE_SCRIPT } from '../../core/src/scripts/scriptsMin.ts'
 import {
   node,
   text,
@@ -69,6 +70,14 @@ const preview = buildSync({
   minify: true,
   target: 'es2017',
 }).outputFiles[0].text
+/** The page with the timeline text it ships, whichever it is, swapped for the preview. */
+const previewed = (page: string, text = preview) => {
+  const shipped = [TIMELINE_SCRIPT, TRIGGERS_TIMELINE_SCRIPT].find(t =>
+    page.includes(t),
+  )
+  assert.ok(shipped)
+  return page.replace(shipped, () => text)
+}
 const audit = `<script>
   window.get=id=>document.querySelector('[data-id="'+id+'"]');
   const raf=requestAnimationFrame.bind(window);
@@ -323,9 +332,9 @@ test('500 px pin, calibrated direct path, reverse and live preference cleanup', 
 })
 
 test('path drawing respects a pre-calibrated SVG length and restores exact inline dash styles', async () => {
-  const source = drawDoc().replace(
-    TIMELINE_SCRIPT,
-    () => `
+  const source = previewed(
+    drawDoc(),
+    `
     const path=get('drawing').querySelector('path');path.setAttribute('pathLength',25);
     path.style.cssText='stroke-dasharray:3px 7px;stroke-dashoffset:2px';
     window.original=path.outerHTML;${preview}`,
@@ -921,7 +930,7 @@ for (const lane of ['host', 'auto', 'compat'] as const)
   )
 
 test('position-only state and sibling resize share a quiet, cancellable reflow wake', async () => {
-  const source = reflowScene(true, true).replace(TIMELINE_SCRIPT, () => preview)
+  const source = previewed(reflowScene(true, true))
   await fixture(source, async p => {
     const sample = () =>
       p.evaluate<number>(`+getComputedStyle(get('owner')).opacity`)
@@ -1117,31 +1126,28 @@ test('scaled pin occupies exactly its viewport travel in document flow while its
     },
     { scripts: false },
   )
-  await fixture(
-    source.replace(TIMELINE_SCRIPT, () => preview),
-    async p => {
-      const rows = await p.evaluate<
-        [number, number, boolean][]
-      >(`(async()=>{const panel=get('panel'),rows=[];
+  await fixture(previewed(source), async p => {
+    const rows = await p.evaluate<
+      [number, number, boolean][]
+    >(`(async()=>{const panel=get('panel'),rows=[];
       for(const y of [1800,2050,2300,2332,1925]){
         await at(y);const r=panel.getBoundingClientRect();rows.push([r.top,${position},panel.contains(document.elementFromPoint(20,Math.max(5,r.top+10)))])
       }return rows})()`)
-      t.diagnostic(`scaled flow: ${JSON.stringify(rows)}`)
-      rows.forEach(([top, after, hit], i) => {
-        near(top, i === 3 ? -32 : 0, 2)
-        assert.ok(hit)
-        near(after - normal, 500, 2)
-      })
-      await p.setReducedMotion(true)
-      await p.evaluate('tick()')
-      assert.equal(await p.evaluate(position), normal)
-      await p.setReducedMotion(false)
-      await p.evaluate('tick()')
-      near((await p.evaluate<number>(position)) - normal, 500, 2)
-      await p.evaluate('controller.abort();tick()')
-      assert.equal(await p.evaluate(position), normal)
-    },
-  )
+    t.diagnostic(`scaled flow: ${JSON.stringify(rows)}`)
+    rows.forEach(([top, after, hit], i) => {
+      near(top, i === 3 ? -32 : 0, 2)
+      assert.ok(hit)
+      near(after - normal, 500, 2)
+    })
+    await p.setReducedMotion(true)
+    await p.evaluate('tick()')
+    assert.equal(await p.evaluate(position), normal)
+    await p.setReducedMotion(false)
+    await p.evaluate('tick()')
+    near((await p.evaluate<number>(position)) - normal, 500, 2)
+    await p.evaluate('controller.abort();tick()')
+    assert.equal(await p.evaluate(position), normal)
+  })
 })
 
 test('successive scaled flow exits balance inner and outer siblings independently', async () => {
@@ -1278,22 +1284,19 @@ test('compound holes keep their winding fill; abort restores the exact static pa
     },
     { scripts: false },
   )
-  await fixture(
-    source.replace(TIMELINE_SCRIPT, () => preview),
-    async p => {
-      await p.evaluate(
-        `get('drawing').dispatchEvent(new PointerEvent('pointermove',{clientX:50,bubbles:true}));tick()`,
-      )
-      const rgba = await pixels(p),
-        rgb = (x: number, y: number) =>
-          Array.from(rgba.slice((y * 100 + x) * 4, (y * 100 + x) * 4 + 3))
-      assert.deepEqual(rgb(20, 20), [224, 16, 16])
-      assert.deepEqual(rgb(50, 50), [255, 255, 255])
-      assert.notDeepEqual(rgba, still)
-      await p.evaluate('controller.abort();tick()')
-      assert.deepEqual(await pixels(p), still)
-    },
-  )
+  await fixture(previewed(source), async p => {
+    await p.evaluate(
+      `get('drawing').dispatchEvent(new PointerEvent('pointermove',{clientX:50,bubbles:true}));tick()`,
+    )
+    const rgba = await pixels(p),
+      rgb = (x: number, y: number) =>
+        Array.from(rgba.slice((y * 100 + x) * 4, (y * 100 + x) * 4 + 3))
+    assert.deepEqual(rgb(20, 20), [224, 16, 16])
+    assert.deepEqual(rgb(50, 50), [255, 255, 255])
+    assert.notDeepEqual(rgba, still)
+    await p.evaluate('controller.abort();tick()')
+    assert.deepEqual(await pixels(p), still)
+  })
 })
 
 test('live fine/coarse changes release and reacquire only the pointer scene', async t => {
@@ -1303,33 +1306,27 @@ test('live fine/coarse changes release and reacquire only the pointer scene', as
       steps: [{ ...fade, target: 'self', durationMs: 30 }],
     },
   })
-  await fixture(
-    pointerDoc([mark]).replace(TIMELINE_SCRIPT, () => preview),
-    async p => {
-      await p.evaluate(
-        `tick().then(()=>{window.first=get('timed').getAnimations()[0];return first.finished.then(()=>true)})`,
-      )
-      for (const touch of [false, true, false, true, false]) {
-        await p.setTouch(touch)
-        // Ending touch emulation restores the pointer the host reports, and headless Linux reports none: no launch flag outlives that.
-        if (
-          !touch &&
-          !(await p.evaluate(`matchMedia('(pointer:fine)').matches`))
-        )
-          return t.skip('the host has no fine pointer to return to')
-        await p.evaluate('tick()')
-        const val =
-          await p.evaluate(`(async()=>{get('owner').dispatchEvent(new PointerEvent('pointermove',{clientX:200,pointerType:'${touch ? 'touch' : 'mouse'}',bubbles:true}));await tick();
+  await fixture(previewed(pointerDoc([mark])), async p => {
+    await p.evaluate(
+      `tick().then(()=>{window.first=get('timed').getAnimations()[0];return first.finished.then(()=>true)})`,
+    )
+    for (const touch of [false, true, false, true, false]) {
+      await p.setTouch(touch)
+      // Ending touch emulation restores the pointer the host reports, and headless Linux reports none: no launch flag outlives that.
+      if (!touch && !(await p.evaluate(`matchMedia('(pointer:fine)').matches`)))
+        return t.skip('the host has no fine pointer to return to')
+      await p.evaluate('tick()')
+      const val =
+        await p.evaluate(`(async()=>{get('owner').dispatchEvent(new PointerEvent('pointermove',{clientX:200,pointerType:'${touch ? 'touch' : 'mouse'}',bubbles:true}));await tick();
         return [matchMedia('(pointer:fine)').matches,get('a').getAnimations().length,+getComputedStyle(get('a')).opacity,get('timed').getAnimations()[0]===first]})()`)
-        assert.deepEqual(val, [!touch, touch ? 0 : 1, touch ? 1 : 0.75, true])
-      }
-      await p.evaluate('controller.abort()')
-      assert.deepEqual(
-        await p.evaluate('[subs,observers.size,frames.size]'),
-        [0, 0, 0],
-      )
-    },
-  )
+      assert.deepEqual(val, [!touch, touch ? 0 : 1, touch ? 1 : 0.75, true])
+    }
+    await p.evaluate('controller.abort()')
+    assert.deepEqual(
+      await p.evaluate('[subs,observers.size,frames.size]'),
+      [0, 0, 0],
+    )
+  })
 })
 test('pointer-x seeks two ordered targets on one clock; one frame per burst across owners', async () => {
   const second = text('second', 'Second', {
@@ -1338,7 +1335,7 @@ test('pointer-x seeks two ordered targets on one clock; one frame per burst acro
       steps: [{ ...fade, target: 'self', staggerMs: 1 }],
     },
   })
-  const source = pointerDoc([second]).replace(TIMELINE_SCRIPT, () => preview)
+  const source = previewed(pointerDoc([second]))
   await fixture(source, async p => {
     const result = await p.evaluate(`(async()=>{
       await tick();const o=get('owner'),el=get('a'),rect=o.getBoundingClientRect();

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { API_VERSION, createRegistry, validateSite } from '../../src/index.ts'
+import {
+  API_VERSION,
+  catalogue,
+  compileSite,
+  createRegistry,
+  islandProblems,
+  validateSite,
+} from '../../src/index.ts'
 import type { Node, Registry, SiteDocument } from '../../src/index.ts'
 import { siteWith, text, twoPages } from '../kit.ts'
 import { counter, island, registryWith, withUses } from '../islandKit.ts'
@@ -342,7 +349,7 @@ test('acts are refused anywhere but an in-page island that declares them', () =>
     [
       { ...own, when: 1 },
       'acts.0',
-      /its name, or \{ act, name, description \}/,
+      /its name, or \{ act, name, description, when: /,
     ],
     [{ ...own, name: 'a b' }, 'acts.0.name', /A tool name is/],
     [{ ...own, name: 5 }, 'acts.0.name', /A tool name is/],
@@ -399,4 +406,69 @@ test('an island nested inside another island fallback through a component use is
   const ps = validateSite(doc, reg)
   assert.equal(ps.length, 1)
   assert.match(ps[0]!.message, /inside another island/)
+})
+
+test('an island the host of a surface draws is refused on a page, and takes nothing of a module', () => {
+  const host = (more: object = {}) =>
+    ({ name: 'map', drawn: 'host', size: { h: 320 }, ...more }) as never
+  const p = one(
+    siteWith([island('a', { island: 'map' })]),
+    registryWith(host()),
+  )
+  assert.deepEqual(
+    [p.message, p.path],
+    [
+      'The island "map" is drawn by the host of a surface; a page has none.',
+      'props.island',
+    ],
+  )
+  for (const [more, path, message] of [
+    [
+      { module: 'x' },
+      'module',
+      'An island the host draws has no module, budget or load.',
+    ],
+    [
+      { budget: 1 },
+      'budget',
+      'An island the host draws has no module, budget or load.',
+    ],
+    [
+      { load: 'now' },
+      'load',
+      'An island the host draws has no module, budget or load.',
+    ],
+    [{ sources: ['a'] }, 'sources', 'An island the host draws has no sources.'],
+    [{ acts: [] }, 'acts', 'An island the host draws has no acts.'],
+    [
+      { size: {} },
+      'size.h',
+      'Its size needs "h", the pixels it reserves (1 to 4000).',
+    ],
+  ] as const)
+    assert.deepEqual(islandProblems(host(more))[0], {
+      code: 'INVALID_NODE',
+      message,
+      path,
+    })
+  assert.ok(
+    islandProblems({ ...counter(), drawn: 'page' }).some(
+      x => x.path === 'drawn',
+    ),
+  )
+  // and a compile that skips validation writes only the fallback
+  const page = compileSite(siteWith([island('a', { island: 'map' })]), {
+    registry: registryWith(host()),
+  })
+  assert.ok(!page.files.some(f => /islands/.test(f.path)))
+  // an agent of the site is not offered it
+  const offered = (what: 'blocks' | 'kinds') =>
+    JSON.stringify(catalogue(registryWith(host()), { what }))
+  assert.doesNotMatch(offered('blocks'), /"map"/)
+  assert.doesNotMatch(offered('kinds'), /"island"/)
+  assert.deepEqual(
+    one(siteWith([island('a', { island: 'nope' })]), registryWith(host()))
+      .allowed,
+    [],
+  )
 })

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { shown as readable } from '@culmjs/core/internal/projection'
-import { access, readFile, stat, writeFile } from 'node:fs/promises'
+import { access, readFile, stat } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { randomUUID } from 'node:crypto'
@@ -10,6 +10,7 @@ import {
   buildFiles,
   buildPreflight,
   buildSite,
+  everyProblem,
   lossNotices,
 } from '../build/bundle.ts'
 import { readAsset } from '../folder/files.ts'
@@ -19,7 +20,11 @@ import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
 import { checkNotices, loadFolder } from '../folder/load.ts'
 import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
-import { sharedHostNotices } from '@culmjs/core'
+import {
+  linkTextNotices,
+  sharedHostNotices,
+  unshownValueNotices,
+} from '@culmjs/core'
 import type { TreeRef } from '@culmjs/core'
 import { apply } from '@culmjs/core/ops'
 import { openProject, type Project } from '../folder/project.ts'
@@ -39,11 +44,13 @@ import {
   findingLines,
   foldLocated,
   formatLocated,
+  noticeLine,
   pluginLines,
   printTools,
   shippedText,
   searchText,
   swapText,
+  surfaceText,
   toolNotices,
   toolsCount,
   toolsText,
@@ -85,7 +92,9 @@ Commands:
   init <folder> [--from folder]
                                write a new site
   dev [--port n]               serve the site, recompile on save (default port 4321)
-  build                        write the compiled site to the output folder
+  build [--fresh]              write the compiled site to the output folder; a page
+                               whose sources did not change since the last build is
+                               taken from it, and --fresh compiles every page
   check [--chrome path] [--classes 1,2,3]
                                validate, then measure every page in Chrome
                                (in a folder with culm-package.json: validate that
@@ -337,6 +346,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         name: { type: 'string' },
         weights: { type: 'string' },
         italic: { type: 'boolean' },
+        fresh: { type: 'boolean' },
         plugin: { type: 'string', multiple: true },
       },
     })
@@ -414,6 +424,8 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     return usage(`culm ${command} has no --classes.`)
   if (values.plugin !== undefined && !want.plugin)
     return usage(`culm ${command} has no --plugin.`)
+  if (values.fresh && command !== 'build')
+    return usage('--fresh is for culm build.')
   if (values.name !== undefined && !(want.name && args[0] === 'on'))
     return usage('--name is for culm agents on.')
   if ((values.weights !== undefined || values.italic) && held !== 'font')
@@ -734,7 +746,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         ? loaded.problems.some(registryProblem)
         : loaded.problems.length
     ) {
-      show(loaded.problems)
+      show(
+        command === 'check' || command === 'build'
+          ? await everyProblem(project)
+          : loaded.problems,
+      )
       return 1
     }
 
@@ -751,24 +767,35 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
 
     if (command === 'schema') {
-      await writeFile(
-        join(cwd, 'culm.schema.json'),
-        `${JSON.stringify(authoringSchema(project.registry), null, 2)}\n`,
+      await withFolderLock(cwd, () =>
+        writeAtomic(
+          cwd,
+          'culm.schema.json',
+          `${JSON.stringify(authoringSchema(project.registry), null, 2)}\n`,
+        ),
       )
       out('Wrote culm.schema.json\n')
       return 0
     }
     if (command === 'build') {
-      const r = await buildSite(project)
+      const r = await buildSite(project, undefined, {
+        fresh: values.fresh,
+      })
       if (!r.ok) return (show(r.problems), 1)
-      for (const n of r.notices) err(`${formatLocated(n)}\n`)
-      for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
+      for (const n of r.notices) err(`${noticeLine(n)}\n`)
+      for (const n of [
+        ...sharedHostNotices(loaded.doc!),
+        ...linkTextNotices(loaded.doc!),
+        ...unshownValueNotices(loaded.doc!),
+      ])
+        err(`${n}\n`)
       const widened = widenedNotice(
         project.config.analytics,
         loaded.doc!.origins?.img !== undefined,
       )
       if (widened) err(`${widened}\n`)
       out(`Built ${r.files.length} files to ${readable(r.out)}\n`)
+      if (r.reused) out(`Reused ${r.reused.pages} of ${r.reused.of} pages.\n`)
       // only a host with a header file of its own is certain to send it; for an unset or other host `_headers` is written for any host that reads it
       const host = project.config.host
       out(
@@ -781,6 +808,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       out(swapText(r.swap))
       out(searchText(r.search))
       out(shippedText(r.tools))
+      out(surfaceText(r.surface))
       return 0
     }
 
@@ -828,7 +856,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     }
 
     if (command === 'check') {
-      for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
+      for (const n of [
+        ...sharedHostNotices(loaded.doc!),
+        ...linkTextNotices(loaded.doc!),
+        ...unshownValueNotices(loaded.doc!),
+      ])
+        err(`${n}\n`)
       const widened = widenedNotice(
         project.config.analytics,
         loaded.doc!.origins?.img !== undefined,
@@ -843,7 +876,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         return 1
       }
       for (const n of [...lossNotices(project, site), ...checkNotices(loaded)])
-        err(`${formatLocated(n)}\n`)
+        err(`${noticeLine(n)}\n`)
       printTools(loaded.doc!, project.registry, out)
       for (const n of toolNotices(
         loaded.doc!,
@@ -852,6 +885,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       ))
         out(`${n}\n`)
       out(swapText(site.swap))
+      out(surfaceText(site.surface))
       const files = await buildFiles(project, loaded.doc!, loaded.data)
       const report = await interruptible(() =>
         (io.measure ?? runMeasure)({

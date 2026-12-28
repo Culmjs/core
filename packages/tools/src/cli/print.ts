@@ -1,11 +1,11 @@
 import {
   toolsOf,
+  type CompiledSite,
   type Problem,
   type Registry,
   type SiteDocument,
   type ToolEntry,
 } from '@culmjs/core'
-import type { CompiledSite } from '@culmjs/core/compile'
 import type { Finding } from '@culmjs/core/measure'
 import { shown } from '@culmjs/core/internal/projection'
 import { line } from '../packages/approve.ts'
@@ -34,6 +34,10 @@ export function formatLocated(p: (Problem | Finding) & Where): string {
     ) + (allowed ? `\n  allowed: ${shown(allowed.join(', '))}` : '')
   )
 }
+
+/** A notice, which fails neither a build nor a check: printed as advice, without the code of a problem. */
+export const noticeLine = (n: Problem & Where): string =>
+  formatLocated({ ...n, code: undefined, advice: true } as never)
 
 /**
  * A line for each finding of a check, with the cells it was seen in. One block may be measured many times: at each width, in each scheme, on
@@ -210,6 +214,12 @@ export const searchText = (search: CompiledSite['search'] = []): string =>
         `search index ${s.path}: ${s.sections} sections, ${s.bytes.toLocaleString('en')} bytes\n`,
     )
     .join('')
+
+/** The size of the page module of `@culmjs/surface`, on a site with a surface; empty on any other. */
+export const surfaceText = (s: CompiledSite['surface']): string =>
+  s
+    ? `surface script: ${s.bytes} of ${s.limit} bytes, apart from appScripts, on ${s.pages.length} ${s.pages.length === 1 ? 'page' : 'pages'}\n`
+    : ''
 
 /** What a build says of the tools it shipped, or that it could ship none; empty when there is nothing to say. */
 export function shippedText({

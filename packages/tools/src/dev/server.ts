@@ -3,27 +3,24 @@ import { createHash } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
 import { createReadStream, existsSync, watch } from 'node:fs'
 import type { FSWatcher } from 'node:fs'
-import {
-  lstat,
-  readdir,
-  readFile,
-  readlink,
-  stat,
-  writeFile,
-} from 'node:fs/promises'
+import { lstat, readdir, readFile, readlink, stat } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { compileSite, policyHeader, policyMeta } from '@culmjs/core'
 import { shown } from '@culmjs/core/internal/projection'
 import {
   cacheProblems,
+  everyProblem,
   fontProblems,
   redirectFileProblems,
   slugProblems,
 } from '../build/bundle.ts'
+import { pagesInMemory } from '../build/pageCache.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
+import { linkedHistory } from '../folder/links.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
+import { withFolderLock, writeAtomic } from '../folder/store.ts'
 import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
 import { packagesOf } from '../packages/view.ts'
 import { authoringSchema } from '../schema/authoring.ts'
@@ -125,6 +122,7 @@ export async function startDev(
       media.sort(),
     ])
   }
+  const reuse = pagesInMemory()
   let last = ''
   let notice: string | undefined
 
@@ -140,15 +138,26 @@ export async function startDev(
       // the schema follows the registry (blocks/, culm.json); the watcher ignores this file
       const schema = `${JSON.stringify(authoringSchema(project.registry), null, 2)}\n`
       const schemaFile = join(root, 'culm.schema.json')
-      if ((await readFile(schemaFile, 'utf8').catch(() => '')) !== schema)
-        await writeFile(schemaFile, schema)
+      const linked = await linkedHistory(root)
+      if (
+        !linked &&
+        (await readFile(schemaFile, 'utf8').catch(() => '')) !== schema
+      )
+        await withFolderLock(root, () =>
+          writeAtomic(root, 'culm.schema.json', schema),
+        )
       const { loaded } = project
       notice = widenedNotice(
         project.config.analytics,
         loaded.doc?.origins?.img !== undefined,
       )
       let next: Map<string, string> | undefined
-      let found: Located[] = [...loaded.problems]
+      let found: Located[] = [
+        ...(linked ? [linked] : []),
+        ...(await everyProblem(project)).filter(
+          p => p.message !== linked?.message,
+        ),
+      ]
       if (loaded.doc && !found.length) {
         const files = await media(root)
         const site = compileSite(
@@ -167,7 +176,7 @@ export async function startDev(
               : {}),
             ...trackerOptions(project.config),
           },
-          project.config.features,
+          { ...project.config.features, reuse: reuse(project) },
         )
         found = [
           ...slugProblems(loaded.doc, loaded),

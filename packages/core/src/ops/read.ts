@@ -27,7 +27,7 @@ export type SiteOutline = {
   cut: boolean
   cursor?: string
   name: string
-  languages: { code: string; dir?: 'rtl' }[]
+  languages: { code: string; dir?: 'rtl'; name?: string }[]
   textRange?: { min: number; max: number; displayMax?: number }
   cache?: boolean | number
   dnsPrefetch?: boolean
@@ -64,6 +64,9 @@ export type SiteOutline = {
         nodes: number
       }
     | { component: string; name: string; uses: number }
+    /** The words of a language, and one row for each block of the header or the footer it changes. */
+    | { language: string; labels: object }
+    | { language: string; override: string; change: object }
   )[]
 }
 /** Depth-first; `depth` rebuilds the tree. What is at its default (no name of its own, shown, not required, no children) is left out. */
@@ -351,6 +354,9 @@ export const siteOutline = safe(function siteOutline(
             {
               code: cut(l.code, NAME),
               ...(l.dir === 'rtl' ? { dir: 'rtl' as const } : {}),
+              ...(typeof l.name === 'string'
+                ? { name: cut(l.name, NAME) }
+                : {}),
             },
           ]
         : [],
@@ -398,7 +404,7 @@ export const siteOutline = safe(function siteOutline(
     }
     return {
       ...fixed,
-      languages: lists.languages as { code: string; dir?: 'rtl' }[],
+      languages: lists.languages as SiteOutline['languages'],
       ...(left('languages') ? { languagesMore: left('languages') } : {}),
       styles: {
         colors: lists.colors as string[],
@@ -444,6 +450,21 @@ export const siteOutline = safe(function siteOutline(
           ]
         : [],
     ),
+    ...arr(doc.languages).flatMap((l): SiteOutline['rows'] => {
+      if (!isObj(l) || typeof l.code !== 'string') return []
+      const language = cut(l.code, NAME)
+      const whole = (v: object) => (len(v) > SKELETON ? marker(v) : v)
+      return [
+        ...(isObj(l.labels) ? [{ language, labels: whole(l.labels) }] : []),
+        ...Object.entries(isObj(l.overrides) ? l.overrides : {}).map(
+          ([k, v]) => ({
+            language,
+            override: cut(k, ID),
+            change: whole(v as object),
+          }),
+        ),
+      ]
+    }),
   ]
   return capped(
     paged(

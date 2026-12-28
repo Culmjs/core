@@ -149,10 +149,11 @@ async function buildWith(
   assert.ok((await init(dir)).ok)
   // a plug-in of an example imports @culmjs/core as an installed one does
   await mkdir(join(dir, 'node_modules/@culmjs'), { recursive: true })
-  await symlink(
-    join(ROOT, 'packages/core'),
-    join(dir, 'node_modules/@culmjs/core'),
-  )
+  for (const name of ['core', 'surface'])
+    await symlink(
+      join(ROOT, 'packages', name),
+      join(dir, 'node_modules/@culmjs', name),
+    )
   for (const f of files) {
     await mkdir(dirname(join(dir, f.path)), { recursive: true })
     const text = f.add
@@ -164,7 +165,7 @@ async function buildWith(
       : f.text
     await writeFile(join(dir, f.path), text)
     // a picture an example names and cannot show
-    for (const [, name] of f.text.matchAll(/: "([\w-]+\.jpg)"/g)) {
+    for (const [, name] of f.text.matchAll(/: "([\w-]+\.(?:jpg|mp4))"/g)) {
       await mkdir(join(dir, 'assets'), { recursive: true })
       await writeFile(join(dir, 'assets', name!), '')
     }

@@ -34,36 +34,43 @@ export function hostMore(d: Document, w: Window) {
     },
     // takes off what is seen now; a form that left with its page ends its open call
     look = (to?: any) => {
-      // on a form that is sending, `_L` is the live script's own `true`
-      if (wait.u && wait.x._L != 1)
-        // `_L` keeps the live script from sending, whatever asks it to, such as a button elsewhere. A question that is switched off now is
+      if (wait.u)
+        // `_X` keeps the live script from sending, whatever asks it to, such as a button elsewhere. A question that is switched off now is
         // not sent, so it holds nothing, but its words are as unseen as before
-        wait.x._L = (wait.u = wait.u.filter(
+        wait.x._X = (wait.u = wait.u.filter(
           (k: string) => !seen(wait.at(k), to),
         )).find(wait.at)
       if (!wait.x?.isConnected) wait.j?.()
     }
   setInterval(look, 99)
-  w.addEventListener(
-    'submit',
-    (ev: any) => {
-      const me = wait
-      if (ev.target == me.x && !me.z)
-        if ((look(1), me.c && !me.x._L))
-          // a later listener may stop it. A live form is always stopped, and says in its state what came of it
-          setTimeout(() => ev.defaultPrevented || (me.z = 1))
-        else {
-          me.y = true
-          ev.preventDefault()
-          ev.stopImmediatePropagation()
-          // as for a wrong field, the page opens the step that hides it
-          const c = me.at(me.x._L)
-          c?.parentNode.dispatchEvent(new Event('invalid'))
-          c?.focus()
-        }
-    },
-    true,
-  )
+  for (const type of ['submit', 'reset'])
+    w.addEventListener(
+      type,
+      (ev: any) => {
+        const me = wait
+        if (ev.target == me.x && !me.z)
+          if (type < 's') {
+            // its words are gone, as in a sheet that another row opens: nothing waits any more, and the next look ends an open call
+            me.x._X = 0
+            wait = { j: me.j }
+          } else if ((look(1), me.c && !me.x._X)) {
+            // while it is 0 the live script says that it sends. A later listener may stop the press; a live form is always stopped
+            me.z = 0
+            setTimeout(
+              () => me.z === 0 && (me.z = ev.defaultPrevented ? null : 1),
+            )
+          } else {
+            me.y = true
+            ev.preventDefault()
+            ev.stopImmediatePropagation()
+            // as for a wrong field, the page opens the step that hides it
+            const c = me.at(me.x._X)
+            c?.parentNode.dispatchEvent(new Event('invalid'))
+            c?.focus()
+          }
+      },
+      true,
+    )
   ;(w as any)._culmTool = (e: any, run: any, act: any) => {
     // a form that waits: called by the first script once every answer is written and right.
     // `at` finds the control of a parameter, `refuse` puts every field back
@@ -91,7 +98,7 @@ export function hostMore(d: Document, w: Window) {
           missed = given.filter((k: string) => shown(b) != 0 || shown(at(k)))
         if (missed[0]) {
           wait = before
-          x._L = 0
+          x._X = 0
           return refuse(missed + '')
         }
         // or a browser that comes back to the page puts the unseen words in it again, and no call knows of them. Chrome goes by the form
@@ -102,6 +109,8 @@ export function hostMore(d: Document, w: Window) {
         me.c = 1
         new MutationObserver(() => {
           const state = own.getAttribute.call(x, LIVE)
+          // a site value that changed writes `loading` too: only what follows a press says that the form was sent
+          if (me.z == null) return
           // ready or empty
           me.z = /y$/.test(state)
           // the call that stays open; not while it is `loading` or `sending`
@@ -139,7 +148,7 @@ export function hostMore(d: Document, w: Window) {
         if (!live) return fail('not-ready')
         // as the page wrote it, also while another call has put its questions there
         const send = (x._Q ||= live.send || {}),
-          asked: any = {}
+          asked: any = { ...send }
         for (const k in input)
           if (has(e.q, k)) {
             const i = Object.assign(d.createElement('input'), e.q[k])
@@ -148,7 +157,7 @@ export function hostMore(d: Document, w: Window) {
               return fail('invalid', { field: k })
             asked[k] = { text: input[k] }
           }
-        live.send = { ...send, ...asked }
+        live.send = asked
         // the press reads it before any other task, so before one of the visitor's
         setTimeout(() => (live.send = send))
       }
@@ -204,58 +213,56 @@ export function hostMore(d: Document, w: Window) {
       list = own.filter(e => e.k != 'm')
     for (const e of own) {
       // only an act that stands for others is marked so
-      const data = (d.querySelector('[data-tm~="' + e.n + '"]') as any)?.dataset
-      if (!data) continue
-      let now: any
+      const data: any =
+          (d.querySelector('[data-tm~="' + e.n + '"]') as any)?.dataset || {},
+        names = (data.t || '')
+          .split(' ')
+          // the acts it always has, as they stand: one that a `when` took off stays off
+          .filter((n: string) => !n.startsWith(e.n + '.'))
       try {
-        now = JSON.parse(data.acts)
-      } catch {
-        // it offers nothing
-      }
-      const names = (data.t || '')
-        .split(' ')
-        // the acts it always has, as they stand: one that a `when` took off stays off
-        .filter((n: string) => n && !n.startsWith(e.n + '.'))
-      for (const a of isArray(now) ? now : []) {
-        const { properties: p = {}, required = [] } = Object(a?.input),
-          n = e.n + '.' + a?.name,
-          // an act of the moment says its own class, or has the one its island declares; with another word it is none
-          c = a?.class,
-          h =
-            c == null
-              ? e.h
-              : /^(read|page|send)$/.test(c) && {
-                  [c == 'read' ? 'readOnlyHint' : 'consequentialHint']:
-                    c != 'page',
-                  untrustedContentHint: true,
-                }
-        if (
-          // a name outside the grammar would break the search for its element, and the browser itself refuses one that is too long
-          a?.name?.match?.(/^[\w.-]{1,99}$/) &&
-          // from JSON, so only a string has it
-          a.description?.trim?.() &&
-          !names.includes(n) &&
-          // both are objects
-          /^\[o.+,\[o/.test('' + [a.input || {}, p]) &&
-          !isArray(p) &&
-          Object.values(p).every(
-            (v: any) =>
-              /^(string|number|boolean)$/.test(v?.type) &&
-              isArray(v.enum || []),
-          ) &&
-          isArray(required) &&
-          h
-        ) {
-          names.push(n)
-          list.push({
-            n,
-            d: a.description,
-            i: { ...a.input, type: 'object', properties: p, required },
-            h,
-            k: 'a',
-            a: { name: e.a.name, item: a.name },
-          })
+        for (const offer of JSON.parse(data.acts)) {
+          const { name, description, input, class: c } = Object(offer)
+          const { properties: p = {}, required = [] } = Object(input),
+            n = e.n + '.' + name,
+            // an act of the moment says its own class, or has the one its island declares; with another word it is none
+            h =
+              c == null
+                ? e.h
+                : /^(read|page|send)$/.test(c) && {
+                    [c == 'read' ? 'readOnlyHint' : 'consequentialHint']:
+                      c != 'page',
+                    untrustedContentHint: true,
+                  }
+          if (
+            // a name outside the grammar would break the search for its element, and the browser itself refuses one that is too long
+            name?.match?.(/^[\w.-]{1,99}$/) &&
+            // from JSON, so only a string has it
+            description?.trim?.() &&
+            !names.includes(n) &&
+            // both are objects
+            /^\[o.+,\[o/.test('' + [input || {}, p]) &&
+            !isArray(p) &&
+            Object.values(p).every(
+              (v: any) =>
+                /^(string|number|boolean)$/.test(v?.type) &&
+                isArray(v.enum || []),
+            ) &&
+            isArray(required) &&
+            h
+          ) {
+            names.push(n)
+            list.push({
+              n,
+              d: description,
+              i: { ...input, type: 'object', properties: p, required },
+              h,
+              k: 'a',
+              a: { name: e.a.name, item: name },
+            })
+          }
         }
+      } catch {
+        // it offers nothing, or nothing after an act that cannot be read
       }
       data.t = names.join(' ')
     }
@@ -263,7 +270,7 @@ export function hostMore(d: Document, w: Window) {
     if (table.textContent != text) table.textContent = text
   }
   draw()
-  new MutationObserver(draw).observe(d.documentElement, {
+  new MutationObserver(draw).observe(d, {
     attributeFilter: ['data-acts'],
     childList: true,
     subtree: true,

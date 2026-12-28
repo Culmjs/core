@@ -1,3 +1,4 @@
+import { BESIDE, takesPx } from '../folder/short.ts'
 import {
   BAND_REFUSED,
   CHECK_IDS,
@@ -19,9 +20,17 @@ import {
   PLACEMENT_MODES,
 } from '@culmjs/core/internal/projection'
 import { descriptorPattern } from '../shared.ts'
+import { MD_TEXT } from '../folder/markdown.ts'
 import { UMAMI_PATH, UMAMI_WEBSITE, VENDOR_IDS } from '../folder/trackers.ts'
 
 type Schema = Record<string, unknown>
+
+/** The props a `when` entry may change, by kind (core/document/whenProps.ts). */
+const WHEN_PROPS: Record<string, string[]> = {
+  button: ['disabled', 'current', 'label'],
+  field: ['disabled'],
+  text: ['current', 'runs'],
+}
 
 const ref = (name: string): Schema => ({
   $ref: `#/$defs/${encodeURIComponent(name.replace(/~/g, '~0').replace(/\//g, '~1'))}`,
@@ -48,6 +57,7 @@ const STYLE_LAYERS = [
   'hover',
   'dark',
   'darkHover',
+  'print',
 ]
 const ID = '^[a-z0-9]{1,20}$'
 
@@ -129,6 +139,8 @@ const repeat: Schema = {
         'lower-roman',
         'upper-roman',
         'lower-alpha',
+        'persian',
+        'arabic-indic',
       ],
     },
   },
@@ -142,6 +154,22 @@ const link: Schema = {
     'Exactly one of { page: "/about" }, { url: "https://…" }, { email: "name@example.org" } or { file: "<file id>" }.',
   anyOf: ['page', 'url', 'email', 'file'].map(k => declaration({ [k]: str })),
 }
+// a file also takes the short spellings of `folder/short.ts`
+const google: Schema = {
+  type: 'string',
+  pattern: '^google:.*\\S',
+  description: 'A Google family the site holds in its fonts.',
+}
+const shortLink: Schema = { anyOf: [ref('link'), str] }
+const declSchema = (k: string): Schema =>
+  !Object.hasOwn(DECL_SCHEMAS, k)
+    ? {}
+    : takesPx(k)
+      ? { anyOf: [ref(`style.${k}`), num] }
+      : k === 'font'
+        ? { anyOf: [ref('style.font'), google] }
+        : ref(`style.${k}`)
+
 const RUN_STYLES = [
   'weight',
   'italic',
@@ -155,6 +183,7 @@ const RUN_STYLES = [
   'radius',
   'strike',
   'baseline',
+  'figures',
   'smallCaps',
   'underlineColor',
   'underlineOffset',
@@ -169,7 +198,7 @@ const run: Schema = {
       type: 'object',
       properties: {
         text: str,
-        link: ref('link'),
+        link: shortLink,
         bind: {
           anyOf: [
             ref('ref'),
@@ -185,10 +214,7 @@ const run: Schema = {
         style: {
           type: 'object',
           properties: Object.fromEntries(
-            RUN_STYLES.map(k => [
-              k,
-              Object.hasOwn(DECL_SCHEMAS, k) ? ref(`style.${k}`) : {},
-            ]),
+            RUN_STYLES.map(k => [k, declSchema(k)]),
           ),
           additionalProperties: false,
         },
@@ -212,7 +238,7 @@ const freeBox: Schema = {
 const slot: Schema = {
   type: 'object',
   description:
-    'Its place in the parent: { grow, basis, align } in a row or column, { cols, rows } in a grid, { x, y, w, h, z, tablet, phone } in a free layout, { x, y, w, h } in a group of shapes.',
+    'Its place in the parent: { grow, basis, align } in a row or column, { cols, rows } in a grid, { x, y, w, h, z, tablet, phone } in a free layout, { x, y, w, h } in a group of shapes. A child of a piece use may add into, the key of the slot setting it goes in.',
   properties: {
     grow: { type: 'number', minimum: 0, maximum: 12 },
     basis: ref('style.width'),
@@ -223,6 +249,7 @@ const slot: Schema = {
     z: num,
     tablet: freeBox,
     phone: freeBox,
+    into: str,
   },
   additionalProperties: false,
 }
@@ -253,16 +280,23 @@ const states: Schema = {
   description:
     'The states the block holds, each with the values it may have and the one it starts at.',
   maxItems: 8,
-  items: declaration({
-    name: word,
-    values: {
-      anyOf: [
-        { const: 'on-off' },
-        { type: 'array', minItems: 2, maxItems: 16, items: word },
-      ],
+  items: {
+    type: 'object',
+    properties: {
+      name: word,
+      values: {
+        anyOf: [
+          { const: 'on-off' },
+          { type: 'array', minItems: 2, maxItems: 16, items: word },
+        ],
+      },
+      initial: word,
+      follows: str,
+      lasts: { type: 'integer', minimum: 3000, maximum: 60000 },
     },
-    initial: word,
-  }),
+    required: ['name', 'values', 'initial'],
+    additionalProperties: false,
+  },
 }
 const range = (minimum: number, maximum: number): Schema => ({
   type: 'number',
@@ -281,11 +315,20 @@ const frame: Schema = {
     xPx: range(-2000, 2000),
     yPx: range(-2000, 2000),
     xPercent: range(-200, 200),
+    yPercent: range(-200, 200),
     scale: range(0, 8),
     scaleX: range(0, 8),
+    scaleY: range(0, 8),
     rotateDeg: range(-360, 360),
     draw: range(0, 1),
     blur: range(0, 100),
+    clipTop: range(0, 100),
+    clipRight: range(0, 100),
+    clipBottom: range(0, 100),
+    clipLeft: range(0, 100),
+    along: range(0, 1),
+    color: DECL_SCHEMAS.color,
+    bg: DECL_SCHEMAS.bg,
   },
   additionalProperties: false,
 }
@@ -297,23 +340,98 @@ const motionStep: Schema = {
         { enum: ['self', 'children', 'lines', 'words', 'letters', 'path'] },
         {
           type: 'object',
-          properties: { id: str, part: { const: 'path' } },
+          properties: { id: str, part: { enum: ['path', 'children'] } },
           required: ['id'],
           additionalProperties: false,
         },
       ],
     },
+    path: str,
     from: frame,
     to: frame,
     durationMs: ms(1, 10000),
     with: { const: 'previous' },
     delayMs: ms(0, 10000),
     staggerMs: ms(0, 1000),
-    ease: { enum: ['linear', 'ease-out', 'expo-out'] },
+    ease: {
+      anyOf: [
+        {
+          enum: [
+            'linear',
+            'ease-out',
+            'expo-out',
+            'smooth',
+            'out',
+            'in-out',
+            'spring',
+            'sine',
+            'ease',
+          ],
+        },
+        {
+          type: 'array',
+          prefixItems: [range(0, 1), range(-2, 3), range(0, 1), range(-2, 3)],
+          minItems: 4,
+          maxItems: 4,
+        },
+      ],
+    },
     mask: bool,
   },
   required: ['target', 'from', 'to', 'durationMs'],
   additionalProperties: false,
+}
+const motion: Schema = {
+  type: 'object',
+  description:
+    'A trigger with steps, a registered preset, or a GPU effect on enter-view.',
+  properties: {
+    trigger: { anyOf: [str, { type: 'object' }] },
+    steps: { type: 'array', minItems: 1, maxItems: 64, items: motionStep },
+    effect: str,
+    gpu: str,
+    poster: str,
+    settings: { type: 'object' },
+    pinPx: { type: 'number' },
+    startPercent: { type: 'number', minimum: 0, maximum: 100 },
+    endPercent: { type: 'number', minimum: 0, maximum: 100 },
+    scrollFallback: { const: 'timeline' },
+    repeat: { const: 'loop' },
+    physical: { const: true },
+    host: { const: true },
+  },
+  required: ['trigger'],
+  oneOf: [
+    { required: ['steps'] },
+    { required: ['effect'] },
+    { required: ['gpu'] },
+  ],
+  if: { required: ['gpu'] },
+  then: {
+    properties: {
+      trigger: { const: 'enter-view' },
+      gpu: str,
+      poster: {
+        type: 'string',
+        pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$',
+      },
+      settings: {
+        type: 'object',
+        additionalProperties: {
+          anyOf: [
+            { type: 'number' },
+            { type: 'string', pattern: '^#[a-fA-F0-9]{6}$' },
+          ],
+        },
+      },
+    },
+    additionalProperties: false,
+  },
+  else: {
+    properties: {
+      settings: { type: 'object', additionalProperties: { type: 'number' } },
+    },
+  },
 }
 // the type alone is held to a list: each type reads its own keys, and the build names a wrong one
 const geometry: Schema = {
@@ -350,6 +468,20 @@ const geometry: Schema = {
       },
     },
     labels: { type: 'array', items: str },
+    min: num,
+    max: num,
+    format: {
+      ...declaration({
+        currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+        unit: { type: 'string', minLength: 1, maxLength: 12 },
+      }),
+      required: [],
+      minProperties: 1,
+    },
+    dir: { enum: ['ltr', 'rtl', 'LR', 'TB'] },
+    phone: declaration({
+      view: { type: 'array', minItems: 2, maxItems: 2, items: num },
+    }),
   },
   required: ['type'],
 }
@@ -378,6 +510,9 @@ const pieceSetting: Schema = {
         'label',
         'alt',
         'fallback',
+        'summary',
+        'icon',
+        'opens',
         'link',
         'asset',
         'color',
@@ -388,6 +523,10 @@ const pieceSetting: Schema = {
         'limit',
         'hidden',
       ],
+    },
+    setting: {
+      ...str,
+      description: 'In place of field: a setting of the piece that part uses.',
     },
     run: { type: 'integer', minimum: 0 },
     options: { type: 'array', items: str },
@@ -456,8 +595,17 @@ const actions: Schema[] = [
   declaration({ scheme: { enum: ['light', 'dark', 'auto', 'toggle'] } }),
 ]
 // a live node's reply; one in `else` may name the one status it runs for
-const replies = (more: Record<string, Schema> = {}): Schema[] =>
-  [
+const replies = (more: Record<string, Schema> = {}): Schema[] => [
+  // a whole record: each site value, and the field of the answer it keeps
+  declaration({
+    store: {
+      type: 'object',
+      minProperties: 1,
+      maxProperties: 32,
+      additionalProperties: str,
+    },
+  }),
+  ...[
     { store: str, field: str },
     { clear: str },
     { show: str, is: str },
@@ -466,7 +614,8 @@ const replies = (more: Record<string, Schema> = {}): Schema[] =>
   ].map(p => ({
     ...declaration({ ...p, ...more }),
     required: Object.keys(p),
-  }))
+  })),
+]
 const trigger = declaration({
   on: {
     enum: [
@@ -617,6 +766,7 @@ const styles: Schema = {
           [
             'font',
             'size',
+            'fluidSize',
             'weight',
             'lineHeight',
             'letterSpacing',
@@ -632,13 +782,14 @@ const styles: Schema = {
       type: 'object',
       additionalProperties: { type: 'number', minimum: 0, maximum: 200 },
     },
+    links: ref('style.links'),
     motion: { const: 'off' },
     textRange: {
       type: 'object',
       properties: {
         min: whole(1, 400),
         max: whole(1, 400),
-        displayMax: whole(1, 240),
+        displayMax: whole(1, 600),
       },
       required: ['min', 'max'],
       additionalProperties: false,
@@ -729,56 +880,10 @@ const NODE_KEYS: Record<string, Schema> = {
     additionalProperties: false,
   },
   motion: {
-    type: 'object',
-    description:
-      'A trigger with steps, a registered preset, or a GPU effect on enter-view.',
-    properties: {
-      trigger: { anyOf: [str, { type: 'object' }] },
-      steps: { type: 'array', minItems: 1, maxItems: 16, items: motionStep },
-      effect: str,
-      gpu: str,
-      poster: str,
-      settings: { type: 'object' },
-      pinPx: { type: 'number' },
-      startPercent: { type: 'number', minimum: 0, maximum: 100 },
-      endPercent: { type: 'number', minimum: 0, maximum: 100 },
-      scrollFallback: { const: 'timeline' },
-      repeat: { const: 'loop' },
-      physical: { const: true },
-      host: { const: true },
-    },
-    required: ['trigger'],
-    oneOf: [
-      { required: ['steps'] },
-      { required: ['effect'] },
-      { required: ['gpu'] },
-    ],
-    if: { required: ['gpu'] },
-    then: {
-      properties: {
-        trigger: { const: 'enter-view' },
-        gpu: str,
-        poster: {
-          type: 'string',
-          pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$',
-        },
-        settings: {
-          type: 'object',
-          additionalProperties: {
-            anyOf: [
-              { type: 'number' },
-              { type: 'string', pattern: '^#[a-fA-F0-9]{6}$' },
-            ],
-          },
-        },
-      },
-      additionalProperties: false,
-    },
-    else: {
-      properties: {
-        settings: { type: 'object', additionalProperties: { type: 'number' } },
-      },
-    },
+    // a list is told apart by its type, so a wrong motion is named by its own fault
+    if: { type: 'array' },
+    then: { type: 'array', minItems: 1, maxItems: 4, items: motion },
+    else: motion,
   },
   required: { type: 'boolean' },
   tool: {
@@ -845,6 +950,7 @@ const NODE_KEYS: Record<string, Schema> = {
             act: str,
             name: { type: 'string', pattern: TOOL_NAME.source, maxLength: 128 },
             description: str,
+            when: declaration({ state: str, is: str }),
           },
           required: ['act'],
           additionalProperties: false,
@@ -858,7 +964,9 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
   f.type === 'number'
     ? num
     : f.type === 'switch'
-      ? bool
+      ? f.or
+        ? { enum: [true, false, ...f.or] }
+        : bool
       : f.type === 'select' && f.options
         ? { enum: [...f.options] }
         : f.type === 'record'
@@ -884,36 +992,53 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                       },
                     ],
                   }
-                : f.type === 'bound' || f.type === 'scalar'
-                  ? { anyOf: [num, str] }
-                  : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
-                        f.type,
-                      )
-                    ? str
-                    : f.type === 'link' || f.type === 'geometry'
-                      ? ref(f.type)
-                      : f.type === 'addresses'
-                        ? { anyOf: [str, { type: 'array', items: str }] }
-                        : f.type === 'levels'
-                          ? { type: 'array', items: whole(2, 6) }
-                          : f.type === 'search'
-                            ? {
-                                type: 'object',
-                                properties: {
-                                  field: str,
-                                  max: whole(1, 50),
-                                  under: {
-                                    anyOf: [str, { type: 'array', items: str }],
-                                  },
-                                  keys: {
-                                    type: 'array',
-                                    items: { enum: ['/', 'mod+k'] },
-                                  },
-                                },
-                                required: ['field'],
-                                additionalProperties: false,
-                              }
-                            : {}
+                : f.type === 'days'
+                  ? {
+                      type: 'array',
+                      minItems: 1,
+                      maxItems: 6,
+                      items: { enum: [...f.options!] },
+                    }
+                  : f.type === 'bound' || f.type === 'scalar'
+                    ? { anyOf: [num, str] }
+                    : [
+                          'text',
+                          'textarea',
+                          'url',
+                          'date',
+                          'id',
+                          'asset',
+                        ].includes(f.type)
+                      ? str
+                      : f.type === 'link'
+                        ? shortLink
+                        : f.type === 'geometry'
+                          ? ref(f.type)
+                          : f.type === 'addresses'
+                            ? { anyOf: [str, { type: 'array', items: str }] }
+                            : f.type === 'levels'
+                              ? { type: 'array', items: whole(2, 6) }
+                              : f.type === 'search'
+                                ? {
+                                    type: 'object',
+                                    properties: {
+                                      field: str,
+                                      max: whole(1, 50),
+                                      under: {
+                                        anyOf: [
+                                          str,
+                                          { type: 'array', items: str },
+                                        ],
+                                      },
+                                      keys: {
+                                        type: 'array',
+                                        items: { enum: ['/', 'mod+k'] },
+                                      },
+                                    },
+                                    required: ['field'],
+                                    additionalProperties: false,
+                                  }
+                                : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
@@ -922,11 +1047,7 @@ const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
     spec.styles.map(k => [
       k,
       // a mark's size resizes the control: the layers that paint only take its colour
-      paintOnly && k === 'mark'
-        ? ref('style.mark.color')
-        : Object.hasOwn(DECL_SCHEMAS, k)
-          ? ref(`style.${k}`)
-          : {},
+      paintOnly && k === 'mark' ? ref('style.mark.color') : declSchema(k),
     ]),
   ),
 })
@@ -956,6 +1077,103 @@ function kindDef(kind: string, spec: KindSpec): Schema {
       ...(spec.role === 'container' ? ['focusWithin'] : []),
     ]),
   ]
+  const props = Object.fromEntries(
+    Object.entries(spec.props).map(([k, f]) => [
+      k,
+      k === 'runs' && f.type === 'list'
+        ? { type: 'array', items: ref('run') }
+        : propSchema(f),
+    ]),
+  )
+  const styles: Schema = {
+    ...Object.fromEntries(
+      layers.map(l => [
+        l,
+        l === 'darkHover' ||
+        l === 'darkFocus' ||
+        l === 'focusWithin' ||
+        l === 'disabled' ||
+        l === 'md' ||
+        l === 'sm'
+          ? ref(`decl.${kind}.${l}`)
+          : decl,
+      ]),
+    ),
+    when: {
+      type: 'array',
+      items: {
+        type: 'object',
+        // an entry's own layers take what the layers of their names take
+        properties: {
+          state: str,
+          is: scalar,
+          decl,
+          hover: decl,
+          dark: decl,
+          darkHover: ref(`decl.${kind}.darkHover`),
+          props: {
+            type: 'object',
+            additionalProperties: false,
+            properties: Object.fromEntries(
+              (WHEN_PROPS[kind] ?? []).map(k => [k, props[k]]),
+            ),
+          },
+        },
+      },
+    },
+    // width layers that follow the nearest block above with `queryWidth`, and layers that follow the siblings and children of the block
+    atWidth: {
+      type: 'array',
+      maxItems: 4,
+      items: {
+        type: 'object',
+        properties: {
+          min: { type: 'integer', minimum: 120, maximum: 2000 },
+          decl: ref(`decl.${kind}.atWidth`),
+        },
+      },
+    },
+    has: {
+      type: 'array',
+      maxItems: 8,
+      items: {
+        type: 'object',
+        properties: {
+          child: str,
+          before: str,
+          after: str,
+          decl,
+        },
+      },
+    },
+  }
+  const plain = Object.fromEntries(spec.styles.map(k => [k, declSchema(k)]))
+  /** The two of one name side by side: a layer and a switch, a layer and the focal point. */
+  const either = (a: Schema, b: Schema): Schema =>
+    Object.fromEntries(
+      [...new Set([...Object.keys(a), ...Object.keys(b)])].map(k => [
+        k,
+        Object.hasOwn(a, k) && Object.hasOwn(b, k)
+          ? { anyOf: [a[k], b[k]] }
+          : (a[k] ?? b[k]),
+      ]),
+    )
+  const short = Object.fromEntries(
+    Object.entries(
+      either(
+        {
+          ...props,
+          ...(Object.hasOwn(props, 'runs') && { text: str }),
+          ...(kind === 'shape' && { chart: { type: 'object' } }),
+        },
+        Object.fromEntries(
+          BESIDE.flatMap(k =>
+            Object.hasOwn(styles, k) ? [[k, styles[k]]] : [],
+          ),
+        ),
+      ),
+    ).filter(([k]) => !Object.hasOwn(NODE_KEYS, k)),
+  )
   return {
     description:
       kind === 'row'
@@ -964,75 +1182,9 @@ function kindDef(kind: string, spec: KindSpec): Schema {
     type: 'object',
     properties: {
       kind: { const: kind },
-      props: {
-        type: 'object',
-        properties: Object.fromEntries(
-          Object.entries(spec.props).map(([k, f]) => [
-            k,
-            k === 'runs' && f.type === 'list'
-              ? { type: 'array', items: ref('run') }
-              : propSchema(f),
-          ]),
-        ),
-      },
-      style: {
-        type: 'object',
-        properties: {
-          ...Object.fromEntries(
-            layers.map(l => [
-              l,
-              l === 'darkHover' ||
-              l === 'darkFocus' ||
-              l === 'focusWithin' ||
-              l === 'disabled' ||
-              l === 'md' ||
-              l === 'sm'
-                ? ref(`decl.${kind}.${l}`)
-                : decl,
-            ]),
-          ),
-          when: {
-            type: 'array',
-            items: {
-              type: 'object',
-              // an entry's own layers take what the layers of their names take
-              properties: {
-                state: str,
-                is: scalar,
-                decl,
-                hover: decl,
-                dark: decl,
-                darkHover: ref(`decl.${kind}.darkHover`),
-              },
-            },
-          },
-          // width layers that follow the nearest block above with `queryWidth`, and layers that follow the siblings and children of the block
-          atWidth: {
-            type: 'array',
-            maxItems: 4,
-            items: {
-              type: 'object',
-              properties: {
-                min: { type: 'integer', minimum: 120, maximum: 2000 },
-                decl: ref(`decl.${kind}.atWidth`),
-              },
-            },
-          },
-          has: {
-            type: 'array',
-            maxItems: 8,
-            items: {
-              type: 'object',
-              properties: {
-                child: str,
-                before: str,
-                after: str,
-                decl,
-              },
-            },
-          },
-        },
-      },
+      props: { type: 'object', properties: props },
+      style: { type: 'object', properties: either(styles, plain) },
+      ...short,
     },
   }
 }
@@ -1114,7 +1266,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         look,
         styles,
         fonts: { type: 'array', items: str },
-        centreMaxWidth: { type: 'boolean' },
+        centreMaxWidth: { enum: [true, false, 'all'] },
         languages: {
           type: 'array',
           items: {
@@ -1123,6 +1275,23 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
               code: str,
               name: { type: 'string', minLength: 1, maxLength: 40 },
               dir: { const: 'rtl' },
+              overrides: {
+                description:
+                  'What this language changes in the header and the footer, by the id of a block there, or "<use>.<part>".',
+                type: 'object',
+                maxProperties: 100,
+                additionalProperties: {
+                  type: 'object',
+                  properties: {
+                    text: str,
+                    props: { type: 'object' },
+                    style: { type: 'object' },
+                    hide: NODE_KEYS.hide,
+                    set: { type: 'object' },
+                  },
+                  additionalProperties: false,
+                },
+              },
               labels: {
                 type: 'object',
                 properties: {
@@ -1142,6 +1311,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
                   trap: label,
                   missing: label,
                   wrong: label,
+                  wrongDay: label,
                   consent: label,
                   consentText: { ...label, maxLength: 200 },
                   accept: label,
@@ -1178,6 +1348,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
               type: { enum: ['text', 'number', 'boolean'] },
               initial: { type: ['string', 'number', 'boolean'] },
               keep: { enum: ['view', 'tab', 'visits'] },
+              query: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,32}$' },
+              pattern: { type: 'string', minLength: 1, maxLength: 200 },
               secret: {
                 type: 'object',
                 properties: { backend: str },
@@ -1218,6 +1390,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         navigation: { const: 'swap' },
         cache,
         dnsPrefetch: { type: 'boolean' },
+        hideEmails: { type: 'boolean' },
+        print: { type: 'boolean' },
         url: {
           type: 'string',
           pattern: '^https://[^/?#@\\s]+$',
@@ -1237,7 +1411,46 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           required: ['tools'],
           additionalProperties: false,
         },
-        pages: { type: 'array', items: str },
+        pages: {
+          type: 'array',
+          items: str,
+          description:
+            'The page files in pages/, in the order of the site: .json, or .md for a page written in Markdown.',
+        },
+        markdown: {
+          type: 'object',
+          description:
+            'How the Markdown pages are drawn. Every key is optional.',
+          properties: {
+            layout: {
+              type: 'string',
+              description:
+                'A piece with a slot for the words of the page: "pieces/doc.json".',
+            },
+            code: {
+              type: 'string',
+              description:
+                'A piece with a slot for the code; its text setting "title" takes the title of the fence.',
+            },
+            callout: {
+              type: 'string',
+              description:
+                'A piece with a slot for the words; its settings "type" (note, tip, important, warning, caution) and "title" are filled.',
+            },
+            tab: {
+              type: 'string',
+              description:
+                'A piece that is a button with a text setting "label".',
+            },
+            text: {
+              type: 'object',
+              description: 'The text style of each part, by its id.',
+              properties: Object.fromEntries(MD_TEXT.map(k => [k, str])),
+              additionalProperties: false,
+            },
+          },
+          additionalProperties: false,
+        },
         customEffects: {
           type: 'array',
           maxItems: 32,
@@ -1604,10 +1817,15 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
       },
       required: ['fields'],
     },
-    // islands/<name>.json: what folder/islands.ts reads (the loader judges the rest); it holds no name or module, which are the file's
+    // islands/<name>.json: what folder/islands.ts reads (the loader judges the rest); its name is the file's, and so is its module unless it names the one of @culmjs/surface
     island: {
       type: 'object',
       properties: {
+        module: {
+          description:
+            'A surface in the page, in place of a module in islands/<name>.js; it takes one source and no budget.',
+          const: '@culmjs/surface/page',
+        },
         budget: { type: 'integer', minimum: 1 },
         size: {
           type: 'object',
@@ -1627,7 +1845,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         guide: str,
         acts: { type: 'array', items: { type: 'object' } },
       },
-      required: ['budget', 'size', 'load'],
+      required: ['size', 'load'],
+      anyOf: [{ required: ['budget'] }, { required: ['module'] }],
     },
     fieldType,
     link,

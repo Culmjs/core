@@ -236,7 +236,7 @@ test('a look with headingFont up:roboto-slab writes --s-head with the family', (
   const look = {
     id: 'l',
     name: 'l',
-    family: 'f',
+    family: 'Minimal',
     brand: '#1f4e8c',
     ink: '#111111',
     bg: '#ffffff',

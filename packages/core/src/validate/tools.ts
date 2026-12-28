@@ -14,6 +14,7 @@ import {
   TOOL_NAME_RULE,
 } from '../document/tools.ts'
 import type { Registry } from '../registry/index.ts'
+import { addComposed, type Ctx, type Tree } from './common.ts'
 import { unseenValues } from './sentValues.ts'
 import {
   originsOf,
@@ -185,6 +186,11 @@ function placedBad(
   return returns ? [returns, 'tool.returns'] : null
 }
 
+/** Whether a use's overrides give a part a tool. */
+export const givesTool = (overrides: unknown): boolean =>
+  isObj(overrides) &&
+  Object.values(overrides).some(o => isObj(o) && isObj(o.tool))
+
 /** Whether anything declares a tool or acts: `originsOf` unrolls every page, which a site without them should not pay for. */
 function declared(doc: SiteDocument) {
   let any = false
@@ -195,7 +201,8 @@ function declared(doc: SiteDocument) {
     ...doc.components.map(c => c.root),
   ])
     walk(root, w => {
-      any ||= w.tool !== undefined || w.acts !== undefined
+      any ||=
+        w.tool !== undefined || w.acts !== undefined || givesTool(w.overrides)
     })
   return any
 }
@@ -227,7 +234,7 @@ function pagesOf(doc: SiteDocument) {
 }
 
 /** Expects a tree that has passed the tree checks. A header or footer is judged on every page, and each problem is told once. */
-export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
+function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
   if (!declared(doc)) return
   const told = new Set<string>()
   const tell: Say = (w, message, path, code) => {
@@ -308,11 +315,7 @@ const FORM_OWN: ReadonlySet<string> = new Set(
 )
 
 /** A checkbox or radio in a static form posts under a name no other field there uses, on every page, with component uses unrolled. */
-export function postNameProblems(
-  doc: SiteDocument,
-  registry: Registry,
-  say: Say,
-) {
+function postNameProblems(doc: SiteDocument, registry: Registry, say: Say) {
   // a cheap gate before every page is composed: a tick box can come from a node, a component's variant, or a use's override or the values it sets
   const tick = (v: unknown) =>
     /"(checkbox|radio|post)"/.test(JSON.stringify(v) ?? '')
@@ -364,4 +367,30 @@ export function postNameProblems(
         )
       }
   }
+}
+
+/** What a tool, and what a form posts, is refused with: each at the node its author wrote. */
+export function checkTools(
+  c: Ctx,
+  trees: Tree[],
+  doc: SiteDocument,
+  reg: Registry,
+) {
+  // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
+  const authored = new Map<string, Node>()
+  const treeOf = new Map<string, Tree>()
+  for (const t of trees)
+    if (!t.comp)
+      for (const e of t.entries) {
+        authored.set(e.w.id, e.w)
+        treeOf.set(e.w.id, t)
+      }
+  const saySite = (w: Node, message: string, path?: string, code?: Code) => {
+    const before = c.out.length
+    addComposed(c, c.header!, authored, c.header!.root, w, message, path, code)
+    const ot = treeOf.get(c.out[before]?.nodeId ?? '')
+    if (ot) c.site?.own?.(c.out, before, ot.origRoot ?? ot.root)
+  }
+  toolProblems(doc, reg, saySite)
+  postNameProblems(doc, reg, saySite)
 }

@@ -1,4 +1,5 @@
 import type {
+  ComponentProp,
   Component,
   FontRef,
   Node,
@@ -6,7 +7,8 @@ import type {
   Problem,
 } from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
-import { applyOverride } from '../document/components.ts'
+import { applyOverride, settingEnd } from '../document/components.ts'
+import { foldsOn } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import { itemRefs } from '../document/app.ts'
@@ -27,7 +29,7 @@ import {
 
 /**
  * What a published page cannot honour, refused at the edit rather than dropped when it is written. Site-only (`SITE`), so these sentences
- * never reach a surface's client (but for the menu toggle's, which a surface refuses in the same words, `surface.toggle`): a top block's show condition, a menu's `toggle` where the menu does not fold on phone, and what a live list's row, which the page script copies and fills, cannot realise.
+ * never reach a surface's client (but for the menu toggle's, which a surface refuses in the same words, `surface.toggle`): a top block's show condition, a menu's `toggle` where the menu does not fold, and what a live list's row, which the page script copies and fills, cannot realise.
  */
 const UC = 'UNSUPPORTED_CAPABILITY'
 const WHO: Record<Which, string> = {
@@ -93,8 +95,12 @@ const ROW_CONDITION =
   'This block has a show condition on a field of the row, but a live list copies every row without judging it, so the condition would be ignored. Remove the condition and let the source return only the rows that should show.'
 const ROW_CODE =
   'This code block shows a field of the row, but a live list writes row fields into paragraph text only, so the code would stay empty. Use a paragraph for the field.'
+const ROW_ANNOUNCE =
+  'A live list draws its rows anew with each load, so a row cannot say what changed: put announce on a block around the list.'
 const ROW_STATE =
   'A live list copies its row after the page scripts have run, so a row cannot hold its own state. Move the state to a block outside the list.'
+const ROW_FILM =
+  'A live list copies its rows after the page scripts have run, so a video in a row cannot start by itself. Remove autoplay, or move the video out of the list.'
 /** The trigger verbs of `data-s-on` that the list tools do not own (a list action in a row is refused by `checkComposedLive`). */
 const WIRED_ONCE = [
   'set',
@@ -109,8 +115,17 @@ const WIRED_ONCE = [
 ]
 const rowLayer = (source: unknown) =>
   `A live list copies its row, so a layer in it would repeat its id. Put one layer outside the list, give it "each": "${String(source).slice(0, 40)}", and open it from the row's button.`
+/** A trigger other than a click that takes a value from the row: only a press is given its row in the browser. */
+const takesRow = (x: unknown) =>
+  isObj(x) &&
+  x.on !== 'click' &&
+  isObj(x.do) &&
+  'to' in x.do &&
+  fromItem(x.do.to)
 const ROW_SET =
   'In a live list, only a click takes a value from the row: write "on": "click", or a fixed value in to.'
+const SHEET_SET =
+  'In a sheet, only a click takes a value from the row it shows: write "on": "click", or a fixed value in to.'
 const ROW_RADIO =
   "A live row repeats this group's name, so a choice in one row would clear the others: use a select, or put the radio in a form."
 const SHEET_LIST =
@@ -122,7 +137,7 @@ const SHEET_CODE =
 const SHEET_OUTER =
   "A live list's row reads the row of the sheet around it, which is not known when the list is written. Return the field with the list's own rows."
 const sheetBind = (k: string) =>
-  `This block binds "${k}" to a field of the row, but a sheet fills only the words of a paragraph, a button's label, the link of a button, an image, a row, a column or a box, and an image's source and alt, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
+  `This block binds "${k}" to a field of the row, but a sheet fills only the words of a paragraph, a button's label, the link of a button, an image, a row, a column or a box, an image's source and alt, and a tip, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
 const ROW_OPENING =
   'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.'
 /** Whether a block of a row would play its opening again with each load. */
@@ -138,8 +153,8 @@ const wrongs = (c: Ctx, w: Node, row: boolean): Wrong[] => {
   const out: Wrong[] = []
   const say = (tag: string, message: string, path: string) =>
     void out.push({ tag, message, path })
-  // the compiler draws the toggle glyph only on a menu that folds on phone
-  if (w.kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
+  // the compiler draws the toggle glyph only on a menu that folds
+  if (w.kind === 'menu' && p.toggle !== undefined && !foldsOn(p.foldOn))
     say('toggle', TOGGLE, 'props.toggle')
   if (Array.isArray(p.runs))
     (p.runs as unknown[]).forEach((x, ri) => {
@@ -155,6 +170,8 @@ const wrongs = (c: Ctx, w: Node, row: boolean): Wrong[] => {
     runsHave(p.runs, x => fromItem(x.bind) || fromItem(x.bindHref))
   )
     say('row-code', ROW_CODE, 'props.runs')
+  if (w.kind === 'video' && p.autoplay === true)
+    say('row-film', ROW_FILM, 'props.autoplay')
   // a block a state shows is drawn anew with each load, and a block that is new starts from its starting rule; a details has none, and a layer opens only when told to
   if (replays(c, w)) say('row-opening', ROW_OPENING, 'style.base.transition')
   return out
@@ -172,7 +189,9 @@ const mayBeWrong = (
     runs.some(r => runsHave(r, x => fromValue(x.bindHref))) ||
     (props.some(p => p.level === 'code') &&
       runs.some(r => runsHave(r, x => !!x.bind || !!x.bindHref))) ||
-    (row && parts.some(o => o.style?.base?.transition?.opening === true))
+    (row &&
+      (parts.some(o => o.style?.base?.transition?.opening === true) ||
+        props.some(p => p.autoplay === true)))
   )
 }
 /** The looks that apply by default (`byDefault`), and those that apply when a use makes the pick of look `i` (`picked[i]`), by index and in order. */
@@ -271,6 +290,8 @@ const lookWrongs = (
   })
   return [...out.values()].sort((a, b) => a.vi - b.vi)
 }
+const endsAt = (c: Ctx, comp: Component, p: ComponentProp) =>
+  settingEnd(c.comps, comp, p)
 /** Whether a use binds the show-or-hide property of its component's top part. */
 const bindsTop = (c: Ctx, w: Node): boolean => {
   const comp =
@@ -279,10 +300,10 @@ const bindsTop = (c: Ctx, w: Node): boolean => {
     !!comp &&
     comp.props.some(
       p =>
-        p.field === 'hidden' &&
-        p.part === comp.root.id &&
         isObj(w.bind) &&
-        w.bind[p.key] !== undefined,
+        w.bind[p.key] !== undefined &&
+        endsAt(c, comp, p)?.prop.field === 'hidden' &&
+        endsAt(c, comp, p)?.id === comp.root.id,
     )
   )
 }
@@ -291,7 +312,7 @@ const rowTrigger = (verb: string) =>
 const ROW_PRESSED =
   'A live list copies its row after the page scripts have run, so a button in a row cannot follow the site value it sets. Remove pressed, or move the button outside the list.'
 const rowBind = (k: string) =>
-  `This block binds "${k}" to a field of the row, but a live list fills only a button's label, the link of a button, an image, a row, a column or a box, an image's source and the words of a paragraph, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
+  `This block binds "${k}" to a field of the row, but a live list fills only a button's label, the link of a button, an image, a row, a column or a box, an image's source, a tip and the words of a paragraph, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
 const valueBind = (k: string) =>
   `This block reads a site value into "${k}", but the page sets it once when it loads and never updates it. Bind the words of a paragraph instead, which the page keeps current, or remove the binding.`
 
@@ -353,18 +374,16 @@ export function checkComposedRows(
       const reportedValue = new Set<string>()
       for (const { w } of t.entries)
         for (const [k, ref] of Object.entries(isObj(w.bind) ? w.bind : {})) {
-          if (!fromValue(ref)) continue
+          // a field follows its value by a script of its own
+          if (!fromValue(ref) || w.kind === 'field') continue
           const comp =
             w.kind === 'instance'
               ? c.comps.get(w.component as string)
               : undefined
-          const p = comp
-            ? (comp.props as unknown[]).filter(isObj).find(x => x.key === k)
-            : undefined
-          const part =
-            comp && p && typeof p.part === 'string'
-              ? partsOf(c, comp).get(p.part)
-              : undefined
+          const given = comp?.props.find(x => isObj(x) && x.key === k)
+          const end = given && endsAt(c, comp!, given)
+          const p = end?.prop
+          const part = end?.part
           if (
             w.kind !== 'instance' ||
             (p &&
@@ -372,8 +391,8 @@ export function checkComposedRows(
               (p.field !== 'text' || part?.props?.level === 'code'))
           ) {
             add(c, w, valueBind(k), `bind.${k}`, UC)
-            if (comp && p && typeof p.part === 'string') {
-              const at = p.part === comp.root.id ? w.id : `${w.id}.${p.part}`
+            if (comp && p) {
+              const at = end.id === comp.root.id ? w.id : `${w.id}.${end.id}`
               if (p.field === 'text') reportedValue.add(`${at}|val-code`)
               else if (p.field === 'link' && typeof p.run === 'number')
                 reportedValue.add(`${at}|val-href.${p.run}`)
@@ -455,13 +474,22 @@ export function checkComposedRows(
                 ROW_FILLED[w.kind]!.includes(k)
               )
             )
-              say(w, rowBind(k), `bind.${k}`, `row-bind.${k}`)
+              say(
+                w,
+                w.kind === 'field'
+                  ? 'A live row cannot fill a field: store the record in values and bind the field to them.'
+                  : rowBind(k),
+                `bind.${k}`,
+                `row-bind.${k}`,
+              )
           if (
             w.props?.pressed !== undefined &&
             Array.isArray(w.on) &&
             w.on.some(x => isObj(x) && isObj(x.do) && 'value' in x.do)
           )
             say(w, ROW_PRESSED, 'props.pressed', 'row-pressed')
+          if (w.props?.announce === true)
+            say(w, ROW_ANNOUNCE, 'props.announce', 'row-announce')
           if (Array.isArray(w.state) && w.state.length)
             say(w, ROW_STATE, 'state', 'row-state')
           if (Array.isArray(w.on))
@@ -470,10 +498,13 @@ export function checkComposedRows(
               // what the states script wires once at load; value, clear and load go to the live script, which scans each copy
               const verb = isObj(d) ? WIRED_ONCE.find(v => v in d) : undefined
               if (verb) say(w, rowTrigger(verb), `on.${i}`, `row-on.${i}`)
-              if (isObj(d) && 'to' in d && fromItem(d.to) && x.on !== 'click')
-                say(w, ROW_SET, `on.${i}`, 'row-set')
+              if (takesRow(x)) say(w, ROW_SET, `on.${i}`, 'row-set')
             })
         } else if (sheet) {
+          if (Array.isArray(w.on))
+            w.on.forEach((x, i) => {
+              if (takesRow(x)) say(w, SHEET_SET, `on.${i}`, 'sheet-set')
+            })
           if (w.repeat !== undefined && w.live === undefined)
             say(w, SHEET_LIST, 'repeat', 'sheet-repeat')
           if (fromItem(w.showIf)) say(w, SHEET_IF, 'showIf', 'sheet-showIf')

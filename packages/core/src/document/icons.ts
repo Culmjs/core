@@ -16,7 +16,7 @@
  */
 /** A filled brand glyph: one path, painted with the current text colour. */
 const b = (d: string) => `<path fill="currentColor" stroke="none" d="${d}"/>`
-export const ICONS = {
+export const ICONS = Object.freeze({
   copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   mail: '<path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/>',
   github: b(
@@ -185,7 +185,7 @@ export const ICONS = {
     '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   'chevrons-up-down': '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
   'loader-circle': '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
-} satisfies Record<string, string>
+} satisfies Record<string, string>)
 
 export type IconName = keyof typeof ICONS
 

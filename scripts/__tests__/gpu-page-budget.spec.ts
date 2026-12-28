@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import {
-  TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../../packages/core/src/scripts/scriptsMin.ts'
 
@@ -33,7 +33,7 @@ for (const interactive of [false, true])
     assert.equal(
       row.stats.scriptBytes.timeline,
       Buffer.byteLength(
-        interactive ? TIMELINE_SCRIPT : PLAYBACK_TIMELINE_SCRIPT,
+        interactive ? TRIGGERS_TIMELINE_SCRIPT : PLAYBACK_TIMELINE_SCRIPT,
       ),
     )
     assert.ok(row.stats.scriptBytes.states > 0)

@@ -523,7 +523,12 @@ test('an optional file address is not proof of bytes; a rendered labelled icon l
   const icon = page(doc, { links })
   assert.match(icon.html, /aria-label="Home"><svg/)
   assert.ok(icon.gpu)
+  // with no drawing the link shows its words, which are content; an icon with no link draws nothing
   optional.props.name = 'missing:home'
+  const words = page(doc, { links })
+  assert.match(words.html, />Home<\/a>/)
+  assert.ok(words.gpu)
+  delete optional.props.link
   assert.equal(page(doc, { links }).gpu, undefined)
 })
 

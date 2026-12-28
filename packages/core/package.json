@@ -80,6 +80,11 @@
       "types": "./dist/ops/index.d.ts",
       "default": "./dist/ops/index.js"
     },
+    "./internal/mustTicks": {
+      "@culmjs/source": "./src/measure/mustTicks.ts",
+      "types": "./dist/measure/mustTicks.d.ts",
+      "default": "./dist/measure/mustTicks.js"
+    },
     "./internal/projection": {
       "@culmjs/source": "./src/ops/projection.ts",
       "types": "./dist/ops/projection.d.ts",

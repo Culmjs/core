@@ -3973,6 +3973,39 @@ test('bleed-gutter: words only, a band that reaches the window, a gutter the hea
   ])
 })
 
+test('pinned-clip: a pinned row that motion alone can show whole is said, and a scrolling one is not', () => {
+  const row = w('row', 'track', [text('r1', 'x'), text('r2', 'y')])
+  const at = (
+    motion: Record<string, unknown>,
+    more: Partial<NodeRaw> = { clip: true },
+  ) =>
+    run(
+      [
+        desk([
+          nr('run', b(0, 0, 1280, 800)),
+          nr('win', b(0, 0, 1280, 800), more),
+          nr('track', b(0, 0, 2560, 800)),
+          tx('r1', b(0, 0, 1280, 40)),
+          tx('r2', b(1280, 0, 1280, 40)),
+        ]),
+      ],
+      page({ ...w('box', 'run', [w('box', 'win', [row])]), motion } as Node),
+    ).filter(f => f.check === 'pinned-clip')
+  const slide = (from: object, to: object) => ({
+    trigger: 'scroll',
+    pinPx: 900,
+    steps: [{ target: { id: 'track' }, from, to, durationMs: 9 }],
+  })
+  const sideways = slide({ xPercent: 0 }, { xPercent: -50 })
+  const [hit, ...rest] = at(sideways)
+  assert.deepEqual([hit?.nodes, rest.length, hit?.advice], [['win'], 0, true])
+  assert.match(hit!.message, /^Without motion, what .* its overflow is clip\.$/)
+  assert.match(hit!.fix!, /scroll-x/)
+  assert.deepEqual(at(sideways, { clip: true, scroll: true }), [])
+  assert.deepEqual(at(slide({ opacity: 0 }, { opacity: 1 })), [])
+  assert.deepEqual(at({ ...sideways, pinPx: undefined }), [])
+})
+
 test('all-stacked: a sticky block beside an article is beside it', () => {
   const at = (x: number) =>
     ids(
@@ -3999,6 +4032,108 @@ test('all-stacked: a sticky block beside an article is beside it', () => {
     )
   assert.deepEqual(at(480), [])
   assert.deepEqual(at(80), ['root'])
+})
+
+test('chart-label: the charts of a page with no label are one line of advice, which leaves out one that accepts it', () => {
+  const chart = (id: string, more: Partial<Node> = {}) => ({
+    ...shapeNode(id, {
+      geometry: { type: 'chart', chart: 'spark', series: [{ values: [1] }] },
+      ...more.props,
+    } as never),
+    ...(more.accept && { accept: more.accept }),
+    ...(more.bind && { bind: more.bind }),
+  })
+  const at = (...charts: Node[]) =>
+    run([layout('phone', 390, [])], page(...charts)).filter(
+      f => f.check === 'chart-label',
+    )
+  const accept = { 'chart-label': 'The text beside it says it.' }
+  const [one, ...none] = at(chart('a'), chart('b', { props: { label: ' ' } }))
+  assert.deepEqual(none, [])
+  assert.deepEqual(one!.nodes, ['a', 'b'])
+  assert.equal(one!.advice, true)
+  assert.equal(failsCheck(one!), false)
+  assert.match(one!.message, /"a".*"b".*are charts with no label.*"accept"/)
+  // one that accepts it is not named beside one that does not
+  assert.deepEqual(
+    at(chart('a', { accept }), chart('b')).map(f => [f.nodes, f.accepted]),
+    [[['b'], undefined]],
+  )
+  assert.deepEqual(
+    at(chart('a', { accept })).map(f => f.accepted),
+    ['The text beside it says it.'],
+  )
+  assert.deepEqual(
+    at(
+      chart('a', { props: { label: 'Sales rose' } }),
+      shapeNode('s', { ...rect, fill: 'brand' }),
+    ),
+    [],
+  )
+  // in a group the chart's own label counts, and the group's does not say what the chart shows
+  const group = (label: string | undefined, c: Node) => ({
+    ...shapeNode('g', { label, geometry: { type: 'group' } } as never),
+    children: [c],
+  })
+  assert.deepEqual(
+    at(group(undefined, chart('a', { props: { label: 'Up' } }))),
+    [],
+  )
+  const [inside] = at(group('Group', chart('a')))
+  assert.deepEqual(inside!.nodes, ['a'])
+  assert.match(inside!.message, /does not say what it shows/)
+})
+
+test('chart-language: a chart that writes numbers in a language Culm does not know is one line of advice', () => {
+  const chart = (id: string, more: object) =>
+    shapeNode(id, {
+      geometry: {
+        type: 'chart',
+        chart: 'bar',
+        series: [{ values: [1] }],
+        ...more,
+      },
+    } as never)
+  const at = (lang: string, ...charts: Node[]) => {
+    const r = page(...charts)
+    return run([layout('phone', 390, [])], r, {
+      doc: docOf(r, { languages: [{ code: lang }] }),
+    }).filter(f => f.check === 'chart-language')
+  }
+  const [one, ...none] = at('wo', chart('a', {}))
+  assert.deepEqual(none, [])
+  assert.equal(one!.advice, true)
+  assert.match(one!.message, /as English does .*"wo", the language of the page/)
+  assert.ok(one!.fix)
+  assert.deepEqual(
+    at('wo', chart('a', {}), chart('b', { chart: 'donut', labels: ['x'] })).map(
+      f => f.nodes,
+    ),
+    [['a', 'b']],
+  )
+  const accept = { 'chart-language': 'English numbers are usual there.' }
+  assert.deepEqual(
+    at('wo', { ...chart('a', {}), accept }, chart('b', {})).map(f => [
+      f.nodes,
+      f.accepted,
+    ]),
+    [[['b'], undefined]],
+  )
+  assert.deepEqual(
+    at('wo', { ...chart('a', {}), accept }).map(f => f.accepted),
+    ['English numbers are usual there.'],
+  )
+  // none of these writes a number
+  assert.deepEqual(
+    at(
+      'wo',
+      chart('a', { grid: false }),
+      chart('b', { chart: 'spark' }),
+      chart('c', { chart: 'donut' }),
+    ),
+    [],
+  )
+  assert.deepEqual(at('ja', chart('a', {})), [])
 })
 
 test("small-label, cut-label and cut-layer: a drawing's label under 9 px, one its view cuts, and a layer's words a block clips", () => {

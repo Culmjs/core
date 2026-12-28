@@ -40,11 +40,14 @@ export const CHECK_IDS = [
   'small-label',
   'cut-label',
   'cut-layer',
+  'chart-label',
+  'chart-language',
+  'pinned-clip',
 ] as const
 
 export type CheckId = (typeof CHECK_IDS)[number]
 
-/** The checks that judge the design, and the two that cannot tell a slip from a choice (`small-label`, `cut-layer`), and a motion that stays static (`motion-refused`), as the page still shows its still version: reported as advice, and never a failure. */
+/** The checks that judge the design, and the two that cannot tell a slip from a choice (`small-label`, `cut-layer`), a chart with no label (`chart-label`) or in a language whose numbers Culm does not know (`chart-language`), a motion that stays static (`motion-refused`), as the page still shows its still version, and a pinned row that only motion can show whole (`pinned-clip`): reported as advice, and never a failure. */
 export const ADVICE_CHECKS: readonly CheckId[] = [
   'stretched-button',
   'header-edge',
@@ -60,7 +63,10 @@ export const ADVICE_CHECKS: readonly CheckId[] = [
   'emoji-icon',
   'small-label',
   'cut-layer',
+  'chart-label',
+  'chart-language',
   'motion-refused',
+  'pinned-clip',
 ]
 
 /** The class 1 checks, which nothing may allow. A test holds this to the class of each check. */

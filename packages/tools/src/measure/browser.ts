@@ -47,14 +47,16 @@ export type Page = {
   setReducedMotion(reduce: boolean): Promise<void>
   /** Emulate a system high-contrast theme (`forced-colors: active`). */
   setForcedColors(forced: boolean): Promise<void>
+  /** Draw the page as it is printed: `@media print`, at the window's own width. */
+  setPrint(print: boolean): Promise<void>
   /** Emulate a touch device's primary (coarse) pointer. */
   setTouch(enabled: boolean): Promise<void>
   /** Move focus with the browser's normal sequential keyboard navigation. */
   tab(): Promise<void>
   /** Send one trusted key transition (an activation key, Escape, an arrow key, Home or End), allowing observation while held. */
   key(key: keyof typeof KEY_CODES, down: boolean): Promise<void>
-  /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it; with `click`, press and release the left button there too. */
-  pointer(x: number, y: number, click?: boolean): Promise<void>
+  /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it; with `click`, press and release the left button there too, or only one of the two for a drag. */
+  pointer(x: number, y: number, click?: boolean | 'down' | 'up'): Promise<void>
   /** Turn the wheel over a place, by CSS px: down is positive. */
   wheel(x: number, y: number, by: number): Promise<void>
   /** Actual browser accessibility names, in tree order. */
@@ -660,11 +662,15 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
   hub.owners.set(targetId, owner)
   hub.last = owner
   const errors: string[] = []
+  // the left button is down (`pointer`)
+  let held = false
   let scheme: 'light' | 'dark' | undefined,
     reduce = true,
-    forced = false
+    forced = false,
+    print = false
   const media = () =>
     s('Emulation.setEmulatedMedia', {
+      media: print ? 'print' : '',
       features: [
         ...(scheme ? [{ name: 'prefers-color-scheme', value: scheme }] : []),
         {
@@ -757,6 +763,10 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       forced = value
       return media()
     },
+    setPrint: value => {
+      print = value
+      return media()
+    },
     setTouch: enabled => s('Emulation.setTouchEmulationEnabled', { enabled }),
     async names(role) {
       const { nodes } = await s('Accessibility.getFullAXTree')
@@ -784,11 +794,19 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       })
     },
     async pointer(x, y, click) {
-      await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+      await s('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x,
+        y,
+        ...(held && { button: 'left', buttons: 1 }),
+      })
       if (!click) return
       const at = { x, y, button: 'left', clickCount: 1 }
-      await s('Input.dispatchMouseEvent', { type: 'mousePressed', ...at })
-      await s('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at })
+      held = click === 'down'
+      if (click !== 'up')
+        await s('Input.dispatchMouseEvent', { type: 'mousePressed', ...at })
+      if (click !== 'down')
+        await s('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at })
     },
     wheel: (x, y, by) =>
       s('Input.dispatchMouseEvent', {

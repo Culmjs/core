@@ -40,16 +40,38 @@ export function panelShows(w: Node): { state: string; is: string } | undefined {
     : undefined
 }
 
+/** The states a printed panel stands for, by node id: the panel is in the look of the entry that shows it, and so is each block inside that reads the same state. */
+export function panelLooks(
+  root: Node,
+): Map<string, ReadonlyMap<string, string>> {
+  const out = new Map<string, ReadonlyMap<string, string>>()
+  const visit = (w: Node, held: ReadonlyMap<string, string>) => {
+    const own = (Array.isArray(w.state) ? w.state : []).map(s => s?.name)
+    const shows = tabsOf(w) === 'panel' ? panelShows(w) : undefined
+    let is = held
+    if (shows || own.some(name => held.has(name)))
+      is = new Map([
+        ...[...held].filter(([name]) => !own.includes(name)),
+        ...(shows ? [[shows.state, shows.is] as const] : []),
+      ])
+    if (is.size) out.set(w.id, is)
+    for (const c of Array.isArray(w.children) ? w.children : []) visit(c, is)
+  }
+  visit(root, new Map())
+  return out
+}
+
 export type TabAttrs = Record<string, string | number>
 
 /**
  * The ARIA attributes (and ids) of the lists, tabs and panels in a tree, by node id. A tab and a panel pair up when the same holder's state
  * is set to a value by the tab and shows the panel on that value. A tab outside a list, or a panel without a showing value, gets nothing.
- * `dom` turns a node id into its DOM id, or undefined when it is not safe to write.
+ * `dom` turns a node id into its DOM id, or undefined when it is not safe to write. With `print` a panel also holds its tab's words, which stand over it on a printed page.
  */
 export function tabInfo(
   root: Node,
   dom: (id: string) => string | undefined,
+  print?: boolean,
 ): Map<string, TabAttrs> {
   const out = new Map<string, TabAttrs>()
   const parents = new Map<Node, Node | null>()
@@ -79,6 +101,7 @@ export function tabInfo(
     `${h.id}\0${state}\0${v}`
   const tabIds = new Map<string, string>()
   const panelIds = new Map<string, string>()
+  const words = new Map<string, string>()
   const pair = (w: Node) => {
     const t = tabsOf(w)
     const s = t === 'tab' && listOf(w) ? tabSets(w) : undefined
@@ -92,6 +115,7 @@ export function tabInfo(
     const x = pair(w)
     if (x?.s) {
       tabIds.set(key(x.h, x.s.state, x.s.to), x.id)
+      if (print) words.set(x.id, String(w.props?.label ?? ''))
       const list = listOf(w)!.id
       validLists.add(list)
       if (!first.has(list) && !isOff(w)) first.set(list, x.id)
@@ -122,6 +146,7 @@ export function tabInfo(
         role: 'tabpanel',
         id: x.id,
         ...(tab ? { 'aria-labelledby': tab } : {}),
+        ...(tab && words.get(tab) ? { 'data-tab': words.get(tab)! } : {}),
       })
     }
   }

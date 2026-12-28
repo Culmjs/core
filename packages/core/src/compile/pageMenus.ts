@@ -68,8 +68,10 @@ export function pageMenu(
     return {
       items: [
         nested(list, h =>
-          // `data-r`: the script of `current: "auto"` says which part is being read
-          el('a', live ? { href: `#${h.id}`, 'data-r': true } : {}, [h.words]),
+          // `data-read`: the script of `current: "auto"` says which part is being read
+          el('a', live ? { href: `#${h.id}`, 'data-read': true } : {}, [
+            h.words,
+          ]),
         ),
       ],
       name: labelOf(ctx, 'onThisPage'),

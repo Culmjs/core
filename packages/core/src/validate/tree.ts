@@ -4,6 +4,7 @@ import { CHECK_IDS, NEVER_ACCEPTED } from '../document/checkIds.ts'
 import type { CheckId } from '../document/checkIds.ts'
 import { CODE_NAMES } from '../document/codeLanguages.ts'
 import { LANG_RE } from '../document/languages.ts'
+import { runLists, WHEN_PROPS } from '../document/whenProps.ts'
 import {
   KINDS,
   MAX_NODES,
@@ -18,19 +19,21 @@ import {
   type SiteStyles,
   type Style,
 } from '../document/index.ts'
-import {
-  hasSignIn,
-  itemStateOk,
-  nameOk,
-  siteStateOk,
-  usedAlone,
-} from '../document/app.ts'
+import { holdsSignIn, itemStateOk, nameOk, usedAlone } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
-import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
-import { expandMarks, MAX_MARKS } from '../document/scene.ts'
-import { drawsItems, templateIndex, walk } from '../document/tree.ts'
+import {
+  ID_RE,
+  SHAPE_LIMITS,
+  WEEKDAYS,
+  isLinked,
+  isOff,
+  opensOnHover,
+} from '../document/kinds.ts'
+import { expandMarks, MAX_MARKS, tooNarrow } from '../document/scene.ts'
+import { drawsItems, motionsOf, templateIndex, walk } from '../document/tree.ts'
+import { intoOf, landed } from '../document/components.ts'
 import { unrollInstances } from './unroll.ts'
 import {
   isObj,
@@ -66,6 +69,7 @@ import { stylesOf } from '../style/siteStyles.ts'
 import {
   add,
   addComposed,
+  givesOpens,
   bad,
   choices,
   fieldsOf,
@@ -76,6 +80,7 @@ import {
   isStr,
   oneOf,
   only,
+  OTHER_LIST,
   OTHER_ROW,
   otherRow,
   sheetBad,
@@ -96,6 +101,8 @@ import {
 import { checkComposedQuery } from './query.ts'
 import { checkFocusMarks } from './focusMark.ts'
 import { checkAnimates } from './animate.ts'
+import { declFonts } from '../style/fonts.ts'
+import { checkLettering } from './lettering.ts'
 import { checkSummaries, checkSummary } from './summary.ts'
 import { checkDisabled, closesBar, OPEN_BAR } from './disabled.ts'
 import { checkLinked } from './linked.ts'
@@ -108,20 +115,21 @@ import {
   checkTabs,
   claimProblems,
   heldBad,
-  stateIn,
+  listRead,
+  listReadSaid,
   stateWordProblems,
   tagProblems,
+  triggerBad,
   type StateScope,
 } from './states.ts'
-import { checkData, refsFor, rowOf, rowWhenBad, RUN_BIND } from './data.ts'
+import { checkData, refsFor, rowOf, RUN_BIND } from './data.ts'
 import { UNIT_HOVER } from './surface.ts'
 import {
   appScope,
   checkComposedLive,
   checkLive,
   checkVariantWhen,
-  liveStateIn,
-  siteWhenBad,
+  whenBad,
 } from './live.ts'
 import {
   componentBad,
@@ -131,9 +139,9 @@ import {
   slotPart,
 } from './components.ts'
 
-// `rowLayers`, `repeated` and `rowOf` are `expand`'s own, so a stored node may not hold them
+// `rowLayers`, `rowSets`, `repeated` and `rowOf` are `expand`'s own, so a stored node may not hold them
 export const NODE_KEYS = fieldsOf<
-  Omit<Node, 'rowLayers' | 'repeated' | 'rowOf'>
+  Omit<Node, 'rowLayers' | 'rowSets' | 'repeated' | 'rowOf'>
 >({
   id: true,
   kind: true,
@@ -220,6 +228,7 @@ export const RUN_STYLE = [
   'radius',
   'strike',
   'baseline',
+  'figures',
   'smallCaps',
   'underlineColor',
   'underlineOffset',
@@ -378,7 +387,7 @@ export function checkTrees(
   const c: Ctx = {
     reg,
     site,
-    centre: doc.centreMaxWidth === true,
+    centre: !!doc.centreMaxWidth,
     effects: new Map(),
     gpuSettings,
     kinds: reg.kinds(),
@@ -391,11 +400,14 @@ export function checkTrees(
     compTrees: new Map(),
     cyclic: new Set(),
     layerMemo: new Map(),
-    signIn: root =>
-      hasSignIn(
-        doc,
-        doc.pages.find(p => isObj(p) && isObj(p.root) && p.root.id === root.id),
-      ),
+    signIn: root => {
+      const page = doc.pages.find(
+        p => isObj(p) && isObj(p.root) && p.root.id === root.id,
+      )
+      return site?.hasSignIn
+        ? site.hasSignIn(doc, page)
+        : holdsSignIn(doc, page ? [page.root] : doc.pages.map(p => p.root))
+    },
     stateMemo: new Map(),
     partMemo: new Map(),
   }
@@ -441,29 +453,7 @@ export function checkTrees(
   for (const t of trees)
     checkTree(c, t, t.which === 'component' ? new Map() : seen)
   if (out.length) return
-  // Only the private composition/render view contains expanded effects. Keep authored
-  // entries for diagnostics and the original document for plug-in rules and callers.
-  if (c.effects.size) {
-    const project = (w: Node): Node => {
-      const motion = c.effects.get(w)
-      const children = w.children?.map(project)
-      if (!motion && !children?.some((n, i) => n !== w.children![i])) return w
-      return { ...w, ...(motion && { motion }), ...(children && { children }) }
-    }
-    const roots = new Map(trees.map(t => [t.root, project(t.root)]))
-    for (const t of trees) t.root = roots.get(t.root)!
-    doc = {
-      ...doc,
-      header: roots.get(doc.header)!,
-      footer: roots.get(doc.footer)!,
-      pages: doc.pages.map(p => ({ ...p, root: roots.get(p.root)! })),
-      components: doc.components.map(comp => ({
-        ...comp,
-        root: roots.get(comp.root)!,
-      })),
-    }
-    c.comps = new Map(doc.components.map(comp => [comp.id, comp]))
-  }
+  doc = c.site?.withEffects?.(c, trees, doc) ?? doc
   const components = [...c.comps.values()]
   const env = { fonts: doc.fonts, styles: c.styles, kinds: c.kinds }
   const compMemo = new Map<Tree, { tree: Node; over: boolean }>()
@@ -494,46 +484,22 @@ export function checkTrees(
   checkSummaries(c, trees, composed)
   checkOpenings(c, trees, composed, components)
   checkAnimates(c, trees, composed, components)
+  checkLettering(c, trees, composed, components)
   checkLayerDecls(c, trees, composed, components)
   checkLinked(c, trees, composed, components)
   checkDisabled(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
-  c.site?.checkHeadingAnchors?.(c, trees, composed)
+  c.site?.checkHeadingAnchors?.(c, trees, composed, doc)
   c.site?.checkPageMenus?.(c, trees, doc)
   c.site?.checkSearch?.(c, trees, composed)
+  c.site?.checkFollows?.(c, trees, composed, components)
+  c.site?.checkComposedStarts?.(c, trees, composed, components)
   checkComposedQuery(c, trees, composed, components)
-  if (c.site?.toolProblems || c.site?.postNameProblems) {
-    // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
-    const authored = new Map<string, Node>()
-    const treeOf = new Map<string, Tree>()
-    for (const t of trees)
-      if (!t.comp)
-        for (const e of t.entries) {
-          authored.set(e.w.id, e.w)
-          treeOf.set(e.w.id, t)
-        }
-    const saySite = (w: Node, message: string, path?: string, code?: Code) => {
-      const before = c.out.length
-      addComposed(
-        c,
-        c.header!,
-        authored,
-        c.header!.root,
-        w,
-        message,
-        path,
-        code,
-      )
-      const ot = treeOf.get(c.out[before]?.nodeId ?? '')
-      if (ot) c.site?.own?.(c.out, before, ot.origRoot ?? ot.root)
-    }
-    c.site.toolProblems?.(doc, reg, saySite)
-    c.site.postNameProblems?.(doc, reg, saySite)
-  }
+  c.site?.checkTools?.(c, trees, doc, reg)
   return doc
 }
 
-const an = (label: string) =>
+export const an = (label: string) =>
   `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label.toLowerCase()}`
 const textStyleBad = (c: Ctx, id: unknown) =>
   `Its text style ${choices([id])} is not one this site has: ${choices(c.styles.text.map(x => x.id))}.`
@@ -730,6 +696,23 @@ function checkComposedTrees(
       ? [tree]
       : [tree, hdr, ftr].filter((x): x is Node => !!x))
       walk(r, x => void targets.set(x.id, x))
+    // the parts a use of this tree gives an `on`: a trigger is judged with what is around it, which only the composed tree has
+    const given = new Set<string>()
+    const ids = new Set<string>()
+    walk(tree, x => void ids.add(x.id))
+    for (const { w } of t.entries)
+      for (const [part, o] of Object.entries(
+        w.kind === 'instance' ? (w.overrides ?? {}) : {},
+      )) {
+        if (!Array.isArray(o?.on)) continue
+        const use = t.comp && w !== t.root ? `${tree.id}.${w.id}` : w.id
+        let at = `${use}.${part}`
+        while (!ids.has(at) && at.length > use.length)
+          at = at.slice(0, at.lastIndexOf('.'))
+        given.add(at)
+      }
+    const here = new Map<string, Node>()
+    if (given.size) walk(tree, x => void here.set(x.id, x))
     const parentMap = new Map<Node, Node | null>()
     const scopes = new Map<Node, StateScope>()
     walk(tree, (w, parent) => {
@@ -826,8 +809,9 @@ function checkComposedTrees(
       if (
         w.kind === 'button' &&
         typeof pr.opens === 'string' &&
-        typeof pr.command === 'string'
+        (typeof pr.command === 'string' || opensOnHover(w))
       ) {
+        const hover = opensOnHover(w)
         const target = targets.get(pr.opens)
         const layer = isObj(target?.props) ? target.props.layer : undefined
         if (!target)
@@ -841,12 +825,27 @@ function checkComposedTrees(
             : !(layer === 'popover-auto' || layer === 'popover-manual')
         )
           say(
-            'It points at a node that cannot take that command.',
-            'props.command',
+            hover
+              ? HOVER_TARGET
+              : 'It points at a node that cannot take that command.',
+            hover || givesOpens(c, t, authored, tree, w)
+              ? 'props.opens'
+              : 'props.command',
           )
       }
       const scope = { w, parent: (parent && scopes.get(parent)) ?? null }
       scopes.set(w, scope)
+      if (given.has(w.id)) {
+        const at = { ...t, targets, here, closers: new Set<unknown>() }
+        w.on?.forEach((trig, i) => {
+          const m = triggerBad(c, at, scope as Entry, trig)
+          const read = m ? undefined : listRead(c, at, trig)
+          if (read) say(listReadSaid(read), `on.${i}.do`)
+          else if (typeof m === 'string') say(m, `on.${i}`)
+          else if (m)
+            say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
+        })
+      }
       // a use can bring a setting under a state, or a state under a setting, on blocks the page wrote too
       stateWordProblems(
         c,
@@ -994,7 +993,7 @@ export function placedIn(c: Ctx, e: Entry): Node | null {
   const p = e.parent?.w
   if (p?.kind !== 'instance') return p ?? null
   const comp = c.comps.get(p.component as string)
-  return (comp && slotPart(c, comp)) || p
+  return (comp && slotPart(c, comp, e.w)) || p
 }
 export const hideOk = (h: unknown) =>
   isObj(h) &&
@@ -1131,9 +1130,8 @@ export function styleBad(
           'Its transition opening applies on the base layer only: move it to base.',
         path: `${path}.transition`,
       })
-  for (const d of declsOf(r.style)) {
-    const f = d.font as unknown
-    if (typeof f === 'string' && !f.startsWith('sys:') && !c.fonts.has(f))
+  for (const f of declsOf(r.style).flatMap(declFonts)) {
+    if (!f.startsWith('sys:') && !c.fonts.has(f))
       out.push({
         message: `Its style uses the font ${choices([f])}, which the site does not have: it takes ${choices(['sys:sans', 'sys:serif', 'sys:mono', ...c.fonts].filter((x, i, a) => a.indexOf(x) === i))}.`,
         path: 'style',
@@ -1165,7 +1163,7 @@ const GEOMETRY: Record<string, string> = {
   arc: 'start and end (-720 to 720), cx?, cy?, r? (0.5 to 10000), inner? (0 to 10000), view?',
   wave: 'amp (0 to 5000), freq (0.1 to 64), phase? (-100 to 100), y?, closeBottom? (true or false), view?',
   chart:
-    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), view?',
+    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), min?, max? (numbers, not on a donut), format? ({"currency"?: three capital letters, "unit"?: 1 to 12 characters}), dir? ("ltr" or "rtl"), phone? ({"view": [width, height]}), view?',
   diagram:
     'nodes (1 to 32 of {"id", "label", "sub"?, "col"?, "row"?, "fill"?}), edges (at most 64 of [from id, to id, label?]), dir? ("LR" or "TB"), view?',
   contours:
@@ -1273,7 +1271,20 @@ export function geometryBad(v: unknown): string | null {
       )
     case 'chart': {
       if (!(
-        keys('chart', 'series', 'labels', 'view', 'grid', 'legend', 'colors') &&
+        keys(
+          'chart',
+          'series',
+          'labels',
+          'view',
+          'grid',
+          'legend',
+          'colors',
+          'min',
+          'max',
+          'format',
+          'dir',
+          'phone',
+        ) &&
         oneOf(v.chart, ['bar', 'line', 'area', 'spark', 'donut']) &&
         Array.isArray(v.series) &&
         v.series.length >= 1 &&
@@ -1294,9 +1305,29 @@ export function geometryBad(v: unknown): string | null {
             v.labels.every(l => isStr(l, 40)))) &&
         (v.grid === undefined || typeof v.grid === 'boolean') &&
         (v.legend === undefined || typeof v.legend === 'boolean') &&
+        (v.min === undefined || isNum(v.min, -1e9, 1e9)) &&
+        (v.max === undefined || isNum(v.max, -1e9, 1e9)) &&
+        (v.dir === undefined || oneOf(v.dir, ['ltr', 'rtl'])) &&
+        (v.format === undefined ||
+          (isObj(v.format) &&
+            only(v.format, ['currency', 'unit']) &&
+            (v.format.currency === undefined ||
+              (isStr(v.format.currency) &&
+                /^[A-Z]{3}$/.test(v.format.currency))) &&
+            (v.format.unit === undefined ||
+              (isStr(v.format.unit, 12) && v.format.unit !== '')))) &&
         viewOk(v.view)
       ))
         return wrongGeometry(v.type)
+      if (
+        v.phone !== undefined &&
+        !(
+          isObj(v.phone) &&
+          only(v.phone, ['view']) &&
+          pair(v.phone.view, 1, 10000)
+        )
+      )
+        return 'has a phone that is not { "view": [width, height] }.'
       if (v.chart === 'donut' && v.series.length > 1)
         return 'is a donut with more than one series, and a donut draws one: put every value in the first series, and its name in labels.'
       if (v.colors !== undefined) {
@@ -1320,6 +1351,33 @@ export function geometryBad(v: unknown): string | null {
           checkColor(s.color) === undefined
         )
           return 'names a chart series colour that is not allowed.'
+      if (v.format !== undefined) {
+        if (v.chart === 'donut' || v.chart === 'spark')
+          return 'has a format, which only the axis of a bar, line or area chart uses.'
+        if (v.grid === false)
+          return 'has a format, and "grid": false, which leaves out the numbers it is for: take one of the two out.'
+        const { currency, unit } = v.format as Record<string, unknown>
+        if (currency === undefined && unit === undefined)
+          return 'has an empty format: give it a currency, a unit or both.'
+      }
+      if (v.min !== undefined || v.max !== undefined) {
+        const { min = -Infinity, max = Infinity } = v as {
+          min?: number
+          max?: number
+        }
+        if (v.chart === 'donut')
+          return 'has a min or a max, which a donut does not draw.'
+        if (min >= max) return 'has a min that is not below its max.'
+        if (tooNarrow(min, max))
+          return 'has a min and a max too close to tell apart on an axis: leave one of them out, or give the values in a smaller unit.'
+        if (v.chart === 'bar' && (min > 0 || max < 0))
+          return 'is a bar chart whose axis leaves out 0, so its bars would lie about their size: use a line, or a min of 0 or less and a max of 0 or more.'
+        const out = (v.series as { values: number[] }[])
+          .flatMap(s => s.values)
+          .find(x => x < min || x > max)
+        if (out !== undefined)
+          return `has the value ${out}, which is outside its min and max: widen the range or leave the end out.`
+      }
       return null
     }
     case 'diagram': {
@@ -1695,7 +1753,13 @@ export function propBad(
         ? null
         : bad(`is not ${f.int ? 'a whole number' : 'a number'}${span(f)}.`)
     case 'switch':
-      return typeof v === 'boolean' ? null : bad('must be on or off.')
+      return typeof v === 'boolean' || f.or?.includes(v as string)
+        ? null
+        : bad(
+            f.or
+              ? `must be on, off or ${choices(f.or)}.`
+              : 'must be on or off.',
+          )
     case 'select':
       return typeof v === 'string' && f.options?.includes(v)
         ? null
@@ -1885,6 +1949,18 @@ export function propBad(
     }
     case 'bound':
       return boundOk(v) ? null : bad('is not a number or a YYYY-MM-DD date.')
+    case 'days': {
+      const list = Array.isArray(v) ? (v as unknown[]) : []
+      if (list.some(d => !oneOf(d, WEEKDAYS)))
+        return bad(
+          'has a day it does not know. Days are mon, tue, wed, thu, fri, sat and sun.',
+        )
+      return list.length > 0 &&
+        list.length < 7 &&
+        new Set(list).size === list.length
+        ? null
+        : bad('is not a choice of days. Name 1 to 6 days, or leave days out.')
+    }
     case 'scalar':
       return (typeof v === 'number' && Number.isFinite(v)) ||
         (typeof v === 'string' && v.length <= (f.maxLength ?? 5000))
@@ -1902,12 +1978,13 @@ export function propBad(
 }
 
 const boundOk = (v: unknown) =>
-  typeof v === 'number'
-    ? Number.isFinite(v)
-    : typeof v === 'string' &&
-      /^\d{4}-\d\d-\d\d$/.test(v) &&
-      // `toJSON` is null for a month or day no date has, where `toISOString` throws
-      !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
+  typeof v === 'number' ? Number.isFinite(v) : v === 'today' || isDay(v)
+/** A day of the calendar, written YYYY-MM-DD. */
+const isDay = (v: unknown) =>
+  typeof v === 'string' &&
+  /^\d{4}-\d\d-\d\d$/.test(v) &&
+  // `toJSON` is null for a month or day no date has, where `toISOString` throws
+  !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
 
 const TICK_MARK =
   'Its mark is drawn only when the control is: set style.base.appearance to "none", or make the input a switch.'
@@ -1999,6 +2076,11 @@ function checkTickStyle(
       say(SIZING_ONLY, `${at}.fieldSizing`)
     if (d.resize !== undefined && !isTextarea(p))
       say(RESIZE_ONLY, `${at}.resize`)
+    if (d.legend !== undefined && p.input !== 'radio')
+      say(
+        'legend styles the question of a radio: on this field use size.',
+        `${at}.legend`,
+      )
     // a select, a date, a tick box and a slider show no placeholder
     if (
       d.placeholder !== undefined &&
@@ -2098,10 +2180,28 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
           ? 'number'
           : 'string'
         : ''
+  const today = p.input !== 'date' && [p.min, p.max].indexOf('today')
+  if (today === 0 || today === 1)
+    say('Only a date field can start today.', `props.${['min', 'max'][today]}`)
+  if (p.calendar !== undefined && p.input !== 'date')
+    say('Only a date field takes a calendar.', 'props.calendar')
+  if (p.days !== undefined && p.input !== 'date')
+    say('Only a date field takes days.', 'props.days')
+  else if (Array.isArray(p.days) && typeof p.value === 'string') {
+    const day = WEEKDAYS[new Date(p.value).getUTCDay()]
+    if (day && !(p.days as unknown[]).includes(day))
+      say(`Its value is a ${day}, which its days leave out.`, 'props.value')
+  }
   for (const k of ['min', 'max', 'step'])
-    if (boundOk(p[k]) && typeof p[k] !== want(k))
+    if (p[k] === 'today' && k !== 'step') continue
+    else if (boundOk(p[k]) && typeof p[k] !== want(k))
       say(`Its ${k} does not fit its input.`, `props.${k}`)
-  if (typeof p.min === typeof p.max && p.min! > p.max!)
+  if (
+    typeof p.min === typeof p.max &&
+    p.min !== 'today' &&
+    p.max !== 'today' &&
+    p.min! > p.max!
+  )
     say('Its min is above its max.', 'props.min')
   // a range with one bound runs to the other's default, 0 or 100
   else if (
@@ -2140,6 +2240,14 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
         ? 'A radio or a select field names the choice it starts with in value, not checked: use value, and remove checked.'
         : 'Only a checkbox or a switch field takes checked. Remove checked, or make the input a checkbox or a switch.',
       'props.checked',
+    )
+  if (
+    p.dir !== undefined &&
+    oneOf(p.input, ['checkbox', 'radio', 'switch', 'range'])
+  )
+    say(
+      'This control has no text of its own: set the direction on its block.',
+      'props.dir',
     )
   if (typeof p.rows === 'number' && !isTextarea(p)) say(ROWS_ONLY, 'props.rows')
   checkTickStyle(w.style, p, say)
@@ -2235,7 +2343,7 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       p.input === 'date' &&
       typeof p.value === 'string' &&
       p.value !== '' &&
-      !boundOk(p.value)
+      !isDay(p.value)
     )
       say(
         'Its value is not a day: a date field starts on a day written YYYY-MM-DD, for example "2026-12-17".',
@@ -2409,9 +2517,14 @@ export function listBad(
         )
     }
     if (r.style !== undefined) {
-      if (!isObj(r.style) || !only(r.style, RUN_STYLE))
+      if (!isObj(r.style))
         return bad(
-          `has a run style with a key a run does not take. It takes ${choices(RUN_STYLE)}.`,
+          `has a run style that is not an object. It takes ${choices(RUN_STYLE)}.`,
+        )
+      const odd = Object.keys(r.style).find(k => !RUN_STYLE.includes(k))
+      if (odd !== undefined)
+        return bad(
+          `has a run style with a key a run does not take: ${shown(odd.slice(0, 40)).slice(0, 40)}. It takes ${choices(RUN_STYLE)}.`,
         )
       const [wrong] = checkStyle('text', { base: r.style }, c.styles).problems
       if (wrong)
@@ -2498,7 +2611,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   }
   const refs = refsFor(e.items, c.app.values)
   if (w.kind === 'instance') {
-    const ib = instanceBad(c, e, refs)
+    const ib = instanceBad(c, e, refs, t.comp)
     if (ib) say(ib.message, ib.path, ib.code)
   } else if (
     w.component !== undefined ||
@@ -2545,10 +2658,10 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       while (x && x.w.kind !== 'form') x = x.parent
       if (!x) {
         // a part of a component is named by its use: `<use>.<part>`
-        if (!usedAlone(w) && !usedAlone(drawn) && !c.searched?.has(w.id))
+        if (!c.searched?.has(w.id) && !usedAlone(w) && !usedAlone(drawn))
           say(
             c.site
-              ? 'Nothing uses this field: put it in a form, give it a change trigger, or name it in the search of a list.'
+              ? 'Nothing uses this field: put it in a form, name it in a search list, or give it a change trigger.'
               : 'Nothing uses this field: put it in a form, or give it an action.',
           )
         if (isObj(drawn.props) && drawn.props.post !== undefined)
@@ -2575,7 +2688,29 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       c.out.at(-1)!.allowed = [...pspec.children.kinds]
     }
   }
-  const sp = slotBad(w, parent && (pspec ? parent : { ...parent, kind: 'box' }))
+  const into = intoOf(w)
+  if (into !== undefined) {
+    const use = e.parent?.w
+    const comp =
+      use?.kind === 'instance'
+        ? c.comps.get(use.component as string)
+        : undefined
+    const slots = (comp?.props ?? []).filter(p => p.type === 'slot')
+    if (use?.kind !== 'instance')
+      say(
+        'Its slot has "into", which only a child of a piece use takes. Remove it.',
+        'slot.into',
+      )
+    else if (slots.length && !slots.some(p => p.key === into))
+      say(
+        `Its slot has "into": ${choices([into])}, which is no slot of "${comp!.name.slice(0, 40)}". Its slots are ${choices(slots.map(p => p.key))}.`,
+        'slot.into',
+      )
+  }
+  const sp = slotBad(
+    landed(w),
+    parent && (pspec ? parent : { ...parent, kind: 'box' }),
+  )
   if (sp) say(`It ${sp}`, 'slot')
 
   // Children.
@@ -2641,6 +2776,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
           'A count reads a list, a table or a grid of this page that repeats its rows, not a live one.',
           'props.runs',
         )
+      else if (otherRow(t, e, list.id)) say(OTHER_LIST, 'props.runs')
     }
   const sorted: unknown = isObj(w.props) ? w.props.sorted : undefined
   if (w.kind === 'table-cell' && sorted !== undefined) {
@@ -2760,6 +2896,27 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       const m = shapeShadowProblem(c, pr)
       if (m) say(m, 'props.shadow')
     }
+    if (w.kind === 'text' && pr.visuallyHidden === true) {
+      if (
+        runLists(w).some(([, runs]) =>
+          runs.some(
+            r => isObj(r) && (r.link !== undefined || r.bindHref !== undefined),
+          ),
+        ) ||
+        (isObj(w.bind) && w.bind.link !== undefined)
+      )
+        say(
+          'A keyboard would land on a link nobody sees: show the text.',
+          'props.visuallyHidden',
+        )
+      if (w.motion !== undefined)
+        say('Nobody sees this text move: remove the motion.', 'motion')
+    }
+    if (pr.announce === true && pr.alert === true)
+      say(
+        'One block is either announced or an alert: remove one.',
+        'props.announce',
+      )
     if (w.kind === 'field') checkField(e, say)
     checkSettings(c, t, e, pr, say)
   }
@@ -2792,38 +2949,19 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       say("Side belongs on the header's top blocks only.", 'style')
     for (const b of sb) say(b.message, b.path)
     if (!sb.length) checkFollowStyle(t, e, say)
+    if (!sb.length) checkWhenProps(c, e, say, refs)
     // A layer reacts only to a state this node or a node around it holds, and only to a value that state has.
     if (!sb.length && Array.isArray(w.style.when))
       for (const x of w.style.when) {
-        if (itemStateOk(x.state)) {
-          const m = rowWhenBad(e.items, x.state, x.is)
-          if (m) say(m, 'style.when')
-          continue
-        }
-        const is = String(x.is)
-        if (siteStateOk(x.state)) {
-          const m = siteWhenBad(c, x.state, is)
-          if (m)
-            c.out.push({
-              code: 'INVALID_NODE',
-              message: m.message,
-              nodeId: idOf(w),
-              path: 'style.when',
-              ...(m.allowed ? { allowed: m.allowed } : {}),
-            })
-          continue
-        }
-        const st = stateIn(c, t, e, x.state) ?? liveStateIn(e, x.state)
-        if (!st)
-          say(
-            `Its style reacts to "${x.state}", a state that this node and the nodes around it do not hold.`,
-            'style.when',
-          )
-        else if (!st.values.includes(is))
-          say(
-            `Its style reacts to "${x.state}" being "${is}", which is not a value of that state.`,
-            'style.when',
-          )
+        const m = whenBad(c, t, e, x)
+        if (m)
+          c.out.push({
+            code: 'INVALID_NODE',
+            message: m.message,
+            nodeId: idOf(w),
+            path: 'style.when',
+            ...(m.allowed ? { allowed: m.allowed } : {}),
+          })
       }
   }
 
@@ -2884,7 +3022,8 @@ function checkAfterEffects(
     ([, d]) => isObj(d) && d.spotlight !== undefined,
   )
   const effects = [
-    typeof pr.tip === 'string' && pr.tip !== '' && 'props.tip',
+    (typeof pr.tip === 'string' && pr.tip !== '' && 'props.tip') ||
+      (isObj(w.bind) && w.bind.tip !== undefined && 'bind.tip'),
     spot && `${spot[0]}.spotlight`,
     isObj(pr.pattern) &&
       (pr.pattern as Obj).cursor !== undefined &&
@@ -2967,7 +3106,7 @@ const linkDropped = (w: Node) => {
   )
 }
 
-/** An `openOn` with nothing to open: it goes beside a command that shows a popover. A bad value has the sentence of a select. */
+/** An `openOn` with nothing to open: it goes beside a command that shows a popover, or beside `opens` on a link or a submit. A bad value has the sentence of a select. */
 const openOnDropped = (w: Node) => {
   const pr = isObj(w.props) ? w.props : {}
   return (
@@ -2976,11 +3115,15 @@ const openOnDropped = (w: Node) => {
     !(
       typeof pr.opens === 'string' &&
       (pr.command === 'toggle-popover' || pr.command === 'show-popover')
-    )
+    ) &&
+    !opensOnHover(w)
   )
 }
 const OPEN_ON =
-  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or remove openOn.'
+  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or give it a link beside its opens, or remove openOn.'
+
+const HOVER_TARGET =
+  'A link or a submit button opens a popover on hover, and this node is none: give it the layer popover-auto or popover-manual.'
 
 const BEAT_FOLLOW =
   'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.'
@@ -3048,9 +3191,23 @@ export function checkSettings(
     if (submitDropped(w, t.which === 'component' ? undefined : inForm(e)))
       say(SUBMIT_ONLY, 'props.type')
     if (openOnDropped(w)) say(OPEN_ON, 'props.openOn')
-    if ((pr.command === undefined) !== (pr.opens === undefined))
+    const hover = opensOnHover(w)
+    // a piece may leave the target to a setting: each use is held to giving it
+    const asked =
+      pr.command !== undefined &&
+      t.comp?.props.some(
+        p => isObj(p) && p.field === 'opens' && p.part === w.id,
+      )
+    if (
+      !hover &&
+      !asked &&
+      (pr.command === undefined) !== (pr.opens === undefined)
+    )
       say('Its command and its target go together.', 'props.command')
-    else if (typeof pr.opens === 'string' && typeof pr.command === 'string') {
+    else if (
+      typeof pr.opens === 'string' &&
+      (hover || typeof pr.command === 'string')
+    ) {
       // a close button follows its link too: the states script shuts the dialog, the browser follows the link
       if (linkDropped(w)) say(LINK_COMMAND, 'props.link')
       const target = t.targets.get(pr.opens)
@@ -3066,13 +3223,20 @@ export function checkSettings(
           : !(layer === 'popover-auto' || layer === 'popover-manual')
       )
         say(
-          'It points at a node that cannot take that command.',
-          'props.command',
+          hover
+            ? HOVER_TARGET
+            : 'It points at a node that cannot take that command.',
+          hover ? 'props.opens' : 'props.command',
         )
       else if (otherRow(t, e, pr.opens)) say(OTHER_ROW, 'props.opens')
       else if (pr.command !== 'close' && pr.command !== 'hide-popover') {
         const no = sheetBad(t, e, pr.opens)
         if (no) say(no, 'props.opens')
+        else if (pr.openOn === 'hover' && t.here.get(pr.opens)?.each)
+          say(
+            `"${pr.opens.slice(0, 40)}" is filled from the row when its button is pressed, so it does not open on hover: remove openOn, or put a popover of its own in the row.`,
+            'props.openOn',
+          )
       }
     }
   }
@@ -3158,18 +3322,100 @@ export function checkPlacement(
   }
 }
 
+/** The words a `when` entry puts in place of a block's own: only what the kind takes, each held to the checks of the prop it replaces. */
+function checkWhenProps(
+  c: Ctx,
+  e: Entry,
+  say: (message: string, path?: string) => void,
+  refs: Refs,
+): void {
+  const { w } = e
+  const p = isObj(w.props) ? w.props : {}
+  const bind = isObj(w.bind) ? w.bind : {}
+  const all = Object.keys(WHEN_PROPS)
+  for (const [i, x] of (w.style?.when ?? []).entries())
+    for (const [k, v] of Object.entries(x.props ?? {})) {
+      const at = `style.when[${i}].props.${k}`
+      const kinds = Object.hasOwn(WHEN_PROPS, k) ? WHEN_PROPS[k] : undefined
+      if (itemStateOk(x.state))
+        say(
+          `A when entry on a field of the row changes the style only: bind ${k.slice(0, 40)} to the field, or show one of two blocks with hidden.`,
+          at,
+        )
+      else if (!kinds)
+        say(
+          `A when entry can change ${all.slice(0, -1).join(', ')} and ${all.at(-1)}, not "${k.slice(0, 40)}".`,
+          at,
+        )
+      else if (!kinds.includes(w.kind))
+        say(`A ${w.kind} takes no "${k}" in a when entry.`, at)
+      else if (k === 'current' && typeof v !== 'boolean')
+        say('A when entry sets current to true or false.', at)
+      else if (
+        k === 'current' &&
+        currentProblem({ ...w, props: { ...p, current: v } })
+      )
+        say(currentProblem({ ...w, props: { ...p, current: v } })!, at)
+      else if (
+        k === 'disabled' &&
+        w.kind === 'button' &&
+        (p.link !== undefined || bind.link !== undefined)
+      )
+        say('A link cannot be disabled: hide it, or use a button.', at)
+      else if ((k === 'disabled' || k === 'current') && bind[k] !== undefined)
+        say(`Both bind and a when entry set ${k}: keep one.`, at)
+      else if (
+        k === 'runs' &&
+        ([p.runs, v].some(
+          l =>
+            Array.isArray(l) &&
+            l.some((r: unknown) => isObj(r) && (r.bind || r.bindHref)),
+        ) ||
+          bind.text !== undefined ||
+          splitsText(c, w, ['lines', 'words', 'letters']))
+      )
+        say(
+          'These words come from data (or are split by motion), so a when entry cannot replace them: use two texts.',
+          at,
+        )
+      else if (
+        k === 'label' &&
+        (p.done !== undefined ||
+          p.busy !== undefined ||
+          bind.label !== undefined)
+      )
+        say(
+          'The script rewrites this label, so a when entry cannot: remove done and busy, or use two buttons.',
+          at,
+        )
+      else {
+        const wrong = propBad(
+          c,
+          KINDS[w.kind as keyof typeof KINDS].props[k]!,
+          v,
+          k,
+          refs,
+          p.level === 'code',
+        )
+        if (wrong) say(`Its ${k} ${wrong.message}`, at)
+      }
+    }
+}
+
 /** The units a per-unit hover styles exist only once a motion splits the text. A surface runs this too: it has no rule of its own for `unitHover`. */
 function unitHoverSplit(c: Ctx, e: Entry): void {
   const st: unknown = e.w.style
   if (!isObj(st) || !isObj(st.base) || st.base.unitHover === undefined) return
-  const m: unknown = e.w.motion
-  const steps: unknown =
-    isObj(m) && Object.hasOwn(m, 'steps')
-      ? m.steps
-      : (c.effects.get(e.w) as { steps?: unknown } | undefined)?.steps
-  if (
-    !Array.isArray(steps) ||
-    !steps.some(s => isObj(s) && oneOf(s.target, ['letters', 'words']))
-  )
+  if (!splitsText(c, e.w, ['letters', 'words']))
     add(c, e.w, UNIT_HOVER, 'style.base.unitHover')
+}
+
+/** Whether a step of the text's motion, its own or its effect's, targets one of these units of it. */
+function splitsText(c: Ctx, w: Node, units: string[]): boolean {
+  return motionsOf({ motion: c.effects.get(w) ?? w.motion }).some(
+    m =>
+      'steps' in m &&
+      Array.isArray(m.steps) &&
+      m.steps.some(s => isObj(s) && oneOf(s.target, units)),
+  )
 }

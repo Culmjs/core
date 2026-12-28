@@ -51,6 +51,16 @@ test('what a page would leave out without a word is said, with the block and the
       /^style\.base\.textColumns: .*box/,
     ],
     [
+      n('s', 'text', words('Wide'), { style: { base: { spanColumns: true } } }),
+      /^style\.base\.spanColumns: .*no textColumns/,
+    ],
+    [
+      n('k', 'text', words('«سلام دنیا'), {
+        style: { base: { dropCap: { lines: 3 } } },
+      }),
+      /^style\.base\.dropCap: .*letters of this script join/,
+    ],
+    [
       n('p', 'text', words('سلام دنیا'), {
         motion: {
           trigger: 'enter-view',
@@ -186,4 +196,48 @@ test('a page icon the site does not hold is said when a menu draws page icons', 
   )
   assert.deepEqual(ask({ icons: 'on' }, { 'lucide:truck': {} }), [])
   assert.deepEqual(ask({}, {}), [])
+})
+
+test('spanColumns is said to do nothing only where no block around it has columns', () => {
+  const wide = n('w', 'text', words('Wide'), {
+    style: { base: { spanColumns: true } },
+  })
+  const columns = { style: { base: { textColumns: 2 } } }
+  const lost = (outer: Node) => silentLosses(site(outer)).map(p => p.nodeId)
+  assert.deepEqual(
+    lost(n('b', 'box', {}, { ...columns, children: [wide] })),
+    [],
+  )
+  const inner = n('i', 'box', {}, { children: [wide] })
+  assert.deepEqual(
+    lost(n('b', 'box', {}, { ...columns, children: [inner] })),
+    [],
+  )
+  const flex = n('i', 'column', {}, { children: [wide] })
+  assert.deepEqual(lost(n('b', 'box', {}, { ...columns, children: [flex] })), [
+    'w',
+  ])
+})
+
+test('a current layer is said to do nothing only on a text that nothing marks', () => {
+  const look = { style: { base: {}, current: { color: 'brand' } } }
+  const linked = {
+    level: 'p',
+    runs: [{ text: 'Studio', link: { url: 'https://example.org' } }],
+  }
+  const lost = (outer: Node) =>
+    silentLosses(site(outer)).map(p => `${p.nodeId} ${p.path}: ${p.message}`)
+  const [said, ...more] = lost(n('t', 'text', linked, look))
+  assert.match(said!, /^t style\.current: .*"current": "auto".*true.*false/)
+  assert.deepEqual(more, [])
+  for (const current of ['auto', true, false])
+    assert.deepEqual(lost(n('t', 'text', { ...linked, current }, look)), [])
+  const list = (props: object) =>
+    n('l', 'column', props, {
+      children: [n('t', 'text', linked, look)],
+    })
+  assert.deepEqual(lost(list({ current: 'auto' })), [])
+  assert.equal(lost(list({})).length, 1)
+  // a button is marked by its state or its tabs as well
+  assert.deepEqual(lost(n('b', 'button', { label: 'Go' }, look)), [])
 })

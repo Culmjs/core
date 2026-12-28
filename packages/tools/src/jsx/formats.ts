@@ -34,7 +34,7 @@ export function safeData(value: unknown, path: string, depth = 0) {
 }
 
 /** A style holds layers only when every key is a layer's name; `focus: {x, y}` is the focal point, a declaration, so it leaves the style the base layer. */
-const isLayered = (style: Record<string, unknown>) => {
+export const isLayered = (style: Record<string, unknown>) => {
   const keys = Object.keys(style)
   const focal = (v: unknown) =>
     isObj(v) && typeof v.x === 'number' && typeof v.y === 'number'

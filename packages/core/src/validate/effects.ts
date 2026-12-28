@@ -1,6 +1,6 @@
 /** What a call sets off beside its own request: by the triggers of the fields it fills, and by the blocks that move when its rows are drawn. */
 import { walk, type Node, type SiteDocument } from '../document/index.ts'
-import type { Live } from '../document/app.ts'
+import { flatReplies, type Live, type Reply } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
 
 /** A node of a composed page, with what is around it. */
@@ -21,7 +21,11 @@ const waits = ({ node }: Spot) =>
 
 const posts = (live: Live, doc: SiteDocument) =>
   doc.liveSources?.find(s => s.name === live.source)?.method === 'POST'
-const replies = (live: Live) => [...(live.then ?? []), ...(live.else ?? [])]
+const replies = (live: Live) =>
+  flatReplies([...(live.then ?? []), ...(live.else ?? [])]) as Exclude<
+    Reply,
+    { store: Record<string, string> }
+  >[]
 const names = (live: Live, value: string) =>
   Object.values(live.send ?? {}).some(
     x => isObj(x) && 'value' in x && x.value === value,
@@ -54,7 +58,9 @@ function lives(doc: SiteDocument) {
   ])
     walk(root, n => {
       if (isObj(n.live)) nodes.push(n as Node & { live: Live })
-      for (const t of triggers(n))
+      // a use can give its parts triggers of their own
+      const parts = Object.values(n.overrides ?? {}) as Node[]
+      for (const t of [n, ...parts].flatMap(triggers))
         if (isObj(t.do) && 'load' in t.do)
           loads.push({ id: t.do.load, on: t.on })
     })
@@ -71,6 +77,19 @@ const dresses = (state: string, { spots }: On) =>
         f => waits(f) && (chain(f).includes(s) || chain(s).includes(f)),
       ),
   )
+
+/** Whether a call that fills `field` changes a state that follows it, or a block it is in, and that dresses a form that waits. */
+export const turns = (field: Node, on: On) => {
+  const around = chain(on.spots.find(s => s.node === field)!)
+  return on.spots.some(s =>
+    s.node.state?.some(
+      x =>
+        around.some(a => a.node.id === x.follows) &&
+        around.includes(s) &&
+        dresses(x.name, on),
+    ),
+  )
+}
 
 const quietLoad = (n: Node | undefined, on: On) =>
   !n?.live || (onlyReads(n, on.doc) && !putsAway(n, on.spots))

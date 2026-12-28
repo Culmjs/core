@@ -2,7 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Node } from '../../src/index.ts'
 import { node } from '../kit.ts'
-import { LIVE, LIVE_SITE, page, problems, said, trains } from '../rowsKit.ts'
+import {
+  item,
+  LIVE,
+  LIVE_SITE,
+  page,
+  problems,
+  said,
+  trains,
+} from '../rowsKit.ts'
 
 const list = (more: Partial<Node> = {}) => trains([said('t', 'code')], {}, more)
 const press = (id: string, d: object): Node => ({
@@ -227,4 +235,151 @@ test('a count goes in a run of a text and reads a list of the page', () => {
     ],
     /./,
   )
+})
+
+test('what works on a list inside a row, or counts it, sits in that row: from anywhere else it would name none', () => {
+  const stops: Node = {
+    ...node('stops', 'list', [
+      { ...node('stop', 'column', [said('sn', 'name')]) },
+    ]),
+    repeat: { source: item('stops') },
+  }
+  const works: Node[] = [
+    {
+      ...node('fb', 'button'),
+      props: { label: 'A' },
+      on: [{ on: 'click', do: { filter: 'stops', field: 'name', is: 'a' } }],
+    },
+    {
+      ...node('fs', 'field'),
+      props: { input: 'search', label: 'Find' },
+      on: [{ on: 'change', do: { filter: 'stops', field: 'name' } }],
+    },
+    {
+      ...node('sb', 'button'),
+      props: { label: 'Name' },
+      on: [{ on: 'click', do: { sort: 'stops', field: 'name' } }],
+    },
+    {
+      ...node('n', 'text'),
+      props: {
+        level: 'p',
+        runs: [
+          { text: '', bind: { from: 'list', list: 'stops', field: 'total' } },
+        ],
+      },
+    },
+  ]
+  const no =
+    'It names a list that is inside a row, and there is one of those for each row: put this block in the same row, or take the list out of the row.'
+  for (const w of works) {
+    assert.deepEqual(problems([w, trains([stops])]), [no], w.id)
+    assert.deepEqual(problems([trains([w, stops])]), [], w.id)
+    if (w.kind === 'field') continue
+    // the header of a table is in the table, and in no row of it
+    const table = (head: Node[], row: Node[]): Node => ({
+      ...node('tb', 'table', [
+        node('hr', 'table-row', [cell('hc', head)]),
+        node('br', 'table-row', [cell('bc', row)]),
+      ]),
+      props: { header: true },
+      repeat: { source: 'trains' },
+    })
+    assert.deepEqual(problems([table([w], [stops])]), [no], w.id)
+    assert.deepEqual(problems([table([said0('x')], [w, stops])]), [], w.id)
+  }
+})
+const said0 = (id: string): Node => ({
+  ...node(id, 'text'),
+  props: { level: 'p', runs: [{ text: 'Train' }] },
+})
+
+test('a turn on a table needs its chunk, and only a search compares several fields', () => {
+  const turn = press('next', { turn: 'trains', by: 1 })
+  assert.deepEqual(problems([table([]), turn]), [
+    'A turn button moves a table by its rows, so the table needs a chunk: how many it shows at a time.',
+  ])
+  assert.deepEqual(
+    problems([table([], { props: { header: true, chunk: 2 } }), turn]),
+    [],
+  )
+  const many = (d: object) => ({ filter: 'trains', field: ['to'], ...d })
+  for (const w of [
+    press('b', many({ is: 'Wien' })),
+    field(
+      's',
+      { input: 'select', options: [{ label: 'a', value: 'a' }] },
+      many({}),
+    ),
+  ])
+    assert.deepEqual(problems([list(), w]), [
+      'Only a search or a text field compares a list of fields: write one, "field": "…".',
+    ])
+})
+
+test('a list with showFirst that a field filters is not read out whole when a text counts its rows', () => {
+  const few = list({ props: { chunk: 2, showFirst: true } })
+  const find = field('find', { input: 'search' }, { filter: 'trains' })
+  const loud = (nodes: Node[]) =>
+    /<ul[^>]* aria-live="polite"/.test(page(nodes).html)
+  assert.equal(loud([few, find]), true)
+  assert.equal(loud([few, count]), true)
+  assert.equal(loud([few, find, count]), false)
+})
+
+test('a tag filter, a more or a turn on a list inside a row, from outside that row, is named by the build and refused by nothing', () => {
+  const stops: Node = {
+    ...node('stops', 'list', [
+      { ...node('stop', 'column', [said('sn', 'name')]) },
+    ]),
+    props: { chunk: 1 },
+    repeat: { source: item('stops') },
+  }
+  const rows = [{ code: 'N1', stops: [{ name: 'a' }, { name: 'b' }] }]
+  const no = 'does nothing: put the button in the same row'
+  for (const act of [
+    { filter: 'stops' },
+    { more: 'stops' },
+    { turn: 'stops', by: 1 },
+  ] as const) {
+    const b: Node = {
+      ...node('b', 'button'),
+      props: { label: 'A', ...('filter' in act && { tag: 'x' }) },
+      on: [{ on: 'click', do: act }],
+    }
+    const outside = page([b, trains([stops])], {}, rows).notices
+    assert.deepEqual(
+      outside?.map(n => [n.nodeId, n.path, n.message.includes(no)]),
+      [['b', 'on.0', true]],
+      JSON.stringify(act),
+    )
+    assert.equal(page([trains([b, stops])], {}, rows).notices, undefined)
+    // a list that no row shows is not there at all
+    const hidden = { ...stops, showIf: item('full') }
+    assert.equal(page([b, trains([hidden])], {}, rows).notices, undefined)
+    // once, however many rows the button is in
+    const other: Node = {
+      ...node('other', 'list', [node('orow', 'column', [b])]),
+      repeat: { source: 'trains' },
+    }
+    assert.equal(
+      page([other, trains([stops])], {}, [...rows, ...rows]).notices?.length,
+      1,
+    )
+  }
+})
+
+test('a screen reader hears a new count once: as a status, or as a text that is announced', () => {
+  const tag = (more: object) =>
+    /<p [^>]*>3 of 3|<p [^>]*>/.exec(
+      page([
+        { ...count, props: { ...count.props, ...more } },
+        press('late', { filter: 'trains', field: 'status', is: 'Delayed' }),
+        list(),
+      ]).html,
+    )![0]
+  assert.match(tag({}), /role="status"/)
+  assert.doesNotMatch(tag({}), /data-say/)
+  assert.match(tag({ announce: true }), / data-say/)
+  assert.doesNotMatch(tag({ announce: true }), /role=/)
 })

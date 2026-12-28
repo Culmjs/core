@@ -1,6 +1,11 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { parse, type ParseError } from 'jsonc-parser'
 import { buildSync, transformSync, type BuildFailure } from 'esbuild'
-import { ISLAND_NAME, islandProblems } from '@culmjs/core'
-import type { IslandDef, Problem } from '@culmjs/core'
+import { BUDGETS, ISLAND_NAME, islandProblems } from '@culmjs/core'
+import type { IslandDef, Problem, Registry } from '@culmjs/core'
 import { isObj } from '../shared.ts'
 import { fileDigest, walkFiles } from './files.ts'
 import type { JsonPath } from './jsonc.ts'
@@ -39,11 +44,33 @@ const KEYS = [
   'guide',
   'acts',
 ]
+/** The one module an island can name in place of a file of its own. */
+const SURFACE_PAGE = '@culmjs/surface/page'
+/** What the module decides itself, or has no use for. */
+const NOT_SURFACE = ['budget', 'keep', 'fetch', 'acts']
+/** The text of the page module as the project has it installed, read and never run; undefined when it is not. */
+export function surfacePage(dir: string): string | undefined {
+  try {
+    return readFileSync(
+      createRequire(join(dir, 'culm.json')).resolve(SURFACE_PAGE),
+      'utf8',
+    ).replace(/^\/\/ Generated .*\n/, '')
+  } catch {
+    return undefined
+  }
+}
 const here = (path: string): JsonPath =>
   path
     .split('.')
     .filter(Boolean)
     .map(x => (/^\d+$/.test(x) ? +x : x))
+
+/** Whether the text of a descriptor names a module: asked before it is read, since a module of its own may then be missing. */
+const namesModule = (text: string) => {
+  const errors: ParseError[] = []
+  const v: unknown = parse(text, errors, { allowTrailingComma: true })
+  return isObj(v) && Object.hasOwn(v, 'module')
+}
 
 /** A module's text minified, comments of a licence kept; the text itself when it does not parse, since a module is never judged at load. */
 export function minifyModule(text: string): string {
@@ -137,6 +164,8 @@ export function loadIslands(
   read: Read,
   problems: Located[],
   notices?: Located[],
+  // the project's own islands alone: one of a package runs in a frame, where no surface can
+  page?: () => string | undefined,
 ): IslandDef[] {
   const names = new Set<string>()
   for (const f of files.keys())
@@ -160,7 +189,8 @@ export function loadIslands(
       )
       continue
     }
-    if (!files.has(js)) {
+    const named = page && files.has(json) && namesModule(files.get(json)!)
+    if (!files.has(js) && !named) {
       report(json, `${json} needs its module, ${js}, beside it.`)
       continue
     }
@@ -168,7 +198,7 @@ export function loadIslands(
       report(js, `${js} needs its descriptor, ${json}, beside it.`)
       continue
     }
-    const bare = bareImports(files.get(js)!)
+    const bare = named ? { may: [] } : bareImports(files.get(js)!)
     if (bare.fails === undefined && bare.may.length)
       notices?.push({
         code: 'UNSUPPORTED_CAPABILITY',
@@ -191,8 +221,35 @@ export function loadIslands(
       bad('INVALID_DOCUMENT', 'An island file must be an object.')
       continue
     }
+    if (named) {
+      if (value.module !== SURFACE_PAGE)
+        bad(
+          'INVALID_DOCUMENT',
+          `The only module an island can name is "${SURFACE_PAGE}". Or put the module in ${js}.`,
+          ['module'],
+        )
+      else if (files.has(js))
+        bad(
+          'INVALID_DOCUMENT',
+          `${json} names a module and ${js} is one. Keep one.`,
+          ['module'],
+        )
+      else if (!Array.isArray(value.sources) || value.sources.length !== 1)
+        bad(
+          'INVALID_DOCUMENT',
+          `"${SURFACE_PAGE}" needs one live source in sources.`,
+          value.sources === undefined ? [] : ['sources'],
+        )
+      for (const k of NOT_SURFACE)
+        if (Object.hasOwn(value, k))
+          bad(
+            'INVALID_DOCUMENT',
+            `An island with the module "${SURFACE_PAGE}" has no ${k}.`,
+            [k],
+          )
+    }
     for (const k of Object.keys(value))
-      if (!KEYS.includes(k))
+      if (!KEYS.includes(k) && !(named && k === 'module'))
         bad(
           'INVALID_DOCUMENT',
           `An island file has no "${k.slice(0, 40)}"; its name is the file's, and its module is ${js}.`,
@@ -200,11 +257,28 @@ export function loadIslands(
         )
     if (problems.length > before) continue
     const own = { ...value }
+    const surface = named ? page!() : undefined
+    if (named && surface === undefined) {
+      bad(
+        'INVALID_DOCUMENT',
+        `"${SURFACE_PAGE}" is not installed. Run npm install @culmjs/surface@beta.`,
+        ['module'],
+      )
+      continue
+    }
     delete own.$schema // the editor's pointer to culm.schema.json, as in a page or data file
     const def = {
       ...own,
       name,
-      module: minifyModule(files.get(js)!),
+      ...(surface === undefined
+        ? { module: minifyModule(files.get(js)!) }
+        : {
+            module: surface,
+            budget: BUDGETS.surface,
+            // its children show until the server has answered
+            keep: true,
+            surface: true,
+          }),
     } as IslandDef
     for (const p of islandProblems(def)) {
       // the module is a file of its own; what it is held to is the budget the descriptor declares
@@ -220,12 +294,25 @@ export function loadIslands(
   return out
 }
 
-/** The SHA-256 of every `islands/*.js` of the project (project-relative paths), in path order: passed to the build identity beside the fonts and assets. */
-export async function islandHashes(dir: string) {
+/** The SHA-256 of every `islands/*.js` of the project (project-relative paths), in path order, and of the page module when an island names it: passed to the build identity beside the fonts and assets. */
+export async function islandHashes(
+  dir: string,
+  registry: Pick<Registry, 'islands'>,
+) {
   const { files } = await walkFiles(dir, ['islands'], islandModule, true)
-  return Promise.all(
+  const page = registry.islands().find(i => i.surface)?.module
+  const own = await Promise.all(
     [...files]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(async ([path, real]) => ({ path, sha256: await fileDigest(real) })),
   )
+  return page === undefined
+    ? own
+    : [
+        ...own,
+        {
+          path: SURFACE_PAGE,
+          sha256: createHash('sha256').update(page).digest('hex'),
+        },
+      ]
 }

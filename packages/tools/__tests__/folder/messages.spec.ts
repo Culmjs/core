@@ -245,6 +245,50 @@ test('a state, a motion, a font, a text size and a data field name what they tak
   has(range, 'site.json', '"eyebrow"', '11', 'styles.textRange')
 })
 
+test('a motion of a list, and the line a step follows, name only blocks with a written id', async () => {
+  const line = {
+    kind: 'shape',
+    props: {
+      geometry: { type: 'path', view: [9, 9], d: 'M0 0L9 9' },
+      fill: 'none',
+    },
+  }
+  const card = (kid: Obj) => [
+    {
+      id: 'c',
+      kind: 'column',
+      motion: [
+        {
+          trigger: 'hover',
+          steps: [
+            {
+              target: 'self',
+              from: { opacity: 1 },
+              to: { opacity: 0.5 },
+              durationMs: 9,
+            },
+          ],
+        },
+        {
+          trigger: 'load',
+          steps: [
+            {
+              target: { id: 'dot' },
+              path: 'swash',
+              from: { along: 0 },
+              to: { along: 1 },
+              durationMs: 9,
+            },
+          ],
+        },
+      ],
+      children: [kid, text('dot')],
+    },
+  ]
+  assert.deepEqual(await said(card({ ...line, id: 'swash' })), [])
+  has(await said(card(line)), 'path', '"swash"')
+})
+
 test('a form that is hidden says how to allow it, and one in a layer that fades in is not hidden', async () => {
   const email = field('q')
   const hidden = await said([
@@ -330,7 +374,8 @@ test('a dialog that fades in is refused when any other layer, entry, override or
     reasonOf({ kind: 'column', props, style: { ...fade, ...style } } as never)
       ?.how
   const each = (decl: Obj): [string, Obj][] => [
-    ...STATES.filter(l => l !== 'base' && l !== 'open').map(
+    // paper says nothing of what a visitor sees on the screen
+    ...STATES.filter(l => l !== 'base' && l !== 'open' && l !== 'print').map(
       (l): [string, Obj] => [l, { [l]: decl }],
     ),
     ...WHEN_PARTS.map((k): [string, Obj] => [
@@ -1053,4 +1098,26 @@ test('a tool whose form holds what only the visitor may set names the file, the 
     ]),
     [],
   )
+})
+
+test('a text size range that a built-in text style breaks says so at the range, and what to write', async () => {
+  const styles = (o: Obj) => ({ 'site.json': site({ styles: o }) })
+  const range = { min: 14, max: 20 }
+  const built = await said([text('t')], styles({ textRange: range }))
+  assert.ok(built.length > 0)
+  for (const l of built)
+    has([l], 'site.json:', 'The built-in text style "', 'Write your own "')
+  has(built, 'styles.textRange', '"title"', 'set "max" to 40')
+  // one the file writes is named where it is
+  const own = await said(
+    [text('t')],
+    styles({
+      textRange: range,
+      text: [{ id: 'big', name: 'Big', decl: { size: 60 } }],
+    }),
+  )
+  assert.equal(own.length, 1, own.join('\n'))
+  has(own, 'The text style "big"', '(styles.textRange)')
+  const line = (l: string) => /^site\.json:(\d+):/.exec(l)![1]
+  assert.notEqual(line(own[0]!), line(built[0]!))
 })

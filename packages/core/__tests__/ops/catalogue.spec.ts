@@ -716,12 +716,9 @@ test("the ready insert gives the first settings in the block's order, skips one 
 test('the setStyle layer text lists every layer name and the when form', () => {
   const op = OPERATIONS.find(o => o.op === 'setStyle')!
   const t = op.fields.find(f => f.name === 'layer')!.type
-  for (const name of STATES) assert.ok(t.includes(`'${name}'`), name)
-  assert.ok(
-    t.includes(
-      "{ when: { state: string, is: string|number|boolean, layer?: 'hover'|'dark'|'darkHover' } }",
-    ),
-  )
+  const [names, when] = t.split(' | ', 2)
+  assert.deepEqual(names!.split('|'), [...STATES, 'atWidth', 'has'])
+  assert.equal(when, '{when:{state,is,layer?:hover|dark|darkHover}}')
 })
 
 test('a site without pages refuses nothing: blocks fall back to home and homeroot', () => {
@@ -865,17 +862,17 @@ test('catalogue never throws, whatever it is given', () => {
 const whole = (what: 'operations' | 'blocks', registry = kitRegistry()) =>
   ok(catalogue(registry, { what, site: liveSite() }))
 
-test('operations list: 37 strings and a legend, at most 3,100 characters; rows[0] is "add(tree:T, parent:string, index:number, node:N)"; no row has an example', () => {
+test('operations list: 38 strings and a legend, at most 3,100 characters; rows[0] is "add(tree:T, parent:string, index:number, node:N)"; no row has an example', () => {
   const r = whole('operations', kitRegistry({ gpu: { enabled: true } }))
-  assert.equal(r.rows.length, 37)
+  assert.equal(r.rows.length, 38)
   for (const row of r.rows) assert.equal(typeof row, 'string')
   assert.equal(r.rows[0], 'add(tree:T, parent:string, index:number, node:N)')
   assert.deepEqual(Object.keys(r.legend), ['T', 'N', 'L', 'U', 'V'])
-  // 3,150, was 3,100: a page's `group` and `search`, and the site's `redirects` (3,128 now)
+  // a page's `group` and `search`, the site's `redirects` and `replace` fit since the layers are written without quotes, as the rows are
   // 3,100, was 3,000: the `each` of a page made from rows
   // 3,000, was 2,700: what a page says of itself (`description`, `image`, `jsonLd`, `titleOnly`, `notFound`) and the site's `url`, for the same reason as below
   // 2,700, was 2,500: addPage, setPage and setSite each name `cache` and `dnsPrefetch`, and a field left out would be hidden from agents
-  assert.ok(size(r) <= 3150, `${size(r)}`)
+  assert.ok(size(r) <= 3100, `${size(r)}`)
   assert.equal(JSON.stringify(r.rows).includes('example'), false)
 })
 

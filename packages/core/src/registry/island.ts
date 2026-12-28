@@ -12,6 +12,8 @@ import { sha256BytesHex } from './sha256.ts'
 
 /** The most bytes any island module may declare for itself (`BUDGETS.islandModule` is this). */
 export const ISLAND_MODULE_MAX = 20_000
+/** The most bytes the page module of `@culmjs/surface` may be (`BUDGETS.surface` is this). */
+export const SURFACE_MODULE_MAX = 30_000
 /** The most bytes a plug-in's tool script may be (`BUDGETS.toolScript` is this). */
 export const TOOL_SCRIPT_MAX = 3_456
 /** The shape of tool table this core writes; a tool script says which it reads (`Plugin.toolScript.table`). */
@@ -60,6 +62,14 @@ export type IslandDef = {
   /** At most 500 characters, for a person or an agent. */
   guide?: string
   acts?: IslandAct[]
+  /** Its module is the page module of `@culmjs/surface`, which counts as `scriptBytes.surface` and not in `appScripts`. The folder loader sets it; no file can. */
+  surface?: true
+}
+/** An island the page that mounts a surface draws (`mountSurface`'s `islands`). Culm holds no code for it, so a plug-in of any trust may declare it; a page of a site has none. */
+export type HostIslandDef = Pick<IslandDef, 'name' | 'settings' | 'guide'> & {
+  drawn: 'host'
+  /** `h`: the pixels it keeps. */
+  size: { h: number }
 }
 /**
  * An island as the registry holds it: its plug-in's name and trust go with it. A plug-in named like a package of the project is that
@@ -69,6 +79,8 @@ export type RegisteredIsland = IslandDef & {
   trust: Declaration['trust']
   plugin: string
   trusted?: true
+  /** A `HostIslandDef`: it has no `module`, `budget` or `load`, and validation keeps it out of every page. */
+  drawn?: 'host'
 }
 export type IslandProblem = {
   code: Extract<Code, 'INVALID_NODE' | 'RESOURCE_LIMIT_EXCEEDED'>
@@ -114,30 +126,23 @@ export function islandProblems(def: unknown): IslandProblem[] {
       'Its name is 1 to 32 lower-case letters, digits and dashes, starting with a letter.',
       'name',
     )
-  if (typeof def.module !== 'string' || !def.module)
-    bad('It has no module text.', 'module')
-  const budget = def.budget
-  if (typeof budget !== 'number' || !Number.isInteger(budget) || budget < 1)
-    bad('Its budget is a whole number of bytes, 1 or more.', 'budget')
-  else if (budget > ISLAND_MODULE_MAX)
-    out.push({
-      code: 'RESOURCE_LIMIT_EXCEEDED',
-      message: `Its budget is ${budget} bytes; the most an island may declare is ${ISLAND_MODULE_MAX}.`,
-      path: 'budget',
-      measured: budget,
-      limit: ISLAND_MODULE_MAX,
-    })
-  else if (typeof def.module === 'string') {
-    const bytes = enc.encode(def.module).length
-    if (bytes > budget)
-      out.push({
-        code: 'RESOURCE_LIMIT_EXCEEDED',
-        message: `Its module is ${bytes} bytes; its budget is ${budget}.`,
-        path: 'module',
-        measured: bytes,
-        limit: budget,
-      })
-  }
+  const hosted = def.drawn === 'host'
+  if (def.drawn !== undefined && !hosted)
+    bad('"drawn" is "host" or left out.', 'drawn')
+  if (hosted) {
+    for (const k of ['module', 'budget', 'load'])
+      if (def[k] !== undefined)
+        bad('An island the host draws has no module, budget or load.', k)
+    for (const k of [
+      'sources',
+      'persistent',
+      'keep',
+      'fetch',
+      'acts',
+      'surface',
+    ])
+      if (def[k] !== undefined) bad(`An island the host draws has no ${k}.`, k)
+  } else moduleProblems(def, out, bad)
   const s = def.size
   if (!isObj(s) || !nat(s.h, 4000))
     bad('Its size needs "h", the pixels it reserves (1 to 4000).', 'size.h')
@@ -150,7 +155,7 @@ export function islandProblems(def: unknown): IslandProblem[] {
       if (!['w', 'h', 'maxH'].includes(k))
         bad(`Its size has no "${k.slice(0, 20)}".`, `size.${k.slice(0, 20)}`)
   }
-  if (!ISLAND_LOADS.includes(def.load as never))
+  if (!hosted && !ISLAND_LOADS.includes(def.load as never))
     bad(`It loads ${ISLAND_LOADS.join(', ')}.`, 'load')
   if (
     def.sources !== undefined &&
@@ -167,6 +172,8 @@ export function islandProblems(def: unknown): IslandProblem[] {
     bad('"persistent" is true or left out.', 'persistent')
   if (def.keep !== undefined && def.keep !== true)
     bad('"keep" is true or left out.', 'keep')
+  if (def.surface !== undefined && def.surface !== true)
+    bad('"surface" is true or left out.', 'surface')
   if (def.fetch !== undefined && def.fetch !== 'self')
     bad('"fetch" is "self" or left out.', 'fetch')
   if (
@@ -189,6 +196,38 @@ export function islandProblems(def: unknown): IslandProblem[] {
 }
 
 type Bad = (message: string, path: string) => void
+
+function moduleProblems(
+  def: Record<string, unknown>,
+  out: IslandProblem[],
+  bad: Bad,
+) {
+  if (typeof def.module !== 'string' || !def.module)
+    bad('It has no module text.', 'module')
+  const budget = def.budget
+  const most = def.surface === true ? SURFACE_MODULE_MAX : ISLAND_MODULE_MAX
+  if (typeof budget !== 'number' || !Number.isInteger(budget) || budget < 1)
+    bad('Its budget is a whole number of bytes, 1 or more.', 'budget')
+  else if (budget > most)
+    out.push({
+      code: 'RESOURCE_LIMIT_EXCEEDED',
+      message: `Its budget is ${budget} bytes; the most an island may declare is ${most}.`,
+      path: 'budget',
+      measured: budget,
+      limit: most,
+    })
+  else if (typeof def.module === 'string') {
+    const bytes = enc.encode(def.module).length
+    if (bytes > budget)
+      out.push({
+        code: 'RESOURCE_LIMIT_EXCEEDED',
+        message: `Its module is ${bytes} bytes; its budget is ${budget}.`,
+        path: 'module',
+        measured: bytes,
+        limit: budget,
+      })
+  }
+}
 
 /** A list of settings: the island's own, or the input of one of its acts. */
 function settingProblems(list: unknown, path: string, what: string, bad: Bad) {
@@ -329,7 +368,8 @@ export function islandFile(def: IslandDef) {
   if (!f) {
     const data = enc.encode(def.module)
     f = {
-      path: `_culm/islands/${def.name}.${sha256BytesHex(data).slice(0, 8)}.js`,
+      // two surfaces of a page have one module, so one file
+      path: `_culm/islands/${def.surface ? 'surface' : def.name}.${sha256BytesHex(data).slice(0, 8)}.js`,
       integrity: integrityOf(data),
       bytes: data.length,
     }

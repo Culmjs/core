@@ -54,6 +54,8 @@ export const STYLE_GROUPS: Record<
     'overscroll',
     'edgeFade',
     'opacity',
+    'keepWhole',
+    'spanColumns',
   ],
   PAINT: [
     'bg',
@@ -87,13 +89,22 @@ export const STYLE_GROUPS: Record<
     'underlineColor',
     'underlineOffset',
     'baseline',
+    'figures',
     'smallCaps',
     'nowrap',
     'textShadow',
     'label',
   ],
   // Kept apart from TYPE so a run's own style (a span inside text) can't carry them.
-  TYPE_MORE: ['fluidSize', 'textColumns', 'clampLines', 'balance'],
+  TYPE_MORE: [
+    'fluidSize',
+    'textColumns',
+    'clampLines',
+    'balance',
+    'indent',
+    'hyphens',
+    'links',
+  ],
   // Lettering effects, for a text and a button only (not for the containers that hold TYPE_MORE).
   TEXT_FX: ['textStroke', 'textFill', 'fitWidth'],
   // Surface effects, for the layout containers only; `queryWidth` makes the container the blocks inside ask about with `atWidth`.
@@ -112,6 +123,9 @@ export const STYLE_GROUPS: Record<
   ],
   MOTION: ['transition', 'animate'],
 }
+
+/** The days of a date field's `days`, in the order `Date` counts them. */
+export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 
 export type PropField = {
   type:
@@ -135,6 +149,7 @@ export type PropField = {
     | 'track'
     | 'options'
     | 'bound'
+    | 'days'
     | 'scalar'
     | 'addresses'
     | 'levels'
@@ -152,6 +167,8 @@ export type PropField = {
   hint?: string
   /** Left out of the one-line kind listings an agent reads first (their size is pinned); still validated, compiled and shown in the kind's own settings. */
   unlisted?: boolean
+  /** The words a switch takes beside on and off. */
+  or?: string[]
 }
 
 export type KindSpec = {
@@ -254,6 +271,14 @@ const linkOn: PropField = {
   hint: 'a page, url, email or file; the block becomes one link, takes style.focus and style.outline, and may hold no button, field, link or other control',
 }
 
+/** On a container: the links inside, in words and in buttons, mark themselves (a block is no link, so `true` is refused in validate/states.ts). */
+const currentInside: PropField = {
+  type: 'switch',
+  or: ['auto'],
+  hint: '"auto": each link inside to the open page is marked, and as the page scrolls the link to the part being read; style.current of the text or button is its look',
+  unlisted: true,
+}
+
 export const LAYERS = ['popover-auto', 'popover-manual', 'dialog']
 /** How a visitor may close a dialog: by a click outside or Escape, by Escape only, or by nothing but a control of its own. */
 export const CLOSEDBY = ['any', 'closerequest', 'none']
@@ -264,10 +289,26 @@ export const COMMANDS = [
   'show-modal',
   'close',
 ]
-/** The layers a click on `b` opens: the one its own command names, or, with no command, each one a click trigger opens (`commandOf`, `nativeCommand`). */
-export const openedBy = (b: Pick<Node, 'kind' | 'props' | 'on'>): string[] => {
+/** A link or a submit button that opens a layer by hover and focus alone: `opens` and `openOn` with no command, so its click stays the link's or the form's. */
+export const opensOnHover = (
+  b: Pick<Node, 'kind' | 'props' | 'bind'>,
+): boolean => {
+  const p: Record<string, unknown> = isObj(b.props) ? b.props : {}
+  return (
+    b.kind === 'button' &&
+    p.openOn === 'hover' &&
+    typeof p.opens === 'string' &&
+    p.command === undefined &&
+    (p.link !== undefined || b.bind?.link !== undefined || p.type === 'submit')
+  )
+}
+/** The layers `b` opens: the one a link or a submit shows on hover, the one its own command names, or, with no command, each one a click trigger opens (`commandOf`, `nativeCommand`). */
+export const openedBy = (
+  b: Pick<Node, 'kind' | 'props' | 'on' | 'bind'>,
+): string[] => {
   if (b.kind !== 'button') return []
   const p: Record<string, unknown> = isObj(b.props) ? b.props : {}
+  if (opensOnHover(b)) return [p.opens as string]
   const ids: unknown[] =
     p.command !== undefined && p.opens !== undefined
       ? ['toggle-popover', 'show-popover', 'show-modal'].includes(
@@ -303,6 +344,8 @@ const lang = { type: 'text', maxLength: 35, unlisted: true } as const
 
 /** What a page says first when it comes back with something wrong: it takes the focus and is read out. */
 const alert = { type: 'switch' } as const
+/** What a screen reader says each time the block's shown words change, without taking the focus. */
+const announce = { type: 'switch', unlisted: true } as const
 
 const flowTag = (parent: Kind | null, w: Node) =>
   parent === 'list'
@@ -336,13 +379,14 @@ const container = (
 /** The settings of a button that a field of the row decides, each true or false. */
 export const ROW_PROPS = ['pressed', 'current', 'disabled'] as const
 /** The props a live list's row script fills from a field of the row, by kind (a text run is the other: its words and address). Validation refuses the rest; the compiler's `ROW_ATTR` marks these, and a test holds the two together. */
-export const ROW_FILLED: Readonly<Record<string, readonly string[]>> = {
+const rowFilled: Record<string, readonly string[]> = {
   image: ['src', 'link'],
   button: ['label', 'link', ...ROW_PROPS],
   row: ['link'],
   column: ['link'],
   box: ['link'],
 }
+export const ROW_FILLED: Readonly<typeof rowFilled> = rowFilled
 
 /** Every other module reads what a kind allows from this one table. */
 export const KINDS: Record<CoreKind, KindSpec> = {
@@ -393,8 +437,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       link: linkOn,
       tabs: sel(['list', 'panel']),
       keys,
+      current: currentInside,
       labelledBy: { type: 'id' },
       alert,
+      announce,
       disabled,
       ...LAYER_PROPS,
     },
@@ -432,8 +478,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tag,
       tabs: sel(['list', 'panel']),
       keys,
+      current: currentInside,
       labelledBy: { type: 'id' },
       alert,
+      announce,
       disabled,
       ...LAYER_PROPS,
     },
@@ -465,8 +513,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tag,
       tabs: sel(['list', 'panel']),
       keys,
+      current: currentInside,
       labelledBy: { type: 'id' },
       alert,
+      announce,
       disabled,
       ...LAYER_PROPS,
     },
@@ -495,8 +545,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       phoneCols: { type: 'number', min: 1, max: 12 },
       // a thin line between the items (`--s-line`), where they touch
       divide: { type: 'switch' },
+      current: currentInside,
       track,
       tag,
+      announce,
       disabled,
       ...FEW,
     },
@@ -529,7 +581,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         m === 'decimal-leading-zero' ||
         m === 'lower-roman' ||
         m === 'upper-roman' ||
-        m === 'lower-alpha'
+        m === 'lower-alpha' ||
+        m === 'persian' ||
+        m === 'arabic-indic'
         ? 'ol'
         : 'ul'
     },
@@ -545,11 +599,14 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         'lower-roman',
         'upper-roman',
         'lower-alpha',
+        'persian',
+        'arabic-indic',
       ]),
       reversed: { type: 'switch' },
       start: { type: 'number', min: 1, max: 9999, int: true },
       divide: { type: 'switch' },
       keys,
+      current: currentInside,
       ...FEW,
       // the rows are the pages of the site that hold the words typed in a field
       search: { type: 'search', unlisted: true },
@@ -615,7 +672,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       level: sel(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'span', 'code']),
       runs: { type: 'list', max: 50, maxLength: 5000 },
       textStyle: { type: 'text', maxLength: 32 },
-      current: { type: 'switch' },
+      current: { type: 'switch', or: ['auto'] },
       disabled,
       // the text's own direction, as `dir`: `auto` takes it from the first strong letter (a field's words in another script than the page's)
       dir: { ...sel(['auto', 'ltr', 'rtl']), unlisted: true },
@@ -624,6 +681,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       // a heading's own address on the page (`/guide#old-history`), written as given
       anchor: { type: 'text', maxLength: 64, unlisted: true },
       lang,
+      // words for a screen reader only (the class `s-vh`): validate/tree.ts refuses a link in them, and a motion
+      visuallyHidden: { type: 'switch', unlisted: true },
+      announce,
       // Provenance (`sample` is true until the words are edited and false after; `chrome` is the block's own wording).
       sample: { type: 'switch' },
       chrome: { type: 'switch' },
@@ -636,8 +696,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...TYPE_MORE,
       ...TEXT_FX,
       'unitHover',
+      'dropCap',
+      'hangQuotes',
     ],
-    states: ['disabled'],
+    states: ['current', 'disabled'],
     bindable: ['text', 'link'],
     label: 'Text',
     icon: 'type',
@@ -696,14 +758,14 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       command: sel(COMMANDS),
       openOn: {
         ...sel(['hover']),
-        hint: 'with a command that opens a popover: also opens it when the mouse rests on the button or the keyboard focus comes to it',
+        hint: 'with a command that opens a popover, or with opens alone on a link or a submit button: opens it when the mouse rests on the button or the keyboard focus comes to it',
       },
       tabs: sel(['tab']),
       icon: { type: 'text', maxLength: 80 },
       iconOnly: { type: 'switch' },
       iconAfter: { type: 'switch' },
-      // marks the button as the open page (aria-current="page"), which its `current` layer dresses
-      current: { type: 'switch' },
+      // marks the button as the open page (aria-current="page"), which its `current` layer dresses; `auto` marks it only where its link is the open page or the part being read
+      current: { type: 'switch', or: ['auto'] },
       pressed: {
         type: 'switch',
         hint: 'a button that is on or off (aria-pressed), with the current layer as its look while on; it follows the state its click sets or toggles, or the site value it sets',
@@ -790,6 +852,12 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       controls: { type: 'switch' },
       loop: { type: 'switch' },
       muted: { type: 'switch' },
+      autoplay: { type: 'switch' },
+      playing: {
+        type: 'text',
+        maxLength: 32,
+        hint: 'With autoplay: the name of an on-off state around the video, which says whether it plays.',
+      },
     },
     styles: [...BOX, ...PAINT, ...FX, 'fit', 'focus'],
     bindable: [],
@@ -818,9 +886,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       viewAllLabel: { type: 'text', maxLength: 60 },
       as: sel(['dropdown']),
       drop: sel(['down', 'up']),
-      // `foldOn: phone` folds the links behind a menu button on phone (it always renders the dropdown markup); from the tablet width up they show in a row
-      foldOn: sel(['phone']),
-      // the folded menu's button: the glyph alone (`icon`), on a grey square (`box`) or in an outlined square (`outline`); the word "Menu" stays for screen readers. It applies to a menu with `foldOn: 'phone'`; a plain `as: dropdown` draws no glyph, so a site that sets `toggle` there is refused (`validate/rows.ts`)
+      // `foldOn` folds the links behind a menu button up to the end of the width layer it names (it always renders the dropdown markup); in a wider window they show in a row
+      foldOn: sel(['phone', 'sm', 'md', 'tablet']),
+      // the folded menu's button: the glyph alone (`icon`), on a grey square (`box`) or in an outlined square (`outline`); the word "Menu" stays for screen readers. It applies to a menu with `foldOn`; a plain `as: dropdown` draws no glyph, so a site that sets `toggle` there is refused (`validate/rows.ts`)
       toggle: sel(['icon', 'box', 'outline']),
     },
     styles: [...LAYOUT, ...BOX, ...TYPE, ...FX, ...TYPE_MORE, 'linkHover'],
@@ -909,6 +977,13 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       min: { type: 'bound' },
       max: { type: 'bound' },
       step: { type: 'bound' },
+      // the days of the week a date field takes; `min` and `max` of one may also be "today", the visitor's own day
+      days: {
+        type: 'days',
+        options: [...WEEKDAYS],
+        hint: 'a date field only: 1 to 6 of the days that can be chosen',
+        unlisted: true,
+      },
       // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text), the number a range starts at or the text another input starts with (not a password, checkbox or switch): all checked with `input` in validate/tree.ts; `value` is left out of the surface's describe text in surface/src/describe.ts
       disabled: { type: 'switch', hint: 'left out of what the form sends' },
       checked: {
@@ -921,6 +996,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         maxLength: 5000,
         hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
       },
+      // the direction of what is typed, on the control: a phone number or an email in a page that runs from right to left
+      dir: { ...sel(['ltr', 'rtl']), unlisted: true },
+      // a date field only: chosen in this calendar, sent as YYYY-MM-DD all the same
+      calendar: { ...sel(['persian']), unlisted: true },
       // a message field's textarea shows this many lines (default 3): checked with `input` in validate/tree.ts
       rows: {
         type: 'number',
@@ -948,13 +1027,14 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'mark',
       'gap',
       'direction',
+      'legend',
       'placeholder',
       'colorScheme',
       'fieldSizing',
       'resize',
     ],
     states: ['focus', 'checked', 'invalid', 'disabled'],
-    bindable: [],
+    bindable: ['value', 'checked'],
     label: 'Field',
     icon: 'text-cursor',
   }),
@@ -973,7 +1053,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         type: 'record',
         hint: '{"name","size"?:8-64,"color"?,"turn"?:true}',
       },
-      foldOn: sel(['phone', 'always', 'never']),
+      foldOn: sel(['phone', 'sm', 'md', 'tablet', 'always', 'never']),
       sample: { type: 'switch' },
     },
     styles: [
@@ -1022,7 +1102,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       label: { type: 'text', maxLength: 120 },
     },
     styles: [...BOX, ...FX],
-    bindable: [],
+    // a chart has no tip: its label is what a screen reader hears
+    bindable: ['label'],
     label: 'Shape',
     icon: 'shapes',
   }),
@@ -1051,11 +1132,14 @@ for (const k of Object.keys(KINDS) as CoreKind[])
       'shape',
       'island',
     ].includes(k)
-  )
+  ) {
     KINDS[k].props = {
       ...KINDS[k].props,
       tip: { type: 'text', maxLength: 120 },
     }
+    KINDS[k].bindable = [...KINDS[k].bindable, 'tip']
+    rowFilled[k] = [...(rowFilled[k] ?? []), 'tip']
+  }
 
 /**
  * Freezes everything reachable from `v`. Shared objects (ANY, the option lists) are met more than once and
@@ -1103,8 +1187,14 @@ const OFF_KINDS: readonly Kind[] = [
   'button',
 ]
 /** Whether a text, a row, column, box or grid, or a button has `disabled` on (a field's is its control's own). */
-export const isOff = (w: Pick<Node, 'kind' | 'props'>): boolean =>
-  OFF_KINDS.includes(w.kind) && w.props?.disabled === true
+export const isOff = (w: Pick<Node, 'kind' | 'props' | 'style'>): boolean =>
+  OFF_KINDS.includes(w.kind) &&
+  w.props?.disabled === true &&
+  // one that a `when` entry switches on is off only for now
+  !(
+    Array.isArray(w.style?.when) &&
+    w.style.when.some(x => x?.props?.disabled === false)
+  )
 
 const linkedSpecs = new WeakMap<KindSpec, KindSpec>()
 /**

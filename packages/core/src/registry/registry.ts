@@ -29,6 +29,7 @@ import {
   integrityOf,
   TOOL_SCRIPT_MAX,
   TOOL_TABLE,
+  type HostIslandDef,
   type IslandDef,
   type RegisteredIsland,
 } from './island.ts'
@@ -44,7 +45,7 @@ export type Plugin = Declaration & {
   sources?: DataSource[]
   rules?: Rule[]
   effects?: RegisteredEffect[]
-  islands?: IslandDef[]
+  islands?: (IslandDef | HostIslandDef)[]
   kinds?: Record<string, KindSpec>
   settingFns?: Record<string, SettingFn>
   /** Colours and shadows a page may use like its own; each id starts with the namespace and a hyphen. A site style with the same id wins. */
@@ -324,28 +325,37 @@ export function createRegistry({
       return refuse(
         'it is named like a package of the project, and a package may not supply a tool script.',
       )
-    const shipped = (text: string, what: string) => {
+    // `rest` goes in, not the result out: the client build gives `integrity` as a getter that throws, and a spread would read it
+    const shipped = <P extends string, T extends object>(
+      text: string,
+      what: string,
+      path: P,
+      rest: T,
+    ) => {
       const data = new TextEncoder().encode(text)
       if (data.length > TOOL_SCRIPT_MAX)
         return refuse(
           `its ${what} is ${data.length} bytes; the most is ${TOOL_SCRIPT_MAX}.`,
         )
-      return { integrity: integrityOf(data), bytes: data.length, code: text }
+      return Object.freeze({
+        ...rest,
+        path,
+        integrity: integrityOf(data),
+        bytes: data.length,
+        code: text,
+      })
     }
-    const first = shipped(code, 'tool script')
-    const second = more && shipped(more, 'second tool script')
+    const script = shipped(code, 'tool script', '_culm/agent.js', {
+      plugin,
+      ...(more && {
+        more: shipped(more, 'second tool script', '_culm/agent-tools.js', {}),
+      }),
+    })
     if (toolScript)
       return refuse(
         `a site has one tool script, and plug-in "${toolScript.plugin}" already supplies it.`,
       )
-    return Object.freeze({
-      plugin,
-      path: '_culm/agent.js',
-      ...first,
-      ...(second && {
-        more: Object.freeze({ path: '_culm/agent-tools.js', ...second }),
-      }),
-    })
+    return script
   }
 
   // What a page may use from a plug-in's `styles`: the namespace form, the prefix of each id, and each value as a site style is checked.
@@ -705,7 +715,8 @@ export function createRegistry({
             trust: held.has(name) ? ('framed' as const) : d.trust,
             plugin: name,
             ...(held.get(name)?.trusted && { trusted: true as const }),
-          }),
+            // a host-drawn one lacks what a page needs, and no page takes it
+          } as RegisteredIsland),
         ]),
       )
       const k = stage('kind', kinds, Object.entries(p.kinds ?? {}), KINDS)

@@ -50,7 +50,7 @@ A twin is the page's text and structure: headings, paragraphs, lists, tables, co
 - **The way round the site.** The site's header and footer, every menu and breadcrumb (`nav`), and buttons that are no link. `llms.txt` lists the pages.
 - **Dialogs and popovers,** with everything in them.
 - **Styling.** No colour, size, spacing or layout.
-- **Mail addresses.** A plain `mailto:` link on a live page is already written without its address in the page; the twin does not write it either. A hidden `mailto:` whose text is the address itself is still written as `user [at] domain`, the same as the page.
+- **Mail addresses.** A plain `mailto:` link on a live page is already written without its address in the page, unless the site has `"hideEmails": false`; the twin does not write it either. A hidden `mailto:` whose text is the address itself is still written as `user [at] domain`, the same as the page.
 - **Images, as their alt text.** An image is written as `Image: <alt>`, and nothing if it has no alt text.
 - Inputs, selects, text areas, scripts, styles, SVG and anything marked `aria-hidden` or `hidden`.
 

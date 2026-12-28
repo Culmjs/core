@@ -102,6 +102,32 @@ const CASES: [name: string, ops: Op[]][] = [
   ],
   ['remove', [{ op: 'remove', tree: menu, id: 'visit2' }]],
   [
+    'replace',
+    [
+      {
+        op: 'replace',
+        tree: home,
+        id: 'intro',
+        node: {
+          kind: 'button',
+          props: { label: 'New', link: { url: 'https://example.com/' } },
+        },
+      },
+    ],
+  ],
+  [
+    'setStyle with a list',
+    [
+      {
+        op: 'setStyle',
+        tree: home,
+        id: 'homeroot',
+        layer: 'has',
+        list: [{ child: 'text', decl: { gap: 4 } }],
+      },
+    ],
+  ],
+  [
     'move',
     [{ op: 'move', tree: menu, id: 'cards1', parent: 'menuroot', index: 2 }],
   ],
@@ -255,9 +281,9 @@ const CASES: [name: string, ops: Op[]][] = [
   ['addCustomEffect', [define]],
 ]
 
-test('the table has one case for each of the 28 operations', () => {
-  assert.equal(CASES.length, 28)
-  assert.equal(new Set(CASES.map(c => c[0])).size, 28)
+test('the table has 30 cases, each of its own name', () => {
+  assert.equal(CASES.length, 30)
+  assert.equal(new Set(CASES.map(c => c[0])).size, 30)
 })
 
 // The order of `components` is not meaningful (the loader lists pieces by path order of first use), so both sides are sorted by id.
@@ -471,6 +497,41 @@ test('redirects round-trip through setSite and site.json, and null removes them'
     )
   })
   assert.doesNotMatch(await read(gone.dir, 'site.json'), /redirects/)
+})
+
+test('a page file without inMenu is not in the menu, and putting the page there writes the key', async () => {
+  const silent = async (dir: string) => {
+    const f = join(dir, 'pages/menu.json')
+    const was = await readFile(f, 'utf8')
+    await writeFile(f, was.replace(/\s*"inMenu": \w+,/, ''))
+  }
+  const page = (r: Awaited<ReturnType<typeof run>>) =>
+    r.again.doc!.pages.find(p => p.id === 'menu')!
+  const raw = async (dir: string) =>
+    parseFile(await read(dir, 'pages/menu.json')).value as object
+  const renamed = await run(
+    [{ op: 'setPage', page: 'menu', title: 'Food' }],
+    silent,
+  )
+  assert.equal(page(renamed).inMenu, false)
+  assert.ok(!('inMenu' in (await raw(renamed.dir))))
+  const put = await run([{ op: 'setPage', page: 'menu', inMenu: true }], silent)
+  assert.equal(page(put).inMenu, true)
+  assert.equal(((await raw(put.dir)) as { inMenu?: boolean }).inMenu, true)
+})
+
+test('print round-trips through setSite, and null removes the key', async () => {
+  const site = async (dir: string) =>
+    parseFile(await read(dir, 'site.json')).value as { print?: unknown }
+  const set = await run([{ op: 'setSite', print: true }])
+  assert.equal((await site(set.dir)).print, true)
+  assert.equal(set.again.doc!.print, true)
+  const gone = await run([{ op: 'setSite', print: null }], async dir => {
+    const f = join(dir, 'site.json')
+    const was = await readFile(f, 'utf8')
+    await writeFile(f, was.replace('"name"', '"print": true,\n  "name"'))
+  })
+  assert.ok(!('print' in (await site(gone.dir))))
 })
 
 test('a page made from each row round-trips through setPage and the files, and null makes it one page again', async () => {
@@ -897,6 +958,47 @@ test("swapping two siblings leaves each one's text byte for byte the same", asyn
   assert.deepEqual(r.again.doc, r.planned.doc)
 })
 
+test('a block of another kind keeps the text of the blocks in it, and the comments', async () => {
+  const kid = '{ "id": "d", "kind": "text", "text": "In" } // short, on purpose'
+  const block = `{
+        // why this block is here
+        "id": "c",
+        "kind": "column", // stacked
+        "children": [
+          // the first of them
+          ${kid.replace(' //', ', //')}
+          { "kind": "text", "text": "No id" },
+          { "use": "../pieces/visit-card.json", "id": "visit9" }
+        ]
+      },
+      `
+  const at = '{\n        "id": "intro"'
+  const prep = async (dir: string) => {
+    const f = join(dir, 'pages/home.json')
+    const t = await readFile(f, 'utf8')
+    assert.ok(t.includes(at))
+    await writeFile(f, t.replace(at, block + at))
+  }
+  // a grid gives its blocks another slot, and a new name is not asked for
+  for (const kind of ['row', 'grid', 'box']) {
+    const node = { kind, props: kind === 'grid' ? { cols: 2 } : {} } as never
+    const r = await run([{ op: 'replace', tree: home, id: 'c', node }], prep)
+    const now = r.edits.write['pages/home.json']!
+    assert.deepEqual(r.again.problems, [], kind)
+    assert.deepEqual(r.again.doc, r.planned.doc, kind)
+    for (const x of [
+      '// why this block is here',
+      `"kind": "${kind}", // stacked`,
+      '// the first of them',
+      '// short, on purpose',
+      '"text": "In"',
+      '"text": "No id"',
+    ])
+      assert.ok(now.includes(x), `${kind}: ${x}\n${now}`)
+    if (kind === 'row') assert.ok(now.includes(kid.replace(' //', ', //')))
+  }
+})
+
 test('an add at an index above 0 leaves the sibling before it unchanged', async () => {
   const was = base.get('pages/home.json')!
   const intro = was.slice(
@@ -1115,7 +1217,7 @@ test('a tool on a component use is refused by the writer, never dropped', async 
     assert.deepEqual(e.write, {})
     assert.match(
       e.problems[0]?.message ?? '',
-      /component use cannot carry a tool/,
+      /piece use cannot carry a tool itself\. Write it in "overrides"/,
     )
   }
   // on a use the file already holds

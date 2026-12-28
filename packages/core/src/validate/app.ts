@@ -1,7 +1,13 @@
 import { MAX_JSON_LD } from '../document/each.ts'
 import { fieldsNamed, imageBad, ROW_TEXTS } from '../document/each.ts'
 import { scalar } from './data.ts'
-import { walk, type Problem, type SiteDocument } from '../document/index.ts'
+import {
+  walk,
+  type Node,
+  type Problem,
+  type SiteDocument,
+} from '../document/index.ts'
+import { chromeRoots } from '../document/languages.ts'
 import {
   MAX_BACKENDS,
   MAX_GRANTS,
@@ -18,9 +24,19 @@ import {
   originOk,
 } from '../document/rules.ts'
 import type { Registry } from '../registry/index.ts'
+import { idOf } from './common.ts'
 import { redirectProblems } from './redirects.ts'
+import { eachNode } from './surface.ts'
 
-const VALUE_KEYS = new Set(['name', 'type', 'initial', 'keep', 'secret'])
+const VALUE_KEYS = new Set([
+  'name',
+  'type',
+  'initial',
+  'keep',
+  'secret',
+  'query',
+  'pattern',
+])
 const SOURCE_KEYS = new Set(['name', 'backend', 'path', 'method', 'cookies'])
 /** A path of a live source: plain segments under the backend, no query, fragment, `//`, `.` or `..`. */
 const PATH_RE = /^\/(?:[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*\/?)?$/
@@ -277,7 +293,7 @@ export function checkApp(
         if (typeof b.url !== 'string' || !backendUrlOk(b.url))
           add(
             'POLICY_VIOLATION',
-            'A backend address is https://host[:port][/base], or http://localhost[:port], with no user name, query, fragment or wildcard.',
+            'A backend address is https://host[:port][/base], http://localhost[:port], or a path of this site such as /api, with no user name, query, fragment or wildcard.',
             `${at}.url`,
           )
         if (b.reports !== undefined && b.reports !== true)
@@ -397,6 +413,138 @@ const backendNames = (backends: unknown): Set<unknown> =>
     Array.isArray(backends) ? backends.filter(isObj).map(b => b.name) : [],
   )
 
+/** What `query` and `pattern` of a value may be. */
+function checkAddress(
+  v: Record<string, unknown>,
+  at: string,
+  queries: Set<unknown>,
+  add: (code: Problem['code'], message: string, path: string) => void,
+) {
+  const { query, pattern } = v
+  if (query !== undefined) {
+    if (typeof query !== 'string' || !/^[\w-]{1,32}$/.test(query))
+      add(
+        'INVALID_DOCUMENT',
+        'query is 1 to 32 letters, digits, dashes and underscores: the name before the = in the address.',
+        `${at}.query`,
+      )
+    else if (queries.has(query))
+      add(
+        'INVALID_DOCUMENT',
+        `Two values take "${query}" from the address: give each its own name.`,
+        `${at}.query`,
+      )
+    queries.add(query)
+    if (v.secret !== undefined)
+      add(
+        'POLICY_VIOLATION',
+        'A secret cannot come from the address.',
+        `${at}.query`,
+      )
+    else if (v.keep === 'view')
+      add(
+        'INVALID_DOCUMENT',
+        'A value from the address is kept: set keep to "tab" or "visits".',
+        `${at}.keep`,
+      )
+  }
+  if (pattern === undefined) return
+  const say = (message: string) =>
+    add('INVALID_DOCUMENT', message, `${at}.pattern`)
+  if (query === undefined)
+    say('A pattern checks a value from the address: add query.')
+  else if (v.type !== 'text')
+    say(
+      'A pattern checks a text: a number or a boolean from the address is checked already.',
+    )
+  else if (
+    typeof pattern !== 'string' ||
+    !pattern ||
+    pattern.length > 200 ||
+    !patternOk(pattern)
+  )
+    say(
+      `The pattern of ${String(v.name).slice(0, 32)} is not a regular expression.`,
+    )
+}
+/** As the page script builds it. */
+const patternOk = (p: string) => {
+  try {
+    return !!new RegExp(`^(?:${p})$`, 'u') && !!new RegExp(p, 'u')
+  } catch {
+    return false
+  }
+}
+
+/** One notice for each text that any link can write where the site shows it: a value with `query`, no `pattern`, and a binding that reads it. */
+export function linkTextNotices(doc: SiteDocument): string[] {
+  const shown = new Set<unknown>()
+  const visit = (x: unknown): void => {
+    if (Array.isArray(x)) x.forEach(visit)
+    else if (isObj(x)) {
+      if (x.from === 'value') shown.add(x.field)
+      Object.values(x).forEach(visit)
+    }
+  }
+  visit([
+    doc.header,
+    doc.footer,
+    doc.pages.map(p => p.root),
+    doc.components.map(c => [c.root, c.variants]),
+  ])
+  return (doc.values ?? [])
+    .filter(
+      v =>
+        v.type === 'text' &&
+        v.query !== undefined &&
+        v.pattern === undefined &&
+        shown.has(v.name),
+    )
+    .map(v => `Anyone can write this text in a link: give ${v.name} a pattern.`)
+}
+
+/** One notice for each field that sets a kept value a request sends, and does not show it: after a new load the field is empty and the old words are sent. */
+export function unshownValueNotices(doc: SiteDocument): string[] {
+  const kept = new Map(
+    (doc.values ?? []).flatMap(v =>
+      v.keep === 'view' || v.secret ? [] : [[v.name, v] as const],
+    ),
+  )
+  const sent = new Set<unknown>()
+  const fields: Node[] = []
+  const see = (w: Node) => {
+    if (w.kind === 'field') fields.push(w)
+    if (isObj(w.live?.send))
+      for (const s of Object.values(w.live.send))
+        if (isObj(s) && 'value' in s) sent.add(s.value)
+  }
+  if (kept.size)
+    for (const root of [
+      ...chromeRoots(doc),
+      ...doc.pages.map(p => p.root),
+      ...doc.components.map(c => c.root),
+    ])
+      walk(root, see)
+  const out = new Set<string>()
+  for (const w of fields)
+    for (const t of Array.isArray(w.on) ? w.on : []) {
+      const d = t?.do as { value?: string; from?: unknown } | undefined
+      const v = d?.from !== undefined && sent.has(d.value) && kept.get(d.value!)
+      if (!v) continue
+      const prop = v.type === 'boolean' ? 'checked' : 'value'
+      if (w.bind?.[prop]?.field === v.name) continue
+      out.add(
+        `The field "${w.id}" sets "${v.name}", which the browser keeps, and does not show it: after a new load the field is empty and the old answer is still sent. Give ${
+          // a box may mean consent, and only the visitor ticks one
+          prop === 'checked'
+            ? ''
+            : `the field "bind": { "value": { "from": "value", "field": "${v.name}" } }, or `
+        }the value "keep": "view".`,
+      )
+    }
+  return [...out]
+}
+
 /** The problems of the `values` and `liveSources` keys. Run after the backends are known to be a list. */
 function checkValues(doc: Record<string, unknown>, out: Problem[]) {
   const add = (code: Problem['code'], message: string, path: string) =>
@@ -414,6 +562,7 @@ function checkValues(doc: Record<string, unknown>, out: Problem[]) {
       )
     else {
       const names = new Set<unknown>()
+      const queries = new Set<unknown>()
       values.forEach((v: unknown, i) => {
         const at = `values.${i}`
         if (!isObj(v))
@@ -479,6 +628,7 @@ function checkValues(doc: Record<string, unknown>, out: Problem[]) {
               at,
             )
         }
+        checkAddress(v, at, queries, add)
       })
     }
   }
@@ -604,4 +754,23 @@ function checkGrants(
         `${at}.source`,
       )
   })
+}
+
+/** `action` belongs to runtime surfaces. */
+export function siteActionProblems(
+  doc: SiteDocument,
+  registry: Registry,
+): Problem[] {
+  const out: Problem[] = []
+  eachNode(doc, registry.limits.depth, w => {
+    if (w.action !== undefined)
+      out.push({
+        code: 'POLICY_VIOLATION',
+        message: 'Only a runtime surface can have an action.',
+        rule: 'surface.action',
+        nodeId: idOf(w),
+        path: 'action',
+      })
+  })
+  return out
 }

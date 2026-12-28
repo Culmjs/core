@@ -86,7 +86,9 @@ export async function makePage(name: Variant) {
   assert.deepEqual(c.problems, [])
   const inline = c.scripts.flatMap(s => s.code ?? [])
   const compiled = inline.join(';')
-  assert.ok(c.html.includes(`<script>${compiled}</script>`))
+  // a page with nothing for the page script to do has no inline script
+  const at = compiled ? `<script>${compiled}</script>` : '</body>'
+  assert.equal(c.html.split(at).length, 2)
   const module = names.includes('ripple_field') ? wasm : Buffer.alloc(0)
   const payload: Payload = {
     sources: Object.fromEntries(names.map(n => [n, sources[n]])),
@@ -108,8 +110,9 @@ export async function makePage(name: Variant) {
       )
       .replace('</head>', style + '</head>')
       .replace(
-        `<script>${compiled}</script>`,
-        () => `${data}<script>${inline.join(';')}</script>`,
+        at,
+        () =>
+          `${data}<script>${inline.join(';')}</script>${compiled ? '' : at}`,
       )
     assert.equal(i, names.length)
   }

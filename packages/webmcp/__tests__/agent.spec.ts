@@ -291,6 +291,8 @@ function boot(table: unknown, elements: El[], mc?: unknown, more: object = {}) {
   })
   const d = {
     documentElement: root,
+    // the second script watches the document itself
+    watches: root.watches,
     querySelector: (s: string) => root.querySelector(s),
     querySelectorAll: (s: string) => root.querySelectorAll(s),
     getAnimations: () => fades,

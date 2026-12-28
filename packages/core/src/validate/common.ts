@@ -1,3 +1,4 @@
+import { settingEnd } from '../document/components.ts'
 import {
   kindSpec,
   type Code,
@@ -16,9 +17,17 @@ import { isObj } from '../document/rules.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { templateIndex } from '../document/tree.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
-import type { checkApp, imageOriginProblems } from './app.ts'
+import type {
+  checkApp,
+  imageOriginProblems,
+  siteActionProblems,
+} from './app.ts'
+import type { conditionedRequired } from './conditioned.ts'
+import type { hasSignIn } from '../document/app.ts'
 import type { checkAnchor } from './anchors.ts'
 import type { checkBarOff } from './disabled.ts'
+import type { checkComposedStarts } from './consent.ts'
+import type { checkFollows } from './follows.ts'
 import type { checkHeadingAnchors } from './headingAnchors.ts'
 import type { checkPageMenus } from './pageMenus.ts'
 import type { checkSearch } from './search.ts'
@@ -32,9 +41,12 @@ import type {
   checkComposedMotions,
   checkMotion,
   linkedHover,
+  withEffects,
 } from './motion.ts'
 import type { checkComposedRows, own, ownerOf } from './rows.ts'
-import type { postNameProblems, toolProblems } from './tools.ts'
+import type { allProblems } from './all.ts'
+import type { checkedRegistrations } from './gpu.ts'
+import type { checkTools } from './tools.ts'
 
 export type Obj = Record<string, unknown>
 export const isStr = (v: unknown, max = 200): v is string =>
@@ -82,16 +94,23 @@ export type Tree = {
   page?: string
 }
 /** The checks only a site runs. Its entry points pass `SITE` (`siteChecks.ts`); a surface passes none, so the client bundle leaves them out. */
+import type { languageProblems } from './languages.ts'
 export type SiteChecks = {
   checkMotion?: typeof checkMotion
   checkComposedMotions?: typeof checkComposedMotions
   checkComposedRows?: typeof checkComposedRows
   own?: typeof own
+  hasSignIn?: typeof hasSignIn
   ownerOf?: typeof ownerOf
-  toolProblems?: typeof toolProblems
-  postNameProblems?: typeof postNameProblems
+  checkTools?: typeof checkTools
+  withEffects?: typeof withEffects
+  checkedRegistrations?: typeof checkedRegistrations
+  /** Every problem of a site that has some, not only those of the first stage that finds one. */
+  allProblems?: typeof allProblems
   checkApp?: typeof checkApp
   imageOriginProblems?: typeof imageOriginProblems
+  siteActionProblems?: typeof siteActionProblems
+  conditionedRequired?: typeof conditionedRequired
   checkAnchor?: typeof checkAnchor
   checkClosedby?: typeof checkClosedby
   checkDialogName?: typeof checkDialogName
@@ -100,9 +119,13 @@ export type SiteChecks = {
   linkedHover?: typeof linkedHover
   checkBarOff?: typeof checkBarOff
   checkHeadingAnchors?: typeof checkHeadingAnchors
+  languageProblems?: typeof languageProblems
   checkPageMenus?: typeof checkPageMenus
   checkSearch?: typeof checkSearch
+  checkFollows?: typeof checkFollows
+  checkComposedStarts?: typeof checkComposedStarts
 }
+export const MAX_TRIGGERS = 8
 export type Ctx = {
   /** The fields a search list of the site names, which then need no form. */
   searched?: ReadonlySet<string>
@@ -110,7 +133,7 @@ export type Ctx = {
   site?: SiteChecks
   /** The site's `centreMaxWidth`, which a surface does not honour. */
   centre: boolean
-  effects: Map<Node, Motion>
+  effects: Map<Node, Motion | Motion[]>
   gpuSettings: ReadonlyMap<string, ShaderSettings>
   kinds: ReadonlyMap<string, KindSpec>
   styles: SiteStyles
@@ -169,17 +192,24 @@ export type TCtx = Tree & {
 /** What opens or closes a layer of a row from outside that row: each row has its own, so the name finds none. */
 export const OTHER_ROW =
   'It opens a layer inside a list, and there is one of those for each row: put this button in the same row, or move the layer out of the list.'
+/** The same for what works on the rows of a list, or counts them. */
+export const OTHER_LIST =
+  'It names a list that is inside a row, and there is one of those for each row: put this block in the same row, or take the list out of the row.'
 /** Whether the node `id` is in a repeated row that `e` is not in. */
 export const otherRow = (t: TCtx, e: Entry, id: string): boolean => {
   const around = new Set<Node>()
   for (let a: Entry | null = e; a; a = a.parent) around.add(a.w)
   if (!t.here.has(id)) return false
-  for (
-    let a = t.entries.find(x => x.w.id === id)?.parent ?? null;
-    a;
-    a = a.parent
-  )
-    if (a.w.repeat !== undefined && !around.has(a.w)) return true
+  // the row, not the list: a table's header is in the table and in none of its rows
+  for (let a = t.entries.find(x => x.w.id === id); a?.parent; a = a.parent) {
+    const list = a.parent.w
+    if (
+      list.repeat !== undefined &&
+      list.children?.[templateIndex(list)] === a.w &&
+      !around.has(a.w)
+    )
+      return true
+  }
   return false
 }
 
@@ -213,6 +243,48 @@ export const add = (
     ...(path === undefined ? {} : { path }),
   })
 
+/** The setting of a use that gave this composed button what it opens, as a path of the use. */
+export function givesOpens(
+  c: Ctx,
+  t: Tree,
+  authored: ReadonlyMap<string, Node>,
+  tree: Node,
+  w: Node,
+): string | undefined {
+  const { local, used } = placeOf(c, t, authored, tree, w)
+  if (!used) return undefined
+  let id = local
+  while (!authored.has(id)) id = id.slice(0, id.lastIndexOf('.'))
+  const use = authored.get(id)!
+  const part = used.slice(used.indexOf('|') + 1)
+  const comp = c.comps.get(use.component as string)!
+  const key = comp.props.find(p => {
+    const end = settingEnd(c.comps, comp, p)
+    return end?.id === part && end.prop.field === 'opens'
+  })?.key
+  return key !== undefined && use.set?.[key] !== undefined
+    ? `set.${key}`
+    : undefined
+}
+
+/** A path in the `on` or `tool` of a part as the use wrote it, when the use's overrides gave the part that. */
+function givesOwn(
+  c: Ctx,
+  use: Node | undefined,
+  part: string,
+  path = '',
+): string | undefined {
+  const field = path.split('.')[0]
+  if (use?.kind !== 'instance' || (field !== 'on' && field !== 'tool'))
+    return undefined
+  const top = c.comps.get(use.component as string)?.root.id
+  const own = Object.entries(use.overrides ?? {}).filter(([, o]) => o?.[field])
+  const key = (own.find(([k]) => k === (part || top)) ??
+    // the top part of a use inside goes by the id of that use
+    own.find(([k]) => k.startsWith(`${part || top}.`)))?.[0]
+  return key && `overrides.${key}.${path}`
+}
+
 /** Map a problem found on a composed unrolled node back to the authored node (or enclosing component instance) that contributed it. */
 export function addComposed(
   c: Ctx,
@@ -235,7 +307,15 @@ export function addComposed(
       : id === localId
         ? path
         : `parts.${localId.slice(id.length + 1)}.${path}`
-  add(c, authored.get(id) ?? w, message, resolvedPath, code)
+  add(
+    c,
+    authored.get(id) ?? w,
+    message,
+    (path === 'props.opens' && givesOpens(c, t, authored, tree, w)) ||
+      givesOwn(c, authored.get(id), localId.slice(id.length + 1), path) ||
+      resolvedPath,
+    code,
+  )
   c.site?.own?.(c.out, before, t.origRoot ?? t.root)
 }
 

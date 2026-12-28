@@ -2,7 +2,7 @@ import type { Component, Node } from '../document/index.ts'
 import { isOff, openedBy, ROW_PROPS } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { tabInfo, tabsOf } from '../document/tabs.ts'
-import { walk } from '../document/tree.ts'
+import { motionsOf, walk } from '../document/tree.ts'
 import type { Ctx, Tree } from './common.ts'
 import { control } from './linked.ts'
 import { judge } from './opening.ts'
@@ -30,7 +30,7 @@ const isLink = (w: Node) =>
 
 /** What answers the pointer on a block that is no control: a hover motion also gives it a tab stop (compile/motion.ts). */
 const hovers = (w: Node) =>
-  w.motion?.trigger === 'hover'
+  motionsOf(w).some(m => m.trigger === 'hover')
     ? 'a hover motion'
     : Array.isArray(w.on) && w.on.some(t => t.on === 'hover')
       ? 'a hover trigger'
@@ -106,7 +106,7 @@ function pressedProblem(w: Node): string | undefined {
     return 'A tab is marked by its panel being open, not as pressed: remove pressed.'
   if (openedBy(w).length)
     return 'A button that opens a popover or a dialog says whether that is open, not whether it is pressed: remove pressed.'
-  if (w.props?.current === true || w.bind?.current)
+  if (w.props?.current || w.bind?.current)
     return 'A button is marked as the current page or as pressed, not both: remove pressed, or remove current.'
   return does('filter') || does('scheme')
     ? 'A filter or scheme button is already marked while it is the chosen one: remove pressed.'

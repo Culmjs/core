@@ -2,7 +2,7 @@ import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compilePage } from '../../src/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import type { Look, Node } from '../../src/document/index.ts'
 import type { IslandDef } from '../../src/registry/island.ts'
 import { baseCss, BASE_GROUPS } from '../../src/style/baseCss.ts'
@@ -52,8 +52,17 @@ const LONG_FORM =
   ':where(.s-site) :where(blockquote){margin:0}:where(.s-site) :where(th,caption){text-align:inherit}'
 const PICTURE =
   ':where(.s-pic,.s-pic-w){height:auto}:where(.s-pic-w){width:auto}'
+const READ =
+  ':where(.s-site) :where([aria-current=location]){text-decoration:underline;text-underline-offset:4px}'
+const LINKS =
+  ':where(.s-site) :where(header,nav){--s-lu:none;--s-lv:none}:where(.s-a){color:var(--s-lc,var(--s-brand));text-decoration-line:var(--s-lu,underline)}:where(.s-a:hover,.s-a:focus-visible){color:var(--s-lh,var(--s-lc,var(--s-brand)));text-decoration-line:var(--s-lv,var(--s-lu,underline))}'
+const CALENDAR =
+  ':where(.s-cal){display:flex;flex-wrap:wrap;gap:8px}.s-cal>select{width:auto;flex:1 1 auto;min-width:0}'
+const TWO =
+  ':where(.s-two){--s-ar:var(--s-ar-w)}:where(.s-two>svg:last-of-type){display:none}@media (max-width:600px){:where(.s-two){--s-ar:var(--s-ar-p)}:where(.s-two>svg:first-of-type){display:none}:where(.s-two>svg:last-of-type){display:inline}}'
+// code reads left to right on a right-to-left page (beta.11)
 const CODE =
-  ':where(.s-code){font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;padding:.1em .3em;border-radius:4px;background:color-mix(in srgb,currentColor 8%,transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone}:where(.s-code code){font:inherit}'
+  ':where(.s-code){font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;direction:ltr;unicode-bidi:isolate;padding:.1em .3em;border-radius:4px;background:color-mix(in srgb,currentColor 8%,transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone}:where(.s-code code){font:inherit}'
 
 test('the plain page writes no flex:0 1 auto, and keeps the flex of a grown or sized child', () => {
   const css = styleOf(pageOf(plainDoc()))
@@ -73,14 +82,18 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
   assert.ok(was.endsWith('font:500 14px/1.4 system-ui,sans-serif}'))
   // the two rules beta.4 adds to the embed group, right after the link's rules
   const at = was.indexOf(':where(.s-embed) :where(iframe)')
-  // the skip rule (beta.9) and a field's help and error code among words a linked button's label, quotes and table heads, and a picture's own size (beta.11) are groups of their own; beta.3 had none
+  // the skip rule (beta.9) and a field's help and error code among words a linked button's label, quotes and table heads, a picture's own size the two views of a chart, the `links` style and the part being read (beta.11) are groups of their own; beta.3 had none
   const everyRule = baseCss(all)
     .replace(SKIP, '')
+    .replace(CALENDAR, '')
     .replace(HELP, '')
     .replace(CODE, '')
     .replace(LABEL, '')
     .replace(LONG_FORM, '')
     .replace(PICTURE, '')
+    .replace(TWO, '')
+    .replace(LINKS, '')
+    .replace(READ, '')
   assert.equal(everyRule, BETA5(was.slice(0, at) + FORM_LINK + was.slice(at)))
   assert.equal(
     everyRule.length,
@@ -97,6 +110,8 @@ test('a page writes only the base groups its markup uses', () => {
     'data-s-pattern=glow',
     'dialog:not([open])',
     's-placeholder',
+    's-a)',
+    'aria-current=location',
   ])
     assert.ok(!plain.includes(gone), gone)
   const features = styleOf(pageOf(featuresDoc()))

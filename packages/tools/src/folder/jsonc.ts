@@ -18,18 +18,45 @@ export type Place = { offset: number; line: number; column: number }
 // jsonc-parser's SyntaxKind is a const enum, unusable under isolatedModules
 const COMMA = 5
 const EOF = 17
+const OPEN = [1, 3]
+const CLOSE = [2, 4]
+/** Brackets inside each other in a file: a page as deep as Culm takes, 32 blocks, has about 80. */
+export const MAX_NESTING = 200
 const BOM = '﻿'
 const split = (text: string) =>
   text.startsWith(BOM) ? ([BOM, text.slice(1)] as const) : (['', text] as const)
 
-const placeOf = (body: string, offset: number, bom: number): Place => {
-  const before = body.slice(0, offset)
-  const line = before.split('\n').length
-  return {
-    offset: offset + bom,
-    line,
-    column: offset - (before.lastIndexOf('\n') + 1) + 1,
+/** The place of an offset of `body`: its lines are found once, as a load asks for the place of every block. */
+const placesOf = (body: string, bom: number) => {
+  let starts: number[] | undefined
+  return (offset: number): Place => {
+    if (!starts) {
+      starts = [0]
+      for (let i = body.indexOf('\n'); i >= 0; i = body.indexOf('\n', i + 1))
+        starts.push(i + 1)
+    }
+    let [low, high] = [0, starts.length - 1]
+    while (low < high) {
+      const mid = (low + high + 1) >> 1
+      if (starts[mid]! <= offset) low = mid
+      else high = mid - 1
+    }
+    return {
+      offset: offset + bom,
+      line: low + 1,
+      column: offset - starts[low]! + 1,
+    }
   }
+}
+
+/** Where a text is nested deeper than `MAX_NESTING`, found with no recursion: the parser of a deeper one would run out of stack. */
+export function tooDeep(body: string): number | undefined {
+  const sc = createScanner(body, true)
+  let depth = 0
+  for (let k: number = sc.scan(); k !== EOF; k = sc.scan())
+    if (OPEN.includes(k) && ++depth > MAX_NESTING) return sc.getTokenOffset()
+    else if (CLOSE.includes(k)) depth--
+  return undefined
 }
 
 /** `at` points at the key when the path ends in a key, at the value when it ends in an index. */
@@ -42,10 +69,23 @@ export function parseFile(
   errors: (Place & { message: string })[]
 } {
   const [bom, body] = split(text)
+  const placeOf = placesOf(body, bom.length)
+  const deep = tooDeep(body)
+  if (deep !== undefined)
+    return {
+      value: undefined,
+      at: () => undefined,
+      errors: [
+        {
+          ...placeOf(deep),
+          message: `it is nested more than ${MAX_NESTING} deep, so put fewer blocks inside each other`,
+        },
+      ],
+    }
   const errs: ParseError[] = []
   const tree = parseTree(body, errs, { allowTrailingComma: true })
   const errors = errs.slice(0, errorLimit).map(e => ({
-    ...placeOf(body, e.offset, bom.length),
+    ...placeOf(e.offset),
     message: printParseErrorCode(e.error),
   }))
   return {
@@ -60,7 +100,7 @@ export function parseFile(
       if (!node) return undefined
       const target =
         node.parent?.type === 'property' ? node.parent.children![0]! : node
-      return placeOf(body, target.offset, bom.length)
+      return placeOf(target.offset)
     },
   }
 }

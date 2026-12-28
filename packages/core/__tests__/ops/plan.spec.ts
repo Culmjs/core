@@ -628,6 +628,7 @@ test('OP_NAMES lists the operations in table order, each once', () => {
     [
       'add',
       'remove',
+      'replace',
       'move',
       'setProps',
       'setText',
@@ -684,7 +685,7 @@ test('a refusal carries problems and no document, whichever step refused', () =>
 })
 
 test('an unknown operation name lists the allowed names', () => {
-  assert.equal(OP_NAMES.length, 37)
+  assert.equal(OP_NAMES.length, 38)
   const ps = refused(run([{ op: 'paint' }]))
   assert.deepEqual(ps[0].allowed, OP_NAMES)
 })
@@ -1334,14 +1335,19 @@ test('no batch may add or change a required value, by a block setting either', (
       ['POLICY_VIOLATION', 'surface.required', 'm.fm', op],
     )
   }
-  // taking a value away is a change too; a lost `true` is refused first, by the removal rule
+  // taking a value away is a change too
   const unmark = { ...mark('m', true), key: 'unmark' }
-  for (const [required, rule] of [
-    [false, 'surface.required'],
-    [true, 'required'],
-  ] as const) {
+  for (const required of [false, true]) {
     const p = refused(run([unmark], surfaceDoc(marker(required))))
-    assert.deepEqual([p[0].rule, p[0].nodeId, p[0].op], [rule, 'm.fm', 0])
+    assert.deepEqual(
+      [p[0].rule, p[0].nodeId, p[0].op, p[0].message],
+      [
+        'surface.required',
+        'm.fm',
+        0,
+        'A surface batch cannot set "required" on "m.fm".',
+      ],
+    )
   }
   ok(run([unmark], surfaceDoc(marker())))
   // a document's own marks, untouched or written again with the same value, stay accepted
@@ -1360,6 +1366,10 @@ const SURFACE_OPS = [
   'setAction',
   'insertBlock',
   'setBlockSetting',
+  'replace',
+  'setStates',
+  'bindData',
+  'reset',
 ]
 
 test('a renamed site lists every page in the receipt', () => {
@@ -1460,4 +1470,34 @@ test('an entry of setValues that is not an object, and an op name that is not te
   )
   assert.equal(r.problems[0].path, 'op')
   assert.equal(r.problems[0].op, 0)
+})
+
+test('another first language is told with the number of pages it changes, once for the batch', () => {
+  const two = (...codes: string[]) => codes.map(code => ({ code }))
+  const said = (was: string[], now: string[], more: unknown[] = []) =>
+    ok(
+      run([{ op: 'setSite', languages: two(...now) }, ...more], {
+        ...base(),
+        languages: two(...was),
+      }),
+    ).notes.map(n => n.text)
+  const moved = (now: string, pages: string) =>
+    `The first language is now "${now}", not "fa", and that changes the language of ${pages} without "lang".`
+  const keep = ' To keep a page as it was, send setPage with lang "fa".'
+  assert.deepEqual(said(['fa', 'en'], ['en', 'fa']), [
+    moved('en', '2 pages') + keep,
+  ])
+  // dropped, there is no way to keep it
+  assert.deepEqual(said(['fa', 'en'], ['en']), [moved('en', '2 pages')])
+  assert.deepEqual(said(['fa'], []), [moved('en', '2 pages')])
+  // a page with a language of its own is not counted, also when the batch gives it one
+  const own = { op: 'setPage', page: 'home', lang: 'fa' }
+  assert.deepEqual(said(['fa', 'en'], ['en', 'fa'], [own]), [
+    moved('en', '1 page') + keep,
+  ])
+  const about = { ...own, page: 'about' }
+  assert.deepEqual(said(['fa', 'en'], ['en', 'fa'], [own, about]), [])
+  // the first one stays, or there was none to change
+  assert.deepEqual(said(['fa', 'en'], ['fa', 'de', 'en']), [])
+  assert.deepEqual(said([], ['fa', 'en']), [])
 })

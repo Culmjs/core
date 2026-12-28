@@ -1,4 +1,4 @@
-// Batch time on the real mount: Node apply plus Chrome patch and layout, at 100 and 160 elements.
+// Batch time on the real mount: Node apply plus Chrome patch and layout, at 100, 160 and 1,500 elements.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { compileSurface, type SurfaceOp } from '@culmjs/core'
@@ -17,21 +17,25 @@ after(async () => {
 
 const BATCHES = 110
 const DISCARD = 10
-const profile = { ...P, elements: 160 }
+const profile = { ...P, elements: 1500 }
+/** The most a batch may take at p95, in ms, on the reference machine. */
+const CEILING: Record<number, number> = { 100: 10, 160: 10, 1500: 100 }
 const t = (id: string) => n(id, 'text', { props: { runs: [{ text: id }] } })
 /** A document of `x0` and fillers that compiles to exactly `count` elements. */
 const base = (count: number) => {
-  for (let k = 0; k <= count; k++) {
+  const filled = (k: number) => {
     const doc = surfaceDoc(
       t('x0'),
       ...Array.from({ length: k }, (_, i) => t('f' + i)),
     )
     const c = compileSurface(doc, { registry: registry(), profile })
     assert.ok(c.ok, JSON.stringify(!c.ok && c.problems))
-    if (c.elements === count) return doc
-    assert.ok(c.elements < count, `no filler count gives ${count} elements`)
+    return { doc, elements: c.elements }
   }
-  assert.fail('unreachable')
+  // a text is one element
+  const made = filled(count - filled(0).elements)
+  assert.equal(made.elements, count)
+  return made.doc
 }
 const percentile = (xs: number[], q: number) =>
   [...xs].sort((a, b) => a - b)[Math.ceil(q * xs.length) - 1]!
@@ -87,22 +91,23 @@ async function run(count: number) {
 test('batch time at the element ceiling', { timeout: 600_000 }, async t => {
   const f = (x: number) => x.toFixed(2)
   const res: Record<number, Awaited<ReturnType<typeof run>>> = {}
-  for (const count of [100, 160]) {
+  for (const count of [100, 160, 1500]) {
     const r = (res[count] = await run(count))
     assert.ok(Number.isFinite(r.p95), `p95 at ${count} is finite`)
     t.diagnostic(
       `${count} elements: median ${f(r.median)} ms, p95 ${f(r.p95)} ms (node p95 ${f(r.node)}, page p95 ${f(r.page)})`,
     )
   }
-  const held = [100, 160].filter(c => res[c]!.p95 <= 10).pop()
+  const held = [100, 160, 1500].filter(c => res[c]!.p95 <= CEILING[c]!).pop()
   t.diagnostic(`element ceiling held: ${held ?? 'none at 100'}`)
   if (process.env.CULM_REFERENCE === '1')
-    assert.ok(
-      res[160]!.p95 <= 10,
-      `p95 at 160 is ${f(res[160]!.p95)} ms, over 10`,
-    )
+    for (const count of [160, 1500])
+      assert.ok(
+        res[count]!.p95 <= CEILING[count]!,
+        `p95 at ${count} is ${f(res[count]!.p95)} ms, over ${CEILING[count]}`,
+      )
   else
     t.diagnostic(
-      '10 ms not asserted: set CULM_REFERENCE=1 on the reference machine',
+      '10 and 100 ms not asserted: set CULM_REFERENCE=1 on the reference machine',
     )
 })

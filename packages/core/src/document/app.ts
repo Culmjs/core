@@ -1,4 +1,6 @@
+import { asDrawn, chromeRoots } from './languages.ts'
 import type { Node, Page, Ref, Run, SiteDocument } from './types.ts'
+import { handDown, handed } from './components.ts'
 import { UNSAFE_FIELDS, isObj } from './rules.ts'
 import { walk } from './tree.ts'
 
@@ -46,6 +48,10 @@ export type SiteValue = {
   initial: string | number | boolean
   keep: 'view' | 'tab' | 'visits'
   secret?: { backend: string }
+  /** The name of the part of the page's address that gives the value: `n` for `/track?n=12`. */
+  query?: string
+  /** A regular expression the whole text from the address must match. */
+  pattern?: string
 }
 /** A request a page may make: a path under a declared backend. */
 export type LiveSource = {
@@ -60,6 +66,8 @@ export type Grant = { island: string; source: string }
 /** What happens with an answer: keep a field in a value, clear a value, set a state, or go to a page. */
 export type Reply = (
   | { store: string; field: string }
+  // a whole record at once: the name of each value, and the field of the answer it keeps
+  | { store: Record<string, string>; field?: never }
   | { clear: string }
   | { show: string; is: string }
   | { close: true }
@@ -71,6 +79,13 @@ export type Reply = (
 /** One thing a request sends: a value, a form field read at send time, or a fixed text. */
 export type Sent =
   { value: string } | { field: string } | { text: string | number | boolean }
+/** The replies of a list with each `store` map written out as `{ store, field }` entries, which is what the live script reads. */
+export const flatReplies = (list: readonly unknown[]): unknown[] =>
+  list.flatMap(r =>
+    isObj(r) && isObj(r.store)
+      ? Object.entries(r.store).map(([store, field]) => ({ store, field }))
+      : [r],
+  )
 export type Live = {
   source: string
   load: 'view' | 'enter-view' | 'trigger' | 'submit' | { every: number }
@@ -85,17 +100,25 @@ export type Live = {
  * `input: 'password'`. With no page, any page counts. A component a tree uses counts as part of it.
  */
 export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
+  const drawn = page && asDrawn(doc, page)
+  return holdsSignIn(
+    doc,
+    drawn
+      ? [page.root, drawn.header, drawn.footer]
+      : [...doc.pages.map(p => p.root), ...chromeRoots(doc)],
+  )
+}
+
+/** `hasSignIn` of the trees given. A surface asks this one: its header and footer are empty, so its client leaves the languages out. */
+export function holdsSignIn(doc: SiteDocument, roots: Node[]): boolean {
   if (doc.values?.some(v => v.secret !== undefined)) return true
-  const roots = page
-    ? [page.root, doc.header, doc.footer]
-    : [...doc.pages.map(p => p.root), doc.header, doc.footer]
   const seen = new Set<string>()
   const setsPassword = (patches: unknown): boolean =>
     isObj(patches) &&
     Object.values(patches).some(
       o => isObj(o) && isObj(o.props) && o.props.input === 'password',
     )
-  const holds = (root: Node): boolean => {
+  const holds = (root: Node, given = (n: Node) => n): boolean => {
     let hit = false
     walk(root, n => {
       if (hit) return
@@ -108,7 +131,8 @@ export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
         if (typeof n.component !== 'string') return
         const c = doc.components.find(k => k.id === n.component)
         if (!c) return
-        const set = isObj(n.set) ? n.set : {}
+        const use = given(n)
+        const set = isObj(use.set) ? use.set : {}
         const choices: Record<string, unknown> = {}
         for (const p of Array.isArray(c.props) ? c.props : []) {
           if (!isObj(p) || p.type !== 'choice' || typeof p.key !== 'string')
@@ -119,7 +143,7 @@ export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
             Array.isArray(p.options) &&
             p.options.includes(given)
               ? given
-              : p.default
+              : (p.default ?? p.options?.[0])
         }
         for (const v of Array.isArray(c.variants) ? c.variants : []) {
           if (
@@ -132,16 +156,26 @@ export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
             return
           }
         }
-        if (!seen.has(c.id)) {
-          seen.add(c.id)
-          hit = holds(c.root)
+        // a component is read again for each set of picks it hands to the uses inside it
+        const down = handDown(c, set)
+        const key = c.id + (down.size ? JSON.stringify([...down]) : '')
+        if (!seen.has(key)) {
+          seen.add(key)
+          hit = holds(c.root, x => handed(c, set, x))
         }
       }
     })
     return hit
   }
-  return roots.some(holds)
+  return roots.some(r => holds(r))
 }
+
+/** What the triggers of a node set from a field of the row. */
+const fromRow = (w: Node): Ref[] =>
+  (Array.isArray(w.on) ? w.on : []).flatMap(t =>
+    isObj(t?.do) && 'to' in t.do && isObj(t.do.to) ? [t.do.to as Ref] : [],
+  )
+export const setsFromRow = (w: Node): boolean => fromRow(w).length > 0
 
 /** Every reference of one node (not of its children) to a field of a row: its bindings, its runs, its `when` layers and what a click sets from the row. */
 export function itemRefs(w: Node): Ref[] {
@@ -154,9 +188,7 @@ export function itemRefs(w: Node): Ref[] {
         ? [{ from: 'item' as const, field: x.state.slice(5) }]
         : [],
     ),
-    ...(Array.isArray(w.on) ? w.on : []).flatMap(t =>
-      isObj(t?.do) && 'to' in t.do && isObj(t.do.to) ? [t.do.to as Ref] : [],
-    ),
+    ...fromRow(w),
   ].filter((r): r is Ref => isObj(r) && r.from === 'item')
 }
 

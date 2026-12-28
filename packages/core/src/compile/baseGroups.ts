@@ -1,4 +1,4 @@
-import type { BaseGroup } from '../style/baseCss.ts'
+import type { BaseGroup, BasePart } from '../style/baseCss.ts'
 import type { HtmlNode } from './html.ts'
 
 // `:where(.s-pattern)` is in the pattern group but triggers only on `data-s-pattern`, never on the class, since core has no emitter of that class.
@@ -15,8 +15,10 @@ const CLASS_GROUPS: Record<string, BaseGroup> = {
   's-skip': 'skip',
   's-code': 'code',
   's-lb': 'label',
+  's-a': 'link',
   's-pic': 'picture',
   's-pic-w': 'picture',
+  's-two': 'two',
 }
 
 // what a script's text shows of the elements it makes; Culm's own classes are written by Culm only, so no script needs those groups
@@ -37,6 +39,8 @@ export function baseGroups(tree: HtmlNode | HtmlNode[]): Set<BaseGroup> {
     if (typeof n === 'string' || n.raw) return
     const { tag, attrs } = n
     if (attrs?.['data-s-pattern'] !== undefined) used.add('pattern')
+    if (attrs?.['data-cal'] !== undefined) used.add('calendar')
+    if (attrs?.['data-read'] !== undefined) used.add('read')
     if (tag === 'dialog' || attrs?.popover !== undefined) used.add('layer')
     if (tag === 'form') used.add('form')
     if (tag === 'th' || tag === 'caption') used.add('table')
@@ -49,5 +53,32 @@ export function baseGroups(tree: HtmlNode | HtmlNode[]): Set<BaseGroup> {
     n.children?.forEach(walk)
   }
   ;[tree].flat().forEach(walk)
+  return used
+}
+
+const TAG_PARTS: Record<string, BasePart> = {
+  a: 'link',
+  img: 'media',
+  video: 'media',
+  header: 'nav',
+  nav: 'nav',
+  button: 'button',
+  input: 'input',
+  select: 'input',
+  textarea: 'input',
+}
+
+/** What the elements of a surface need of the rules that every page writes. */
+export function baseParts(tree: HtmlNode): Set<BasePart> {
+  const used = new Set<BasePart>()
+  const walk = ({ tag, attrs, children }: HtmlNode): void => {
+    if (Object.hasOwn(TAG_PARTS, tag)) used.add(TAG_PARTS[tag]!)
+    if (/^h[1-6]$/.test(tag)) used.add('heading')
+    if (/^(p|h[1-6]|span|a|li|td|th|figure)$/.test(tag)) used.add('text')
+    if (attrs?.['aria-current'] === 'page') used.add('current')
+    if (/(^|\s)s-vh(\s|$)/.test(String(attrs?.class))) used.add('hidden-text')
+    for (const c of children ?? []) if (typeof c !== 'string') walk(c)
+  }
+  walk(tree)
   return used
 }

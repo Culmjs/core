@@ -9,6 +9,7 @@ import type {
   SiteStyles,
   Style,
 } from './types.ts'
+import { runLists } from './whenProps.ts'
 
 /** Whether the node must stay in the site: marked `true`, or a form or field not marked `false` (a field also needs its form not marked `false`). With `explicitOnly`, only marked `true`. */
 export function isRequired(
@@ -49,7 +50,10 @@ const fadesIn = ({ kind, props, style: s }: Judged) =>
   // a later layer (`phone`, `dark`, a `when` entry) is written over `open`, so none may dim it again
   declPaths(s).every(
     ([path, d]) =>
-      path === 'style.base' || d.opacity === undefined || d.opacity === 1,
+      path === 'style.base' ||
+      path === 'style.print' ||
+      d.opacity === undefined ||
+      d.opacity === 1,
   )
 
 const hiddenIn = (
@@ -62,6 +66,8 @@ const hiddenIn = (
     if (field === 'opacity' && x.motion) continue
     // every layer, `when`, `atWidth` and `has` entry, in the order `declPaths` lists them: `style.hover` or `style.when[2].decl`
     for (const [path, d] of declPaths(x.style)) {
+      // what must stay is about the screen: a printed page may leave it out
+      if (path === 'style.print') continue
       if (!off(d, field)) continue
       if (field === 'opacity' && path === 'style.base' && fadesIn(x)) continue
       const m = /^style\.(\w+)(?:\[(\d+)\]\.(\w+))?$/.exec(path)!
@@ -229,12 +235,11 @@ export function* nodeSizes(n: Node): Iterable<{ size: number; path: string }> {
           ],
       ),
     ),
-    ...arr(isObj(n.props) ? n.props.runs : undefined).map(
-      (r, i) =>
-        [`props.runs.${i}.style`, isObj(r) ? r.style : undefined] as [
-          string,
-          unknown,
-        ],
+    ...runLists(n).flatMap(([at, runs]) =>
+      runs.map((r, i): [string, unknown] => [
+        `${at}.${i}.style`,
+        isObj(r) ? r.style : undefined,
+      ]),
     ),
   ]
   for (const [at, d] of decls) yield* sizesOf(d, at)

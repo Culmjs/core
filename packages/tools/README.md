@@ -40,7 +40,8 @@ To let an agent edit the site, add a stdio MCP server to your agent host: comman
 culm init <folder> [--from folder]
                                     write a blank one-page site into a new or empty folder
 culm dev [--port n]                 serve the site on 127.0.0.1 (default port 4321), recompile on save
-culm build                          write the compiled site to the output folder
+culm build [--fresh]                write the compiled site to the output folder; --fresh compiles
+                                    every page, also those that did not change
 culm check [--chrome path] [--classes 1,2,3]
                                     validate, then measure every page in Chrome
                                     (in a package folder, one with culm-package.json: validate the package)

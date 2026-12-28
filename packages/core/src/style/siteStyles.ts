@@ -1,6 +1,7 @@
 import {
   checkColor,
   hint,
+  MAX_TEXT,
   missingRefs,
   PROPS,
   SPACE_STEPS,
@@ -84,6 +85,7 @@ export function defaultSiteStyles(look: Look): SiteStyles {
 const TEXT_KEYS = [
   'font',
   'size',
+  'fluidSize',
   'weight',
   'lineHeight',
   'letterSpacing',
@@ -110,6 +112,7 @@ export function checkSiteStyles(
           'text',
           'space',
           'shadows',
+          'links',
           'motion',
           'textRange',
           'code',
@@ -118,7 +121,7 @@ export function checkSiteStyles(
   )
     return {
       problems: [
-        'styles must hold colors, text, space and shadows, and may hold motion',
+        'styles must hold colors, text, space and shadows, and may hold links and motion',
       ],
     }
   if (v.motion !== undefined && v.motion !== 'off')
@@ -137,7 +140,7 @@ export function checkSiteStyles(
           (r.displayMax === undefined ||
             (Number.isInteger(r.displayMax) &&
               (r.displayMax as number) >= (r.max as number) &&
-              (r.displayMax as number) <= 240))
+              (r.displayMax as number) <= MAX_TEXT))
         ? {
             min: r.min as number,
             max: r.max as number,
@@ -146,7 +149,7 @@ export function checkSiteStyles(
               : {}),
           }
         : (problems.push(
-            'styles.textRange needs a whole min and max, from 1 to 400, with min not above max; optional displayMax is a whole number from max to 240',
+            'styles.textRange needs a whole min and max, from 1 to 400, with min not above max; optional displayMax is a whole number from max to 600',
           ),
           undefined)
   const list = (key: 'colors' | 'text' | 'shadows') => {
@@ -265,6 +268,18 @@ export function checkSiteStyles(
         `styles.code${wrong && ` "${wrong.slice(0, 40)}"`} is not allowed: it holds colours for ${CODE_PARTS.join(', ')}, each ${hint('color')}`,
       )
   }
+  const links = v.links === undefined ? undefined : PROPS.links.check(v.links)
+  if (
+    v.links !== undefined &&
+    (!links || missingRefs({ links } as Decl, known).length)
+  )
+    problems.push(
+      `styles.links has a value that is not allowed; it takes ${hint('links')}, with a colour the site has`,
+    )
+  else if (links?.color === 'inherit' && links.underline === false)
+    problems.push(
+      'With no colour and no line of their own, links in a paragraph look like words. Keep the underline for the site, and take it off on the titles that link.',
+    )
   const sp = v.space
   const space =
     isObj(sp) &&
@@ -289,6 +304,7 @@ export function checkSiteStyles(
           text,
           space,
           shadows,
+          ...(links ? { links: links as SiteStyles['links'] } : {}),
           ...(v.motion === 'off' ? { motion: 'off' as const } : {}),
           ...(range ? { textRange: range } : {}),
           ...(code !== undefined ? { code: code as SiteStyles['code'] } : {}),

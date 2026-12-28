@@ -206,7 +206,6 @@ test('a value button that says something of itself keeps its own answer', () => 
   const b = puts('b', 'due')
   for (const more of [
     { props: { label: 'a', pressed: false } },
-    { props: { label: 'a', current: true } },
     {
       style: {
         when: [{ state: 'site.show', is: 'late', props: { current: true } }],
@@ -218,4 +217,9 @@ test('a value button that says something of itself keeps its own answer', () => 
       ['b'],
       JSON.stringify(more),
     )
+  // the open page is marked for good, so nothing beside it is said to be chosen
+  assert.deepEqual(
+    chosen(puts('a', 'late', { props: { label: 'a', current: true } }), b),
+    [],
+  )
 })

@@ -529,6 +529,52 @@ const page = (node: object) => ({
 })
 const node = (more: object) => page({ kind: 'column', ...more })
 
+test('a chart takes min, max, dir, format and a phone view in the authoring schema, and a wrong one fails', () => {
+  const ok = check(createRegistry())
+  const chart = (more: object) =>
+    ok(
+      page({
+        kind: 'shape',
+        props: {
+          label: 'Sales',
+          geometry: {
+            type: 'chart',
+            chart: 'line',
+            series: [{ values: [1, 2] }],
+            ...more,
+          },
+        },
+      }),
+    )
+  for (const good of [
+    { min: -1.5, max: 4 },
+    { dir: 'ltr' },
+    { dir: 'rtl' },
+    { format: { currency: 'GBP' } },
+    { format: { unit: ' °C' } },
+    { format: { currency: 'GBP', unit: '/kg' } },
+    { phone: { view: [360, 240] } },
+  ])
+    assert.ok(chart(good).ok, JSON.stringify(good))
+  for (const [wrong, path] of [
+    [{ min: '0' }, 'min'],
+    [{ max: null }, 'max'],
+    [{ dir: 'left' }, 'dir'],
+    [{ format: {} }, 'format'],
+    [{ format: { currency: 'gbp' } }, 'format'],
+    [{ format: { currency: 'EURO' } }, 'format'],
+    [{ format: { unit: '' } }, 'format'],
+    [{ format: { unit: 'thirteen chars' } }, 'format'],
+    [{ format: { decimals: 2 } }, 'format'],
+    [{ phone: { view: [360] } }, 'phone'],
+    [{ phone: { width: 360 } }, 'phone'],
+  ] as const) {
+    const r = chart(wrong)
+    assert.ok(!r.ok, JSON.stringify(wrong))
+    assert.match(JSON.stringify(r), new RegExp(path), JSON.stringify(wrong))
+  }
+})
+
 test('outline is a style of a button, an icon and a field, in its forms, in the focus layers', () => {
   const ok = check(createRegistry())
   const ring = { shadow: { x: 0, y: 0, blur: 0, spread: 3, color: 'brand' } }
@@ -1541,7 +1587,7 @@ test('a bad style value, look, repeat or trigger fails at its path', () => {
       '/root/style/base/size',
     ],
     [
-      node({ style: { base: { overflow: 'scroll' } } }),
+      node({ style: { base: { overflow: 'auto' } } }),
       '/root/style/base/overflow',
     ],
     [
@@ -2136,6 +2182,21 @@ test('the settings and the looks of a piece have a shape, and the schema and the
         slot: {},
         props: { runs: [{ text: 'A' }] },
       },
+      {
+        id: 'more',
+        kind: 'details',
+        name: 'More',
+        slot: {},
+        props: { summary: 'More' },
+        children: [],
+      },
+      {
+        id: 'go',
+        kind: 'button',
+        name: 'Go',
+        slot: {},
+        props: { label: 'Go' },
+      },
     ],
   }
   const cases: [unknown[], unknown[], boolean][] = [
@@ -2156,7 +2217,10 @@ test('the settings and the looks of a piece have a shape, and the schema and the
     ],
     [[4], [], false],
     [[{ ...line, type: 'switch' }], [], false],
-    [[{ ...line, field: 'summary' }], [], false],
+    [[{ ...line, field: 'heading' }], [], false],
+    [[{ ...line, part: 'more', field: 'summary' }], [], true],
+    [[{ ...line, part: 'go', field: 'icon' }], [], true],
+    [[{ ...line, part: 'go', field: 'opens' }], [], true],
     [[{ ...line, run: -1 }], [], false],
     [[{ ...line, label: undefined }], [], false],
     [[{ ...line, hint: 'What to write' }], [], false],

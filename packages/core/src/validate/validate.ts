@@ -10,6 +10,7 @@ import {
   type SiteDocument,
   type SiteStyles,
   type SurfaceProfile,
+  LOOK_FAMILIES,
 } from '../document/index.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { textBad } from '../document/tools.ts'
@@ -17,12 +18,7 @@ import { LANG_RE } from '../document/languages.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
 import { onlyScheme } from '../document/scheme.ts'
 import { type Registry } from '../registry/index.ts'
-import {
-  FONTS,
-  LOOK_FAMILIES,
-  checkLook,
-  checkSiteStyles,
-} from '../style/index.ts'
+import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
 import { missingRefs } from '../style/decl.ts'
 import { lookStylesOk } from '../style/look.ts'
 import { isFontRef } from '../style/fonts.ts'
@@ -38,12 +34,11 @@ import { checkShown } from './required.ts'
 import { checkTrees } from './tree.ts'
 import {
   appKeyProblems,
-  siteActionProblems,
   isMoot,
   onSurface,
   surfaceProblems,
 } from './surface.ts'
-import { checkCustomEffects, checkedRegistrations } from './gpu.ts'
+import { checkCustomEffects, type CheckedEffect } from './gpu.ts'
 import { SITE } from './siteChecks.ts'
 
 export const TOP_KEYS = fieldsOf<SiteDocument>({
@@ -68,6 +63,8 @@ export const TOP_KEYS = fieldsOf<SiteDocument>({
   cache: true,
   redirects: true,
   dnsPrefetch: true,
+  hideEmails: true,
+  print: true,
   url: true,
   agents: true,
 })
@@ -156,6 +153,7 @@ export const LANGUAGE_KEYS = fieldsOf<Language>({
   name: true,
   dir: true,
   labels: true,
+  overrides: true,
 })
 export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
   siteMenu: true,
@@ -174,6 +172,7 @@ export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
   trap: true,
   missing: true,
   wrong: true,
+  wrongDay: true,
   consent: true,
   consentText: true,
   accept: true,
@@ -207,6 +206,31 @@ export function checkedSite(
   return checkedCore(doc, registry, surface, SITE)
 }
 
+const judged = new WeakMap<
+  object,
+  {
+    registry: Registry
+    plugins: number
+    result: ReturnType<typeof checkedCore>
+  }
+>()
+/**
+ * `validateSite` for a caller that compiles this very object next, with this registry, and changes neither in between: the compile then
+ * takes this answer and does not check the site again.
+ */
+export function validateOnce(doc: SiteDocument, registry: Registry): Problem[] {
+  const result = checkedSite(doc, registry)
+  judged.set(doc, { registry, plugins: registry.plugins().length, result })
+  return result.problems
+}
+/** The answer `validateOnce` gave for this object and this registry. */
+export function judgedAlready(doc: unknown, registry: Registry) {
+  const was = isObj(doc) ? judged.get(doc) : undefined
+  return was?.registry === registry && was.plugins === registry.plugins().length
+    ? was.result
+    : undefined
+}
+
 /** `checkedSite` with the site's checks given: a surface's path passes none. */
 export function checkedCore(
   doc: unknown,
@@ -236,7 +260,10 @@ export function checkDocument(
   surface: SurfaceProfile | undefined,
   site: SiteChecks | undefined,
 ) {
-  const effects = checkedRegistrations(registry, out)
+  // a surface plays no effect, and registration has checked each one
+  const effects =
+    site?.checkedRegistrations?.(registry, out) ??
+    new Map<string, CheckedEffect>()
   const beforeDocument = out.length
   const bad = (message: string, path?: string) =>
     void out.push({
@@ -455,9 +482,13 @@ export function checkDocument(
   }
   if (
     doc.centreMaxWidth !== undefined &&
+    doc.centreMaxWidth !== 'all' &&
     typeof doc.centreMaxWidth !== 'boolean'
   )
-    bad('centreMaxWidth must be true or false.', 'centreMaxWidth')
+    bad('centreMaxWidth must be true, false or "all".', 'centreMaxWidth')
+  for (const k of ['hideEmails', 'print'] as const)
+    if (doc[k] !== undefined && typeof doc[k] !== 'boolean')
+      bad(`${k} must be true or false, or left out.`, k)
   const agents = doc.agents
   if (
     agents !== undefined &&
@@ -494,6 +525,11 @@ export function checkDocument(
         else {
           codes.add(l.code)
           const { labels } = l
+          if (surface && l.overrides !== undefined)
+            bad(
+              'A surface has no header or footer for a language to change.',
+              `${at}.overrides`,
+            )
           if (
             labels !== undefined &&
             (!isObj(labels) ||
@@ -542,7 +578,12 @@ export function checkDocument(
         .map(p => onSurface(p, registry, surface)),
     )
   } else
-    out.push(...siteActionProblems(doc as unknown as SiteDocument, registry))
+    out.push(
+      ...(site?.siteActionProblems?.(
+        doc as unknown as SiteDocument,
+        registry,
+      ) ?? []),
+    )
   // The two checks below assume a well-formed tree.
   if (!out.length) {
     out.push(...checkShown(doc as unknown as SiteDocument, registry, !!surface))
@@ -551,6 +592,14 @@ export function checkDocument(
     )
   }
   runRules(doc as unknown as SiteDocument, registry, out)
+  // with the checks given here: naming `validateSite` would bring every site check into a surface's client
+  if (!out.length)
+    out.push(
+      ...(site?.languageProblems?.(
+        doc as unknown as SiteDocument,
+        d => checkedCore(d, registry, surface, site).problems,
+      ) ?? []),
+    )
   if (projected)
     return {
       doc:

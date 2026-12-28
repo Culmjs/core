@@ -55,6 +55,8 @@ const hidden = (e: HtmlNode) =>
   /^s-(header|footer|skip)\b/.test(attr(e, 'class') ?? '') ||
   attr(e, 'popover') !== undefined ||
   attr(e, 'data-tw-hidden') !== undefined ||
+  // the words a state puts in place of a text's own
+  /\bs-w[1-9]/.test(attr(e, 'class') ?? '') ||
   attr(e, 'aria-hidden') === 'true' ||
   // a row `more` shows later is read: the chunk hides it from the page, not from the text
   (attr(e, 'hidden') !== undefined && attr(e, 'data-tw-more') === undefined)

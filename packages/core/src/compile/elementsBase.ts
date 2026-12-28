@@ -6,28 +6,42 @@ import {
   type Node,
   type Problem,
   type SiteDocument,
+  type SurfaceProfile,
 } from '../document/index.ts'
 import { LAYERS } from '../document/kinds.ts'
+import type { Follow } from '../document/follows.ts'
 import { isObj } from '../document/rules.ts'
 import { type TabAttrs } from '../document/tabs.ts'
-import { STATE_NAME, stateNameOk } from '../style/decl.ts'
+import { STATE_NAME, lastsOk, stateNameOk } from '../style/decl.ts'
 import { type HtmlNode } from './html.ts'
+import type { SiteParts } from './siteParts.ts'
 import { ICONS } from './icons.ts'
-import { ICON_NAME_RE, siteIcon, type SiteIcons } from './siteIcon.ts'
+import {
+  ICON_NAME_RE,
+  iconElements,
+  siteIcon,
+  type SiteIcons,
+} from './siteIcon.ts'
 import { type Alternate, type Links } from './links.ts'
-import { type Picture, type PicturePlan } from './pictures.ts'
+import { type Picture, type PictureMark, type PicturePlan } from './pictures.ts'
 import { type SiteFonts } from '../style/fonts.ts'
 import type { RegisteredIsland } from '../registry/index.ts'
 
 export type ElementCtx = {
   classOf: ReadonlyMap<string, string>
+  /** The site or a block has a `links` style: each link of a text takes the class its base rule names. */
+  linkStyle?: boolean
+  /** The texts and buttons whose `fitWidth` is sized by a hidden copy of the words: `true` where the copy is an element. */
+  fits?: ReadonlyMap<string, boolean>
   doc: Pick<SiteDocument, 'pages' | 'languages'> &
-    Partial<Pick<SiteDocument, 'look' | 'values' | 'header'>>
+    Partial<Pick<SiteDocument, 'look' | 'values' | 'header' | 'print'>>
   links: Links
   /** The page in each of the site's languages, which a `languages` menu lists. */
   alternates?: readonly Alternate[]
   /** The page's language: the alternate with this code is the current one. */
   lang?: string
+  /** The page runs right to left. */
+  rtl?: boolean
   /** The fonts the site's folder holds (`up:<name>`), read by the tools; core opens no file. */
   fonts?: SiteFonts
   availableMedia?: ReadonlySet<string>
@@ -35,6 +49,8 @@ export type ElementCtx = {
   pictures?: ReadonlyMap<string, Picture>
   /** How each picture of a published page is written; absent in the editor and on a surface, which write what the author gave. */
   picturePlans?: ReadonlyMap<Node, PicturePlan>
+  /** What the picture script reads on the blocks that scroll or open, written where one holds a picture that waits. */
+  pictureMarks?: ReadonlyMap<Node, PictureMark>
   /** Filled while drawing, with `availableMedia`: a picture or video that names a local file not in it, once per node, prop and file. */
   missingMedia?: Map<string, Problem>
   /** Takes a problem for each password a form would post to an address that may not have it; the form is written without the address. */
@@ -65,6 +81,10 @@ export type ElementCtx = {
   mail?: { used: boolean }
   /** A runtime surface: nothing posts, and a button carries its action's name. */
   surface?: boolean
+  /** The one layout a runtime surface is drawn for. */
+  layout?: SurfaceProfile['layout']
+  /** What only a site draws; absent on a surface. */
+  parts?: SiteParts
   /** Below a form that has an `action`. */
   inActionForm?: boolean
   /** The id of the page being shown, so its menu link gets aria-current. */
@@ -73,6 +93,8 @@ export type ElementCtx = {
   pageTree?: Node
   /** Nodes a trigger points at, across the page, header and footer; without it the tree's own are used. */
   targets?: ReadonlyMap<string, Node>
+  /** What follows a field or a state in this page (`followIn`). */
+  follow?: Follow
   /** What the page's rows carry for the rows script, and the layers it fills (`rowMarks`). */
   rows?: RowMarks
   /** The buttons that are the choices of one site value (`valueChoices`). */
@@ -87,10 +109,12 @@ export type ElementCtx = {
 export type RowMarks = {
   /** A row's `data-r`, by its node. */
   data: ReadonlyMap<Node, string>
-  /** The layers a row's button fills. */
-  sheets: ReadonlySet<string>
+  /** The layers a row's button fills, each with the key of its source, where that has one. */
+  sheets: ReadonlyMap<string, string | undefined>
   /** The lists something sorts. */
   sorted: ReadonlySet<string>
+  /** The lists that a field or button filters and a text counts: the count is what is read out. */
+  counted: ReadonlySet<string>
 }
 
 /** The context inside the walk: the tree's tab attributes are worked out once. */
@@ -101,6 +125,8 @@ export type Inner = ElementCtx & {
   /** Inside a kept island's fallback: every node whose id is safe carries its DOM id, so the module finds it. */
   stableIds?: boolean
   inForm?: boolean
+  /** Inside a block with `current: "auto"`: each link marks itself (`currentAttrs`). */
+  marks?: boolean
 }
 export type Attrs = NonNullable<HtmlNode['attrs']>
 export type Props = Record<string, unknown>
@@ -120,6 +146,7 @@ export const rowsId = (id: string, ctx: Pick<ElementCtx, 'targets'>) =>
  */
 export function stateAttrs(w: Node): Record<string, string> {
   const out: Record<string, string> = {}
+  const ends: string[] = []
   for (const s of Array.isArray(w.state) ? w.state : []) {
     const ok =
       isObj(s) &&
@@ -129,8 +156,11 @@ export function stateAttrs(w: Node): Record<string, string> {
       (s.values === 'on-off'
         ? s.initial === 'on' || s.initial === 'off'
         : Array.isArray(s.values) && s.values.includes(s.initial))
-    if (ok) out[`data-s-${s.name}`] = s.initial as string
+    if (!ok) continue
+    out[`data-s-${s.name}`] = s.initial as string
+    if (lastsOk(s.lasts)) ends.push(`${s.name}:${s.lasts}:${s.initial}`)
   }
+  if (ends.length) out['data-ls'] = ends.join(' ')
   return out
 }
 
@@ -150,6 +180,7 @@ export const UI = {
   searchFailed: 'The search did not load. Type again to retry.',
   skip: 'Skip to main content',
   trap: 'Leave this empty',
+  wrongDay: 'Choose {days}.',
   name: 'Name',
   email: 'Email',
   message: 'Message',
@@ -162,6 +193,7 @@ export const UI = {
 export const refusable = ({ tag, attrs }: HtmlNode): boolean =>
   ['input', 'select', 'textarea'].includes(tag) &&
   (attrs?.required !== undefined ||
+    attrs?.['data-req'] !== undefined ||
     ['email', 'number', 'date'].includes(String(attrs?.type)))
 
 /** A word of the markup in the page's language: the language's own label, else the English one. */
@@ -188,6 +220,16 @@ export const el = (
   attrs,
   children: children.filter((c): c is HtmlNode | string => !!c || c === ''),
 })
+
+/** The body of one of Culm's own icons that an app passed, if it is one. Not `siteIcon`: that refuses the `x1` some of them write. */
+function passed(body: string): string | undefined {
+  try {
+    iconElements(body)
+    return body
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * An inline icon glyph from the table, or from a held `set:name` file, or null for a name outside both. A held file is read again here
@@ -217,6 +259,11 @@ export function glyph(
     }
   }
   if (typeof name !== 'string' || !Object.hasOwn(ICONS, name)) return null
+  // the browser bundle of a surface has the names alone: the app passes the drawings it needs
+  const content =
+    ICONS[name as keyof typeof ICONS] ||
+    (icons && Object.hasOwn(icons, name) ? passed(icons[name]!) : undefined)
+  if (!content) return null
   return {
     tag: 'svg',
     attrs: {
@@ -231,7 +278,7 @@ export function glyph(
       'stroke-linejoin': 'round',
       ...attrs,
     },
-    raw: { kind: 'icon', content: ICONS[name as keyof typeof ICONS] },
+    raw: { kind: 'icon', content },
   }
 }
 

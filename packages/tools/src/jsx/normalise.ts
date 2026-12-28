@@ -18,6 +18,9 @@ import { WHEN_PARTS, type Want } from './tree.ts'
 import { linkOf } from './parse.ts'
 import { OFFSET, transformDecl } from './css-layout.ts'
 
+/** The largest text size core takes, in px (`size` and `fluidSize`). */
+const MAX_TEXT = 600
+
 type Obj = Record<string, unknown>
 export type Warning = {
   message: string
@@ -688,7 +691,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       const fluid =
         typeof v === 'string' &&
         (vw
-          ? ['', '8', vw[1], '240']
+          ? ['', '8', vw[1], `${MAX_TEXT}`]
           : /^clamp\(\s*([\d.]+)px\s*,\s*([\d.]+)vw\s*,\s*([\d.]+)px\s*\)$/i.exec(
               trimmed,
             ))
@@ -705,7 +708,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
           clampN(
             +s,
             Math.max(8, range?.min ?? 8),
-            Math.min(240, range?.max ?? 240),
+            Math.min(MAX_TEXT, range?.max ?? MAX_TEXT),
           )
         x.out.fluidSize = {
           min: bound(fluid[1]!),
@@ -721,7 +724,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
         return x.lose(`size ${quote(v)} is not a length`)
       }
       const r = textRangeFor(x.c.doc.styles, x.w.kind, x.w.props.level)
-      const [lo, hi] = r ? [r.min, r.max] : [8, 240]
+      const [lo, hi] = r ? [r.min, r.max] : [8, MAX_TEXT]
       const n = clampN(Math.round(p * 100) / 100, lo, hi)
       if (n !== p)
         x.note(
@@ -936,7 +939,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
     case 'wrap':
       return v === 'wrap' ? true : v === 'nowrap' ? false : undefined
     case 'overflow':
-      return v === 'hidden' ? 'clip' : undefined
+      return v === 'hidden' ? 'clip' : v === 'auto' ? 'scroll' : undefined
     case 'direction':
       return v === 'row-reverse' || v === 'column-reverse'
         ? x.lose(
@@ -1251,7 +1254,14 @@ export function normalise(wants: Want[], c: Cx): void {
       for (const [key, setting] of Object.entries(spec.props))
         if (setting.type === 'link' && w.props[key] !== undefined)
           w.props[key] = linkValue(w.props[key])
-    if (Array.isArray(w.props.runs)) {
+    // the words of a `when` entry are read as the text's own
+    for (const p of [
+      w.props,
+      ...(Array.isArray(w.layers.when) ? (w.layers.when as Obj[]) : []).map(
+        e => (isObj(e) ? e.props : undefined),
+      ),
+    ]) {
+      if (!isObj(p) || !Array.isArray(p.runs)) continue
       const t: Want = {
         ...w,
         kind: 'text',
@@ -1260,7 +1270,7 @@ export function normalise(wants: Want[], c: Cx): void {
         layers: {},
         children: [],
       }
-      w.props.runs = (w.props.runs as Obj[]).map(r =>
+      p.runs = (p.runs as Obj[]).map(r =>
         isObj(r)
           ? {
               ...r,

@@ -43,7 +43,7 @@ export function hostAgent(d: Document, w: Window) {
     list = (): any[] => {
       try {
         // an entry with no name waits for the second script
-        return JSON.parse(d.getElementById('culm-tools')!.textContent!).filter(
+        return JSON.parse(d.querySelector('#culm-tools')!.textContent!).filter(
           (e: any) => e?.n && shown(e),
         )
       } catch {
@@ -117,8 +117,10 @@ export function hostAgent(d: Document, w: Window) {
         return wait(() => {
           if (busy()) return
           const h = e.s && on(x, 'closest', '[' + e.s + ']')
-          // with no state to tell, the result's JSON is {}
-          return { state: h && on(h, 'getAttribute', e.s) }
+          // with no state to tell, the result's JSON is {}. The scheme is no attribute: it is the second class of `.s-site`
+          return {
+            state: h && (on(h, 'getAttribute', e.s) || h.classList[1].slice(9)),
+          }
         })
       const form = (
         ek == 't' ? on(x, 'closest', 'form') : x
@@ -212,7 +214,8 @@ export function hostAgent(d: Document, w: Window) {
         if (!on(form, 'checkValidity')) return refuse()
         // a form whose every submit button is switched off is not the visitor's to send now
         if (
-          press instanceof F &&
+          // the call submits it, and no trigger does
+          press == form &&
           on(form, 'querySelector', '[type=submit]') &&
           !on(form, 'querySelector', '[type=submit]:enabled')
         )

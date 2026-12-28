@@ -25,6 +25,7 @@ type Held = {
  * is on the opener or in the layer; 300 ms after that it closes. Escape closes it at once, and only it. A click keeps an auto layer open, but a
  * submenu goes on following the pointer. A manual layer (a tooltip), which the browser never closes, is followed however it was opened, so a
  * click does not keep it, and a press elsewhere closes it. Touch opens by the click alone, which is the browser's.
+ * A link or a submit button names its layer in `data-hover` and has no click of its own here.
  * One such layer is open at a time, with those it was opened from, and none closes a layer that a click opened.
  */
 export function hostHover(d: Document): void {
@@ -49,7 +50,10 @@ export function hostHover(d: Document): void {
     of = (e: Event) =>
       (e.target as Element).closest ? (e.target as Element) : null,
     layerOf = (opener: Element) =>
-      d.getElementById(opener.getAttribute('popovertarget')!) as Layer | null,
+      d.getElementById(
+        (opener.getAttribute('popovertarget') ||
+          opener.getAttribute('data-hover'))!,
+      ) as Layer | null,
     shown = (x: Element) => x.matches(SHOWN),
     inMenu = (x: Element) => {
       const layer = x.closest('[popover]'),
@@ -64,7 +68,8 @@ export function hostHover(d: Document): void {
         x =
           up &&
           d.querySelector(
-            OPENER.replace(']', '=' + JSON.stringify(up.id) + ']'),
+            OPENER.replace(']', '=' + JSON.stringify(up.id) + ']') +
+              `,[data-hover=${JSON.stringify(up.id)}]`,
           )
       }
       return false
@@ -193,7 +198,8 @@ export function hostHover(d: Document): void {
       layer = b && layerOf(b),
       h = held.find(x => x.opener == b && shown(x.layer)),
       on = b == over
-    if (!b || !layer) return
+    // the click of a link or a submit is its own
+    if (!b || !layer || !b.matches(OPENER)) return
     if (h && !h.clicked) {
       e.preventDefault()
       h.clicked = !inMenu(b)

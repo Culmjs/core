@@ -9,9 +9,22 @@ import {
   surfaceDoc,
 } from '../../core/__tests__/surfaceKit.ts'
 import { createRegistry, plan } from '../../core/src/index.ts'
-import { createSurface } from '../src/index.ts'
+import { createSurface, describeSurface } from '../src/index.ts'
+import type { SiteDocument } from '../../core/src/index.ts'
 import type { Surface } from '../src/index.ts'
-import { home, listDoc, make, merge, P, registry, rows, text } from './kit.ts'
+import {
+  P,
+  home,
+  listDoc,
+  make,
+  mapNode,
+  merge,
+  registry,
+  rows,
+  text,
+  trip,
+  TRIP,
+} from './kit.ts'
 
 const create = (more: object = {}) =>
   createSurface({
@@ -33,7 +46,7 @@ test('a new surface is a full state of an empty page', () => {
   const s = surface.snapshot()
   assert.deepEqual([s.surface, s.from, s.v], ['s1', 0, 1])
   assert.deepEqual(Object.keys(s.nodes), ['', 'homeroot'])
-  assert.ok(s.css!.startsWith(':where(.s-site){all:initial'))
+  assert.ok((s.css as string).startsWith(':where(.s-site){all:initial'))
   assert.equal(typeof s.fonts, 'string')
   const state = surface.state()
   assert.equal(state.revision, 0)
@@ -75,11 +88,11 @@ test('a surface from a document keeps its revision and draws the rows', () => {
   assert.ok(!nodes['tt~k62'])
 })
 
-test('an elements ceiling of 160 is accepted', () => {
+test('an elements ceiling of 1,500 is accepted', () => {
   make({
     look: undefined,
     document: surfaceDoc(),
-    profile: { ...P, elements: 160 },
+    profile: { ...P, elements: 1500 },
   }) // throws on a problem
 })
 
@@ -117,7 +130,7 @@ test('bad options are problems, not throws', () => {
       { look: undefined, document: surfaceDoc(), revision: -0 },
     ],
     ['revision with a look', 'revision', { revision: 3 }],
-    ['elements 161', 'profile', profile({ elements: 161 })],
+    ['elements 1501', 'profile', profile({ elements: 1501 })],
     ['elements 0', 'profile', profile({ elements: 0 })],
     ['depth 9', 'profile', profile({ depth: 9 })],
     ['no column', 'profile', profile({ kinds: ['text'] })],
@@ -248,6 +261,7 @@ test('merging a patch replaces entries and drops what nothing reaches', () => {
     surface: 's1',
     from: 1,
     v: 2,
+    revision: 0,
     nodes: empty.nodes,
   })
   assert.deepEqual(merged, { ...empty, v: 2, css: state.css })
@@ -305,14 +319,20 @@ test('a batch is answered with what changed', () => {
   const styled = step([
     text('st', 'Styled', { style: { base: { color: 'brand' } } }),
   ])
-  assert.deepEqual(ids(styled), ['homeroot', 'st', 't'])
+  assert.deepEqual(ids(styled), ['homeroot', 'st'])
   assert.ok(styled.patch.css)
 
   const renamed = step([
     { op: 'setProps', tree: home, id: 't', props: {}, name: 'renamed' },
   ])
   assert.equal(renamed.revision, 4)
-  assert.deepEqual(renamed.patch, { surface: 's1', from: 4, v: 4, nodes: {} })
+  assert.deepEqual(renamed.patch, {
+    surface: 's1',
+    from: 4,
+    v: 4,
+    revision: 4,
+    nodes: {},
+  })
   assert.equal(surface.state().revision, 4)
   assert.equal(surface.snapshot().v, 4)
 })
@@ -343,7 +363,7 @@ test('what is planned is the request as it was written, not the ops as they read
 
 test('a surface patch that adds the first form brings the form base rules', () => {
   const surface = make()
-  assert.ok(!surface.snapshot().css!.includes('.s-trap'))
+  assert.ok(!(surface.snapshot().css as string).includes('.s-trap'))
   const r = accepted(surface, [
     {
       op: 'insertBlock',
@@ -355,9 +375,9 @@ test('a surface patch that adds the first form brings the form base rules', () =
       id: 'f',
     },
   ])
-  assert.ok(r.patch.css!.includes('.s-trap'))
-  const next = accepted(surface, [text('t', 'Hi')])
-  assert.ok(!('css' in next.patch) || next.patch.css!.includes('.s-trap'))
+  assert.ok(JSON.stringify(r.patch.css).includes('.s-trap'))
+  accepted(surface, [text('t', 'Hi')])
+  assert.ok((surface.snapshot().css as string).includes('.s-trap'))
 })
 
 test('a block is inserted and set in one batch, if the profile lists it', () => {
@@ -407,6 +427,10 @@ test('ops outside the surface are refused', () => {
     'setAction',
     'insertBlock',
     'setBlockSetting',
+    'replace',
+    'setStates',
+    'bindData',
+    'reset',
   ])
   const node = { id: 'x', kind: 'box' }
   const page = refusal(surface, [add('homeroot', node, { page: 'x' })])
@@ -452,7 +476,10 @@ test('a batch cannot set or lose the required mark', () => {
     ),
   })
   const lost = refusal(surface, [remove('fm')])
-  assert.deepEqual([lost.code, lost.rule], ['POLICY_VIOLATION', 'required'])
+  assert.deepEqual(
+    [lost.code, lost.rule],
+    ['POLICY_VIOLATION', 'surface.required'],
+  )
   accepted(surface, [remove('f2')])
 })
 
@@ -622,7 +649,13 @@ test('setData answers with what changed and keeps the revision', () => {
   assert.ok(r.patch.css)
 
   const same = set(surface, moved())
-  assert.deepEqual(same.patch, { surface: 's1', from: 2, v: 2, nodes: {} })
+  assert.deepEqual(same.patch, {
+    surface: 's1',
+    from: 2,
+    v: 2,
+    revision: 0,
+    nodes: {},
+  })
   assert.ok(set(surface, untitled()).patch.css)
   assert.equal(surface.state().revision, 0)
 })
@@ -1032,7 +1065,7 @@ test('a font given as its font.json draws; one the options cannot copy is refuse
   const look = { ...structuredClone(LOOK), headingFont: 'up:brand' }
   const r = create({ look, fonts: { brand } })
   assert.ok(r.ok)
-  assert.match(r.surface.snapshot().css!, /--s-head:"Brand"/)
+  assert.match(r.surface.snapshot().css as string, /--s-head:"Brand"/)
   assert.equal(
     create({ look, fonts: { brand: { ...brand, load() {} } } }).ok,
     false,
@@ -1045,7 +1078,8 @@ test('a saved surface whose font is missing or cannot be read still opens, in th
   }).state().document
   document.fonts.push('up:brand')
   const evil = 'Evil"}body{background:url(//evil.example)}'
-  let missing: string | undefined
+  // one of a kind that can be read keeps the system font of that kind
+  const missing: Record<string, string> = {}
   for (const fonts of [
     undefined,
     {},
@@ -1067,10 +1101,14 @@ test('a saved surface whose font is missing or cannot be read still opens, in th
       fonts,
     } as never)
     assert.ok(r.ok, JSON.stringify(fonts))
-    const { css, fonts: faces } = r.surface.snapshot()
-    missing ??= css
-    assert.match(css!, /--s-head:system-ui/)
-    assert.deepEqual([css, faces], [missing, ''])
+    const { fonts: faces, ...rest } = r.surface.snapshot()
+    const css = rest.css as string
+    const kind = (fonts?.brand as { kind?: string } | null)?.kind
+    const head = kind === 'serif' ? 'Georgia' : 'system-ui'
+    missing[head] ??= css
+    assert.ok(css.includes(`--s-head:${head}`), css)
+    assert.doesNotMatch(css, /evil/i)
+    assert.deepEqual([css, faces], [missing[head], ''])
   }
 })
 
@@ -1087,4 +1125,1131 @@ test('setScheme redraws in another scheme, keeps the revision and the document, 
   const bad = surface.setScheme('night' as never)
   assert.ok(!bad.ok)
   assert.equal(bad.problems[0]!.path, 'scheme')
+})
+
+test('every patch says the revision it draws, and the surface its id, v and revision', () => {
+  const surface = listed({ look: undefined, document: listDoc(), revision: 7 })
+  assert.deepEqual([surface.id, surface.v, surface.revision], ['s1', 1, 7])
+  assert.equal(surface.snapshot().revision, 7)
+  assert.equal(accepted(surface, [text('t', 'Hi')]).patch.revision, 8)
+  const step = surface.stream().write(JSON.stringify(text('u', 'U')) + '\n')
+  assert.deepEqual(
+    step.patches.map(p => p.revision),
+    [9],
+  )
+  assert.equal(set(surface, moved()).patch.revision, 9)
+  const phone = surface.setLayout('phone')
+  assert.ok(phone.ok)
+  assert.equal(phone.patch.revision, 9)
+  const dark = surface.setScheme('dark')
+  assert.ok(dark.ok)
+  assert.equal(dark.patch.revision, 9)
+  assert.deepEqual([surface.v, surface.revision], [surface.snapshot().v, 9])
+  const refusedOne = surface.apply([remove('nothing')] as never)
+  assert.equal(refusedOne.ok, false)
+  assert.equal(surface.revision, 9)
+  assert.throws(() => {
+    ;(surface as { revision: number }).revision = 1
+  }, TypeError)
+})
+
+const said = (id: string, words: string) => ({
+  id,
+  kind: 'text',
+  props: { runs: [{ text: words }] },
+})
+
+test('replace makes a surface look like a tree, and keeps what the product marked', () => {
+  const surface = make({
+    look: undefined,
+    document: surfaceDoc(
+      n('pay', 'form', {
+        required: true,
+        children: [n('go', 'button', { props: { label: 'Go' } })],
+      }),
+      n('t', 'text', { props: { runs: [{ text: 'one' }] } }),
+    ),
+  })
+  const pay = {
+    id: 'pay',
+    kind: 'form',
+    children: [{ id: 'go', kind: 'button', props: { label: 'Go' } }],
+  }
+  const tree = (...children: object[]) => ({
+    op: 'replace',
+    id: 'homeroot',
+    node: { kind: 'column', children },
+  })
+  const r = accepted(surface, [tree(pay, said('t', 'two'))])
+  // only what differs is sent: `pay` was made without the place a new node gets, which is a style
+  assert.deepEqual(ids(r), ['pay', 't'])
+  const root = surface.state().document.pages[0]!.root
+  assert.deepEqual(
+    root.children!.map(c => [c.id, c.required]),
+    [
+      ['pay', true],
+      ['t', undefined],
+    ],
+  )
+  const keep =
+    '"pay" must stay on this surface. Keep a block with this id and kind.'
+  for (const [why, node] of [
+    ['left out', tree(said('t', 'two'))],
+    ['of another kind', tree({ ...pay, kind: 'column' })],
+  ] as const) {
+    const p = refusal(surface, [node])
+    assert.deepEqual(
+      [p.rule, p.nodeId, p.message],
+      ['surface.required', 'pay', keep],
+      why,
+    )
+  }
+  const marked = refusal(surface, [
+    tree({ ...said('t', 'x'), required: true }, pay),
+  ])
+  assert.deepEqual(
+    [marked.code, marked.path],
+    ['INVALID_OPERATION', 'node.children.0.required'],
+  )
+  const released = refusal(surface, [tree({ ...pay, required: false })])
+  assert.deepEqual(
+    [released.code, released.path],
+    ['INVALID_OPERATION', 'node.children.0.required'],
+  )
+  // the final tree is held to the profile, as after `add`
+  assert.equal(
+    refusal(surface, [
+      tree(pay, { id: 'x', kind: 'icon', props: { name: 'star' } }),
+    ]).rule,
+    'surface.kind',
+  )
+  assert.equal(
+    refusal(surface, [tree(pay, { id: 'm', kind: 'island' })]).rule,
+    'surface.island',
+  )
+  assert.deepEqual(surface.state().document.pages[0]!.root, root)
+})
+
+test('setStates and bindData change a block that exists, and are judged as a surface', () => {
+  const surface = listed()
+  accepted(surface, [
+    {
+      op: 'setStates',
+      id: 'row',
+      state: [{ name: 'wide', values: 'on-off', initial: 'on' }],
+    },
+  ])
+  assert.equal(surface.snapshot().nodes['row~k61']!.attrs['data-s-wide'], 'on')
+  accepted(surface, [
+    {
+      op: 'bindData',
+      id: 'plain',
+      showIf: { from: 'item', field: 'title' },
+    },
+  ])
+  assert.ok(surface.snapshot().nodes['plain~k61'])
+  assert.ok(!surface.snapshot().nodes['plain~k62'])
+  assert.equal(
+    refusal(surface, [
+      {
+        op: 'setStates',
+        id: 'plain',
+        on: [{ on: 'hover', do: { toggle: 'wide' } }],
+      },
+    ]).rule,
+    'surface.trigger',
+  )
+  // rows a person can use still need a key
+  assert.equal(
+    refusal(surface, [{ op: 'bindData', id: 'l', repeat: { source: 'loose' } }])
+      .rule,
+    'surface.rowKey',
+  )
+})
+
+const act = (name: string, more: object = {}) => ({
+  name,
+  description: `Do ${name}`,
+  ...more,
+})
+const put = (id: string, kind: string, more: object = {}) => ({
+  op: 'add',
+  parent: 'homeroot',
+  index: 0,
+  node: { id, kind, ...more },
+})
+const words = (label: string) => ({ props: { label } })
+
+test('an action sits on what a person can use, and every other place or shape is refused with a sentence', () => {
+  const surface = make()
+  accepted(surface, [
+    put('q', 'field', {
+      props: { input: 'search', label: 'Search', key: 'q' },
+      action: act('search'),
+    }),
+    put('b', 'button', {
+      ...words('Garlic'),
+      action: act('got', { value: 'garlic' }),
+    }),
+    put('d', 'details', { props: { summary: 'More' }, action: act('more') }),
+    put('tabs', 'column', {
+      state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+      action: act('tab'),
+      children: [],
+    }),
+  ])
+  const only =
+    'Only a form, a button, a field, a details or a block with a state can have an action.'
+  const shape =
+    'An action is a name, a plain-text description and, on a button, a value or moves.'
+  const long = "An action's value is a text of 1 to 200 characters."
+  const own =
+    "Only a button's action has a value. A field and a state report their own."
+  for (const [node, message, path] of [
+    [
+      put('x', 'text', { props: { runs: [{ text: 'x' }] }, action: act('a') }),
+      only,
+      'action',
+    ],
+    [put('x', 'column', { action: act('a'), children: [] }), only, 'action'],
+    [
+      put('x', 'button', { ...words('x'), action: act('a', { more: 1 }) }),
+      shape,
+      'action',
+    ],
+    [
+      put('x', 'button', {
+        ...words('x'),
+        action: JSON.parse(
+          '{"name":"a","description":"b","__proto__":{"value":"x"}}',
+        ),
+      }),
+      undefined,
+      undefined,
+    ],
+    [
+      put('x', 'field', {
+        props: { label: 'x', key: 'x' },
+        action: act('a', { value: 'v' }),
+      }),
+      own,
+      'action.value',
+    ],
+    ...['', 'x'.repeat(201), 5, null, 'half \ud83d'].map(
+      value =>
+        [
+          put('x', 'button', { ...words('x'), action: act('a', { value }) }),
+          long,
+          'action.value',
+        ] as const,
+    ),
+    [
+      put('x', 'field', { props: { label: 'x', key: 'x' } }),
+      'Nothing uses this field: put it in a form, or give it an action.',
+      undefined,
+    ],
+  ] as const) {
+    const p = refusal(surface, [node])
+    if (message) assert.equal(p.message, message, JSON.stringify(node))
+    if (path) assert.equal(p.path, path)
+  }
+  // what looks like markup or an address is only text
+  for (const value of [
+    '<img src=x onerror=alert(1)>',
+    'javascript:alert(1)',
+    '__proto__',
+    'x'.repeat(200),
+  ]) {
+    accepted(surface, [
+      { op: 'setAction', id: 'b', action: act('got', { value }) },
+    ])
+    assert.equal(surface.snapshot().newer!.b!.attrs.value, value)
+  }
+})
+
+test('the actions on show say what each event will carry, and a patch has them when they changed', () => {
+  const surface = make({ pieces: [], profile: { ...P, elements: 160 } })
+  assert.deepEqual(surface.actions(), [])
+  assert.ok(!('actions' in surface.snapshot()))
+  const { patch } = accepted(surface, [
+    put('fm', 'form', {
+      action: act('order'),
+      children: [
+        {
+          id: 'size',
+          kind: 'field',
+          props: {
+            input: 'select',
+            key: 'size',
+            label: 'Size',
+            options: [
+              { value: 's', label: 'Small' },
+              { value: 'l', label: 'Large' },
+            ],
+          },
+        },
+        {
+          id: 'n',
+          kind: 'field',
+          props: {
+            input: 'number',
+            key: 'n',
+            label: 'How many',
+            min: 1,
+            max: 9,
+            required: true,
+          },
+        },
+        {
+          id: 'yes',
+          kind: 'field',
+          props: {
+            input: 'checkbox',
+            key: 'yes',
+            label: 'I agree',
+            required: true,
+          },
+        },
+        { id: 'go', kind: 'button', props: { label: 'Go' } },
+      ],
+    }),
+    put('b', 'button', {
+      ...words('Garlic'),
+      action: act('got', { value: 'garlic' }),
+    }),
+    put('p', 'button', { ...words('Plain'), action: act('plain') }),
+    put('q', 'field', {
+      props: { input: 'search', label: 'Search' },
+      action: act('search'),
+    }),
+    put('ok', 'field', {
+      props: { input: 'checkbox', label: 'I agree too', required: true },
+      action: act('ok'),
+    }),
+    put('d', 'details', { props: { summary: 'More' }, action: act('more') }),
+  ])
+  const list = surface.actions()
+  assert.deepEqual(patch.actions, list)
+  assert.deepEqual(surface.snapshot().actions, list)
+  assert.deepEqual(
+    list.map(a => a.node),
+    ['d', 'ok', 'q', 'p', 'b', 'fm'],
+  )
+  const of = (id: string) => list.find(a => a.node === id)!
+  assert.deepEqual(of('p'), {
+    node: 'p',
+    name: 'plain',
+    description: 'Do plain',
+  })
+  assert.deepEqual(of('b').input, {
+    type: 'object',
+    properties: {
+      value: { type: 'string', description: 'Garlic', enum: ['garlic'] },
+    },
+    required: ['value'],
+  })
+  assert.deepEqual(of('q').input, {
+    type: 'object',
+    properties: { value: { type: 'string', description: 'Search' } },
+  })
+  assert.deepEqual(of('d').input!.properties, {
+    state: { type: 'string', description: 'What changed.', enum: ['open'] },
+    value: {
+      type: 'string',
+      description: 'What it changed to.',
+      enum: ['on', 'off'],
+    },
+  })
+  const form = of('fm').input!
+  assert.deepEqual(Object.keys(form.properties), ['size', 'n'])
+  assert.deepEqual(form.required, ['n'])
+  assert.deepEqual(
+    [form.properties.n!.minimum, form.properties.n!.maximum],
+    [1, 9],
+  )
+  // only the visitor ticks a box that must be ticked
+  assert.equal(
+    form.description,
+    'Only the visitor can set, on the page: "I agree".',
+  )
+  assert.deepEqual(of('ok').input, {
+    type: 'object',
+    description: 'Only the visitor can set, on the page: "I agree too".',
+    properties: {},
+  })
+  // a copy: the caller's change is not the surface's
+  list[0]!.name = 'other'
+  assert.equal(surface.actions()[0]!.name, 'more')
+  // nothing drawn changes, and the drawn state goes up all the same
+  const said = accepted(surface, [
+    {
+      op: 'setAction',
+      id: 'p',
+      action: { name: 'plain', description: 'Other words' },
+    },
+  ]).patch
+  assert.deepEqual([said.nodes, said.v], [{}, said.from + 1])
+  assert.equal(said.actions!.length, 6)
+  assert.ok(!('actions' in accepted(surface, [text('t', 'x')]).patch))
+  assert.equal(
+    accepted(surface, [put('z', 'button', { ...words('z'), action: act('z') })])
+      .patch.actions!.length,
+    7,
+  )
+})
+
+test('a repeated block is one action, whatever its rows', () => {
+  const surface = make({
+    look: undefined,
+    document: surfaceDoc(
+      n('l', 'list', {
+        repeat: { source: 'tasks' },
+        children: [
+          n('row', 'box', {
+            children: [n('b', 'button', { ...words('Go'), action: act('go') })],
+          }),
+        ],
+      }),
+    ),
+    data: rows(['1', 'A'], ['2', 'B']),
+  })
+  assert.deepEqual(
+    surface.actions().map(a => a.node),
+    ['b'],
+  )
+})
+
+test('a box that must be ticked is ticked by the person alone', () => {
+  const surface = make()
+  const box = (props: object) =>
+    put('yes', 'field', {
+      props: { input: 'checkbox', label: 'I agree', required: true, ...props },
+      action: act('yes'),
+    })
+  const only =
+    'Only the visitor ticks a required box: remove checked, or make the box not required.'
+  const p = refusal(surface, [box({ checked: true })])
+  assert.deepEqual(
+    [p.rule, p.path, p.message],
+    ['surface.consent', 'props.checked', only],
+  )
+  assert.equal(
+    refusal(surface, [box({ input: 'switch', checked: true })]).message,
+    only,
+  )
+  accepted(surface, [box({})])
+  assert.equal(
+    refusal(surface, [{ op: 'setProps', id: 'yes', props: { checked: true } }])
+      .message,
+    only,
+  )
+  accepted(surface, [
+    { op: 'setProps', id: 'yes', props: { checked: true, required: false } },
+  ])
+})
+
+test('reset puts back what a person changed: which rows, at which drawn state, and what holds nothing', () => {
+  const surface = make({
+    data: rows(['rye', 'Rye'], ['__proto__', 'P']),
+  })
+  accepted(surface, [
+    text('title', 'Title'),
+    put('q', 'field', { props: { label: 'Q', key: 'q' }, action: act('q') }),
+    put('l', 'list', {
+      repeat: { source: 'tasks' },
+      children: [
+        {
+          id: 'row',
+          kind: 'column',
+          children: [
+            {
+              id: 'done',
+              kind: 'field',
+              props: { input: 'checkbox', label: 'Done' },
+              action: act('done'),
+            },
+          ],
+        },
+      ],
+    }),
+    put('gone', 'field', {
+      props: { label: 'G', key: 'g' },
+      action: act('g'),
+      style: { base: { hidden: true } },
+    }),
+  ])
+  const before = surface.v
+  const one = accepted(surface, [{ op: 'reset', id: 'done', row: 'rye' }], {
+    key: 'k',
+  })
+  const id = 'done~k727965'
+  assert.deepEqual(
+    [
+      one.patch.reset,
+      one.patch.nodes,
+      one.patch.from,
+      one.patch.v,
+      one.revision,
+    ],
+    [{ [id]: before + 1 }, {}, before, before + 1, 2],
+  )
+  // a retry answers with the same patch and puts nothing back again
+  assert.deepEqual(
+    accepted(surface, [{ op: 'reset', id: 'done', row: 'rye' }], { key: 'k' }),
+    one,
+  )
+  // every row, one of them named as a prototype
+  const all = accepted(surface, [{ op: 'reset', id: 'done' }]).patch
+  assert.deepEqual(Object.keys(all.reset!), [id, 'done~k5f5f70726f746f5f5f'])
+  assert.equal(
+    accepted(surface, [{ op: 'reset', id: 'done', row: '__proto__' }]).patch.v,
+    all.v + 1,
+  )
+  // with the new value, in one batch
+  const both = accepted(surface, [
+    { op: 'setProps', id: 'q', props: { value: 'new' } },
+    { op: 'reset', id: 'q' },
+  ]).patch
+  assert.deepEqual(
+    [Object.keys(both.nodes), both.reset],
+    [['q'], { q: both.v }],
+  )
+  // a full state has them all, while they are drawn
+  assert.deepEqual(
+    Object.keys(surface.snapshot().reset!).sort(),
+    [id, 'done~k5f5f70726f746f5f5f', 'q'].sort(),
+  )
+  assert.ok(surface.setData(rows(['oat', 'Oat'])).ok)
+  assert.deepEqual(Object.keys(surface.snapshot().reset!), ['q'])
+  for (const [op, message, path] of [
+    [
+      { op: 'reset', id: 'title' },
+      'reset needs a field, a form, a details, a block with a state or a button that moves its row: "title" holds nothing a person can change.',
+      'id',
+    ],
+    [
+      { op: 'reset', id: 'done', row: 'rye' },
+      '"done" has no row "rye".',
+      'row',
+    ],
+    [{ op: 'reset', id: 'q', row: 'rye' }, '"q" has no row "rye".', 'row'],
+    [{ op: 'reset', id: 'nope' }, 'No node "nope".', 'id'],
+    [{ op: 'reset', id: '__proto__' }, 'No node "__proto__".', 'id'],
+    [{ op: 'reset', id: 5 }, 'The id must be a string.', 'id'],
+    [{ op: 'reset', id: 'q', row: {} }, 'The row must be a string.', 'row'],
+  ] as const) {
+    const p = refusal(surface, [op])
+    assert.deepEqual(
+      [p.code, p.message, p.path, p.op],
+      ['INVALID_OPERATION', message, path, 0],
+    )
+  }
+  // no document change, and a restored surface starts with none
+  const { document, revision } = surface.state()
+  assert.ok(
+    !('reset' in make({ look: undefined, document, revision }).snapshot()),
+  )
+  // rows that are not there yet hold nothing to put back
+  assert.ok(surface.setData(rows()).ok)
+  assert.ok(
+    !('reset' in accepted(surface, [{ op: 'reset', id: 'done' }]).patch),
+  )
+})
+
+test('reset goes through a stream', () => {
+  const surface = make()
+  accepted(surface, [
+    put('q', 'field', { props: { label: 'Q', key: 'q' }, action: act('q') }),
+  ])
+  const { lines, patches } = surface.stream().write('{"op":"reset","id":"q"}\n')
+  assert.ok(lines[0]!.ok)
+  assert.ok(patches[0]!.reset)
+})
+
+test('onChange hears every change that was kept, once, and what it does or throws undoes none', () => {
+  const heard: unknown[] = []
+  let act: (() => void) | undefined
+  const surface = make({
+    onChange: c => {
+      heard.push(c)
+      act?.()
+    },
+  })
+  const said = (c: { ok: boolean }) => {
+    assert.ok(c.ok)
+    assert.equal(heard.length, 1)
+    assert.equal(heard.pop(), c)
+  }
+  const one = surface.apply([text('t', 'x')], { key: 'k' })
+  said(one)
+  assert.ok(surface.apply([text('t', 'x')], { key: 'k' }).ok)
+  assert.ok(!surface.apply([remove('nope')] as never).ok)
+  assert.ok(!surface.setLayout('wide' as never).ok)
+  assert.deepEqual(heard, [])
+  said(surface.setData({ rows: {} }))
+  said(surface.setLayout('phone'))
+  said(surface.setScheme('dark'))
+  const { patches } = surface
+    .stream()
+    .write(`${JSON.stringify({ op: 'remove', id: 't' })}\n`)
+  assert.equal(heard.length, 1)
+  assert.deepEqual(
+    (heard.pop() as unknown as { patch: unknown }).patch,
+    patches[0],
+  )
+  // it reads the new state, and may make a change of its own
+  act = () => {
+    act = undefined
+    assert.equal(surface.state().revision, 3)
+    assert.ok(surface.apply([text('b', 'y')]).ok)
+  }
+  assert.ok(surface.apply([text('a', 'x')]).ok)
+  assert.deepEqual([surface.revision, heard.length], [4, 2])
+  // a throw is the product's to see; the change stands
+  act = () => {
+    throw new Error('mine')
+  }
+  const later: (() => void)[] = []
+  const real = globalThis.queueMicrotask
+  globalThis.queueMicrotask = f => void later.push(f)
+  try {
+    assert.ok(surface.apply([remove('a')] as never).ok)
+  } finally {
+    globalThis.queueMicrotask = real
+  }
+  assert.equal(later.length, 1)
+  assert.throws(later[0]!, /^Error: mine$/)
+  assert.equal(surface.revision, 5)
+  const bad = createSurface({
+    registry: registry(),
+    profile: P,
+    look: LOOK,
+    onChange: 'x' as never,
+  })
+  assert.ok(!bad.ok)
+  assert.deepEqual(
+    [bad.problems[0]!.message, bad.problems[0]!.path],
+    ['onChange must be a function.', 'onChange'],
+  )
+})
+
+test('a button moves its row only where a row has a key', () => {
+  const grip = (more: object = {}) => ({
+    id: 'grip',
+    kind: 'button',
+    props: { label: 'Move' },
+    action: act('order', { moves: 'row', ...more }),
+  })
+  const list = (button: object, repeat: object = { source: 'tasks' }) =>
+    put('l', 'list', {
+      repeat,
+      children: [{ id: 'row', kind: 'row', children: [button] }],
+    })
+  const surface = make({ data: rows(['1', 'A'], ['2', 'B']) })
+  accepted(surface, [list(grip())])
+  const { attrs } = surface.snapshot().newer!['grip~k31']!
+  assert.deepEqual(
+    [attrs['data-move'], attrs['aria-pressed'], attrs['data-a']],
+    ['', 'false', 'order'],
+  )
+  assert.deepEqual(Object.keys(surface.actions()[0]!.input!.properties), [
+    'after',
+    'before',
+  ])
+  assert.deepEqual(
+    accepted(surface, [{ op: 'reset', id: 'grip', row: '2' }]).patch.reset,
+    { 'grip~k32': surface.v },
+  )
+  const keyed =
+    'Rows that can be used need a top-level, ungrouped repeat over a source with a key.'
+  const fresh = () => make({ data: rows(['1', 'A']) })
+  for (const [op, message, path] of [
+    [
+      put('x', 'button', { ...words('x'), action: act('a', { moves: 'row' }) }),
+      keyed,
+      'action.moves',
+    ],
+    [list(grip(), { source: 'loose' }), keyed, 'repeat'],
+    [
+      list(grip({ moves: 'column' })),
+      'moves is "row", or leave it out.',
+      'action.moves',
+    ],
+    [
+      list(grip({ value: 'x' })),
+      'A button that moves its row reports the row, so it has no value. Remove value.',
+      'action.value',
+    ],
+    [
+      list({
+        id: 'q',
+        kind: 'field',
+        props: { label: 'q' },
+        action: act('a', { moves: 'row' }),
+      }),
+      "Only a button's action has a value. A field and a state report their own.",
+      'action.moves',
+    ],
+  ] as const) {
+    const p = refusal(fresh(), [op])
+    assert.deepEqual([p.message, p.path], [message, path])
+  }
+})
+
+test('a surface holds an island the page draws, only one its profile lists, and nothing else of an island', () => {
+  const surface = trip()
+  const add = (node: object) => put('m', 'island', node)
+  const map = (settings?: object) => {
+    const node: Record<string, unknown> = { ...mapNode(settings) }
+    delete node.id
+    delete node.kind
+    return node
+  }
+  accepted(surface, [add(map())])
+  const { nodes, newer } = surface.snapshot()
+  assert.equal(newer!.m!.attrs['data-i'], 'map')
+  assert.deepEqual(JSON.parse(newer!.m!.attrs['data-i-c']!), {
+    places: 'louvre',
+    zoom: 13,
+  })
+  assert.deepEqual(nodes.m!.content, [
+    { tag: 'div', attrs: {}, content: [{ id: 'mf' }] },
+  ])
+  assert.deepEqual(newer!.m!.content, [
+    { tag: 'slot', attrs: { name: 'i-m' }, content: [{ id: 'mf' }] },
+  ])
+  const island = (props: object) => add({ props })
+  const listed =
+    'A surface cannot have an island its profile does not list. Use one of the allowed islands.'
+  for (const [op, message, path] of [
+    [island({ island: 'other' }), listed, 'props.island'],
+    [island({ island: '__proto__' }), listed, 'props.island'],
+    [
+      island({ island: 'map', settings: { nope: 1 } }),
+      'Island "map" has no setting "nope".',
+      'props.settings.nope',
+    ],
+    [
+      island({ island: 'map', run: 'in-page' }),
+      'The host draws it, so it has no run: remove run.',
+      'props.run',
+    ],
+    [
+      put('l', 'list', {
+        repeat: { source: 'tasks' },
+        children: [{ id: 'row', kind: 'box', children: [mapNode()] }],
+      }),
+      'A surface cannot have an island in repeated rows. Move it out of them.',
+      'kind',
+    ],
+  ] as const) {
+    const p = refusal(trip(), [op])
+    assert.deepEqual([p.message, p.path], [message, path])
+  }
+  assert.deepEqual(refusal(trip(), [island({ island: 'other' })]).allowed, [
+    'map',
+  ])
+  for (const settings of [
+    { zoom: 99 },
+    { zoom: 'x' },
+    { places: { a: 1 } },
+    { places: 'x'.repeat(501) },
+    { more: { url: 'javascript:alert(1)' } },
+    JSON.parse('{"__proto__":{"zoom":1}}') as object,
+  ])
+    refusal(trip(), [add(map(settings))])
+  // markup in a text is only text
+  accepted(trip(), [add(map({ places: '<img onerror=alert(1)>' }))])
+  // the text for the model is what it is without: the product says what it draws
+  const r = registry()
+  const without = describeSurface(r, P)
+  r.use(TRIP)
+  assert.deepEqual(describeSurface(r, { ...P, islands: ['map'] }), without)
+  // no profile that lists it, no island: the sentence of before
+  assert.equal(
+    refusal(make(), [add(map())]).message,
+    'A surface cannot have an island. Use one of the allowed kinds.',
+  )
+  for (const [r, islands] of [
+    [registry(), ['map']],
+    [registry(), ['stock']],
+    [registry(), [5]],
+    [registry(), 'map'],
+  ] as const) {
+    const bad = createSurface({
+      registry: r,
+      profile: { ...P, islands: islands as never },
+      look: LOOK,
+    })
+    assert.ok(!bad.ok)
+    assert.equal(bad.problems[0]!.code, 'INVALID_DOCUMENT')
+    assert.match(bad.problems[0]!.path!, /^profile/)
+  }
+})
+
+test('200 rows with a tick and an icon are drawn and patched, and every answer has the count a refusal gives', () => {
+  const list = surfaceDoc(
+    n('l', 'list', {
+      repeat: { source: 'tasks' },
+      children: [
+        n('row', 'row', {
+          children: [
+            n('tick', 'button', { props: { label: 'Done', icon: 'check' } }),
+            n('name', 'text', {
+              props: {
+                runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+              },
+            }),
+            n('note', 'text', { props: { runs: [{ text: 'x' }] } }),
+          ],
+        }),
+      ],
+    }),
+  )
+  const many = (count: number) =>
+    rows(
+      ...Array.from({ length: count }, (_, i): [string, string] => [
+        `k${i}`,
+        `Row ${i}`,
+      ]),
+    )
+  const at = (elements: number, data = many(200)) =>
+    createSurface({
+      registry: registry(),
+      profile: { ...P, elements },
+      document: list,
+      data,
+    })
+  const r = at(1500)
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const { elements, depth } = r.surface.state()
+  assert.ok(elements > 1200 && elements <= 1500, String(elements))
+  const small = at(elements - 1)
+  assert.ok(!small.ok && small.problems[0]!.measured === elements)
+  const text = accepted(r.surface, [setText('note', 'y')])
+  assert.deepEqual([text.elements, text.depth], [elements, depth])
+  assert.equal(ids(text).length, 200)
+  const fewer = set(r.surface, many(199))
+  assert.ok(fewer.elements < elements)
+  assert.equal(r.surface.state().elements, fewer.elements)
+  for (const c of [r.surface.setLayout('phone'), r.surface.setScheme('dark')])
+    assert.ok(c.ok && c.elements === fewer.elements && c.depth === depth)
+})
+
+const face = (more: object = {}) => ({
+  family: 'Literata',
+  kind: 'serif',
+  licence: 'OFL-1.1',
+  source: 'https://fonts.google.com/specimen/Literata',
+  files: [{ weight: [200, 900], style: 'normal', file: '200-900.woff2' }],
+  ...more,
+})
+const withFont = (ref: string) => {
+  const doc = surfaceDoc(
+    n('t', 'text', { props: { runs: [{ text: 'x' }] } }),
+  ) as SiteDocument
+  doc.fonts = [ref] as never
+  doc.look = { ...doc.look, headingFont: ref as never }
+  return doc
+}
+const noted = (options: object) => {
+  const r = createSurface({
+    registry: registry(),
+    profile: { ...P, kinds: [...new Set([...P.kinds, 'icon', 'details'])] },
+    ...options,
+  } as never)
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return {
+    surface: r.surface,
+    told: r.notices?.map(x => [x.path, x.message]),
+  }
+}
+
+test('a font or an icon that cannot be drawn is a notice, and the surface opens', () => {
+  assert.deepEqual(noted({ document: withFont('up:averia') }).told, [
+    [
+      'fonts.averia',
+      'The font "up:averia" is used and is not in fonts, so the system font is drawn. Pass its font.json as fonts.averia, with fontBase.',
+    ],
+  ])
+  const bad = noted({
+    document: withFont('up:literata'),
+    fontBase: '/f',
+    fonts: {
+      literata: face({
+        files: [{ weight: 400, style: 'normal', file: 'literata.woff2' }],
+      }),
+    },
+  })
+  assert.deepEqual(bad.told, [
+    [
+      'fonts.literata.files.0.file',
+      'The file name "literata.woff2" is not one Culm reads: write the weights, for example 200-900.woff2 or 400-italic.woff2. The system font is drawn.',
+    ],
+  ])
+  assert.match(bad.surface.snapshot().css as string, /--s-head:Georgia/)
+  assert.deepEqual(noted({ document: withFont('cat:inter') }).told, [
+    [
+      'fontBase',
+      'The font "cat:inter" is used and there is no fontBase, so its file is not loaded.',
+    ],
+  ])
+  assert.match(
+    noted({ document: withFont('up:My_Font') }).told![0]![1]!,
+    /only lower case letters/,
+  )
+  const good = { fontBase: '/f', fonts: { literata: face() } }
+  assert.equal(
+    noted({ document: withFont('up:literata'), ...good }).told,
+    undefined,
+  )
+  // each kind of bad entry opens, and names its field
+  const file = { weight: 400, style: 'normal', file: '400.woff2' }
+  for (const [path, entry] of [
+    ['', null],
+    ['', []],
+    ['.family', face({ family: 'Émile' })],
+    ['.kind', face({ kind: 'slab' })],
+    ['.licence', face({ licence: '' })],
+    ['.source', face({ source: 'here' })],
+    ['.files', face({ files: [] })],
+    ['.files.0', face({ files: [3] })],
+    ['.files.1.weight', face({ files: [file, { ...file, weight: [9, 1] }] })],
+    ['.files.0.style', face({ files: [{ ...file, style: 'slanted' }] })],
+    ['.files.0.range', face({ files: [{ ...file, range: 'latin' }] })],
+  ] as const) {
+    const { told } = noted({
+      document: withFont('up:literata'),
+      fontBase: '/f',
+      fonts: { literata: entry },
+    })
+    assert.equal(told?.length, 1, path)
+    assert.equal(told[0]![0], `fonts.literata${path}`)
+    assert.match(told[0]![1]!, /The system font is drawn\.$/)
+  }
+})
+
+test('a notice is told once, by the change that brings it, a line of a stream too, and not by one that is refused', () => {
+  const heard: unknown[] = []
+  const { surface, told } = noted({
+    document: surfaceDoc(),
+    onChange: (c: { notices?: unknown }) => heard.push(c.notices),
+  })
+  assert.equal(told, undefined)
+  const icon = (id: string, name: string) => ({
+    op: 'add',
+    parent: 'homeroot',
+    index: 0,
+    node: { id, kind: 'icon', props: { name } },
+  })
+  const foo = {
+    code: 'UNSUPPORTED_CAPABILITY',
+    nodeId: 'a',
+    path: 'props.name',
+    message:
+      'There is no drawing for the icon "foo" here, or it cannot be read. Pass it in icons.',
+  }
+  const refusedOne = surface.apply([
+    icon('a', 'foo'),
+    remove('nothing'),
+  ] as never)
+  assert.equal(refusedOne.ok, false)
+  const first = accepted(surface, [icon('a', 'foo')], { key: 'k1' })
+  assert.deepEqual(first.notices, [foo])
+  // a retry gets the answer it missed
+  assert.deepEqual(
+    accepted(surface, [icon('a', 'foo')], { key: 'k1' }).notices,
+    [foo],
+  )
+  assert.equal(accepted(surface, [icon('b', 'foo')]).notices, undefined)
+  assert.deepEqual(heard, [[foo], undefined])
+  for (const spelling of ['core', 'outline'] as const) {
+    const s = surface.stream({ spelling })
+    const line =
+      spelling === 'core'
+        ? JSON.stringify(icon('c', 'bar'))
+        : 'button.d "Go" icon=bar'
+    const lines = [...s.write(`${line}\n`).lines, ...s.close().lines]
+    assert.ok(lines[0]!.ok, JSON.stringify(lines))
+    assert.equal(lines[0]!.notices?.length, 1, spelling)
+  }
+  const { told: summary } = noted({
+    document: surfaceDoc(
+      n('d', 'details', {
+        props: { summary: 'x', summaryIcon: { name: 'a:foo' } },
+        children: [],
+      }),
+    ),
+  })
+  assert.deepEqual(summary?.[0]?.[0], 'props.summaryIcon.name')
+})
+
+test('a missing drawing takes no link and no button away: its words stand in its place', () => {
+  const url = 'https://e.org/a/'
+  const { surface, told } = noted({
+    document: surfaceDoc(
+      n('a', 'icon', { props: { name: 'foo', label: 'Write', link: { url } } }),
+      n('b', 'icon', { props: { name: 'foo', link: { url } } }),
+      n('c', 'icon', { props: { name: 'foo', link: { email: 'a@b.org' } } }),
+      n('d', 'button', { props: { icon: 'foo', iconOnly: true, label: 'Go' } }),
+      n('e', 'button', {
+        props: { icon: 'foo', iconOnly: true, label: '', tip: 'Open it' },
+      }),
+      n('f', 'button', { props: { icon: 'foo', iconOnly: true, label: '' } }),
+      n('g', 'icon', { props: { name: 'foo' } }),
+      n('h', 'box', {
+        props: { link: { url } },
+        children: [
+          n('hr', 'row', {
+            children: [
+              n('hi', 'icon', { props: { name: 'foo', label: 'Help' } }),
+            ],
+          }),
+        ],
+      }),
+      n('i', 'box', { props: { link: { url } }, children: [] }),
+    ),
+  })
+  assert.equal(told?.length, 2)
+  const { nodes } = surface.snapshot()
+  const drawn = (id: string) => [
+    nodes[id]?.tag,
+    nodes[id]?.content,
+    nodes[id]?.attrs['aria-label'],
+  ]
+  assert.deepEqual(drawn('a'), ['a', ['Write'], undefined])
+  assert.equal(nodes.a!.attrs.href, url)
+  assert.deepEqual(drawn('b'), ['a', ['e.org/a'], undefined])
+  assert.deepEqual(drawn('c'), ['a', ['a@b.org'], undefined])
+  assert.deepEqual(drawn('d'), ['button', ['Go'], undefined])
+  assert.deepEqual(drawn('e'), ['button', ['Open it'], undefined])
+  assert.deepEqual(drawn('f'), ['button', ['foo'], undefined])
+  assert.equal(nodes.g, undefined)
+  // a linked box around one shows its words; one that was empty stays empty
+  assert.deepEqual(drawn('h'), ['a', [{ id: 'hr' }, 'Help'], undefined])
+  assert.deepEqual(drawn('i'), ['a', [], undefined])
+})
+
+test('five rows have five descriptions from their data, and a new title changes that row alone', () => {
+  const surface = make()
+  const added = surface.apply([
+    {
+      op: 'add',
+      tree: home,
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'l',
+        kind: 'list',
+        repeat: { source: 'tasks' },
+        children: [
+          {
+            id: 'b',
+            kind: 'box',
+            bind: { tip: { from: 'item', field: 'title' } },
+          },
+        ],
+      },
+    },
+  ] as never)
+  assert.ok(added.ok, JSON.stringify(added))
+  const five = (third: string) =>
+    rows(['a', 'A'], ['b', 'B'], ['c', third], ['d', 'D'], ['e', 'E'])
+  const first = set(surface, five(''))
+  assert.match(surface.snapshot().css as string, /\[data-tip\]/)
+  const tips = (nodes: object) =>
+    [...JSON.stringify(nodes).matchAll(/"data-tip":"(.)"/g)].map(m => m[1])
+  assert.deepEqual(tips(first.patch.nodes).sort(), ['A', 'B', 'D', 'E'])
+  assert.deepEqual(tips(set(surface, five('C')).patch.nodes), ['C'])
+})
+
+test('no address reaches the page through the settings of an island it draws, whichever way they come', () => {
+  const addresses = [
+    'https://evil.test/x.png',
+    'javascript:alert(1)',
+    '//evil.test/x',
+    'data:image/svg+xml,<svg/>',
+    '/x.png',
+    '../x',
+    '',
+  ]
+  const bad: [key: string, value: unknown][] = [
+    ...addresses.map((v): [string, unknown] => ['pin', v]),
+    ['pin', { file: 'photo' }],
+    ...addresses.map((v): [string, unknown] => ['more', v]),
+    ...addresses.map((v): [string, unknown] => ['more', { file: v }]),
+    ...addresses.map((v): [string, unknown] => ['line', v]),
+    ['line', 'var(--x)'],
+    ['line', '__proto__'],
+    ['line', 'url(x)'],
+    ['line', 'u\\72l(//evil.test)'],
+    ['line', 'image-set("x" 1x)'],
+  ]
+  const good = {
+    pin: 'photo_1',
+    more: { file: 'photo_1' },
+    line: '#00000080',
+  }
+  const holding = trip()
+  accepted(holding, [put('m', 'island', { props: mapNode(good).props })])
+  const stored = holding.state().document
+  for (const [key, value] of bad) {
+    const settings = { ...good, [key]: value }
+    const props = { island: 'map', settings }
+    for (const [how, surface, op] of [
+      ['add', trip(), put('m', 'island', { props })],
+      ['setProps', holding, { op: 'setProps', id: 'm', props: { settings } }],
+      [
+        'replace',
+        holding,
+        { op: 'replace', id: 'm', node: { kind: 'island', props } },
+      ],
+    ] as const) {
+      const p = refusal(surface, [op])
+      assert.deepEqual(
+        [p.rule, p.path, p.nodeId],
+        ['surface.src', `props.settings.${key}`, 'm'],
+        `${how} ${key} ${JSON.stringify(value)}`,
+      )
+    }
+    const document = structuredClone(stored)
+    document.pages[0]!.root.children![0]!.props = props as never
+    const r = registry()
+    r.use(TRIP)
+    const kept = createSurface({
+      registry: r,
+      profile: { ...P, islands: ['map'] },
+      document,
+    })
+    assert.equal(kept.ok || kept.problems[0]!.rule, 'surface.src')
+  }
+  // a link takes what every link of a surface takes
+  for (const url of ['javascript:alert(1)', '//evil.test', 'data:text/html,x'])
+    assert.equal(
+      refusal(holding, [
+        {
+          op: 'setProps',
+          id: 'm',
+          props: { settings: { more: { url } } },
+        },
+      ]).path,
+      'props.settings.more',
+    )
+  // and nothing of it is bound to the rows
+  refusal(holding, [
+    {
+      op: 'bindData',
+      id: 'm',
+      bind: { settings: { from: 'item', field: 'title' } },
+    },
+  ])
+  accepted(holding, [
+    {
+      op: 'setProps',
+      id: 'm',
+      props: {
+        settings: { more: { url: 'https://ok.test/' }, line: 'brand' },
+      },
+    },
+  ] as never)
 })

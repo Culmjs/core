@@ -6,9 +6,12 @@ import {
   defaultSiteStyles,
   insertBlock,
   kindSpec,
+  motionsOf,
+  stepRefs,
   readSettings,
   targetOf,
   walk,
+  languageTarget,
 } from '@culmjs/core'
 import type {
   Node,
@@ -21,6 +24,7 @@ import type {
 import { derivedId } from './ids.ts'
 import { editFile, parseFile, removeAt, type JsonPath } from './jsonc.ts'
 import { INSTANCE_FIELDS, USE_TOOL, defaultSlot, type Loaded } from './load.ts'
+import { editFront, isMarkdown } from './markdown.ts'
 import type { Located } from './plugins.ts'
 import { isObj } from '../shared.ts'
 import { shaderPath } from './shaders.ts'
@@ -436,6 +440,8 @@ export function fileEdits(
   }
 
   function syncPlain(file: string, path: JsonPath, b: Node, a: Node, raw: Raw) {
+    // only what it holds changed: its own words stay as they are written
+    if (eq(strip(b), strip(a))) return
     const now = omit(raw, 'children')
     const next = strip(a)
     // id, name and slot may be left out of a file: a change then writes the whole value, not a part of it
@@ -501,7 +507,25 @@ export function fileEdits(
       return bad(file, path, `${file} has no node at ${path.join('.')}.`)
     if (b.id !== a.id)
       return bad(file, path, `${b.id} cannot be renamed to ${a.id} in a file.`)
-    if (b.kind !== a.kind) return put(file, path, rawNew(a, parent, file))
+    if (b.kind !== a.kind) {
+      if ('use' in raw || 'block' in raw || a.kind === 'instance' || a.origin)
+        return put(file, path, rawNew(a, parent, file))
+      // read as the new kind, a name or a slot that is not written means another: what the file says now is compared with what it must say
+      const kids = Array.isArray(raw.children) ? raw.children : []
+      b = {
+        ...b,
+        ...(raw.name === undefined && {
+          name: kindSpec(a.kind, registry.kinds())?.label ?? a.kind,
+        }),
+        ...(b.children && {
+          children: b.children.map((c, i) =>
+            isObj(kids[i]) && kids[i].slot === undefined
+              ? { ...c, slot: defaultSlot(a.kind) }
+              : c,
+          ),
+        }),
+      }
+    }
     if ('use' in raw) return syncUse(file, path, b, a, parent, raw)
     if ('block' in raw) return syncShort(file, path, b, a, parent, raw)
     syncPlain(file, path, b, a, raw)
@@ -553,7 +577,7 @@ export function fileEdits(
       if (v !== undefined && !declares(a.component, k)) next[k] = v
     }
     Object.assign(next, a.set ?? {})
-    sync(file, path, omit(raw, 'children'), next)
+    if (!eq(strip(b), strip(a))) sync(file, path, omit(raw, 'children'), next)
     if (!eq(b.children, a.children)) syncChildren(file, path, b, a)
   }
 
@@ -599,6 +623,16 @@ export function fileEdits(
   }
 
   // ---- pin unwritten ids that are newly referenced in after
+  const pinTarget = (target: string, tree?: TreeRef) => {
+    const o =
+      (tree && map.origin(tree, target)) ??
+      map.origin('header', target) ??
+      map.origin('footer', target)
+    if (!o || o.written || o.form === 'in-short') return
+    const raw = rawAt(o.file, o.path)
+    if (isObj(raw) && raw.id === undefined)
+      put(o.file, [...o.path, 'id'], target)
+  }
   const pinReferenced = (tree: TreeRef, root: Node) => {
     const inAfter = new Set<string>()
     // a node of a page may name one in the header or the footer as well; a component names only its own
@@ -612,36 +646,31 @@ export function fileEdits(
       })
     walk(root, n => {
       const targets: string[] = []
-      if (typeof n.props?.opens === 'string') targets.push(n.props.opens)
-      if (typeof n.props?.labelledBy === 'string')
-        targets.push(n.props.labelledBy)
-      for (const t of Array.isArray(n.on) ? n.on : []) {
-        const id = targetOf(t?.do)
-        if (id) targets.push(id)
+      for (const o of [n, ...Object.values(n.overrides ?? {})]) {
+        for (const k of ['opens', 'labelledBy'])
+          if (typeof o?.props?.[k] === 'string')
+            targets.push(o.props[k] as string)
+        for (const t of Array.isArray(o?.on) ? o.on : []) {
+          const id = targetOf(t?.do)
+          if (id) targets.push(id)
+        }
       }
-      if (n.motion && 'steps' in n.motion)
-        for (const s of n.motion.steps)
-          if (
-            typeof s.target === 'object' &&
-            s.target !== null &&
-            typeof s.target.id === 'string'
-          )
-            targets.push(s.target.id)
-      for (const target of targets) {
-        if (!inAfter.has(target)) continue
-        const o =
-          map.origin(tree, target) ??
-          map.origin('header', target) ??
-          map.origin('footer', target)
-        if (!o || o.written || o.form === 'in-short') continue
-        const raw = rawAt(o.file, o.path)
-        if (isObj(raw) && raw.id === undefined)
-          put(o.file, [...o.path, 'id'], target)
-      }
+      for (const v of Object.values(n.set ?? {}))
+        if (typeof v === 'string') targets.push(v)
+      for (const m of motionsOf(n))
+        for (const s of 'steps' in m ? m.steps : [])
+          targets.push(...stepRefs(s).map(([id]) => id))
+      for (const target of targets)
+        if (inAfter.has(target)) pinTarget(target, tree)
     })
   }
   pinReferenced('header', after.header)
   pinReferenced('footer', after.footer)
+  for (const l of after.languages ?? [])
+    for (const key of Object.keys(l.overrides ?? {})) {
+      const id = languageTarget(after, key)
+      if (id !== undefined) pinTarget(id)
+    }
   for (const p of after.pages) pinReferenced({ page: p.id }, p.root)
   for (const c of after.components) pinReferenced({ component: c.id }, c.root)
 
@@ -710,6 +739,8 @@ export function fileEdits(
       | 'navigation'
       | 'cache'
       | 'dnsPrefetch'
+      | 'hideEmails'
+      | 'print'
       | 'url'
       | 'redirects',
   ) => {
@@ -735,6 +766,8 @@ export function fileEdits(
     'navigation',
     'cache',
     'dnsPrefetch',
+    'hideEmails',
+    'print',
     'url',
     'redirects',
   ] as const)
@@ -872,6 +905,27 @@ export function fileEdits(
       bad(SITE, ['pages'], `The file of the page ${p.id} is not known.`)
       continue
     }
+    if (isMarkdown(file)) {
+      const { root: bRoot, ...b } = was as Page & Raw
+      const { root: aRoot, ...a } = p as Page & Raw
+      if (!eq(bRoot, aRoot))
+        bad(
+          file,
+          [],
+          `This page is written in ${file}. Edit that file; its blocks cannot be changed here.`,
+        )
+      const changed = [
+        ...new Set([...Object.keys(b), ...Object.keys(a)]),
+      ].filter(k => !eq(b[k], a[k]))
+      texts.set(
+        file,
+        editFront(
+          texts.get(file)!,
+          Object.fromEntries(changed.map(k => [k, norm(a[k])])),
+        ),
+      )
+      continue
+    }
     const raw = rawAt(file, [])
     if (!isObj(raw)) {
       bad(file, [], `${file} cannot be read.`)
@@ -884,7 +938,7 @@ export function fileEdits(
       sync(
         file,
         [],
-        { icon: '', on: true, inMenu: true, inFooter: false, ...own },
+        { icon: '', on: true, inMenu: false, inFooter: false, ...own },
         aFields,
       )
     syncNode(file, ['root'], bRoot, aRoot, undefined)

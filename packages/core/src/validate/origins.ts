@@ -11,7 +11,7 @@ import {
   type ToolField,
 } from '../document/index.ts'
 import { LAYERS, isOff } from '../document/kinds.ts'
-import { nameOk } from '../document/app.ts'
+import { flatReplies, nameOk } from '../document/app.ts'
 import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
 import { pathOf } from '../document/sections.ts'
@@ -23,6 +23,7 @@ import {
   settingType,
 } from '../document/tools.ts'
 import { shownAtLayout } from '../document/visibility.ts'
+import { valuesOf } from '../document/follows.ts'
 import type { Registry } from '../registry/index.ts'
 import { islandProblems, runsIn, type IslandAct } from '../registry/island.ts'
 import {
@@ -33,6 +34,7 @@ import {
   quiet,
   sendsAlone,
   stirs,
+  turns,
   triggers,
   type Spot,
 } from './effects.ts'
@@ -45,6 +47,7 @@ export type Origin =
       form: Node
       fields: Node[]
       left: Node[]
+      asked?: ReadonlyMap<Node, Asked>
     }
   | {
       kind: 'triggerLoaded'
@@ -52,6 +55,7 @@ export type Origin =
       fire: Node
       fields: Node[]
       left: Node[]
+      asked?: ReadonlyMap<Node, Asked>
       /** Its own request writes nothing, whatever else a call sets off. */
       reads: boolean
       class: 'read' | 'page' | 'send'
@@ -225,6 +229,11 @@ export function compose(doc: SiteDocument, registry: Registry, pageId: string) {
       walk(copy, n => void Object.assign(n, { [FROM]: id }))
       return copy
     },
+    // it repeats as often as the component the use is in, and not as the part's
+    toolOf: (part: Node, use: Node) =>
+      void Object.assign(part, {
+        [FROM]: (use as Node & { [FROM]?: string })[FROM],
+      }),
   }
   const budget: Budget = { n: 0, over: false }
   for (const root of [doc.header, page.root, doc.footer]) {
@@ -399,6 +408,57 @@ const alsoActs = (n: Node, d: unknown) =>
   (n.props?.command !== undefined &&
     !(isObj(d) && ('open' in d || 'close' in d)))
 
+/** A field that a state following another field hides: the fields that state looks at, and in words when the field is asked. */
+type Asked = { after: Node[]; when: string }
+function askedOf(form: Node, fields: Spot[], spots: Spot[]) {
+  const asked = new Map<Node, Asked>()
+  for (const s of fields)
+    for (const a of chain(s)) {
+      const hides = (
+        Array.isArray(a.node.style?.when) ? a.node.style.when : []
+      ).filter(x => x.decl?.hidden !== undefined)
+      for (const name of new Set(hides.map(x => x.state))) {
+        const holder = chain(a).find(h =>
+          h.node.state?.some(x => x.name === name),
+        )
+        const state = holder?.node.state?.find(x => x.name === name)
+        const by = spots.find(
+          x => x.node.id === state?.follows && chain(x).includes(holder!),
+        )
+        if (!state || !by) continue
+        const shows = valuesOf(state).filter(
+          v =>
+            !(
+              hides.findLast(x => x.state === name && x.is === v)?.decl
+                ?.hidden ?? a.node.style?.base?.hidden === true
+            ),
+        )
+        const had = asked.get(s.node)
+        const after = spots
+          .filter(x => x.node.kind === 'field' && chain(x).includes(by))
+          .map(x => x.node)
+        const when =
+          by.node.kind === 'field'
+            ? `${wordOf(form, by.node)} is ${shows.join(' or ')}`
+            : 'the questions before it are answered'
+        asked.set(s.node, {
+          after: [...(had?.after ?? []), ...after],
+          when: had ? `${had.when} and ${when}` : when,
+        })
+      }
+    }
+  return asked
+}
+/** What a tool calls a field: the name it is sent under, else its label. */
+const wordOf = (form: Node, field: Node): string => {
+  const sent = isObj(form.live)
+    ? Object.entries(form.live.send ?? {}).find(
+        ([, v]) => isObj(v) && 'field' in v && v.field === field.props?.key,
+      )?.[0]
+    : postedName({ ...field.props })
+  return sent ?? `"${describe(field) ?? ''}"`
+}
+
 function originOf(
   doc: SiteDocument,
   registry: Registry,
@@ -563,7 +623,9 @@ function originOf(
         // a call that fills the field sets its triggers off
         read.some(f => triggers(f).some(t => !quiet(t.do, { doc, spots })))
           ? 'send'
-          : putsAway(node, spots) || stirs({ doc, spots })
+          : putsAway(node, spots) ||
+              stirs({ doc, spots }) ||
+              read.some(f => turns(f, { doc, spots }))
             ? 'page'
             : 'read',
     }
@@ -574,6 +636,9 @@ function originOf(
       fields: kind === 'liveForm' ? read : shown,
       left: [],
     }
+
+  const asked = askedOf(node, inForm, spots)
+  if (asked.size) origin = { ...origin, asked } as Origin
 
   const names = new Set<string>()
   const keys = new Set<string>()
@@ -693,7 +758,23 @@ function offered(d: unknown, node: Node, spots: Spot[]): boolean {
 }
 
 /** A form tool's parameters: the name each is called by, its field, and the key the tool table finds that field by. */
-function paramsOf(o: Origin): { name: string; field: Node; key: string }[] {
+function paramsOf(o: Origin): FormParam[] {
+  const params = declared(o)
+  const asked = 'asked' in o ? o.asked : undefined
+  if (!asked) return params
+  // a question goes before the fields its answer shows, whatever the order they are sent in: one that does not show cannot be filled
+  const out = new Set<FormParam>()
+  const put = (p: FormParam, above: FormParam[] = []) => {
+    if (above.includes(p)) return
+    for (const f of asked.get(p.field)?.after ?? [])
+      for (const x of params) if (x.field === f) put(x, [...above, p])
+    out.add(p)
+  }
+  for (const p of params) put(p)
+  return [...out]
+}
+type FormParam = { name: string; field: Node; key: string }
+function declared(o: Origin): FormParam[] {
   if (
     o.kind === 'clickTrigger' ||
     o.kind === 'link' ||
@@ -788,6 +869,7 @@ function param(
   { name, field }: { name: string; field: Node },
   /** The form waits for the visitor. */
   waits = false,
+  asked?: Asked,
 ): Param {
   const {
     input,
@@ -830,6 +912,9 @@ function param(
     days && `every ${days} days from ${min || value || '1970-01-01'}`,
     date && !days && typeof min === 'string' && `from ${min}`,
     date && typeof max === 'string' && `to ${max}`,
+    date &&
+      Array.isArray(field.props!.days) &&
+      `on ${(field.props!.days as string[]).join(', ')}`,
     stepped &&
       !multiple &&
       `steps of ${stepped}${from || typeof low === 'number' ? ` from ${from}` : ''}`,
@@ -848,8 +933,9 @@ function param(
     description:
       describe(field)! +
       (note.length ? ` (${note.join(' ')})` : '') +
-      (open ? ' Left out, the visitor chooses.' : ''),
-    required: !!field.props!.required && !open,
+      (open ? ' Left out, the visitor chooses.' : '') +
+      (asked ? ` Asked only when ${asked.when}.` : ''),
+    required: !!field.props!.required && !open && !asked,
     ...(choices && {
       // the blank first choice: an optional select can be cleared, a radio group cannot
       enum: [
@@ -862,13 +948,16 @@ function param(
     ...(date && { format: 'date' as const }),
     ...(mail && { format: 'email' as const }),
     ...(multiple && { multipleOf: multiple }),
-    ...(tick
-      ? { default: checked === true }
-      : value !== undefined && value !== ''
-        ? { default: num ? Number(value) : String(value) }
-        : slider && {
-            default: middle(Number(min), Number(max), stepped),
-          }),
+    // one that follows a site value has no start value a tool could know
+    ...(!field.bind?.value &&
+      !field.bind?.checked &&
+      (tick
+        ? { default: checked === true }
+        : value !== undefined && value !== ''
+          ? { default: num ? Number(value) : String(value) }
+          : slider && {
+              default: middle(Number(min), Number(max), stepped),
+            })),
     // the browser checks it only for what is typed
     ...(fieldRole({ ...field.props }) === 'subject' &&
       type === 'string' &&
@@ -878,7 +967,7 @@ function param(
 }
 
 /** What a call may say for a question of the tool's own. Left out, the node sends what it always does: the script knows no default. */
-const asked = (q: ToolField): Param => ({
+const question = (q: ToolField): Param => ({
   ...param({
     name: q.key,
     field: { props: q } as unknown as Node,
@@ -938,8 +1027,10 @@ function entries(f: Found): ToolEntry[] {
       node: node.id,
       input: schema(
         [
-          ...paramsOf(o).map(p => param(p, waits)),
-          ...questionsOf(o).map(asked),
+          ...paramsOf(o).map(p =>
+            param(p, waits, 'asked' in o ? o.asked?.get(p.field) : undefined),
+          ),
+          ...questionsOf(o).map(question),
           ...(o.kind === 'rowButton'
             ? [
                 {
@@ -959,6 +1050,111 @@ function entries(f: Found): ToolEntry[] {
       ...(returns && { returns }),
     },
   ]
+}
+
+/** One action of a surface: what it is called by, and what its event will carry. */
+export type SurfaceActionInfo = {
+  /** The node that carries it, as an event names it. */
+  node: string
+  name: string
+  description: string
+  /** None for a press that carries no value. */
+  input?: JsonSchema
+}
+
+/** What fields fill, by the rules of a form's own tool: a box only the visitor may tick is no property, and the description names it. */
+function fieldsInput(form: Node, fields: [name: string, field: Node][]) {
+  const on = fields.filter(([, f]) => f.props?.disabled !== true)
+  const asked = on.filter(([, f]) => !consents(f))
+  return entries({
+    node: { ...form, tool: { name: '', description: '' } } as Node,
+    inRepeat: false,
+    uses: 1,
+    hidden: false,
+    origin: {
+      kind: 'liveForm',
+      form: {
+        ...form,
+        live: {
+          send: Object.fromEntries(
+            asked.map(([name]) => [name, { field: name }]),
+          ),
+        },
+      } as Node,
+      fields: asked.map(
+        ([key, f]) => ({ ...f, props: { ...f.props, key } }) as Node,
+      ),
+      left: on.filter(([, f]) => consents(f)).map(([, f]) => f),
+    },
+  })[0]!.input
+}
+
+/** The actions of a surface in tree order, one for a node, whatever it repeats; its pieces included. `doc` has passed validation. */
+export function surfaceActions(
+  doc: SiteDocument,
+  registry: Registry,
+): SurfaceActionInfo[] {
+  const spots = compose(doc, registry, doc.pages[0]!.id)?.spots ?? []
+  const one = (name: string, description: string, words: string[]) => ({
+    name,
+    type: 'string' as const,
+    description,
+    enum: [...new Set(words)],
+    required: true,
+  })
+  return spots.flatMap(s => {
+    const { node: w } = s
+    if (!w.action) return []
+    const { name, description, value, moves } = w.action
+    let input: JsonSchema | undefined
+    if (w.kind === 'form')
+      input = fieldsInput(
+        w,
+        fieldsBy(s, spots, s).map(f => [f.node.props!.key as string, f.node]),
+      )
+    else if (w.kind === 'field') input = fieldsInput(w, [['value', w]])
+    else if (moves)
+      input = schema([
+        {
+          name: 'after',
+          type: 'string',
+          description: 'The key of the row before its new place.',
+        },
+        {
+          name: 'before',
+          type: 'string',
+          description: 'The key of the row after its new place.',
+        },
+      ])
+    else if (w.kind === 'button')
+      input =
+        value === undefined
+          ? undefined
+          : schema([one('value', describe(w) ?? value, [value])])
+    else {
+      const states = [
+        ...(w.kind === 'details'
+          ? [{ name: 'open', values: 'on-off' as const }]
+          : []),
+        ...(w.state ?? []),
+      ]
+      input = schema([
+        one(
+          'state',
+          'What changed.',
+          states.map(x => x.name),
+        ),
+        one(
+          'value',
+          'What it changed to.',
+          states.flatMap(x =>
+            x.values === 'on-off' ? ['on', 'off'] : x.values,
+          ),
+        ),
+      ])
+    }
+    return [{ node: w.id, name, description, ...(input && { input }) }]
+  })
 }
 
 const KINDS = {
@@ -987,7 +1183,7 @@ const verbOf = (node: Node) => {
 
 /** The site values a list of replies stores. */
 export const storedBy = (replies: unknown): string[] =>
-  (Array.isArray(replies) ? replies : []).flatMap(r =>
+  flatReplies(Array.isArray(replies) ? replies : []).flatMap(r =>
     isObj(r) && typeof r.store === 'string' ? [r.store] : [],
   )
 

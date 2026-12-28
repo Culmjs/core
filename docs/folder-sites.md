@@ -175,9 +175,11 @@ A site that reads from a web service adds these keys, each described in [app/liv
 | `netlify`, `cloudflare`          | `_redirects`, 301                                                                                                                                   |
 | `github-pages`, `other`, no host | A small page at the old address that leads on at once, with a canonical link, `noindex` and a plain link for a browser that stays. It has no script |
 
-`culm dev` answers an old address with 302, so a browser does not remember it. Old addresses are not in the sitemap or `llms.txt`. Refused, at the line of the key: an old address that is a page (`"/guide/setup" is a page: a redirect cannot start there.`), a new one that is not (`"/guide/instal" is no page of the site.`), one that leads to another redirect or to itself (`"/a" leads to "/b", which is a redirect too: point it at "/c".`), and an old address below a path the build writes, such as `/assets`. A section is not looked for in the page.
+The small page leads to a page of the site by its last slash (`/guide/install/`), with the query and the section kept, since a host may answer `/about` with the file `about.html`, and a redirect from `/about.html` to `/about` would then never end. Where `/about.html` leads somewhere else than `/about` does, such a host could hide `/about`: `culm build` and `culm check` say so in a note.
 
-A language may carry `labels`, the words a page in that language shows for its menus and links: `siteMenu` and `footerMenu` (the names of the menu `nav`s), `menu` (the word on a dropdown menu), `languages` (the languages menu's name), `breadcrumb`, `pages`, `onThisPage`, `previous` and `next` (see [Menus of a set of pages](#menus-of-a-set-of-pages)), `searchCount`, `searchNone` and `searchFailed` (see [Search](#search)), `skip` (the skip link's text), `trap` (the name of a form's trap field, which no visitor sees), and `consent`, `consentText`, `accept` and `decline` (the cookie prompt's region name, sentence, and two buttons; see Consent above), and `missing` and `wrong` (what a form says of a required field left empty, and of any other answer it refuses; without them the browser says it in its own language). Each is plain text of at most 60 characters, except `consentText`, a sentence, which may be 200. Culm has no translation table: a word left out stays English, and a page in a language with no `labels` is written as before. For example, `{ "code": "ar", "dir": "rtl", "labels": { "siteMenu": "قائمة الموقع", "footerMenu": "قائمة التذييل" } }`. The skip link, the cookie prompt and a `breadcrumb` row take their labels the same way.
+`culm dev` answers an old address with 302, so a browser does not remember it. Old addresses are not in the sitemap or `llms.txt`. Refused, at the line of the key: an old address that is a page (`"/guide/setup" is a page: a redirect cannot start there.`), a new one that is not (`"/guide/instal" is no page of the site.`), one that leads to another redirect or to itself (`"/a" leads to "/b", which is a redirect too: point it at "/c".`), and an old address below a path the build writes, such as `/assets`. An address is judged by the path it is, whichever way it is written: one with dots, a slash or a second escape behind a percent escape is refused, and so is an escape that is not needed (`/%61bout`). A new address that is not a page, such as a file or another app at the same address, is written in full (`https://site.example/feed.xml`). On the site's own `url` such an address is refused only where the redirects go round and never end; where Culm knows no page or file at it, `culm build` and `culm check` say so in a note and do not fail. A section is not looked for in the page.
+
+A language may carry `labels`, the words a page in that language shows for its menus and links: `siteMenu` and `footerMenu` (the names of the menu `nav`s), `menu` (the word on a dropdown menu), `languages` (the languages menu's name), `breadcrumb`, `pages`, `onThisPage`, `previous` and `next` (see [Menus of a set of pages](#menus-of-a-set-of-pages)), `searchCount`, `searchNone` and `searchFailed` (see [Search](#search)), `skip` (the skip link's text), `trap` (the name of a form's trap field, which no visitor sees), and `consent`, `consentText`, `accept` and `decline` (the cookie prompt's region name, sentence, and two buttons; see Consent above), and `missing` and `wrong` (what a form says of a required field left empty, and of any other answer it refuses; without them the browser says it in its own language), and `wrongDay` (what a date field says of a day that is not one of its [`days`](forms.md#a-date), with `{days}` where their names go). Each is plain text of at most 60 characters, except `consentText`, a sentence, which may be 200. Culm has no translation table: a word left out stays English, and a page in a language with no `labels` is written as before. For example, `{ "code": "ar", "dir": "rtl", "labels": { "siteMenu": "قائمة الموقع", "footerMenu": "قائمة التذييل" } }`. The skip link, the cookie prompt and a `breadcrumb` row take their labels the same way.
 
 One folder can hold pages in several languages:
 
@@ -211,8 +213,29 @@ One folder can hold pages in several languages:
 - `lang` on a page is a code of the list. The page is written in that language, its direction and its labels; a page with none is in the first language. `culm build` and `culm check` name a language no page is in.
 - Write a design once, for left to right. On a page in an `rtl` language Culm turns `padding`, `margin`, `radius`, the sides of a `border` and more around. [The overview](overview.md#shapes-and-placement) lists what is turned and what is not.
 - `translationOf` is the `id` of the page it is a translation of. The two then name each other in their heads (`hreflang`, with full addresses when `site.json` has a `url`), and a menu with `which: "languages"` lists them by the `name` of each language.
-- Once a page has a `lang`, a header or footer menu on a page lists the pages of that page's language. The header and the footer themselves are the same on every page, so words written in them are not translated.
+- Once a page has a `lang`, a header or footer menu on a page lists the pages of that page's language. The header and the footer themselves are the same on every page, but for what a language's `overrides` change.
 - `lang` on a text or a button, or on a run of a text (`{ "text": "سلام", "lang": "fa" }`, or `<span lang="fa">` in written JSX and HTML), says that these words are in another language, so a screen reader reads them in it.
+
+The header and the footer are written once, in the site's first language. `overrides` in a language says what differs on its pages, by the `id` of a block there, or `<use>.<part>` for a part of a piece:
+
+```json fragment
+{
+  "languages": [
+    { "code": "fa", "name": "فارسی", "dir": "rtl" },
+    {
+      "code": "en",
+      "name": "English",
+      "overrides": {
+        "nav-home": { "props": { "label": "Home", "link": { "page": "/en" } } },
+        "tagline": { "text": "Rooms around a courtyard" },
+        "cta": { "set": { "words": "Book a room" } }
+      }
+    }
+  ]
+}
+```
+
+A change is `props`, `style`, `hide`, `text` (short for one plain run) or, on a use of a piece, `set`; everything not named stays as written. A language takes up to 100. The header and the footer are checked once more in each language that changes them, on the pages of that language, so a language cannot hide a required block, and a problem is told at its line under `overrides`. An agent reads the list with `describe {languages: true}` and sends it back with `setSite` (`--full`); on the default profile the `site` op of `write` takes `languages: [{code, overrides}]` and changes nothing else of a language. With `setSite`, a list that leaves out the `name`, `dir`, `labels` or `overrides` a language has is refused, and its own empty value removes one: `""` for `name` and `dir`, `{}` for `labels` and `overrides`. An empty value of the other type is refused, and the reply names what was removed. A page without `lang` is in the first language of the list, so the reply says when another one becomes the first, and how many pages change with it. A language left out of the list is removed, and the reply says what went with it; it also names each label and each block's change that is missing inside the `labels` or `overrides` given, on both profiles.
 
 `"agents": { "tools": true }` in `site.json` turns the site's declared tools on; `culm agents on` writes it and `culm agents off` takes it away. A node in a page file may carry `tool` or `acts`, and a field's props a `description`. See [app/actions.md](app/actions.md).
 
@@ -253,7 +276,7 @@ The `pages` list is the order of the pages. A file in `pages/` that the list doe
 }
 ```
 
-A page file that leaves out `on`, `inMenu` or `inFooter` is on, in the header menu and not in the footer: write `"inMenu": false` on a page the menu should not list. The `addPage` operation is the other way round: without `inMenu` the page is in no menu.
+A page file that leaves out `on`, `inMenu` or `inFooter` is on and in no menu: write `"inMenu": true` on a page the header menu should list. The `addPage` operation works the same way.
 
 A page may also hold `"navLabel"`, 1 to 60 characters with no space at either end. Its menu entries (header and footer) show it in place of `title`; the `<title>`, breadcrumbs and `llms.txt` keep `title`.
 
@@ -371,6 +394,69 @@ A `list` with `search` lists the pages that hold the words typed in a field. The
 
 A search list cannot repeat, be live, or stand in a list that does either. A surface has no pages, so it refuses `search`.
 
+### `pages/<name>.md`
+
+A page of words can be written in Markdown. List its file in `pages` of `site.json` beside the others: `"pages": ["home.json", "guide/install.md"]`. It becomes the same page as a JSON file with those blocks, and Markdown adds no script to it.
+
+```md fragment
+---
+title: Resolve conflicts
+description: What happens when two people edit one field.
+group: Guides
+---
+
+## Pick a winner
+
+Call `resolve` with **both** values. See [storage](../api/storage.md#limits).
+
+> [!NOTE] Order does not matter
+> Both sides get the same answer.
+```
+
+The lines between the two lines of dashes hold `key: value`, one each: the keys of a page, and `layout`. A value is text, `true`, `false`, a number, or JSON on one line. It is not YAML: there are no lists of dashes and no values of several lines. Put a text in double quotes when it reads as one of the others (`title: "404"`) or starts with a quote or a bracket. `title` must be there and is the `h1` of a page with no layout, so start the words with `##`, not with a second `# Title`. Without `slug` the address is the path of the file without `.md`, and for `index.md` its folder; without `id` the id comes from the path.
+
+| Markdown                                                                           | Becomes                                                                                                                                           |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `## Heading`                                                                       | A heading with an `anchor` from its words: `Pick a winner` is `#pick-a-winner`. A second one gets `-2`. Words with no Latin letter give `section` |
+| Paragraph, `**bold**`, `*italic*`, `~~struck~~`, `` `code` ``                      | A `text` with runs                                                                                                                                |
+| `[words](../api/storage.md#limits)`                                                | A link to the page of that file. A file of `assets/`, an address such as `/about`, `#part`, `https:`, `http:` and `mailto:` work too              |
+| Lists, numbered lists, `- [x]` tasks, tables, `>` quotes, `---`                    | `list`, `table`, a `blockquote` and a `divider`                                                                                                   |
+| A fence with a language and `title="..."`                                          | A code text in the colours of its language, under its title                                                                                       |
+| `> [!NOTE] Title`, or `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`                     | A callout. With no title and no piece of your own its title is the English word                                                                   |
+| `:::tabs`, then fences whose first line ends with a label (` ```bash npm `), `:::` | A set of tabs. Leave an empty line after the last `:::`                                                                                           |
+| `![words](../assets/plan.png)` in a paragraph of its own                           | An `image` with those words as its `alt`                                                                                                          |
+| A fence with the language `culm`                                                   | The JSON node or piece use in it: an island, a chart, a picture from elsewhere                                                                    |
+
+`markdown` in `site.json` says how these pages look. Every key is optional, and a path starts at the project folder:
+
+```json fragment
+{
+  "markdown": {
+    "layout": "pieces/doc.json",
+    "code": "pieces/code.json",
+    "callout": "pieces/callout.json",
+    "tab": "pieces/tab.json",
+    "text": { "h2": "section", "p": "body" }
+  }
+}
+```
+
+| Key       | Takes                                                                                                          | Without it                                      |
+| --------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `layout`  | A piece with a slot, which the words of the page go into. `layout` in a page's own file names another          | A column 720 px wide with the title as its `h1` |
+| `code`    | A piece with a slot for the code. A text setting `title` gets the title of the fence                           | The code in a box, with the title above it      |
+| `callout` | A piece with a slot. Settings `type` (`note`, `tip`, `important`, `warning`, `caution`) and `title` are filled | A tinted box with the title in bold             |
+| `tab`     | A piece whose top block is a button, with a text setting `label` on it. Its `style.current` is the open tab    | A plain button                                  |
+| `text`    | For `h1` to `h6`, `p`, `list`, `table` and `quote`, the id of a text style                                     | The look's own                                  |
+
+A setting of the layout with the name of a page key, such as `title`, gets the page's value. Any other setting of it is a key of the page file too: with a setting `lead`, write `lead: Most edits merge.`
+
+A `culm` fence is plain Culm JSON: it may show whatever a JSON page may, a picture from an `https:` address included, and is checked the same way.
+
+Refused, with the file and the line: HTML, comments included (`HTML is not read in a Markdown page: "<details>". Use a culm block for it.`), a link to a `.md` file that is no page or to an address such as `javascript:`, a picture that is not in `assets/`, a key that neither the page nor its layout has, and front matter that is not closed. A `.md` file under `pages/` that `site.json` does not list is refused as a `.json` file is. A paragraph, a heading, a list item or a cell holds 5,000 characters (20,000 with its marks and addresses), about 25 pieces of code, bold, italic, links or line breaks with words between them (50 `runs` of a text block, the words between counted too) and 100 groups of `*`, `_` or `~` (not counting those in code or an address, or a `_` inside a word); a list holds 200 items, one item or quote 50,000 characters and 1,000 lines, a page 2,000 blocks and its file 500,000 characters. Lists, quotes and styles go 10 deep; each list is two blocks and each quote one, and blocks go 12 deep, or what `limits.depth` says: about 4 lists in each other, up to 9 with `limits.depth` at 32. A quote has `>` before each of its lines: one that goes on after a line without it more than 50 times is refused. An address of this site that no page has, such as `/guide/instal`, is told as in a JSON page and does not stop the build; one that no page can have, such as `/About` or `/my_page`, is told too, and its words are drawn with no link; an address with a dot in its last part, such as `/feed.xml`, is taken for a file, and another app is named by its full address. The hover title of a link or picture is not read, nor are other words on the first line of a fence.
+
+An agent reads, searches and measures such a page as any other. `setPage` writes the lines at its top, and `movePage` and `removePage` work; an operation on its blocks is refused, because the words belong to the file: `This page is written in pages/guide/install.md. Edit that file; its blocks cannot be changed here.` Surfaces and JSX sites have no Markdown pages.
+
 ### A node, a short form, a use
 
 A page's `root`, and every child, is one of three things.
@@ -378,6 +464,23 @@ A page's `root`, and every child, is one of three things.
 - **A node** ([nodes.md](nodes.md) lists the kinds and their values) is the document's node with `id`, `slot` and `name` optional. A missing `slot` is the default for the parent's kind; a missing `name` is the kind's label.
 - **A short form** is `{ "block": id, "look"?: id, "id"?: id, ...settings }`. Every other key is a setting of that block. The loader expands it with the registered block, so a short form can use only what the block declares. An unknown setting is a problem at the key.
 - **A use** is `{ "use": path, "id"?: id, "name"?: text, ...values }`. The path is relative to the file. Beside the piece's own settings, a use may also carry node-level fields (`slot`, `placement`, `hide`, `showIf`, `showIfAny`, `locked`, `overrides`, `bind`, `children`) when not declared as piece settings. `name` is the name of the node; a piece that declares a setting called `name` keeps that key for the setting, and a differing node name on such a use is a problem.
+
+  `overrides` changes single parts of the piece in this one place, by the part's id. A change is `props`, `style`, `hide`, `on` or `tool`. `on` takes the place of the part's whole list of triggers and `tool` of its tool, so `"on": []` and `"tool": null` remove them. An id in `on` names a part of the piece first, and then a block of the page:
+
+  ```json fragment
+  {
+    "use": "../pieces/card.json",
+    "id": "pro",
+    "overrides": {
+      "more": {
+        "on": [{ "on": "click", "do": { "scrollTo": "prices" } }],
+        "tool": { "name": "show_prices", "description": "Shows the prices." }
+      }
+    }
+  }
+  ```
+
+  A tool is given this way, and not on the use itself, and a use in a repeated block cannot give one, since its name would repeat. A look of the piece changes `props`, `style` and `hide` only.
 
 A use whose path is `package/component`, with no dot (`{ "use": "shop/price-table", … }`), names a component of an approved package instead of a file. It is a problem until a person has approved the package ([app/packages.md](app/packages.md)).
 
@@ -464,18 +567,38 @@ Setting motion on a `block` shorthand or one of its children via MCP expands tha
 
 Each entry of `settings` names one thing a use may change. `part` is the id of a node of the piece, and `field` says what of that node is set. A setting that points at a node needs both.
 
-| `type`   | `field`                               | A use gives                                                                   |
-| -------- | ------------------------------------- | ----------------------------------------------------------------------------- |
-| `text`   | `text`, `label`, `alt`, `fallback`    | Text                                                                          |
-| `link`   | `link`                                | A link, such as `{ "page": "/menu" }`                                         |
-| `image`  | `asset`                               | The name of a file in `assets/`                                               |
-| `color`  | `color`, `background`                 | A colour                                                                      |
-| `number` | `fontSize`, `gap`, `padding`, `limit` | A number. `limit` is the most rows of a list                                  |
-| `toggle` | `hidden`                              | `true` shows the node, `false` hides it                                       |
-| `choice` | none, and no `part`                   | One of `options`. Each entry of `variants` says what a choice changes         |
-| `slot`   | none; `part` is a container           | Nothing: the `children` of the use go into that container. One for each piece |
+| `type`   | `field`                                       | A use gives                                                           |
+| -------- | --------------------------------------------- | --------------------------------------------------------------------- |
+| `text`   | `text`, `label`, `alt`, `fallback`, `summary` | Text. `summary` is the line of a `details`                            |
+| `text`   | `icon`, `opens` of a button                   | The name of an icon, or the id of the popover or dialog it opens      |
+| `link`   | `link`                                        | A link, such as `{ "page": "/menu" }`                                 |
+| `image`  | `asset`                                       | The name of a file in `assets/`                                       |
+| `color`  | `color`, `background`                         | A colour                                                              |
+| `number` | `fontSize`, `gap`, `padding`, `limit`         | A number. `limit` is the most rows of a list                          |
+| `toggle` | `hidden`                                      | `true` shows the node, `false` hides it                               |
+| `choice` | none, and no `part`                           | One of `options`. Each entry of `variants` says what a choice changes |
+| `slot`   | none; `part` is a container                   | Nothing: the `children` of the use go into that container             |
+
+A button of a piece may have a `command` and leave out `opens` when a setting with `"field": "opens"` points at it. Each use then gives the id, a part of the piece or a block of the page, unless the setting has a `default`. A row of data can fill `summary`; it cannot fill `icon` or `opens`.
+
+With `setting` in place of `field`, a value goes to a piece used inside this one: `part` is the id of that use, and `setting` the key of one of its settings, of the same `type`. The setting it reaches may hand it on in turn.
+
+```json fragment
+{
+  "key": "author",
+  "label": "Author",
+  "type": "text",
+  "part": "by",
+  "setting": "name",
+  "default": "Staff"
+}
+```
+
+The inner use keeps what it says itself until the outer setting has a value or a `default`. A `choice` lists some or all of the inner `options`, and always hands one down: the one given, else its `default`, else its first. A value of a row is handed down as a written one is.
 
 With `run`, a whole number from 0, a `text` or `link` setting sets one run of a text and leaves the others. A `patch` of a variant names nodes by id, and gives each `style`, `props` or `hide`.
+
+A piece may have several `slot` settings, each with a container of its own. A child of the use names the one it goes in with `"slot": { "into": "actions" }`, beside what that container takes (`grow`, `cols`); without `into` it goes in the first of them.
 
 A piece is a reusable subtree. The loader makes one component per piece file and one instance per use. A change addressed to the piece's tree edits the piece file, so every use changes; a change through `setInstance` edits the one use. Two pieces with the same id are refused, with the file and line of both. A circular use, a use of a missing piece and a use whose path leaves the project are each a problem at the use. The order of components is not meaningful.
 
@@ -592,7 +715,7 @@ A page with `each` is built once for every row of a source:
 
 `culm build` and `culm dev` write three things on a picture that you do not set yourself:
 
-- **When it loads.** The pictures of the header, the first picture of the page and the first four of its first section load at once. This is worked out for each layout and scheme and for the first value of each state, so the picture of a tab that is open at first counts, and so does one shown only on a phone or only in the dark scheme. Every other picture has `loading="lazy"` and loads when it comes near the window; one that is hidden, in a closed `details`, or in a tab that is closed at first waits until it is shown. The tab then opens with the picture's room kept, and the picture follows. A picture in a dialog or a popover, in a block that scrolls (`overflow` of `scroll-x` or `scroll-y`), or moved by a motion or a state inside a block that clips is not lazy, because it would be blank as a visitor opens or slides to it. Neither is a picture in a closed tab whose room is not known, such as an SVG with no `width` and `height`, because the tab would jump. These load with the page at a low priority (`fetchpriority="low"`), so those pictures still count in what the page downloads.
+- **When it loads.** The pictures of the header, the first picture of the page and the first four of its first section load at once. This is worked out for each layout and scheme and for the first value of each state, so the picture of a tab that is open at first counts, and so does one shown only on a phone or only in the dark scheme. Every other picture has `loading="lazy"` and loads when it comes near the window; one that is hidden, in a closed `details`, or in a tab that is closed at first waits until it is shown. The tab then opens with the picture's room kept, and the picture follows. A browser does not look ahead into a dialog, a popover or a block that scrolls (`overflow` of `scroll-x` or `scroll-y`), so for a lazy picture in one, or in a tab that closes, the page carries a script of 1.4 kB. It fetches the pictures of a scrolling block up to one block's width (or height) ahead, once the block is within half a window of the screen, and the pictures of a dialog, a popover or a tab as the pointer, a finger or the focus comes to the button that opens it (of a scrolling block in there, the first; the next ones follow once it shows). A gallery that starts the page loads its first picture at once, and the others still count among the four. The pictures wait only where their room is known before they come: give a picture a `width` and a `height`, or a width and a height or an `aspect` in its style (a PNG, JPEG, GIF or WebP file in `assets/` has its size already). A picture whose room is not known, such as an SVG with neither, loads with the page at a low priority (`fetchpriority="low"`), because the block would jump; so does one moved by a motion or a state inside a block that clips. Both still count in what the page downloads. With scripts off a browser loads every picture with the page.
 - **Its size.** The width and height of a PNG, JPEG, GIF or WebP file in `assets/` are read from the file, so the page keeps the picture's room while it loads. This also holds for a picture whose `src` comes from a data row. It changes nothing in how the loaded picture is drawn. A `width` or a `height` on the image wins. No size is written for an SVG or an AVIF file, for the rows of a live list, or where the size could change the layout: a picture straight in a `row` that stretches it, one in a `free` area or straight in a `details`, one whose style sets `"height": "fit"` and no width, and one in a `box` whose blocks have an `order` at some width. In a `column` that stretches its blocks, as a column does unless its `align` or the picture's own says otherwise, a height, an `aspect`, a padding or a border in the picture's style changes nothing: the size is written. In a `box`, a `grid`, a `row` with an `align`, or a column that does not stretch, a picture with one of these and no width gets no size. Nor is it written for a file that browsers do not all draw at the size in its header: a PNG or WebP turned by its EXIF block, and a JPEG whose EXIF block gives another resolution and the width that goes with it. Give such a picture a `width` and a `height`, or a width in its style.
 - **Smaller copies.** Put a narrower copy beside the file, with the same name, a dash, its width and `w`: `photo-800w.jpg` beside `photo.jpg`. The page then offers both (`srcset`), and a phone loads the smaller one when it is sharp enough. Culm makes no copies: export them with your image editor. A copy counts when it has the same extension and the same shape as the original (within 1%); the width offered is the one in the file, not the one in the name. Most phones draw 2 or 3 pixels for each CSS pixel, so a copy of 800 to 1,200 pixels serves them. No copies are offered for a picture with no width of its own inside a column that shares a `row` by its content, because that would change how the row is shared; nor for one whose width is `"fit"`, whose `maxWidth` is `"none"`, or that sits in a block as wide as its content. A script of yours that changes such a picture's `src` must also remove its `srcset`.
 
@@ -626,7 +749,9 @@ pages/home.json:14:9 UNKNOWN_KIND Its kind "marquee" is not one this site knows.
 
 A measure finding is located at its first node. A finding on a part of a short form is located at the short form's line, because the settings of a short form do not name the part they change.
 
-A syntax error in a JSON file is one problem for that file, and no document loads until it is fixed. A symbolic link that leaves the project is refused at the link, with file and line. In `site.json`, a `name` that is not text or a `look` that is not an object is a problem at the key. A top-level key that Culm does not know, such as a misspelled one, is ignored in `site.json` and `culm.json`, with no message.
+One run tells every problem of the site, by file and line, and each once. What is wrong only because of another problem is left out: a list whose `source` is misspelled is one problem, and the texts that read its rows are none. Two things can still wait for a second run: a problem that only the right value of a refused one brings, and, in a site with many problems at once, one that another hides.
+
+A syntax error in a page, a piece or a data file is one problem for that file; the other files are still checked, and a link to that page or a use of that piece is not told as well. A syntax error in `culm.json` or `site.json`, or a plug-in that does not load, is told first, since the rest is checked against them. No document loads until every file is right. A symbolic link that leaves the project is refused at the link, with file and line. In `site.json`, a `name` that is not text or a `look` that is not an object is a problem at the key. A top-level key that Culm does not know, such as a misspelled one, is ignored in `site.json` and `culm.json`, with no message.
 
 ## Commands
 
@@ -634,7 +759,7 @@ A syntax error in a JSON file is one problem for that file, and no document load
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `culm init <folder> [--from folder]`                         | Writes a blank one-page site into a new or empty folder.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `culm dev [--port n] [--plugin folder]`                      | Serves the compiled pages on `127.0.0.1` (default port 4321), watches the folder, recompiles on save and reloads the page through server-sent events. On a problem it keeps serving the last good pages and draws an overlay.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `culm build`                                                 | Writes the compiled pages, `assets/`, `_fonts/` and `culm-manifest.json` to `out`. It writes nothing when anything is a problem. On a site with `navigation: "swap"` it prints how many pages change in place, then the pages that load in full with the reason for each (ten by name); `culm check` prints the same. When tools ship it also prints `<plugin>: <bytes> bytes` and `largest tool table: <bytes> bytes`; when tools are on and no listed plug-in supplies a tool script it prints `Tools are on, and no listed plugin ships them to the browser.`, and when one does but no page has a tool, `Tools are on, and no page has one.`                                                                                                                                                                                                                                                                        |
+| `culm build`                                                 | Writes the compiled pages, `assets/`, `_fonts/` and `culm-manifest.json` to `out`. It writes nothing when anything is a problem. On a site with `navigation: "swap"` it prints how many pages change in place, then the pages that load in full with the reason for each (ten by name); `culm check` prints the same. When tools ship it also prints `<plugin>: <bytes> bytes` and `largest tool table: <bytes> bytes`; with a [surface in a page](app/surface-in-a-page.md) it prints `surface script: <bytes> of <limit> bytes`, as `culm check` does; when tools are on and no listed plug-in supplies a tool script it prints `Tools are on, and no listed plugin ships them to the browser.`, and when one does but no page has a tool, `Tools are on, and no page has one.`                                                                                                                                       |
 | `culm check [--chrome path] [--classes 1,2,3]`               | Validates, prints a line for each listed plug-in (`plugin <name> <version> <path>`, or `plugin <name> refused: <reason>`), prints each page's declared tools and, when tools are on, `plugin <name> supplies a tool script` (with a notice when no page has a tool, or every page of a `swap` site has one) or the notice that no listed plugin ships them, then measures every page in Chrome, and prints problems and findings with file and line.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `culm add font <family>`                                     | Fetches a Google family into `fonts/<name>/`, with its licence, as the `setFonts` operation does: the same hosts, checks and subsets (latin, and what the site's text needs). `--weights 400,700` names the weights (that is the default) and `--italic` adds the italic faces. The site is not changed: write `"up:<name>"` in `fonts` and in the look. A family already held gains only what it lacks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `culm add icon <set:name> …`                                 | Fetches Iconify icons, such as `lucide:camera`, into `assets/icons/<set>/`, each set with its `LICENSE`; a file of that name that is not the set's own drawing, or a link, is kept and the command refused, with nothing written; a set under a licence Culm does not accept is refused (see [mcp.md](mcp.md#fonts-icons-borders-and-aliases)). `culm build` and `culm check` name an icon the site uses and does not hold.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -675,6 +800,13 @@ The reload and overlay code is added by the server to what it serves. It is in n
 
 ### `culm build`
 
+A page whose sources did not change since the last build is taken from that build, and is the same byte for byte. `culm build` then prints how many: `Reused 199 of 200 pages.`
+
+- A word, or a row of `data/`, compiles the pages that use it. A change of the header, the footer, a piece, the look, a font, an icon, a language, a limit, `assets/`, or the title or address of a page compiles every page, as every page may show it.
+- The checks of the whole site always run, so a link to a part you removed is reported on a page that was not compiled.
+- The pages are kept in `node_modules/.cache/culm/`. A site with no `node_modules` folder keeps none. Nor does one with a code plug-in, whose code can change with no new version, or one where `.cache` or a folder in it is a symbolic link (`node_modules` itself may be one).
+- `culm build --fresh` compiles every page. `culm dev` keeps its pages in memory, with a code plug-in too.
+
 `culm build` replaces an output folder only when its `culm-manifest.json` is a Culm manifest: a JSON object whose `build` is a 64-character hex hash. It refuses any other folder that is not empty, so it cannot clear a folder it did not write. It checks again just before the swap. It refuses an `out` that resolves, by real path, to a source folder, a parent of the project, or a symbolic link out, in any letter case on a case-insensitive disk. A site with no page at `/` is a problem. `build` and `dev` make no network request. `culm add` fetches a package. A `plan`, `apply` or `write` through `culm mcp`, and a render of a node (the `render` tool or `culm render`) that writes into the project, fetch a Google font, an Iconify icon or a generated image that the project does not hold yet (the hosts are listed under [Fonts and files](#fonts-and-files)).
 
 The build stages the whole output in a folder beside it, `.<out>-build-<six letters>` (`.dist-build-…`), and swaps it in at the end, so the earlier output stays whole until then. The staging folder holds a `.culm-staging` file that names the output. A build that is stopped part-way leaves that folder; the next build into that output removes it. Only a staging folder marked for this output is removed; a folder that only has the name stays. The one it keeps holds `previous`: the earlier output, when the swap itself failed, at the path the message names.
@@ -685,7 +817,7 @@ The manifest's `build` is one hash of what the build used: the document, the dat
 
 ### `culm check`
 
-`culm check` measures each page at widths 1280, 834 and 390, in the light and dark themes (a site fixed to one scheme is measured in that one; one that has a `scheme` button is measured in both: the other scheme is what the button shows, and a button that names a scheme is measured pressed in its own scheme, as on the live page) and in each direction the site's languages declare, with the default state of each part. That is the measure profile, version 1. Each page is loaded with `prefers-reduced-motion: reduce`, and every animation that ends is finished before it is measured, so motion never changes a finding. It prints one line for a finding, with the other cells it was seen in (`[at 390, 834, 1280 dark; in 5 places]`), `(advice)` after a finding that does not fail the check, `(allowed by <plug-in>)` or `(accepted: <reason>)` after one that is kept on purpose, the count of each, and what it did not look at. A block keeps a finding with `"accept": { "gradient-text": "The wordmark is a gradient." }` in its JSON (see [overview.md](overview.md#measure)). It opens Chrome over the DevTools protocol on a pipe; no port opens, and no browser is ever downloaded.
+`culm check` measures each page at widths 1280, 834 and 390, in the light and dark themes (a site fixed to one scheme is measured in that one; one that has a `scheme` button is measured in both: the other scheme is what the button shows, and a button that names a scheme is measured pressed in its own scheme, as on the live page) and in each direction the site's languages declare, with the default state of each part. That is the measure profile, version 1. Each page is loaded with `prefers-reduced-motion: reduce`, and every animation that ends is finished before it is measured, so motion never changes a finding. It prints one line for a finding, with the other cells it was seen in (`[at 390, 834, 1280 dark; in 5 places]`), `(advice)` after a finding or a note that does not fail the check, `(allowed by <plug-in>)` or `(accepted: <reason>)` after one that is kept on purpose, the count of each, and what it did not look at. A block keeps a finding with `"accept": { "gradient-text": "The wordmark is a gradient." }` in its JSON (see [overview.md](overview.md#measure)). It opens Chrome over the DevTools protocol on a pipe; no port opens, and no browser is ever downloaded.
 
 Chrome is found from `--chrome`, or `CULM_CHROME`, or a Chromium already installed by `npx playwright install chromium` (found on disk; Playwright itself is not used), or the system Chrome, in that order. If none is found, the run is `MEASUREMENT_INCOMPLETE`, the message names those three ways, and the exit code is 2. If Chrome is found but does not start, the message ends with what Chrome itself wrote. On Linux, Chrome run by a user who is not root needs unprivileged user namespaces for its sandbox; where the system restricts them (Ubuntu 23.10 and later, some containers) Chrome closes with `No usable sandbox`. Give that Chrome an AppArmor profile that allows them, or run `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Culm passes `--no-sandbox` only when it runs as root, and has no option to turn the sandbox off otherwise.
 
@@ -705,25 +837,26 @@ Measure serves each page from memory under a Content-Security-Policy, answers on
 `.culm/` is the history of the folder. A revision is a set of file contents, not a copy of the document, so a restore writes those contents back and comments and layout return exactly. It is not edited by hand, and `culm init` writes a `.gitignore` that excludes it, so history is per machine.
 
 - **What a revision covers.** `culm.json`, `site.json`, and every file under `pages/`, `pieces/` and `blocks/`. Not `data/`, `assets/` or `fonts/`.
-- **Only `apply` and `restore` write to `.culm/`.** `dev`, `build`, `check`, `schema`, `expand` and every read write nothing there.
-- **A batch is wholly visible or wholly absent**, with its key, including after a crash at any step. The rename of `head` is the single commit point. On the next open, a revision record above `head` is deleted, and each file in a journal is restored from the head revision's blobs while it still holds what the batch wrote; a file saved since is kept, unless the save holds exactly the bytes the batch planned for it, which recovery cannot tell from the batch's own write. A journal that is not JSON or does not list a `paths` array (or whose read fails with an error other than `ENOENT` or `ENOTDIR`) is kept as damaged and reported so the person can inspect the files; `ENOTDIR` (when `.culm` is a plain file) is treated as an absent journal so folder-lock failures report accurately. A journal written by 0.0.1-beta.3 holds no such record, so recovery from it still puts back every file it names but `culm.json`, a save since included. The other way round, 0.0.1-beta.3 never puts `culm.json` back: after a crash during a `limits` op, open the folder with this release first, or the new ceiling stays in `culm.json` with no revision that holds it.
+- **Only `apply` and `restore` write to the history.** `check` and every read write nothing in `.culm/`. `build`, `schema`, `expand`, `add`, `approve`, and `dev` when `culm.schema.json` changes, hold `.culm/lock` and may write in `.culm/tmp/` meanwhile; a `.culm/` made for that is removed again.
+- **A batch is wholly visible or wholly absent**, with its key, including after a crash at any step. The rename of `head` is the single commit point. On the next open, a revision record above `head` is deleted, and each file in a journal is restored from the head revision's blobs while it still holds what the batch wrote; a file saved since is kept, unless the save holds exactly the bytes the batch planned for it, which recovery cannot tell from the batch's own write. A journal that is not JSON or does not list a `paths` array (or whose read fails with an error other than `ENOENT` or `ENOTDIR`) is kept as damaged and reported so the person can inspect the files. A journal written by 0.0.1-beta.3 holds no such record, so recovery from it still puts back every file it names but `culm.json`, a save since included. The other way round, 0.0.1-beta.3 never puts `culm.json` back: after a crash during a `limits` op, open the folder with this release first, or the new ceiling stays in `culm.json` with no revision that holds it.
 - **Hand edits.** `head` names a hand edit by a number above the head revision (and writes nothing); the next `apply` or `restore` records it as an outside revision under that number, holding the lock, and applies on top, unless the files changed again after the read, which is `REVISION_CONFLICT` (read again); `culm mcp` keeps what each session last read (`describe`, `find`, `read`), so a write is judged by the files its own session read: a second save before that read is accepted, a save after it is `REVISION_CONFLICT`, and another session's read changes neither. A number names one state of the files: a further save is named by a new number, and the old one reads as nothing and is refused, as is the number of an edit that was undone. A number is named by one process (`culm dev` and `culm mcp` each have their own): when another process has since committed other files under it, the next read names the head anew, and a read of that number (a diff or a restore) finds no revision. The numbers can skip. Any number of saves between two batches is one outside revision. A batch from a revision before it is `REVISION_CONFLICT`.
 - **`SOURCE_CONFLICT`.** The revision matched when the batch was planned, and a file to be edited, or `culm.json`, changed before the write. Each file is checked again just before its rename; what the batch renamed already is put back (no file it had not reached), and the save is kept. A save in the instant between that check and the rename is still overwritten: a rename cannot compare and swap. The check is per file: a save of a file after its own rename (other than `culm.json`, checked before every rename) does not refuse the batch; it is kept, and the next read names it as a hand edit.
 - **Folders that are symbolic links.** The loader skips them, and nothing is written or removed through one, wherever it points. A journal entry under such a folder is skipped at recovery, and a batch that would write under one is `SOURCE_CONFLICT`.
+- **`.culm/` is a real folder.** When it, or `revisions`, `blobs`, `tmp` or `replaced` in it, is a symbolic link, or `head`, `journal.json`, `lock` or `lock.takeover` is one, `mcp`, `agents`, `dev`, `build`, `check` and every write are refused before anything there is read or changed, since a folder from somebody else could lead them to your own files. Remove only the link, with no slash at the end: `rm .culm`. With a slash, a recursive removal can empty the folder the link leads to. The edit history it leads to is then no longer used and a new one starts; to keep the history of a link you made yourself, move that folder there in its place. The site folder itself may be reached through a link. Culm deletes in `.culm/` only files with names it gives itself, and takes a stored text only from a plain file whose content has the hash that is its name.
 - **Files that do not load.** Nothing is recorded. `head` returns the located problems, and `plan`, `apply`, reads and `measure` return them as the refusal until the files load again.
 - **The lock** is stale when its process is gone or it is older than 60 seconds. It is taken over by an atomic rename, so only one of two contenders succeeds. `culm dev` and `culm mcp` can run on one folder; only writers take the lock.
 - **Size.** The last 200 revisions are kept, with their keys. Blobs no kept revision names are deleted when revisions are pruned. A restore or diff that names an older revision is `UNSUPPORTED_CAPABILITY`, and a key of a pruned revision is treated as new.
 
 ### What losing `.culm/` means
 
-Your files are the site. If `.culm/` is deleted:
+Your files are the site. If `.culm` is deleted:
 
 - the site loads and builds exactly as before;
 - every earlier revision is gone, so `diff` and `restore` to an older revision are `UNSUPPORTED_CAPABILITY`;
 - every request key is forgotten, so a retry of a batch sent before the loss is applied again, not answered from the record;
 - the next revision numbers are the Unix time in seconds, and count up from it, so a number from the lost history is lower than any number in the new one. A batch, cursor or key that names an old number is refused, never matched to a different state.
 
-A store that is running when `.culm/` is deleted never restarts at an old number either. Damage that is not a clean deletion (a missing `head` beside several revision records, an unreadable record) is reported as a problem naming the file, and nothing is rewritten. A record that a newer Culm wrote (a higher `v`, a writer or a covered path this version does not know) is not damage: the problem says to upgrade `@culmjs/tools`, and the history is left as it is.
+A store that is running when `.culm` is deleted never restarts at an old number either. Damage that is not a clean deletion (a missing `head` beside several revision records, an unreadable record) is reported as a problem naming the file, and nothing is rewritten. A record that a newer Culm wrote (a higher `v`, a writer or a covered path this version does not know) is not damage: the problem says to upgrade `@culmjs/tools`, and the history is left as it is.
 
 ## The JSON Schema for editors
 

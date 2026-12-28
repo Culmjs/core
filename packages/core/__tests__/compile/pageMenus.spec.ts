@@ -45,7 +45,9 @@ const nav = (d: SiteDocument, page: string, lang?: string) => {
   return {
     html: r.html,
     css: r.css,
-    nav: m?.replace(/ (class|data-\w+)="[^"]*"/g, '').replace(/ data-r\b/g, ''),
+    nav: m
+      ?.replace(/ (class|data-\w+)="[^"]*"/g, '')
+      .replace(/ data-read\b/g, ''),
   }
 }
 const DOCS: P[] = [
@@ -160,7 +162,7 @@ test('page: the headings with an anchor, nested by level, those of a component a
       .replaceAll('&#60;', '&lt;')
       .replaceAll('&#62;', '&gt;'),
   )
-  assert.match(html, /<a href="#one" data-r>/)
+  assert.match(html, /<a href="#one" data-read>/)
   // every link leads to an element
   for (const [, id] of html.matchAll(/href="#([a-z]+)"/g))
     if (id !== 'main') assert.ok(html.includes(` id="${id}"`), id)
