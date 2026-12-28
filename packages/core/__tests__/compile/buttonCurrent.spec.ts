@@ -212,6 +212,37 @@ test('current auto on a block marks its links to the open page, and those to a p
   assert.ok(!off.scripts.some(s => s.code?.includes(READ_SCRIPT)))
 })
 
+test('an address with and without a closing slash is the same page', () => {
+  const run = (words: string, url: string) => ({ text: words, link: { url } })
+  const doc = siteWith([
+    {
+      ...button({}),
+      id: 't',
+      kind: 'text',
+      style: {},
+      props: {
+        level: 'p',
+        current: 'auto',
+        runs: [
+          run('bare', '/guide'),
+          run('slash', '/guide/'),
+          run('part', '/guide/#t'),
+          run('other', '/guides/'),
+        ],
+      },
+    } as unknown as Node,
+  ])
+  doc.pages[0]!.slug = '/guide'
+  const r = compilePage(doc, 'home', { registry: reg, mode: 'live' })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const tag = (words: string) =>
+    new RegExp(`<a [^>]*>${words}<`).exec(r.html)![0]
+  for (const w of ['bare', 'slash'])
+    assert.match(tag(w), / aria-current="page"/)
+  assert.match(tag('part'), / data-r[ >]/)
+  assert.doesNotMatch(tag('other'), /data-r|aria-current/)
+})
+
 test('a surface has no pages, so current auto is refused there', () => {
   const doc = surfaceDoc(
     n('b', 'button', {

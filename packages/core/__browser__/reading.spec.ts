@@ -110,3 +110,26 @@ test('the part being read is marked going down, coming back, at the foot and aft
       assert.equal(await marked(p, 'scrollTo(0, 0)'), '')
     },
   ))
+
+test('a part that is not shown is never the one being read', () => {
+  const link = (id: string) => ({ text: id, link: { url: `#part-${id}` } })
+  return openDoc(
+    browser,
+    [
+      {
+        ...text('links', ''),
+        props: { level: 'p', runs: ['a', 'x', 'b'].map(link), current: 'auto' },
+      },
+      part('a', 900),
+      { ...part('x', 900), hide: { desktop: true } },
+      part('b', 900),
+      part('z', 900),
+    ],
+    {},
+    async p => {
+      // `b` has just passed the top of the window; a part with no box says its top is 0
+      const past = `scrollTo(0, scrollY + document.getElementById('part-b').getBoundingClientRect().top + 50)`
+      assert.equal(await marked(p, past), 'b')
+    },
+  )
+})

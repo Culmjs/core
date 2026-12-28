@@ -613,3 +613,27 @@ test('a link shows its card on hover and on keyboard focus; its click goes to it
     false,
   )
 })
+
+test('a layer that a link inside the hover card of a link opens keeps the card open, wherever its markup is', async () => {
+  const link = (id: string, opens: string) =>
+    btn(id, { opens, openOn: 'hover', link: { url: 'https://example.org' } })
+  await open(
+    [
+      link('go', 'c1'),
+      layer('c1', [text('t1', 'Card one'), link('more', 'c2')]),
+      layer('c2', [text('t2', 'Card two')]),
+    ],
+    async p => {
+      await onto(p, 'go')
+      await until(p, 'c1', 'the card')
+      await onto(p, 'more')
+      await until(p, 'c1,c2', 'the layer opened from it')
+      const [x, y] = await at(p, `document.getElementById('w-c2')`)
+      await p.pointer(x, y)
+      await sleep(700)
+      assert.equal(await shown(p), 'c1,c2')
+      await away(p)
+      await until(p, '', 'both close')
+    },
+  )
+})

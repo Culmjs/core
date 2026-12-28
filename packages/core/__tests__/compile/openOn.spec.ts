@@ -208,6 +208,17 @@ test('a link or a submit with opens and openOn and no command names its layer in
   )
 })
 
+test('a button with a tip keeps it as its one description, and its layer adds none', () => {
+  const words = [text('t', 'A card')]
+  const { html } = compiled([
+    btn('b', { ...HOVER, tip: 'Short' }),
+    layer(words),
+  ])
+  assert.match(tagOf(html), / aria-description="Short"/)
+  assert.match(tagOf(html), / data-hover[ >]/)
+  assert.doesNotMatch(tagOf(html), /aria-describedby/)
+})
+
 test('the editor writes no mark and runs no script for openOn', () => {
   const r = compiled([btn('b', HOVER), layer([text('t', 'x')])], 'edit')
   assert.deepEqual(r.scripts, [])
