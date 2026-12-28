@@ -1396,6 +1396,11 @@ async function backAgain(p: Page, meanwhile: string, persisted = true) {
     await p.evaluate(`getComputedStyle(document.documentElement).visibility`),
     'visible',
   )
+  assert.equal(
+    await p.evaluate(`document.documentElement.lastElementChild.localName`),
+    'body',
+    'nothing is left over the page',
+  )
   return stays ? 'stays' : 'loads'
 }
 const fill = (p: Page, name: string, words: string) =>
@@ -1585,10 +1590,17 @@ for (const [what, doc, path] of [
       )
     }
     // scripts are off once it has left: nothing hears that it is back
-    const { p } = await open(t, doc(), path)
+    const { p, fail } = await open(t, doc(), path)
     await p.evaluate(`${away}, void 0`)
     assert.equal(await p.evaluate(EMPTY), false, 'not at once')
     await until(p, EMPTY)
+    // back after longer than that, with scripts: the new load has its own 2 s before the link shows
+    fail('nothing')
+    assert.equal(
+      await p.evaluate(`${shown}, ${EMPTY}`),
+      false,
+      'not while it loads',
+    )
   })
 }
 
