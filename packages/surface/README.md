@@ -25,12 +25,12 @@ A surface is a one-page Culm document that a product draws in part of its own pa
 
 Install the beta: `npm install @culmjs/surface@beta @culmjs/core@beta`. `@culmjs/core` is a peer dependency of the same version. Node 22.18 or later.
 
-| Entry                      | Where   | What it holds                                                                                                                                                                                                                                      |
-| -------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@culmjs/surface`          | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `OUTLINE_VERSION`, `ORDER_RULES`, and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
-| `@culmjs/surface/mount`    | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                                     |
-| `@culmjs/surface/client`   | Browser | One self-contained ES module exporting `createSurface`, `createRegistry`, `emptySite`, `SCHEMA_VERSION` and `API_VERSION`                                                                                                                          |
-| `@culmjs/surface/mcp-apps` | Node    | `mcpAppsResource`, `mcpAppsActionTool` and `MCP_APPS_ACTION_TOOL`: a surface served as an MCP Apps view. See [generative-ui.md](https://github.com/Culmjs/core/blob/main/docs/app/generative-ui.md#mcp-apps-view)                                  |
+| Entry                      | Where   | What it holds                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@culmjs/surface`          | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `OUTLINE_VERSION`, `ORDER_RULES`, the same `createRegistry`, `emptySite`, `SCHEMA_VERSION` and `API_VERSION` as the client entry (from your `@culmjs/core`), and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
+| `@culmjs/surface/mount`    | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                                                                                                                                                                |
+| `@culmjs/surface/client`   | Browser | One self-contained ES module exporting `createSurface`, `createRegistry`, `emptySite`, `SCHEMA_VERSION` and `API_VERSION`                                                                                                                                                                                                                                                     |
+| `@culmjs/surface/mcp-apps` | Node    | `mcpAppsResource`, `mcpAppsActionTool` and `MCP_APPS_ACTION_TOOL`: a surface served as an MCP Apps view. See [generative-ui.md](https://github.com/Culmjs/core/blob/main/docs/app/generative-ui.md#mcp-apps-view)                                                                                                                                                             |
 
 ## Server mode
 
@@ -178,7 +178,8 @@ How a patch gets from the server to `view.patch` is the product's own transport.
   }
   ```
 
-- To hide the surface, hide an element around `el`. The mount sets `display: block` on `el` itself with `!important`, so `hidden` or `display: none` on it does nothing.
+- To hide the surface, hide `el`: with `hidden`, or with a rule of your own CSS.
+- `mountSurface(el, { onAction, fill: true })` makes the surface at least as high as `el`, for a panel with a `height` or a `min-height`. The top block fills it too.
 - [The mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount) says what a patch keeps, how to empty a sent field, where the focus goes and what is read out.
 - `onAction` events are `submit`, `press` and `goTo`. Send them to the server and check every value there. The mount reports what the person did and trusts none of it.
 - Each event holds `v` and `revision`, the state it was made on. `surface.apply(ops, { baseRevision: event.revision })` refuses an answer to a document that has changed since. For that, send every patch, also one with no `nodes`.

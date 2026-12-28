@@ -259,9 +259,10 @@ A full state is reconciled with the elements already there, so typed text surviv
 
 ## The mount
 
-`mountSurface(el, { onAction, announce })` draws into a shadow root on `el`.
+`mountSurface(el, { onAction, announce, fill })` draws into a shadow root on `el`.
 
-- It sets `display: block` and `contain: layout paint` on `el`, inline with `!important`. `destroy` restores what was there.
+- It sets `contain: layout paint` on `el`, inline with `!important`, and `destroy` restores what was there. `el` is a block unless a rule of the page says otherwise: `hidden`, `display: none` and any other `display` work on it. The surface's own root is contained too, so it stays in its box whatever the page makes of `el`.
+- `fill: true` makes the surface at least as high as `el`, whose `height` or `min-height` the page sets, and its top block as high as the surface. `vh` inside a surface stays refused.
 - `css` goes to the shadow root through `adoptedStyleSheets`.
 - `fonts` goes to a sheet on the product document, which `destroy` removes. Its face rules are built only from core's font catalogue and the product's `fonts`, with addresses under `fontBase`. A batch chooses which faces are used, never their text or address. Before adopting `patch.fonts` onto the outer document, `mountSurface` verifies every parsed rule is a `@font-face` rule whose `src` URLs are `http(s)` or root-relative; any other rule or URL throws before outer adoption and changes nothing.
 - It never parses markup. Tags, attribute names and address schemes come from fixed lists. A patch outside them throws before anything changes. After a patch re-wires tablists, each tablist with visible enabled tabs keeps a `tabindex="0"` tab stop.

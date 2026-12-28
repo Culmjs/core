@@ -57,10 +57,13 @@ const setValue = (x: Element, v: string | boolean) => {
 /** Whether a list or a group still has a choice of this value. */
 const offers = (x: Element, v: string | boolean) =>
   [...x.querySelectorAll('option,input')].some(o => attr(o, 'value') === v)
-const HOST_STYLE = [
-  ['display', 'block'],
-  ['contain', 'layout paint'],
-] as const
+const HOST_STYLE = [['contain', 'layout paint']] as const
+/** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`. */
+const HOST_CSS =
+  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important}'
+/** With `fill`: the root is as high as the host, and its top block as the root. */
+const FILL_CSS =
+  ':host(:not([hidden])),.s-site>:first-child{display:grid;grid-template-columns:minmax(0,1fr)}.s-site>:first-child{flex:1 0 auto}'
 
 /** Runs `f`; a throw is rethrown on a microtask, so the product sees it and the mount goes on. */
 const run = (f: () => void) => {
@@ -110,7 +113,9 @@ export function mountSurface(
         ? [...a, fontSheet]
         : a.filter(s => s !== fontSheet)
   }
-  root.adoptedStyleSheets = [css]
+  const hostCss = new CSSStyleSheet()
+  hostCss.replaceSync(HOST_CSS + (options.fill ? FILL_CSS : ''))
+  root.adoptedStyleSheets = [css, hostCss]
   const abort = new AbortController()
   let live = true
   let states: AbortController | undefined

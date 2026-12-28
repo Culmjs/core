@@ -133,7 +133,7 @@ test('the patch table, including a restart', async () => {
 
 test('setup and destroy', async () => {
   await p.load({
-    rules: '#host{display:none!important;contain:none!important}',
+    rules: '#host{contain:none!important}',
   })
   const style = `(() => {
     const s = document.querySelector('[data-host]').style
@@ -141,7 +141,7 @@ test('setup and destroy', async () => {
   })()`
   await p.page.evaluate(`{
     const h = document.querySelector('[data-host]')
-    h.style.cssText = 'width: 300px; display: inline; contain: none'
+    h.style.cssText = 'width: 300px; contain: none'
     const r = h.attachShadow({ mode: 'open' })
     r.append(document.createElement('p'))
     window.old = r
@@ -154,9 +154,9 @@ test('setup and destroy', async () => {
       const h = document.querySelector('[data-host]')
       const c = getComputedStyle(h)
       return [h.shadowRoot === window.old, !!window.old.querySelector('p'),
-        h.style.getPropertyPriority('display'), c.display, c.contain]
+        h.style.getPropertyValue('display'), c.display, c.contain]
     })()`),
-    [true, false, 'important', 'block', 'layout paint'],
+    [true, false, '', 'block', 'layout paint'],
   )
   const view = make().snapshot()
   assert.equal(await p.send(view), true)
@@ -1817,4 +1817,86 @@ test("a tab's current layer shows while its panel is open", async () => {
   assert.deepEqual(await colours(), [on, off])
   await p.page.evaluate(`window.root.querySelector('[data-id="b"]').click()`)
   assert.deepEqual(await colours(), [off, on])
+})
+
+const filled = () => {
+  const s = make()
+  ok(s.apply([text('t', 'words')]))
+  return s.snapshot()
+}
+
+test("the page's own CSS and `hidden` hide a surface or lay it out, and it stays in its box", async () => {
+  await p.load({ rules: '.gone{display:none}#host{height:100px}' })
+  await p.mount()
+  await p.send(filled())
+  const shown = (how: string) =>
+    p.page.evaluate<string>(`(() => {
+      const h = document.querySelector('#host')
+      ${how}
+      return getComputedStyle(h).display
+    })()`)
+  assert.equal(await shown(''), 'block')
+  assert.equal(await shown(`h.className = 'gone'`), 'none')
+  assert.equal(await shown(`h.className = ''; h.hidden = true`), 'none')
+  assert.equal(await shown(`h.hidden = false`), 'block')
+  // whatever the page makes of the host, a block that is out of its place is cut off at the surface's edge
+  for (const display of ['block', 'flex', 'grid', 'inline', 'contents'])
+    assert.deepEqual(
+      await p.page.evaluate(`(() => {
+        const h = document.querySelector('#host')
+        h.style.display = ${JSON.stringify(display)}
+        const site = window.root.querySelector('.s-site')
+        const x = document.createElement('i')
+        x.style.cssText = 'position:fixed;left:0;width:20px;height:20px;top:' + (site.offsetHeight + 40) + 'px'
+        site.append(x)
+        const b = x.getBoundingClientRect()
+        const hit = window.root.elementFromPoint(b.x + 5, b.y + 5) === x
+        x.remove()
+        return [getComputedStyle(h).display, hit, site.offsetWidth]
+      })()`),
+      [
+        display,
+        false,
+        display === 'inline' || display === 'contents' ? 1400 : 1200,
+      ],
+      display,
+    )
+})
+
+test('fill makes a surface and its top block as high as the host, with a height or only a min-height', async () => {
+  for (const [rules, high] of [
+    ['#host{min-height:600px}', 600],
+    ['#host{height:500px}', 500],
+    ['', 0],
+  ] as const) {
+    await p.load({ rules })
+    await p.page.evaluate(`{
+      const el = document.querySelector('#host')
+      window.views.host = window.mountSurface(el, { onAction() {}, fill: true })
+      window.root = el.shadowRoot
+    }`)
+    await p.send(filled())
+    const sizes = await p.page.evaluate<number[]>(
+      `[document.querySelector('#host'), window.root.querySelector('.s-site'), window.root.querySelector('[data-id=homeroot]')].map(e => e.offsetHeight)`,
+    )
+    if (high) assert.deepEqual(sizes, [high, high, high], rules)
+    else assert.ok(sizes[0]! > 0 && sizes[0]! < 100, String(sizes))
+    assert.equal(
+      await p.page.evaluate(
+        `(() => { const h = document.querySelector('#host'); h.hidden = true; return getComputedStyle(h).display })()`,
+      ),
+      'none',
+    )
+  }
+  // a surface higher than its host's min-height is as high as what it holds
+  await p.load({ rules: '#host{min-height:10px}' })
+  await p.page.evaluate(
+    `window.views.host = window.mountSurface(document.querySelector('#host'), { onAction() {}, fill: true })`,
+  )
+  await p.send(filled())
+  assert.ok(
+    (await p.page.evaluate<number>(
+      `document.querySelector('#host').offsetHeight`,
+    )) > 15,
+  )
 })

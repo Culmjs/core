@@ -3,6 +3,8 @@ export type MountOptions = {
   onAction(event: SurfaceEvent): void
   /** `false`: the words a patch changes are not read out, for a product that says so itself. */
   announce?: boolean
+  /** The surface is at least as high as `el`, which has a `height` or a `min-height` of the page. */
+  fill?: boolean
 }
 export type SurfaceView = {
   patch(patch: Patch): boolean

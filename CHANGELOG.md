@@ -60,6 +60,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Buttons side by side that set one state to each of its values say which is chosen (`aria-pressed`), on sites and surfaces.
 - **A button takes `pressed`**, for one that is on or off, on sites and surfaces. It writes `aria-pressed`, follows the state its click sets or toggles or the site value it sets, and can be bound to a row when no click of its own decides it. On a toggle it takes the place of `aria-expanded`, and Escape leaves the state alone unless another toggle of the same state has no `pressed`. The `current` layer is its look while on.
 - **An event of a surface says which state it was made on**: `v`, the drawn state, and `revision`, the document's. `apply(ops, { baseRevision: event.revision })` then refuses an answer to a document that has changed since. Every patch holds `revision`, and `surface.id`, `surface.v` and `surface.revision` read the present ones. A product that refuses unknown keys in an event has to let the two by.
+- **`mountSurface(el, { fill: true })`** makes a surface at least as high as its element.
+- `@culmjs/surface` exports `createRegistry`, `emptySite`, `API_VERSION` and `SCHEMA_VERSION`, as `@culmjs/surface/client` does, so shared code takes them from either.
 - `surface.setScheme` and `view.setScheme` switch a live surface between light, dark and automatic.
 - `culm add font <family> [--weights 400,700] [--italic]` fetches a Google font and its licence into `fonts/`, and `culm add icon <set:name> …` fetches Iconify icons into `assets/icons/`.
 - A smaller copy beside a picture (`photo-800w.jpg` beside `photo.jpg`) is offered to small screens.
@@ -84,6 +86,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- **A rule of the page for the element of a surface takes effect.** `mountSurface` wrote `display: block !important` on it, so `hidden`, `display: none` and `display: flex` did nothing. A page that has such a rule and saw no effect changes.
 - **A page with a scheme, copy, progress, filter, `more` or `turn` button changes in place on a site with `navigation: "swap"`.** Any of them made the page load in full, so a site with a scheme button in its header had no page that changed in place. A page whose scripts would pass `appScripts` with `nav.js` still loads in full.
 - **The list tools are three files, and a page loads one.** `_culm/page.js` (1,480 bytes) holds copy, progress and scheme, `_culm/list-tools.js` (2,505) filter, `more` and `turn`, and `_culm/tools.js` (3,625, was 3,717) both. A page with live data, an island and a scheme button has 2,373 bytes for the island's module; it had 136. The manifest lists them as `page`, `list-tools` and `tools`; `scriptBytes.tools` is their price as before.
 - **One run tells every problem of a site.** `culm check`, `culm build`, `culm dev` and a refused `plan` or write over MCP stopped at the first stage that found one, so a site with faults of three kinds took three runs. They now come together, by file and line, without what is wrong only because of another. A syntax error in a page, a piece or a data file no longer hides the problems of the other files.
