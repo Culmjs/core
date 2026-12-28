@@ -16,6 +16,7 @@ import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
 import { pathOf } from '../document/sections.ts'
 import {
+  actName,
   fieldRole,
   fieldType,
   postedName,
@@ -46,7 +47,10 @@ export type Origin =
   | { kind: 'clickTrigger'; node: Node }
   /** A link, or a click that does `goTo`, to a page of the site. */
   | { kind: 'link'; node: Node }
-  | { kind: 'islandActs'; node: Node; acts: IslandAct[] }
+  | { kind: 'islandActs'; node: Node; acts: OfferedAct[] }
+
+/** An act as a page offers it, under the name and description it has there; `act` is the island's own name for it. */
+type OfferedAct = IslandAct & { act: string }
 
 export type Reason =
   | 'noOrigin'
@@ -392,7 +396,20 @@ function originOf(
       return { reason: 'actsNotIsland' }
     if (islandProblems(def).length) return { reason: 'badIsland' }
     const acts = Array.isArray(node.acts)
-      ? node.acts.map(name => def.acts?.find(a => a.name === name))
+      ? node.acts.map(x => {
+          const own = def.acts?.find(a => a.name === actName(x))
+          return (
+            own && {
+              ...own,
+              ...(isObj(x) && typeof x.name === 'string' && { name: x.name }),
+              ...(isObj(x) &&
+                typeof x.description === 'string' && {
+                  description: x.description,
+                }),
+              act: own.name,
+            }
+          )
+        })
       : [undefined]
     return acts.every(a => a !== undefined)
       ? { origin: { kind: 'islandActs', node, acts } }
@@ -880,7 +897,7 @@ function plans(f: Found): ToolPlan[] {
     const stored = storedBy(replies)
     return Array.isArray(returns) ? returns.filter(n => stored.includes(n)) : []
   }) as [string[], string[]]
-  return entries(f).map(entry => ({
+  return entries(f).map((entry, i) => ({
     ...entry,
     kind: KINDS[o.kind],
     live,
@@ -901,7 +918,7 @@ function plans(f: Found): ToolPlan[] {
         ),
       ),
     }),
-    ...(o.kind === 'islandActs' && { act: entry.name }),
+    ...(o.kind === 'islandActs' && { act: o.acts[i]!.act }),
   }))
 }
 

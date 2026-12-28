@@ -144,6 +144,7 @@ export type {
   SurfaceProfile,
   Tool,
   ToolField,
+  Offered,
   Track,
   Trigger,
   TriggerDo,

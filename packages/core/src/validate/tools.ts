@@ -257,7 +257,11 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
         if (names.has(name))
           tell(
             f.node,
-            `The name "${name.slice(0, 40)}" is already used by a tool or act on this page (the header and footer count).`,
+            `The name "${name.slice(0, 40)}" is already used by a tool or act on this page (the header and footer count).${
+              f.origin.kind === 'islandActs'
+                ? ` Give this one its own: { "act": "${f.origin.acts.find(a => a.name === name)!.act.slice(0, 40)}", "name": "…" }.`
+                : ''
+            }`,
             path,
           )
         names.add(name)

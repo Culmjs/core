@@ -1,6 +1,6 @@
 // CUJ 1 and 2: the plugin's tools on the sample application, listed and called in Chromium as an agent in the page would.
 import assert from 'node:assert/strict'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -1453,4 +1453,34 @@ test('a link’s tool answers the address it goes to, and a button’s command o
       p.evaluate<boolean>(`location.pathname === '/items'`).catch(() => false),
     'the link was not followed',
   )
+})
+
+/** The sample's chart with `acts` in its node, and changes to its files. */
+const charting =
+  (acts: unknown[], files: Record<string, (text: string) => string> = {}) =>
+  async (dir: string) => {
+    const all = {
+      ...files,
+      'pages/items.json': (text: string) =>
+        text.replace(
+          '"acts": ["highlight"]',
+          `"acts": ${JSON.stringify(acts)}`,
+        ),
+    }
+    for (const [path, change] of Object.entries(all)) {
+      const before = await readFile(join(dir, path), 'utf8')
+      const after = change(before)
+      assert.notEqual(after, before, path)
+      await writeFile(join(dir, path), after)
+    }
+  }
+
+test('an act with another name on the page reaches the island under its own', async t => {
+  const site = await serveSite(t, {
+    prepare: charting([{ act: 'highlight', name: 'mark_row' }]),
+  })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  assert.ok(!(await names(p)).includes('highlight'))
+  assert.deepEqual(await run(p, 'mark_row', { row: 0 }), { found: true })
 })

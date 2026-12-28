@@ -328,10 +328,34 @@ test('acts are refused anywhere but an in-page island that declares them', () =>
     'i',
   )
   refused(page(island('i', {}, { acts: ['nope'] })), 'i')
+  refused(page(island('i', {}, { acts: [{ act: 'nope' }] })), 'i')
   refused(page(island('i', {}, { acts: [] })), 'i')
   refused(page(island('i', {}, { acts: 'total' as never })), 'i')
   refused(withUses(1, { acts }), 'u1')
   assert.deepEqual(validateSite(page(island('i', {}, { acts })), acting), [])
+  const own = { act: 'total', name: 'sum', description: 'Read the sum.' }
+  assert.deepEqual(
+    validateSite(page(island('i', {}, { acts: [own] })), acting),
+    [],
+  )
+  for (const [entry, path, message] of [
+    [
+      { ...own, when: 1 },
+      'acts.0',
+      /its name, or \{ act, name, description \}/,
+    ],
+    [{ ...own, name: 'a b' }, 'acts.0.name', /A tool name is/],
+    [{ ...own, name: 5 }, 'acts.0.name', /A tool name is/],
+    [{ ...own, description: '<b>' }, 'acts.0.description', /plain text/],
+  ] as const) {
+    const [first, ...rest] = validateSite(
+      page(island('i', {}, { acts: [entry as never] })),
+      acting,
+    )
+    assert.equal(first!.path, path)
+    assert.match(first!.message, message)
+    assert.deepEqual(rest, [])
+  }
 
   // a use may frame the island a part names, acts and all
   const framed = withUses(1, {

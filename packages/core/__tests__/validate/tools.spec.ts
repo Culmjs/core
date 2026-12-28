@@ -1479,6 +1479,36 @@ test('each act of an island is a plan of its own, on the one node', () => {
   )
 })
 
+test('an act has another name and description on a page, so two uses of one island do not clash', () => {
+  const doc = (acts: Node['acts']) =>
+    site([
+      x,
+      island('chart', {}, { acts: ['total'] }),
+      island('second', {}, { acts }),
+    ])
+  const named = doc([
+    { act: 'total', name: 'sum', description: 'Read the sum.' },
+  ])
+  assert.deepEqual(found(named), [])
+  assert.deepEqual(
+    plansOf(named).map(p => [p.name, p.description, p.act]),
+    [
+      ['total', 'Read the total.', 'total'],
+      ['sum', 'Read the sum.', 'total'],
+    ],
+  )
+  // the clash says the way out
+  assert.deepEqual(
+    validateSite(doc(['total']), reg).map(p => [p.nodeId, p.message]),
+    [
+      [
+        'second',
+        'The name "total" is already used by a tool or act on this page (the header and footer count). Give this one its own: { "act": "total", "name": "…" }.',
+      ],
+    ],
+  )
+})
+
 test('a document too broken to read has no plans', () => {
   assert.deepEqual(toolPlans({} as never, reg, 'home'), [])
 })

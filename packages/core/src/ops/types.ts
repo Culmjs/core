@@ -15,6 +15,7 @@ import type {
   Look,
   Motion,
   Node,
+  Offered,
   Override,
   Placement,
   Problem,
@@ -188,7 +189,7 @@ export type Op =
   | { op: 'setGrants'; grants: Grant[] }
   | { op: 'setAgents'; agents: Agents | null }
   | ({ op: 'setTool'; tool: Tool | null } & At)
-  | ({ op: 'setActs'; acts: string[] | null } & At)
+  | ({ op: 'setActs'; acts: Offered[] | null } & At)
 
 export type ChangeRequest = {
   site: string

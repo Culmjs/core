@@ -962,6 +962,9 @@ export type Tool = {
   /** A trigger-loaded node that only reads: 1 to 12 questions the tool asks beside its form's fields. Each answer is sent under its `key` with that one request, in place of a `send` entry of the same name. */
   fields?: ToolField[]
 }
+/** An act an island offers: its name in the island's own list, or that name with another name and description on this page. */
+export type Offered =
+  string | { act: string; name?: string; description?: string }
 /** A question of a tool's own: the props of a `field` node, with the same meaning. */
 export type ToolField = {
   key: string
@@ -1022,8 +1025,8 @@ export type Node = {
   /** Fetches from a live source in the browser and shows the answer. Holds the state `live`: loading, sending (a form's POST), ready, empty or error. */
   live?: Live
   tool?: Tool
-  /** In-page island only: names of acts the island declares. */
-  acts?: string[]
+  /** In-page island only: the acts it declares that the page offers. */
+  acts?: Offered[]
   /**
    * This node must stay in the site: it is not hidden, and operations refuse to remove it. A `form` and a `field` count as required unless marked `false`.
    * Unrelated to the `required` setting of a `field` node (in `props`), which makes the input mandatory for a visitor. Both can be present.

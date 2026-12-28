@@ -1,10 +1,17 @@
 import type { Code, Node, PropField, Problem } from '../document/index.ts'
 import { walk } from '../document/tree.ts'
 import { isObj } from '../document/rules.ts'
+import {
+  actName,
+  isToolName,
+  textBad,
+  TOOL_NAME_RULE,
+} from '../document/tools.ts'
 import { islandProblems, type Setting } from '../registry/index.ts'
 import { isKept, runsIn, withMountAsValue } from '../registry/island.ts'
 import {
   idOf,
+  only,
   type Bad,
   type Ctx,
   type Entry,
@@ -123,9 +130,9 @@ export function islandBad(
     if (where !== 'page') say('Only an in-page island can offer acts.', 'acts')
     else
       for (const a of w.acts)
-        if (!def.acts?.some(d => d.name === a))
+        if (!def.acts?.some(d => d.name === actName(a)))
           say(
-            `Island "${shown}" has no act "${typeof a === 'string' ? a.slice(0, 40) : '?'}".`,
+            `Island "${shown}" has no act "${String(actName(a) ?? '?').slice(0, 40)}".`,
             'acts',
           )
   }
@@ -150,6 +157,25 @@ export function checkIsland(c: Ctx, t: TCtx, e: Entry, say: Say, check: Check) {
       say('A node has acts or a tool, not both.', 'acts')
     else if (!Array.isArray(acts) || !acts.length)
       say('Its acts must be a list of at least one act name.', 'acts')
+    else
+      acts.forEach((a: unknown, i) => {
+        if (!isObj(a)) return
+        if (
+          !only(a, ['act', 'name', 'description']) ||
+          typeof a.act !== 'string'
+        )
+          return say(
+            'An act it offers is its name, or { act, name, description }.',
+            `acts.${i}`,
+          )
+        if (a.name !== undefined && !isToolName(a.name))
+          say(TOOL_NAME_RULE, `acts.${i}.name`)
+        if (a.description !== undefined && textBad(a.description))
+          say(
+            'A tool description must be plain text, and not empty.',
+            `acts.${i}.description`,
+          )
+      })
   }
   if (w.kind !== 'island') return
   if (
