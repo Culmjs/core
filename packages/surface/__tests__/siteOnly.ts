@@ -1,0 +1,784 @@
+/**
+ * Every setting that only a site has, and the settings of forms and lists a surface has too, each put where a surface may meet it: added by a
+ * patch, on a line of a stream, in the first document, in a piece and in a use of a piece. The client leaves out code only a site
+ * runs, so `scripts/__tests__/build-client.spec.ts` holds its answers to those of the source.
+ */
+import {
+  API_VERSION,
+  type createRegistry,
+  type Node,
+  type Plugin,
+  type SurfaceOp,
+} from '@culmjs/core'
+import { LOOK } from '../../core/__tests__/kit.ts'
+import {
+  n,
+  SURFACE_PLUGIN as SURFACE,
+  surfaceDoc,
+} from '../../core/__tests__/surfaceKit.ts'
+import { type createSurface } from '../src/index.ts'
+import { NOTES_PLUGIN, P, TRIP } from './kit.ts'
+
+/** A refusal's rule, or none for what a surface takes; `code` is a refusal of the tree's own checks. */
+type Probe = { node: Node; says?: string; data?: object }
+
+const btn = (more: object = {}, props: object = {}, id = 'x') =>
+  n(id, 'button', { props: { label: 'Go', ...props }, ...more })
+const box = (more: object = {}, props: object = {}) =>
+  n('x', 'box', { props, children: [words('in')], ...more })
+const words = (id: string, runs: object[] = [{ text: 'Reed' }]) =>
+  n(id, 'text', { props: { runs } })
+const field = (props: object = {}, more: object = {}, id = 'x') =>
+  n(id, 'field', {
+    props: { name: 'name', label: 'Who', key: 'who', ...props },
+    ...more,
+  })
+const inForm = (...children: Node[]) => n('form', 'form', { children })
+const on = (what: object, event = 'click') => ({
+  on: [{ on: event, do: what }],
+})
+const list = (more: object = {}, props: object = {}, row: object = {}) =>
+  n('l', 'list', {
+    props,
+    repeat: { source: 'tasks' },
+    children: [
+      n('row', 'box', {
+        children: [
+          words('title', [
+            { text: '', bind: { from: 'item', field: 'title' } },
+          ]),
+        ],
+        ...row,
+      }),
+    ],
+    ...more,
+  })
+const beside = (...children: Node[]) => n('both', 'column', { children })
+const options = ['a', 'b'].map(value => ({ value, label: value }))
+const state = (more: object = {}) => [
+  { name: 'pick', values: ['a', 'b'], initial: 'a', ...more },
+]
+const when = (is: object, decl: object = { opacity: 0.5 }) => ({
+  style: { when: [{ ...is, decl }] },
+})
+const SAY = { name: 'say', description: 'Say.' }
+const live = { source: 'feed', load: 'view' }
+const math = '<math><mi>x</mi></math>'
+
+const NODES: Record<string, Probe> = {
+  // live data
+  'live, bare': { node: box({ live: 'x' }), says: 'surface.backend' },
+  live: { node: box({ live }), says: 'surface.backend' },
+  'live with all of it': {
+    node: n('x', 'form', {
+      live: {
+        source: 'feed',
+        load: 'submit',
+        rows: 'items',
+        send: { a: { value: 'v' }, b: { field: 'who' }, c: { text: 'x' } },
+        then: [{ store: 'v', field: 'f' }, { goTo: 'home' }, { close: true }],
+        else: [
+          { status: 401, clear: 'v' },
+          { show: 'pick', is: 'b' },
+        ],
+      },
+      children: [field({}, {}, 'who'), btn({}, {}, 'send')],
+    }),
+    says: 'surface.backend',
+  },
+  'live with nothing right': {
+    node: box({
+      live: { load: { every: 1 }, send: [], then: {}, else: [1], more: 1 },
+    }),
+    says: 'surface.backend',
+  },
+  'a live list': {
+    node: list({ live, repeat: { source: 'tasks', sort: { field: 'id' } } }),
+    says: 'surface.backend',
+  },
+  // triggers on values, live data and lists
+  ...Object.fromEntries(
+    Object.entries({
+      'value to': { value: 'v', to: 'a' },
+      'value by': { value: 'v', by: 1 },
+      'value from': { value: 'v', from: 'who' },
+      'value from a row': { value: 'v', to: { from: 'item', field: 'title' } },
+      clear: { clear: 'v' },
+      load: { load: 'x' },
+      copy: { copy: 'address' },
+      scheme: { scheme: 'dark' },
+      filter: { filter: 'l' },
+      'filter by a field': { filter: 'l', field: 'title', is: 'a' },
+      sort: { sort: 'l', field: 'title' },
+      more: { more: 'l' },
+      turn: { turn: 'l', by: 1 },
+      progress: { progress: 'page' },
+      'nothing known': { constructor: 1 },
+    }).flatMap(([what, d]) => [
+      [
+        `on click: ${what}`,
+        {
+          node: beside(btn(on(d)), list()),
+          ...(what !== 'nothing known' && { says: 'surface.trigger' }),
+        },
+      ],
+      [
+        `on change: ${what}`,
+        {
+          node: beside(inForm(field({}, on(d, 'change'))), list()),
+          ...(what !== 'nothing known' && { says: 'surface.trigger' }),
+        },
+      ],
+    ]),
+  ),
+  // what a click may do, by another event: a surface has clicks alone
+  ...Object.fromEntries(
+    Object.entries({
+      set: { set: 'pick', to: 'b' },
+      toggle: { toggle: 'lit' },
+      step: { step: 'pick', by: 1, over: ['a', 'b'] },
+      goTo: { goTo: { url: 'https://e.org' } },
+      scrollTo: { scrollTo: 'l' },
+    }).flatMap(([what, d]) =>
+      ['click', 'hover', 'change', 'submit', 'enter-view', 'leave-view'].map(
+        event => {
+          const does = on(d, event)
+          const node =
+            event === 'change'
+              ? inForm(field({}, does))
+              : event === 'submit'
+                ? n('x', 'form', { children: [field({}, {}, 'who')], ...does })
+                : event === 'click'
+                  ? btn(does)
+                  : box(does)
+          return [
+            `${what} on ${event}`,
+            {
+              node: n('holder', 'column', {
+                state: [
+                  ...state(),
+                  { name: 'lit', values: ['off', 'on'], initial: 'off' },
+                ],
+                children: [node, list()],
+              }),
+              ...(event !== 'click' && { says: 'surface.trigger' }),
+            },
+          ]
+        },
+      ),
+    ),
+  ),
+  'on click: value from a row, in a row': {
+    node: list(
+      {},
+      {},
+      {
+        children: [
+          btn(on({ value: 'v', to: { from: 'item', field: 'title' } })),
+        ],
+      },
+    ),
+    says: 'surface.trigger',
+  },
+  'a scroll': {
+    node: box(on({ progress: 'page' }, 'scroll')),
+    says: 'surface.trigger',
+  },
+  // layers
+  'opens a layer': {
+    node: beside(
+      btn({}, { opens: 'pop', command: 'toggle-popover' }),
+      n('pop', 'box', { props: { layer: 'popover-auto' } }),
+    ),
+    says: 'surface.overlay',
+  },
+  'opens and closes by a trigger': {
+    node: beside(
+      btn(on({ open: 'pop' })),
+      n('pop', 'box', {
+        props: { layer: 'dialog', closedBy: 'any' },
+        children: [
+          n('shut', 'button', {
+            props: { label: 'Close' },
+            ...on({ close: 'pop' }),
+          }),
+        ],
+      }),
+    ),
+    says: 'surface.overlay',
+  },
+  'a layer open on load': {
+    node: box({}, { layer: 'popover-manual', open: true }),
+    says: 'surface.overlay',
+  },
+  'an anchored style': {
+    node: box({ style: { base: { anchor: { side: 'bottom' } } } }),
+    says: 'surface.overlay',
+  },
+  // styles of a whole page: the pointer, scrolling, the header and the footer
+  ...Object.fromEntries(
+    Object.entries({
+      reveal: [true, 'INVALID_NODE'],
+      side: [240, 'INVALID_NODE'],
+      appearAfter: [20, 'surface.trigger'],
+      spotlight: [
+        { color: 'brand', size: 200, strength: 0.5 },
+        'surface.cursor',
+      ],
+      follow: [{ lag: 0.5 }, 'surface.cursor'],
+      pin: ['bottom', 'surface.overlay'],
+      position: ['fixed', 'surface.overlay'],
+      unitHover: [{ yPx: -8 }, 'surface.motion'],
+      pulse: [{ kind: 'ping', ms: 1000 }],
+      animate: ['spin'],
+    } as Record<string, [unknown, string?]>).map(([k, [v, says]]) => [
+      `the style ${k}`,
+      { node: box({ style: { base: { [k]: v } } }), says },
+    ]),
+  ),
+  // tools, findings and motion
+  tool: {
+    node: btn({ tool: { name: 'go', description: 'Go.' } }),
+    says: 'surface.tool',
+  },
+  acts: {
+    node: box({
+      acts: [{ name: 'go', description: 'Go.', set: 'pick', to: 'a' }],
+    }),
+    says: 'surface.tool',
+  },
+  accept: {
+    node: box({ accept: { overlap: 'On purpose.' } }),
+    says: 'surface.accept',
+  },
+  'accept, bare': { node: box({ accept: 'x' }), says: 'surface.accept' },
+  motion: {
+    node: box({
+      motion: {
+        trigger: 'enter-view',
+        steps: [
+          {
+            target: 'self',
+            from: { opacity: 0 },
+            to: { opacity: 1 },
+            durationMs: 400,
+            ease: 'ease-out',
+          },
+        ],
+      },
+    }),
+    says: 'surface.motion',
+  },
+  // kinds and props of a page
+  embed: {
+    node: n('x', 'embed', {
+      props: { provider: 'youtube', id: 'dQw4w9WgXcQ' },
+    }),
+    says: 'surface.embed',
+  },
+  math: { node: words('x', [{ math }]), says: 'surface.math' },
+  'math that is no math': {
+    node: words('x', [{ math: '<script>' }]),
+    says: 'surface.math',
+  },
+  'a count of a list': {
+    node: beside(
+      words('x', [
+        { text: '', bind: { from: 'list', list: 'l', field: 'shown' } },
+      ]),
+      list(),
+    ),
+    says: 'surface.backend',
+  },
+  'a searched list': {
+    node: beside(
+      field({ input: 'search' }),
+      list({}, { search: { field: 'x' } }),
+    ),
+    says: 'surface.trigger',
+  },
+  ...Object.fromEntries(
+    ['pages', 'languages', 'breadcrumb', 'groups', 'next', 'page', 'nope'].map(
+      which => [
+        `a menu of ${which}`,
+        { node: n('x', 'menu', { props: { which } }) },
+      ],
+    ),
+  ),
+  ...Object.fromEntries(
+    Object.entries({
+      tag: 'a b',
+      chunk: 3,
+      showFirst: true,
+      announce: true,
+      alert: true,
+      keys: 'arrows',
+      labelledBy: 'in',
+      sorted: 'asc',
+      tip: 'Words',
+    }).map(([k, v]) => [`the prop ${k}`, { node: box({}, { [k]: v }) }]),
+  ),
+  'a sorted header cell': {
+    node: n('x', 'table', {
+      props: { header: true },
+      children: [
+        n('r', 'table-row', {
+          children: [
+            n('c', 'table-cell', {
+              props: { sorted: { value: 'v', asc: 'a', desc: 'd' } },
+              children: [words('w')],
+            }),
+          ],
+        }),
+      ],
+    }),
+  },
+  'a button that says done and busy': {
+    node: btn({}, { done: 'Done', busy: 'Wait' }),
+    says: 'surface.trigger',
+  },
+  'filled by the page script': {
+    node: box({ each: 'tasks' }),
+    says: 'surface.backend',
+  },
+  // forms: consent, dates, values, fields bound to a value or a row
+  'a required box that starts ticked': {
+    node: inForm(field({ input: 'checkbox', required: true, checked: true })),
+    says: 'surface.consent',
+  },
+  'a required box bound to a value': {
+    node: inForm(
+      field(
+        { input: 'checkbox', required: true },
+        {
+          bind: { checked: { from: 'value', field: 'v' } },
+        },
+      ),
+    ),
+    says: 'surface.consent',
+  },
+  'a box that starts ticked': {
+    node: inForm(field({ input: 'checkbox', checked: true })),
+  },
+  'two fields of one key': {
+    node: n('form', 'form', {
+      children: [field({}, {}, 'one'), field({ name: 'email' }, {}, 'two')],
+    }),
+    says: 'INVALID_NODE',
+  },
+  'a key that is no name': {
+    node: inForm(field({ key: 'Not a name' })),
+    says: 'INVALID_NODE',
+  },
+  'a text field bound to a value': {
+    node: inForm(field({}, { bind: { value: { from: 'value', field: 'v' } } })),
+    says: 'UNKNOWN_SOURCE',
+  },
+  'a field bound to a row': {
+    node: list(
+      {},
+      {},
+      {
+        children: [
+          field(
+            {},
+            { action: SAY, bind: { value: { from: 'item', field: 'title' } } },
+          ),
+        ],
+      },
+    ),
+  },
+  'a tick bound to a row': {
+    node: list(
+      { repeat: { source: 'jobs' } },
+      {},
+      {
+        children: [
+          field(
+            { input: 'checkbox' },
+            {
+              action: SAY,
+              bind: { checked: { from: 'item', field: 'done' } },
+            },
+          ),
+        ],
+      },
+    ),
+  },
+  'choices with groups': {
+    node: inForm(
+      field({
+        input: 'select',
+        value: 'b',
+        options: options.map(o => ({ ...o, group: 'All' })),
+      }),
+    ),
+  },
+  'a choice that is none': {
+    node: inForm(field({ input: 'radio', value: 'z', options })),
+  },
+  'a date of today': {
+    node: inForm(field({ input: 'date', min: 'today', days: ['mon'] })),
+    says: 'surface.trigger',
+  },
+  'a date with a calendar': {
+    node: inForm(field({ input: 'date', calendar: 'persian' })),
+    says: 'surface.trigger',
+  },
+  password: {
+    node: inForm(field({ input: 'password' })),
+    says: 'surface.password',
+  },
+  'a post name': { node: inForm(field({ post: 'who' })), says: 'surface.post' },
+  'words of a field': {
+    node: inForm(field({ autocomplete: 'tel', input: 'tel', required: true })),
+  },
+  // states that follow a field, or last
+  'a state that follows a field': {
+    node: n('holder', 'box', {
+      state: state({ follows: 'who' }),
+      children: [
+        inForm(field({ input: 'select', options }, {}, 'who')),
+        n('p', 'box', when({ state: 'pick', is: 'b' }, { hidden: true })),
+      ],
+    }),
+    says: 'surface.trigger',
+  },
+  'a state that lasts': {
+    node: box({ state: state({ lasts: 4000 }) }),
+    says: 'surface.trigger',
+  },
+  'a step that needs the fields right': {
+    node: n('holder', 'box', {
+      state: state(),
+      children: [
+        inForm(
+          field({}, {}, 'who'),
+          btn(on({ step: 'pick', by: 1, over: ['a', 'b'], valid: true })),
+        ),
+      ],
+    }),
+  },
+  'a state set by a button, with props in when': {
+    node: n('holder', 'box', {
+      state: state(),
+      children: [
+        n('x', 'button', {
+          props: { label: 'Go' },
+          ...on({ set: 'pick', to: 'b' }),
+          style: {
+            when: [{ state: 'pick', is: 'b', props: { disabled: true } }],
+          },
+        }),
+      ],
+    }),
+    says: 'surface.trigger',
+  },
+  ...Object.fromEntries(
+    ['disabled', 'current', 'label', 'nope'].map(k => [
+      `when a field of the row holds: ${k}`,
+      {
+        node: list(
+          {},
+          {},
+          {
+            children: [
+              btn({
+                style: {
+                  when: [
+                    { state: 'item.title', is: 'a', props: { [k]: true } },
+                  ],
+                },
+              }),
+            ],
+          },
+        ),
+      },
+    ]),
+  ),
+  'when a field of the row holds': {
+    node: list({}, {}, when({ state: 'item.title', is: 'Reed' })),
+  },
+  'when a field the row lacks holds': {
+    node: list({}, {}, when({ state: 'item.nope', is: 'a' })),
+    says: 'INVALID_NODE',
+  },
+  'when a site value holds': {
+    node: box(when({ state: 'site.v', is: 'a' })),
+    says: 'INVALID_NODE',
+  },
+  'a button switched by a row': {
+    node: list(
+      { repeat: { source: 'jobs' } },
+      {},
+      {
+        children: [
+          btn({
+            action: SAY,
+            bind: { disabled: { from: 'item', field: 'done' } },
+          }),
+        ],
+      },
+    ),
+  },
+  'words of a row in every binding': {
+    node: list(
+      {},
+      {},
+      {
+        children: [
+          n('x', 'image', {
+            props: { assetId: 'pic', alt: 'a' },
+            bind: {
+              alt: { from: 'item', field: 'title' },
+            },
+          }),
+          btn(
+            {
+              action: SAY,
+              bind: {
+                label: { from: 'item', field: 'title' },
+                tip: { from: 'item', field: 'title' },
+              },
+            },
+            {},
+            'y',
+          ),
+        ],
+      },
+    ),
+  },
+  // lists
+  ...Object.fromEntries(
+    Object.entries({
+      sorted: { sort: { field: 'title', dir: 'desc' } },
+      filtered: { filter: { field: 'title', is: 'Reed' } },
+      grouped: { group: { field: 'title' } },
+      'cut short': { max: 1, skip: 1 },
+      'of no source': { source: 'nope' },
+      'without a key': { source: 'loose' },
+    }).map(([what, more]) => [
+      `a list ${what}`,
+      { node: list({ repeat: { source: 'tasks', ...more } }) },
+    ]),
+  ),
+  'a list in groups': {
+    node: n('l', 'list', {
+      repeat: { source: 'jobs', group: { field: 'title' } },
+      children: [
+        n('row', 'box', {
+          children: [
+            words('title', [
+              { text: '', bind: { from: 'item', field: 'label' } },
+            ]),
+          ],
+        }),
+      ],
+    }),
+  },
+  'when a field that is true or a number holds': {
+    node: list(
+      { repeat: { source: 'jobs', sort: { field: 'cost', dir: 'asc' } } },
+      {},
+      {
+        style: {
+          when: [
+            { state: 'item.done', is: true, decl: { opacity: 0.5 } },
+            { state: 'item.cost', is: 3, decl: { hidden: true } },
+          ],
+        },
+      },
+    ),
+  },
+  'a row with an action': {
+    node: list(
+      {},
+      {},
+      {
+        children: [
+          btn({ action: { name: 'move', description: 'Move.', moves: 'row' } }),
+          btn({ action: { name: 'open', description: 'Open.' } }, {}, 'y'),
+        ],
+      },
+    ),
+  },
+  'a chart with every way to be wrong': {
+    node: n('x', 'shape', {
+      props: {
+        geometry: {
+          type: 'chart',
+          chart: 'donut',
+          series: [{ values: [1, 2] }],
+          format: { currency: 'EUR' },
+          min: 5,
+          max: 1,
+        },
+      },
+    }),
+  },
+  'a chart with a format': {
+    node: n('x', 'shape', {
+      props: {
+        geometry: {
+          type: 'chart',
+          chart: 'bar',
+          series: [{ values: [1200, 3400] }],
+          labels: ['a', 'b'],
+          format: { currency: 'EUR' },
+        },
+      },
+    }),
+  },
+  // an island of the page, and one of a plug-in with settings
+  'an island the profile lists': {
+    node: n('x', 'island', {
+      props: { island: 'map', settings: { places: 'louvre', zoom: 13 } },
+      children: [words('mf')],
+    }),
+  },
+  'an island with wrong settings': {
+    node: n('x', 'island', {
+      props: { island: 'map', settings: { zoom: 99, nope: 1 }, run: 'view' },
+      children: [words('mf')],
+    }),
+  },
+  'an island nobody has': {
+    node: n('x', 'island', { props: { island: 'nope' } }),
+    says: 'surface.island',
+  },
+}
+/** Rows with a field of each type. */
+const JOBS: Plugin = {
+  name: 'jobs',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  sources: [
+    {
+      name: 'jobs',
+      fields: { id: 'text', title: 'text', done: 'boolean', cost: 'number' },
+      sample: [],
+      key: 'id',
+    },
+  ],
+}
+const WAYS = ['patch', 'stream', 'document', 'piece', 'use'] as const
+type Way = (typeof WAYS)[number]
+export const PROBES = Object.entries(NODES).flatMap(([name, probe]) =>
+  WAYS.map(way => ({ ...probe, way, name: `${name}, by ${way}` })),
+)
+
+const KINDS = [...P.kinds, 'icon', 'menu', 'free']
+const data = {
+  rows: {
+    tasks: [
+      { id: '1', title: 'Reed' },
+      { id: '2', title: 'Ash' },
+    ],
+    jobs: [
+      { id: '1', title: 'Reed', done: true, cost: 1200 },
+      { id: '2', title: 'Ash', done: false, cost: 3 },
+    ],
+  },
+}
+const add = (node: object) =>
+  ({
+    op: 'add',
+    tree: { page: 'home' },
+    parent: 'homeroot',
+    index: 0,
+    node,
+  }) as SurfaceOp
+/** The part the probe is about: `x`, or the whole of it. */
+const partOf = (w: Node): Node =>
+  [w, ...(w.children ?? []).map(partOf)].find(k => k.id === 'x') ?? w
+/** The same node without what the probe sets. */
+const plain = (w: Node): Node => {
+  const { kind, id, props, children } = w
+  const keep = {
+    button: ['label'],
+    field: ['name', 'label', 'key', 'input', 'options'],
+    text: ['runs'],
+  }[kind as string]
+  return n(id, kind, {
+    ...(keep && {
+      props:
+        kind === 'text'
+          ? { runs: [{ text: 'x' }] }
+          : Object.fromEntries(
+              Object.entries(props ?? {}).filter(([k]) => keep.includes(k)),
+            ),
+    }),
+    ...(kind === 'shape' && { props: { geometry: { type: 'rect' } } }),
+    ...(w.repeat && { repeat: { source: 'tasks' } }),
+    ...(children && { children: children.map(plain) }),
+  })
+}
+
+export type Makes = {
+  createSurface: typeof createSurface
+  createRegistry: typeof createRegistry
+}
+/** What a surface answers to one probe: every message, and what it draws. */
+export function ask(m: Makes, { node, way }: { node: Node; way: Way }) {
+  const registry = m.createRegistry()
+  registry.use(SURFACE)
+  registry.use(NOTES_PLUGIN)
+  registry.use(TRIP)
+  registry.use(JOBS)
+  const piece = way === 'piece' || way === 'use'
+  const part = partOf(node)
+  const { id } = part
+  const over = Object.fromEntries(
+    Object.entries(part).filter(
+      ([k]) => !['id', 'kind', 'name', 'slot', 'children'].includes(k),
+    ),
+  )
+  const use = n('u', 'instance', {
+    component: 'card',
+    ...(way === 'use' && { overrides: { [id]: over } }),
+  })
+  const made = m.createSurface({
+    registry,
+    id: 's',
+    data,
+    profile: {
+      ...P,
+      kinds: KINDS,
+      islands: ['map'],
+      ...(piece && { pieces: ['card'] }),
+    },
+    ...(piece && {
+      pieces: [
+        {
+          id: 'card',
+          name: 'Card',
+          root: n('root', 'column', {
+            children: [way === 'use' ? plain(node) : node],
+          }),
+          props: [],
+          variants: [],
+        },
+      ],
+    }),
+    ...(way === 'document' || piece
+      ? { document: surfaceDoc(piece ? use : node) }
+      : { look: structuredClone(LOOK) }),
+  } as never)
+  if (!made.ok) return { ok: false, problems: made.problems }
+  const { surface } = made
+  if (way === 'stream') {
+    const s = surface.stream()
+    const { lines } = s.write(`${JSON.stringify(add(node))}\n`)
+    return { ok: lines.every(l => l.ok), lines, drawn: surface.snapshot() }
+  }
+  const did = way === 'patch' ? surface.apply([add(node)]) : undefined
+  return {
+    ok: did?.ok ?? true,
+    notices: made.notices,
+    did,
+    actions: surface.snapshot().actions,
+    drawn: surface.snapshot(),
+  }
+}

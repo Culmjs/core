@@ -83,7 +83,7 @@ function visit(
 }
 
 /** Every node of every tree. The top-level site shape (`header`, `footer`, `pages`, `components`) must already have passed. */
-function eachNode(
+export function eachNode(
   doc: SiteDocument,
   depthLimit: number,
   fn: (w: Obj, around: Around) => void,
@@ -926,24 +926,5 @@ export function surfaceProblems(
     if (more > 0)
       last.message += ` The same is wrong in ${more} more ${more === 1 ? 'place' : 'places'} of this block.`
   }
-  return out
-}
-
-/** `action` belongs to runtime surfaces. */
-export function siteActionProblems(
-  doc: SiteDocument,
-  registry: Registry,
-): Problem[] {
-  const out: Problem[] = []
-  eachNode(doc, registry.limits.depth, w => {
-    if (w.action !== undefined)
-      out.push({
-        code: 'POLICY_VIOLATION',
-        message: 'Only a runtime surface can have an action.',
-        rule: 'surface.action',
-        nodeId: idOf(w),
-        path: 'action',
-      })
-  })
   return out
 }

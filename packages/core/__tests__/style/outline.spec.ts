@@ -8,7 +8,7 @@ import type {
   Problem,
   ShadowLayerValue,
 } from '../../src/document/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import { WRITE_ORDER } from '../../src/document/layers.ts'
 import { plan } from '../../src/ops/index.ts'
 import { checkStyle, declCss, PROPS } from '../../src/style/decl.ts'

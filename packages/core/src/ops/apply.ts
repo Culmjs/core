@@ -4,7 +4,7 @@ import { migrate, SCHEMA_VERSION } from '../document/migrate.ts'
 import { isObj } from '../document/rules.ts'
 import type { Registry } from '../registry/index.ts'
 import { validateSite } from '../validate/index.ts'
-import { conditionedRequired } from '../validate/required.ts'
+import { conditionedRequired } from '../validate/conditioned.ts'
 import { affected, diffAll } from './diff.ts'
 import { plan, vetoProblem, why } from './plan.ts'
 import {

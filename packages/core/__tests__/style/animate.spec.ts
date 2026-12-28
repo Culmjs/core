@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { type Look, type Node } from '../../src/document/index.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import {
   checkStyle,
   declCss,

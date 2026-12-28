@@ -1,3 +1,4 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -30,6 +31,7 @@ const renderUnvalidated = (w: Node) =>
       doc: { pages: [] },
       links,
       mode: 'live',
+      parts: SITE_PARTS,
       classOf: new Map([[w.id, 'c0']]),
     } as ElementCtx)!,
   )

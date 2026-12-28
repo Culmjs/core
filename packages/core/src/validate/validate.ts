@@ -34,7 +34,6 @@ import { checkShown } from './required.ts'
 import { checkTrees } from './tree.ts'
 import {
   appKeyProblems,
-  siteActionProblems,
   isMoot,
   onSurface,
   surfaceProblems,
@@ -570,7 +569,12 @@ export function checkDocument(
         .map(p => onSurface(p, registry, surface)),
     )
   } else
-    out.push(...siteActionProblems(doc as unknown as SiteDocument, registry))
+    out.push(
+      ...(site?.siteActionProblems?.(
+        doc as unknown as SiteDocument,
+        registry,
+      ) ?? []),
+    )
   // The two checks below assume a well-formed tree.
   if (!out.length) {
     out.push(...checkShown(doc as unknown as SiteDocument, registry, !!surface))
