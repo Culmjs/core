@@ -93,6 +93,8 @@ const ROW_CODE =
   'This code block shows a field of the row, but a live list writes row fields into paragraph text only, so the code would stay empty. Use a paragraph for the field.'
 const ROW_STATE =
   'A live list copies its row after the page scripts have run, so a row cannot hold its own state. Move the state to a block outside the list.'
+const ROW_FILM =
+  'A live list copies its rows after the page scripts have run, so a video in a row cannot start by itself. Remove autoplay, or move the video out of the list.'
 /** The trigger verbs of `data-s-on` that the list tools do not own (a list action in a row is refused by `checkComposedLive`). */
 const WIRED_ONCE = [
   'set',
@@ -137,6 +139,8 @@ const wrongs = (c: Ctx, w: Node, row: boolean): Wrong[] => {
     runsHave(p.runs, x => fromItem(x.bind) || fromItem(x.bindHref))
   )
     say('row-code', ROW_CODE, 'props.runs')
+  if (w.kind === 'video' && p.autoplay === true)
+    say('row-film', ROW_FILM, 'props.autoplay')
   // a block a state shows is drawn anew with each load, and a block that is new starts from its starting rule; a details has none, and a layer opens only when told to
   if (replays(c, w)) say('row-opening', ROW_OPENING, 'style.base.transition')
   return out
@@ -154,7 +158,9 @@ const mayBeWrong = (
     runs.some(r => runsHave(r, x => fromValue(x.bindHref))) ||
     (props.some(p => p.level === 'code') &&
       runs.some(r => runsHave(r, x => !!x.bind || !!x.bindHref))) ||
-    (row && parts.some(o => o.style?.base?.transition?.opening === true))
+    (row &&
+      (parts.some(o => o.style?.base?.transition?.opening === true) ||
+        props.some(p => p.autoplay === true)))
   )
 }
 /** The looks that apply by default (`byDefault`), and those that apply when a use makes the pick of look `i` (`picked[i]`), by index and in order. */

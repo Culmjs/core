@@ -53,6 +53,7 @@ import {
   FORM_SCRIPT,
   KEYS_SCRIPT,
   LAYER_SCRIPT,
+  FILM_SCRIPT,
   OPEN_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
@@ -1021,6 +1022,7 @@ export function build(
             anyElement(e, x => x.attrs?.command === 'show-modal')) ||
           e.attrs?.class === 's-dd',
       ) || swaps
+    const films = anyElement(site, e => e.attrs?.['data-auto'] !== undefined)
     scripts.push({
       name: 'base',
       code:
@@ -1030,7 +1032,8 @@ export function build(
         (keys ? KEYS_SCRIPT : '') +
         (hover ? HOVER_SCRIPT : '') +
         (forms ? FORM_SCRIPT : '') +
-        (layers ? LAYER_SCRIPT : ''),
+        (layers ? LAYER_SCRIPT : '') +
+        (films ? FILM_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })

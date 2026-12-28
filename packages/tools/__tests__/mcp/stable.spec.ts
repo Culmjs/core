@@ -96,8 +96,8 @@ test('the five list replies guide, kinds, operations, recipes and blocks on the 
   for (const what of ['guide', 'kinds', 'operations', 'recipes', 'blocks'])
     total += (await call('catalogue', { what })).length
   assert.ok(total <= 11500, `${total}`)
-  // 10422 before setMotion took a list (`Motion[]`)
-  assert.equal(total, 10431)
+  // 10422 before setMotion took a list (`Motion[]`), 10431 before a video took `autoplay` and `playing`
+  assert.equal(total, 10450)
 })
 
 test('the tools README states the real tool counts', async () => {

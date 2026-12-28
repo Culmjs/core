@@ -655,6 +655,17 @@ export function surfaceProblems(
         'a setting that moves focus with the arrow keys',
         'props.keys',
       )
+    // the base script starts a film, and a surface does not run it
+    if (kind === 'video') {
+      const film = setOf(['autoplay', 'playing'])
+      if (film)
+        no(
+          'trigger',
+          'a film that starts by itself',
+          film.path,
+          `${film.fix} Leave its controls on, or let a button play it.`,
+        )
+    }
     // a surface runs no pointer or list-tools script, so these would do nothing
     const tools = setOf(['tag', 'chunk', 'showFirst', 'done', 'busy'])
     const TOOLS = 'a list, clipboard, scheme or progress setting'

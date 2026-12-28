@@ -20,7 +20,7 @@ A node in a file is `{ "id", "kind", "props"?, "style"?, "children"? }`, and may
 | `icon`                 |                                                                   | `name`, `label`, `link`                                                              |
 | `button`               | Up to 4 `shape`                                                   | `label`, `link`, `icon`, `iconAfter`, `iconOnly`, `opens`, `command`, `type`, `tabs` |
 | `divider`              |                                                                   |                                                                                      |
-| `video`                |                                                                   | `assetId`, `poster`, `controls`, `loop`, `muted`                                     |
+| `video`                |                                                                   | `assetId`, `poster`, `controls`, `loop`, `muted`, `autoplay`, `playing`              |
 | `embed`                |                                                                   | `provider`, `id`                                                                     |
 | `menu`                 |                                                                   | `which` (`menu`, `footer`, `languages`), `as`, `foldOn`, `currentMark`, `links`      |
 | `form`                 | `field`, `button`, `text`, `row`, `column`, `grid`, `box`, `free` | `formId`, `validate`. See [forms.md](forms.md)                                       |
@@ -83,6 +83,60 @@ A link is one of these, in a run, a button, an icon, an image or a block:
 A linked run takes the brand colour and, outside a header or a `nav`, an underline. Give the run a `color` and `"underline": false` where that does not fit, such as on a dark section. There is no setting for all the links of a site.
 
 **A mail address is not in the page as you wrote it.** The link has no address until the visitor presses it, moves the focus to it or types on it, and a link whose words are the address reads `hello [at] example.org` until then. This keeps the address from programs that collect them. With scripts off the link does nothing. No setting turns it off, so use words such as "Write to us" where the look matters. Only an address with a subject, `{ "url": "mailto:hello@example.org?subject=Order" }`, stands in the page as written.
+
+## A film that plays by itself
+
+```json node
+{
+  "id": "reelbox",
+  "kind": "box",
+  "state": [{ "name": "reelon", "values": "on-off", "initial": "off" }],
+  "children": [
+    {
+      "id": "reel",
+      "kind": "video",
+      "props": {
+        "assetId": "walk.mp4",
+        "poster": "walk.jpg",
+        "muted": true,
+        "loop": true,
+        "autoplay": true,
+        "controls": false,
+        "playing": "reelon"
+      }
+    },
+    {
+      "id": "stop",
+      "kind": "button",
+      "props": { "label": "Pause the film" },
+      "on": [{ "on": "click", "do": { "pause": "reel" } }],
+      "style": {
+        "when": [{ "state": "reelon", "is": "off", "decl": { "hidden": true } }]
+      }
+    },
+    {
+      "id": "start",
+      "kind": "button",
+      "props": { "label": "Play the film" },
+      "on": [{ "on": "click", "do": { "play": "reel" } }],
+      "style": {
+        "when": [{ "state": "reelon", "is": "on", "decl": { "hidden": true } }]
+      }
+    }
+  ]
+}
+```
+
+- `autoplay` starts the film when it comes into view. It stops when it leaves the view or the tab is hidden, and goes on when it is back. A film that the visitor stopped stays stopped.
+- It never starts by itself for a visitor who asks for less motion or to save data. They can still play it. Without scripts the poster stays, so give one.
+- `muted` is needed: a browser starts only a silent film.
+- A visitor must be able to stop it. Leave the controls on, or add a button with `{ "pause": "<video id>" }`.
+- `playing` may be left out. It names an on-off state on the video or a block around it, and the film writes that state, so the right button shows.
+- A film in a row of a live list, or on a surface, cannot start by itself.
+- To put a film behind a title, give it `"placement": { "mode": "behind", "x": 0, "y": 0 }`.
+- Culm does not look into a film. Do not use one that flashes more than three times in a second: it can cause a seizure.
+
+A page with such a film carries 884 more bytes of script.
 
 ## Values from a data source
 
