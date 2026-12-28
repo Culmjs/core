@@ -15,7 +15,6 @@ import { surfaceBaseCss } from '../style/baseCss.ts'
 import { fontFaceCss, fontNotices, type SiteFonts } from '../style/fonts.ts'
 import { baseGroups, baseParts } from './baseGroups.ts'
 import { surfaceActions, type SurfaceActionInfo } from '../validate/origins.ts'
-import { submits } from '../validate/surface.ts'
 import type { HtmlNode } from './html.ts'
 import { glyph } from './elementsBase.ts'
 import type { Links } from './links.ts'
@@ -120,7 +119,10 @@ function consentNotices(shell: Node, layout: Layout): Problem[] {
     const s = w.style
     if (inForm) {
       const state = s?.when?.find(x =>
-        whenDecls(x).some(([, d]) => d.hidden !== undefined),
+        whenDecls(x).some(
+          // `hidden: false` says something only of what is hidden without it
+          ([, d]) => d.hidden || (d.hidden === false && styleHidden(s, layout)),
+        ),
       )?.state
       if (state) by = `"${state}"`
       else if (s?.atWidth?.some(x => x.decl.hidden)) by = 'a width'
@@ -149,59 +151,6 @@ function consentNotices(shell: Node, layout: Layout): Problem[] {
     w.children?.forEach(c => visit(c, inForm || w.kind === 'form', by))
   }
   visit(shell, false)
-  return [...out.values()]
-}
-
-/** The questions a state can hide while a button that sends their form still shows, as in a form of steps: what was typed there is then not sent. */
-function stepNotices(shell: Node): Problem[] {
-  const out = new Map<string, Problem>()
-  type Hider = { state: string; key: string }
-  const visit = (
-    w: Node,
-    by: Hider[],
-    asked: [Node, Hider[]][],
-    sent: Hider[][],
-  ) => {
-    if (w.kind === 'form') {
-      asked = []
-      sent = []
-      by = []
-    } else
-      by = [
-        ...by,
-        ...(w.style?.when ?? []).flatMap(x => {
-          const how = whenDecls(x).flatMap(([k, d]) =>
-            d.hidden === undefined ? [] : [k, d.hidden],
-          )
-          return how.length && !x.state.startsWith('item.')
-            ? [{ state: x.state, key: JSON.stringify([x.state, x.is, how]) }]
-            : []
-        }),
-      ]
-    const p = w.props ?? {}
-    // a field with an action tells each change; a box that must be ticked holds the form back
-    if (
-      w.kind === 'field' &&
-      !w.action &&
-      !(p.required && (p.input === 'checkbox' || p.input === 'switch'))
-    )
-      asked.push([w, by])
-    if (submits(w)) sent.push(by)
-    w.children?.forEach(c => visit(c, by, asked, sent))
-    if (w.kind !== 'form') return
-    for (const [q, hiders] of asked) {
-      const h = hiders.find(a => sent.some(s => !s.some(b => b.key === a.key)))
-      if (h)
-        out.set(storedId(q.id), {
-          code: 'POLICY_VIOLATION',
-          rule: 'surface.steps',
-          nodeId: storedId(q.id),
-          path: 'style.when',
-          message: `The question "${String(q.props?.label ?? '').slice(0, 80)}" can be hidden by "${h.state}" while its form can still be sent. It is not asked then, and an answer already given is not sent. Use one form for each step, or give the question an action of its own.`,
-        })
-    }
-  }
-  visit(shell, [], [], [])
   return [...out.values()]
 }
 
@@ -317,7 +266,6 @@ export function compileSurface(
         ...fontNotices(used, fontBase, fonts),
         ...iconNotices(p.shell, icons),
         ...consentNotices(p.shell, profile.layout),
-        ...stepNotices(p.shell),
       ],
     }
   } catch (e) {
