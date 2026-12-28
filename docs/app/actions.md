@@ -97,6 +97,29 @@ A page carries something only when all of these hold: the build is of a publishe
 - **`"text"`** answers the words the node shows, at most 4,000 characters.
 - **Beside `confirm: "visitor"`**, on a live form, the call fills the form, leaves the focus where it is and stays open until the visitor has sent it and the server has answered. After 5 minutes it answers `{ "pending": "visitor" }`; so does a call that a later one replaces, or whose page is left. The input schema says that the call stays open. Without `returns` the call answers `{ "pending": "visitor" }` at once.
 
+## A waiting form shows the values it sends
+
+The press of a form with `confirm: "visitor"` also sends the site values its `send` names, and a tool may have changed one: before the form was filled, on another page, or while its dialog was closed. So each such value stands in a text inside the form:
+
+```json fragment
+{
+  "kind": "text",
+  "props": {
+    "level": "p",
+    "runs": [
+      { "text": "Train: " },
+      { "text": "", "bind": { "from": "value", "field": "train" } }
+    ]
+  }
+}
+```
+
+- **Only a value a tool can change needs it,** on any page of the site: from a row's button, from a field a call fills (its `change` trigger), by a `store` or `clear` in the replies of a tool's node or of a node that asks again when a value changes, by a trigger or a load that scrolling sets off (`enter-view`, `leave-view`), and by an island that offers an act of class `page` or `send` or one that changes. An island does not say which values it sets, so it counts for all of them.
+- **The text is always there with the form:** not hidden in a width, in the dark or by a state, not in a layer, a `details` that folds, a list or a block with `showIf`. In a form of steps it stands outside the steps.
+- **A label for each word counts instead of the value** where the words are known: a value of yes or no, or one that calls set only from a `select`, a radio or a tick box. Each word needs a text that shows for it alone (`when` on `site.<name>`).
+- **A field does not count,** as it does not follow a value that something else sets. Nor does a list that asks with the value: it shows what the server answered. Nor does a chosen button, which may be marked for a screen reader only.
+- **It proves that the visitor could see the value, not that they noticed that it changed.**
+
 ## A tool that asks a list
 
 A tool of a node that only reads (class `read`, or `page` as above) can ask questions that are not on the page:
@@ -179,6 +202,7 @@ With `INVALID_NODE`:
 - two parameters of a live form or trigger-loaded tool that `send` from one field;
 - a parameter with no description, label or placeholder;
 - a form with `confirm: "visitor"` that a trigger other than a click loads (`enter-view`, `change` and so on), as a call could set that off without the visitor's press;
+- a form with `confirm: "visitor"` whose `send` names a site value that a tool can change and that no text in the form always shows ([below](#a-waiting-form-shows-the-values-it-sends));
 - a row's button that loads a block with another `live.load` than `"trigger"`, or with a field in its form;
 - a form with a required checkbox or switch whose tool has no `confirm: "visitor"`; a trigger-loaded tool on, inside or submitted by such a form, which cannot wait;
 - a live form or trigger-loaded tool with a required radio that is no parameter and has no starting value, unless the form has `confirm: "visitor"`;

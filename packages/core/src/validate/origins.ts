@@ -174,13 +174,13 @@ export type ToolPlan = ToolEntry & {
   values?: [string[], string[]]
 }
 
-type Spot = { node: Node; up: Spot | null }
+export type Spot = { node: Node; up: Spot | null }
 
 /** Marks a node of a composed tree with the component it was copied from. */
 const FROM = '__from'
 const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
 
-const chain = (s: Spot | null): Spot[] => {
+export const chain = (s: Spot | null): Spot[] => {
   const out: Spot[] = []
   for (; s; s = s.up) out.push(s)
   return out
@@ -191,11 +191,12 @@ const hidden = (s: Spot) => {
 }
 const lists = (s: Spot) => chain(s.up).filter(a => a.node.repeat !== undefined)
 const repeated = (s: Spot) => lists(s).length > 0
-const triggers = (n: Node) => (Array.isArray(n.on) ? n.on.filter(isObj) : [])
+export const triggers = (n: Node) =>
+  Array.isArray(n.on) ? n.on.filter(isObj) : []
 const declares = (n: Node) => n.tool !== undefined || n.acts !== undefined
 
 /** The header, the page and the footer with every component use unrolled, and the declarations a use itself carries, which the unroll drops. */
-function compose(doc: SiteDocument, registry: Registry, pageId: string) {
+export function compose(doc: SiteDocument, registry: Registry, pageId: string) {
   const page = doc.pages.find(p => p.id === pageId)
   if (!page) return
   const ids = new Map(doc.components.map(c => [c.root, c.id]))
@@ -334,7 +335,7 @@ export function originsOf(
 
 type Judged = { origin: Origin } | { reason: Reason; field?: Node }
 
-const isFormSpot = (s: Spot) => s.node.kind === 'form'
+export const isFormSpot = (s: Spot) => s.node.kind === 'form'
 
 /** The fields of a form; by default the nearest one at or above a node. */
 function fieldsBy(
@@ -394,7 +395,7 @@ const alsoActs = (n: Node, d: unknown) =>
   (n.props?.command !== undefined &&
     !(isObj(d) && ('open' in d || 'close' in d)))
 
-function originOf(
+export function originOf(
   doc: SiteDocument,
   registry: Registry,
   spots: Spot[],

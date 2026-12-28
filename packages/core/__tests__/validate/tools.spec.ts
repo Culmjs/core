@@ -2001,3 +2001,253 @@ test('a tool on a button of a row takes the field the button sets a site value f
     ],
   ])
 })
+
+const says = (value: string): Node => ({
+  ...text('said', ''),
+  props: {
+    level: 'p',
+    runs: [{ text: '', bind: { from: 'value', field: value } }],
+  },
+})
+/** A form that waits and sends the value `code`, `inside` it, beside `beside`; the second page holds `there`. */
+const sending = (
+  inside: Node[],
+  beside: Node[] = [],
+  there: Node[] = [],
+  type: 'text' | 'boolean' = 'text',
+) => {
+  const doc = siteWith(
+    [
+      form('f', [field('a', { key: 'a', label: 'Name' }), ...inside], {
+        tool: { ...tool('book'), confirm: 'visitor' },
+        live: {
+          source: 'save',
+          load: 'submit',
+          send: { a: { field: 'a' }, sent: { value: 'code' } },
+        },
+      }),
+      ...beside,
+    ],
+    {
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [
+        { name: 'read', backend: 'api', path: '/r' },
+        { name: 'save', backend: 'api', path: '/s', method: 'POST' },
+      ],
+      values: [
+        {
+          name: 'code',
+          type,
+          initial: type === 'text' ? '' : false,
+          keep: 'tab',
+        },
+        { name: 'other', type: 'text', initial: '', keep: 'tab' },
+      ],
+    },
+  )
+  if (there.length)
+    doc.pages.push({
+      ...structuredClone(doc.pages[0]!),
+      id: 'p2',
+      slug: '/p2',
+      title: 'Two',
+      root: node('root2', 'column', there),
+    })
+  return doc
+}
+/** What is said of a value the waiting form sends and does not show. */
+const unseen = (doc: SiteDocument) =>
+  validateSite(doc, reg)
+    .filter(p => /waits for the visitor and sends/.test(p.message))
+    .map(p => [p.nodeId, p.path])
+const others = (doc: SiteDocument) =>
+  validateSite(doc, reg)
+    .filter(p => !/waits for the visitor and sends/.test(p.message))
+    .map(p => `${p.nodeId} ${p.message}`)
+const UNSEEN = [['f', 'live.send.sent']]
+/** A read that a tool sets off, and whose answer is kept in `store`. */
+const stores = (store: string, x: Partial<Node> = {}) => [
+  lazy({
+    live: {
+      source: 'read',
+      load: 'trigger',
+      then: [{ store, field: 'c' }],
+    },
+    ...x,
+  }),
+  button('go', { on: [loads] }),
+]
+
+test('a form that waits shows each site value it sends that a tool can change', () => {
+  const doc = sending([], stores('code'))
+  assert.deepEqual(others(doc), [])
+  assert.deepEqual(unseen(doc), UNSEEN)
+  const { message } = validateSite(doc, reg)[0]!
+  assert.match(
+    message,
+    /"f".*"code".*the tool "refresh" can change.*Add a text/,
+  )
+  assert.deepEqual(unseen(sending([says('code')], stores('code'))), [])
+  // outside the form it may be out of sight when the visitor presses
+  assert.deepEqual(
+    unseen(sending([], [...stores('code'), says('code')])),
+    UNSEEN,
+  )
+  assert.deepEqual(unseen(sending([says('other')], stores('code'))), UNSEEN)
+  // a value lives on when the page is left
+  assert.deepEqual(unseen(sending([], [], stores('code'))), UNSEEN)
+})
+
+test('a value that no tool can change needs no text', () => {
+  const pick = { on: 'click' as const, do: { value: 'code', to: 'x' } }
+  for (const beside of [
+    [],
+    stores('other'),
+    stores('code', { tool: undefined }),
+    [button('b', { on: [pick] })],
+  ]) {
+    const doc = sending([], beside)
+    assert.deepEqual(others(doc), [])
+    assert.deepEqual(unseen(doc), [])
+  }
+})
+
+test('every way a call can change a value counts', () => {
+  const ways: Record<string, Node[]> = {
+    'a clear': stores('other', {
+      live: { source: 'read', load: 'trigger', else: [{ clear: 'code' }] },
+    }),
+    'a field a call fills': [
+      form(
+        'g',
+        [
+          field('b', {
+            key: 'b',
+            label: 'B',
+          }),
+        ],
+        {
+          tool: tool('fill'),
+          live: { source: 'save', load: 'submit', send: { b: { field: 'b' } } },
+        },
+      ),
+    ],
+    'a list that asks again when another value changes': [
+      ...stores('other'),
+      {
+        ...node('again', 'column', []),
+        live: {
+          source: 'read',
+          load: 'view',
+          send: { o: { value: 'other' } },
+          then: [{ store: 'code', field: 'c' }],
+        },
+      },
+    ],
+    'a block that comes into view': [
+      {
+        ...node('seen', 'column', [text('s1', 's')]),
+        on: [{ on: 'enter-view', do: { value: 'code', to: 'x' } }],
+      },
+    ],
+  }
+  ways['a field a call fills']![0]!.children![0]!.on = [
+    { on: 'change', do: { value: 'code', from: 'b' } },
+  ]
+  for (const [way, beside] of Object.entries(ways)) {
+    const doc = sending([], beside)
+    assert.deepEqual(others(doc), [], way)
+    assert.deepEqual(unseen(doc), UNSEEN, way)
+    assert.deepEqual(unseen(sending([says('code')], beside)), [], way)
+  }
+})
+
+test('an island whose act does more than read can change every value', () => {
+  const counts = registryWith(
+    counter({
+      acts: [
+        { name: 'total', description: 'Read the total.', class: 'read' },
+        { name: 'reset', description: 'Start again.', class: 'page' },
+      ],
+    }),
+  )
+  const says = (act: string) =>
+    validateSite(
+      sending([], [island('chart', {}, { acts: [act] })]),
+      counts,
+    ).map(p => p.path)
+  assert.deepEqual(says('total'), [])
+  assert.deepEqual(says('reset'), ['live.send.sent'])
+  // a tool that surely does it is named first
+  const both = sending(
+    [],
+    [island('chart', {}, { acts: ['reset'] }), ...stores('code')],
+  )
+  assert.match(validateSite(both, counts)[0]!.message, /the tool "refresh" can/)
+})
+
+test('a text that something can hide, fold or repeat does not show a value', () => {
+  const holder = (x: Partial<Node>): Node => ({
+    ...node('h', 'column', [says('code')]),
+    ...x,
+  })
+  const hides: Record<string, Node> = {
+    phone: holder({ hide: { phone: true } }),
+    dark: holder({ style: { dark: { hidden: true } } }),
+    narrow: holder({ style: { sm: { hidden: true } } }),
+    clear: holder({ style: { base: { opacity: 0 } } }),
+    state: holder({
+      state: [{ name: 'v', values: ['a', 'b'], initial: 'a' }],
+      style: { when: [{ state: 'v', is: 'b', decl: { hidden: true } }] },
+    }),
+    'the form’s own answer': holder({
+      style: { when: [{ state: 'live', is: 'error', decl: { hidden: true } }] },
+    }),
+    'the value itself': holder({
+      style: {
+        when: [{ state: 'site.code', is: 'x', decl: { hidden: true } }],
+      },
+    }),
+    details: {
+      ...holder({}),
+      kind: 'details',
+      props: { summary: 'More', open: true } as never,
+    },
+    layer: holder({ props: { layer: 'popover-auto' } as never }),
+  }
+  for (const [how, n] of Object.entries(hides)) {
+    const doc = sending([node('w', 'column', [n])], stores('code'))
+    assert.deepEqual(others(doc), [], how)
+    assert.deepEqual(unseen(doc), UNSEEN, how)
+  }
+})
+
+test('a label for each word counts where the words are known, as for a value of yes or no', () => {
+  const when = (is: string, hidden: boolean) => ({
+    when: [{ state: 'site.code', is, decl: { hidden } }],
+  })
+  const yes = text('yes', 'With a gift card', {
+    style: { base: { hidden: true }, ...when('true', false) },
+  })
+  const no = text('no', 'Without a card', { style: when('true', true) })
+  const tick = form(
+    'g',
+    [field('b', { key: 'b', label: 'B', input: 'checkbox' })],
+    {
+      tool: tool('fill'),
+      live: { source: 'save', load: 'submit', send: { b: { field: 'b' } } },
+    },
+  )
+  tick.children![0]!.on = [{ on: 'change', do: { value: 'code', from: 'b' } }]
+  const doc = (inside: Node[]) => sending(inside, [tick], [], 'boolean')
+  assert.deepEqual(others(doc([yes, no])), [])
+  assert.deepEqual(unseen(doc([yes, no])), [])
+  // one of the two says nothing of the other word, and a sentence that always stands says nothing of either
+  assert.deepEqual(unseen(doc([yes])), UNSEEN)
+  assert.deepEqual(
+    unseen(doc([text('t', 'A gift card may be with it')])),
+    UNSEEN,
+  )
+  // an answer can hold any word, so labels cannot cover them
+  assert.deepEqual(unseen(sending([yes, no], stores('code'))), UNSEEN)
+})

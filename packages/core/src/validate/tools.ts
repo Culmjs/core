@@ -14,6 +14,7 @@ import {
   TOOL_NAME_RULE,
 } from '../document/tools.ts'
 import type { Registry } from '../registry/index.ts'
+import { unseenValues } from './sentValues.ts'
 import {
   originsOf,
   postedFields,
@@ -282,6 +283,12 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
       }
     }
   }
+  for (const { form, sent, value, by } of unseenValues(doc, registry))
+    tell(
+      form,
+      `The form "${form.id.slice(0, 41)}" waits for the visitor and sends the site value "${value}", which ${by}, but no text in the form always shows it, so their press could send what they never saw. Add a text to the form with the run { "text": "", "bind": { "from": "value", "field": "${value}" } }, outside anything that hides, folds or repeats.`,
+      `live.send.${sent}`,
+    )
 }
 
 /**

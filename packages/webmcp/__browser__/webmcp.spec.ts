@@ -1835,7 +1835,7 @@ test('a form the visitor put away holds no other tool, and its unseen words stil
 
 /**
  * The steps of `inSteps` in a block that `away` hides and `again` shows, each a tool whose reply does it, with `choose`, which sets a value
- * the form sends; `told`: the page shows that value. `other` is a second form that waits.
+ * the form sends; `told`: the form shows that value. `other` is a second form that waits.
  */
 const puttable = (told: boolean) => async (dir: string) => {
   await inSteps(dir)
@@ -1856,6 +1856,15 @@ const puttable = (told: boolean) => async (dir: string) => {
   const n = at.findIndex(c => getNodeValue(c).id === 'bookform')
   const book = getNodeValue(at[n]!)
   book.live.send.code = { value: 'chosen' }
+  if (told)
+    book.children.unshift({
+      id: 'told',
+      kind: 'text',
+      props: {
+        level: 'p',
+        runs: [{ text: '', bind: { from: 'value', field: 'chosen' } }],
+      },
+    })
   const mover = (id: string, is: string) => [
     {
       id,
@@ -1923,18 +1932,6 @@ const puttable = (told: boolean) => async (dir: string) => {
           },
         ],
       },
-      ...(told
-        ? [
-            {
-              id: 'told',
-              kind: 'text',
-              props: {
-                level: 'p',
-                runs: [{ text: '', bind: { from: 'value', field: 'chosen' } }],
-              },
-            },
-          ]
-        : []),
     ],
   })
   await edit(dir, file, ['root', 'children', 99], {
@@ -1949,33 +1946,69 @@ const puttable = (told: boolean) => async (dir: string) => {
   })
 }
 
-for (const told of [true, false])
-  test(`an agent alone cannot put a waiting form away, change what it sends and bring it back: a value the page ${told ? 'shows' : 'does not show'}`, async t => {
-    const site = await serveSite(t, { prepare: puttable(told) })
+test('an agent alone cannot put a waiting form away, change what it sends and bring it back', async t => {
+  const site = await serveSite(t, { prepare: puttable(true) })
+  const p = await openPage(t, site.origin + '/account/')
+  // with no form that waits, the tools do what they did
+  for (const [name, view] of [
+    ['away', 'off'],
+    ['again', 'on'],
+  ] as const) {
+    await call(p, name)
+    assert.equal(await p.evaluate(attr('[data-s-view]', 'data-s-view')), view)
+  }
+  await call(p, 'next')
+  await call(p, 'next')
+  assert.deepEqual(await call(p, 'book', { guests: 2 }), {
+    pending: 'visitor',
+  })
+  for (const [name, input] of [
+    ['away', {}],
+    ['choose', { title: 'B' }],
+    ['again', {}],
+  ] as const)
+    assert.deepEqual(await call(p, name, input), BUSY, name)
+  await p.evaluate(send)
+  await until(() => saves(site).length, 'the press sent nothing')
+  assert.equal((saves(site)[0] as { code: string }).code, 'first')
+})
+
+test('a site value that a tool set stands in the form when the visitor presses, set before the call or while the form was away', async t => {
+  for (const away of [false, true]) {
+    const site = await serveSite(t, { prepare: puttable(true) })
     const p = await openPage(t, site.origin + '/account/')
-    // with no form that waits, the tools do what they did
-    for (const [name, view] of [
-      ['away', 'off'],
-      ['again', 'on'],
-    ] as const) {
-      await call(p, name)
-      assert.equal(await p.evaluate(attr('[data-s-view]', 'data-s-view')), view)
+    await call(p, 'next')
+    await call(p, 'next')
+    if (away) {
+      await call(p, 'book', { guests: 2 })
+      // the visitor's part
+      await p.evaluate(
+        `document.querySelector('[data-s-view]').setAttribute('data-s-view', 'off')`,
+      )
+      await sleep(250)
     }
-    await call(p, 'next')
-    await call(p, 'next')
-    assert.deepEqual(await call(p, 'book', { guests: 2 }), {
-      pending: 'visitor',
-    })
-    for (const [name, input] of [
-      ['away', {}],
-      ['choose', { title: 'B' }],
-      ['again', {}],
-    ] as const)
-      assert.deepEqual(await call(p, name, input), BUSY, name)
+    assert.deepEqual(await call(p, 'choose', { title: 'B' }), {})
+    if (away) await call(p, 'again')
+    else await call(p, 'book', { guests: 2 })
+    await sleep(250)
+    assert.match(
+      (await p.evaluate(
+        `document.querySelector('[data-t=book]').innerText`,
+      )) as string,
+      /^B$/m,
+    )
     await p.evaluate(send)
     await until(() => saves(site).length, 'the press sent nothing')
-    assert.equal((saves(site)[0] as { code: string }).code, 'first')
-  })
+    assert.equal((saves(site)[0] as { code: string }).code, 'B')
+  }
+})
+
+test('a form that waits and does not show the site value a tool can change is refused', async t => {
+  await assert.rejects(
+    serveSite(t, { prepare: puttable(false) }),
+    /waits for the visitor and sends the site value ..?chosen.*the tool ..?choose/s,
+  )
+})
 
 test('an agent alone cannot bring unseen words past the visitor by putting the form away and back', async t => {
   const site = await serveSite(t, { prepare: puttable(true) })
