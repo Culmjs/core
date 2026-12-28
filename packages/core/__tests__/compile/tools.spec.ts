@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { toElements } from '../../src/compile/elements.ts'
 import type { ElementCtx } from '../../src/compile/elementsBase.ts'
 import { jsonText, writeHtml, type HtmlNode } from '../../src/compile/html.ts'
+import { buildIdentity } from '../../src/compile/identity.ts'
 import { compilePage, prepare } from '../../src/compile/page.ts'
 import { compileSite, type CompiledSite } from '../../src/compile/site.ts'
 import { compileSubtree } from '../../src/compile/subtree.ts'
@@ -465,6 +466,65 @@ test('the tool tag sits after the live tag and before the island tags', () => {
   )
 })
 
+test('the second tool script is on the pages that need it only, before the first; every page has its hash', async () => {
+  const both = agentRegistry(SCRIPT, 'void 1')
+  const doc = toolSite(
+    [
+      kinded('f', 'form', {
+        tool: { name: 'start', description: 'Start.', returns: ['ref'] },
+        live: {
+          source: 'read',
+          load: 'submit',
+          then: [{ store: 'ref', field: 'id' }],
+        },
+        children: [],
+      }),
+    ],
+    {
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [{ name: 'read', backend: 'api', path: '/r' }],
+      values: [{ name: 'ref', type: 'text', initial: '', keep: 'view' }],
+    },
+  )
+  doc.pages[1]!.root.children!.push(pressTool('go'))
+  const s = site(doc, both)
+  assert.deepEqual(s.problems, [])
+  const { more } = both.toolScript()!
+  const [home, about] = [file(s, 'index.html'), file(s, 'about/index.html')]
+  assert.ok(
+    home.includes(
+      `</script><script defer src="/_culm/agent-tools.js" integrity="${more!.integrity}"></script><script defer src="/_culm/agent.js"`,
+    ),
+  )
+  assert.deepEqual(
+    JSON.parse(/id="culm-tools">(.*?)<\/script>/.exec(home)![1]!).map(
+      (e: { m?: { v: unknown } }) => e.m?.v,
+    ),
+    [[['ref'], []]],
+  )
+  assert.ok(!about.includes('agent-tools.js"'))
+  assert.ok(s.policy.includes(`'${more!.integrity}'`))
+  assert.ok(about.includes(more!.integrity))
+  assert.equal(file(s, '_culm/agent-tools.js'), 'void 1')
+  assert.deepEqual(
+    s.toolPages.map(p => [p.id, p.more]),
+    [
+      ['home', true],
+      ['about', undefined],
+    ],
+  )
+  // the build is another when only the second script is
+  const id = (r: typeof both) => buildIdentity(doc, { rows: {} }, r)
+  assert.notEqual(await id(both), await id(agentRegistry(SCRIPT, 'void 2')))
+  // a plug-in with one script cannot run it
+  assert.deepEqual(
+    site(doc).problems.map(p => p.message),
+    [
+      'The page "home" has a tool that needs the second tool script, and plug-in "agent" has none.',
+    ],
+  )
+})
+
 test('a header or footer tool is on every page, and every page loads in full', () => {
   for (const strip of ['header', 'footer'] as const) {
     const doc = toolSite([text('t', 'Hi')])
@@ -627,7 +687,8 @@ test('pins of API version 2: what core writes and the tool script reads', () => 
     type: 'application/json',
     id: 'culm-tools',
   })
-  assert.deepEqual(Object.keys(read(out)[0]!), [
+  // the second script unwraps it
+  assert.deepEqual(Object.keys(read(out)[0]!.m as object), [
     'n',
     'd',
     'i',
@@ -635,6 +696,7 @@ test('pins of API version 2: what core writes and the tool script reads', () => 
     'k',
     'a',
     'w',
+    'o',
     'l',
     'p',
     's',

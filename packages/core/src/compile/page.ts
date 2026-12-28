@@ -972,6 +972,19 @@ export function build(
       : undefined
   const tools =
     plans && lowerTools(site, plans, labelOf({ doc, lang: p.lang }, 'trap'))
+  if (agent && tools?.more && !agent.more)
+    return {
+      ok: false,
+      problems: [
+        {
+          code: 'UNSUPPORTED_CAPABILITY',
+          message: `The page "${page.id}" has a tool that needs the second tool script, and plug-in "${agent.plugin}" has none.`,
+        },
+      ],
+    }
+  // the second one stands first, so its tools are there when the first one looks
+  const agentFiles =
+    tools && agent ? [...(tools.more ? [agent.more!] : []), agent] : []
   if (keep) keep.tree = site
   const scripts: PageScript[] = []
   const timeline = motion?.playbackOnly
@@ -1229,8 +1242,9 @@ export function build(
             Number(search) +
             Number(rows) +
             Number(scheme) +
-            // the tool table and the tool script tag
-            (tools ? 2 : 0) +
+            // the tool table and the tag of each tool script
+            (tools ? 1 : 0) +
+            agentFiles.length +
             // the islands script, the import map and a module tag for each island
             (hasIslands ? islands.length + (islands.length ? 2 : 1) : 0) +
             // the config and the script tag
@@ -1313,11 +1327,11 @@ export function build(
       src: `/${SEARCH_PATH}`,
       integrity: SEARCH_INTEGRITY,
     })
-  if (tools && agent)
+  for (const f of agentFiles)
     scripts.push({
-      name: 'tool',
-      src: `/${agent.path}`,
-      integrity: agent.integrity,
+      name: f === agent ? 'tool' : 'tool-more',
+      src: `/${f.path}`,
+      integrity: f.integrity,
     })
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
@@ -1327,7 +1341,7 @@ export function build(
     ...[
       ...islands.map(u => u.def.module),
       ...hostScripts,
-      ...(tools && agent ? [agent.code] : []),
+      ...agentFiles.map(f => f.code),
     ].flatMap(scriptGroups),
     ...islands.flatMap(u => u.def.creates ?? []),
   ])
@@ -1455,12 +1469,15 @@ export function build(
       },
       raw: { kind: 'script', content: '' },
     })
-  if (tools && agent)
-    body.push(tools.node, {
-      tag: 'script',
-      attrs: { defer: true, src: `/${agent.path}`, integrity: agent.integrity },
-      raw: { kind: 'script', content: '' },
-    })
+  if (tools)
+    body.push(
+      tools.node,
+      ...agentFiles.map((f): HtmlNode => ({
+        tag: 'script',
+        attrs: { defer: true, src: `/${f.path}`, integrity: f.integrity },
+        raw: { kind: 'script', content: '' },
+      })),
+    )
   if (hasIslands) body.push(...islandTags(islands))
   for (const content of hostScripts)
     body.push({ tag: 'script', raw: { kind: 'script', content } })
@@ -1607,7 +1624,9 @@ export function build(
           frames.reduce((n, f) => n + f.script.module, 0),
       }),
       ...(frames.length && { frame: frames.length * byteLength(FRAME_SCRIPT) }),
-      ...(tools && agent && { tool: agent.bytes }),
+      ...(agentFiles.length && {
+        tool: agentFiles.reduce((n, f) => n + f.bytes, 0),
+      }),
       ...(hostScripts.length && {
         host: hostScripts.reduce((n, s) => n + byteLength(s), 0),
       }),
@@ -1670,7 +1689,7 @@ export function build(
           ? [{ path: toolFile.path, content: toolFile.content }]
           : []),
         ...(search ? [{ path: SEARCH_PATH, content: SEARCH_SCRIPT }] : []),
-        ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
+        ...agentFiles.map(f => ({ path: f.path, content: f.code })),
         ...(hasIslands ? islandAssets(islands) : []),
       ],
     }),

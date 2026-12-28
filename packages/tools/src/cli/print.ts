@@ -219,6 +219,11 @@ export function shippedText({
   if (!script || !largestTable) return ''
   return [
     `${line(script.plugin, 214)}: ${script.bytes} bytes`,
+    ...(script.more === undefined
+      ? []
+      : [
+          `${line(script.plugin, 214)}, second script (agent-tools.js): ${script.more} bytes`,
+        ]),
     `largest tool table: ${largestTable} bytes`,
   ]
     .map(l => `${l}\n`)

@@ -436,7 +436,7 @@ export function bigPage(n: number): SiteDocument {
 }
 
 /** A registry with one plug-in, `agent`; with `code` it supplies the site's tool script. The same name and version either way. */
-export function agentRegistry(code?: string): Registry {
+export function agentRegistry(code?: string, more?: string): Registry {
   const r = createRegistry()
   r.use({
     name: 'agent',
@@ -444,7 +444,7 @@ export function agentRegistry(code?: string): Registry {
     api: [API_VERSION],
     runs: ['build', 'browser'],
     trust: 'in-page',
-    ...(code === undefined ? {} : { toolScript: { code, table: 2 } }),
+    ...(code === undefined ? {} : { toolScript: { code, more, table: 2 } }),
   })
   return r
 }

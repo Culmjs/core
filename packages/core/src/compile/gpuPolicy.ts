@@ -38,6 +38,7 @@ export type PageScript =
         | 'tools'
         | 'search'
         | 'tool'
+        | 'tool-more'
         | 'islands'
         | `islands/${string}`
       src: string

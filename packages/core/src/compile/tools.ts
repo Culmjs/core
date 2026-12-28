@@ -55,7 +55,13 @@ const hints = (p: ToolPlan) => ({
   ...((p.kind === 'act' || p.returns) && { untrustedContentHint: true }),
 })
 
-const entry = (p: ToolPlan, trap: string) => ({
+const entry = (p: ToolPlan, trap: string) => {
+  const e = entryOf(p, trap)
+  // what only the second script can run is wrapped: the first one passes over it, and the second unwraps it when it starts
+  return e.v || e.o ? { m: e } : e
+}
+
+const entryOf = (p: ToolPlan, trap: string) => ({
   n: p.name,
   d: p.description,
   i: p.input,
@@ -64,6 +70,8 @@ const entry = (p: ToolPlan, trap: string) => ({
   // the name the island hears
   ...(p.act === undefined ? {} : { a: { name: p.act } }),
   ...(p.confirm === 'visitor' ? { w: 1 } : {}),
+  // the call stays open for what the visitor's press brings back
+  ...(p.confirm === 'visitor' && p.returns ? { o: 1 } : {}),
   ...(p.live ? { l: 1 } : {}),
   ...(p.params.length
     ? {
@@ -79,6 +87,7 @@ const entry = (p: ToolPlan, trap: string) => ({
   ...(p.state === undefined ? {} : { s: `data-s-${p.state}` }),
   // the script leaves these words out of the text it returns
   ...(p.returns === 'text' ? { x: trap || UI.trap } : {}),
+  ...(p.values && { v: p.values }),
 })
 
 /**
@@ -90,7 +99,7 @@ export function lowerTools(
   root: HtmlNode,
   plans: ToolPlan[],
   trap = UI.trap,
-): { node: HtmlNode; bytes: number } | undefined {
+): { node: HtmlNode; bytes: number; more: boolean } | undefined {
   const tools = written(root, 'data-t')
   const fires = written(root, 'data-tf')
   // a trigger-loaded tool cannot be run without its firing element
@@ -99,8 +108,11 @@ export function lowerTools(
   )
   prune(root, new Set(kept.map(p => p.name)))
   if (!kept.length) return
-  const content = JSON.stringify(kept.map(p => entry(p, trap)))
+  const table = kept.map(p => entry(p, trap))
+  const content = JSON.stringify(table)
   return {
+    /** A tool needs the second script. */
+    more: table.some(e => 'm' in e),
     node: {
       tag: 'script',
       attrs: { type: 'application/json', id: 'culm-tools' },

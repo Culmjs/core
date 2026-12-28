@@ -1,0 +1,143 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- the table is parsed JSON and the live script's objects have no types here */
+/**
+ * The second tool script, on a page whose table has an entry that needs it (`{ "m": … }`): `_culm/agent-tools.js`, minified by
+ * `npm run gen:scripts`, within 3,456 bytes as the first one. It unwraps those entries and gives the first script a wrapper for each
+ * call. The two may run in any order: until this one ran, no such tool is offered. It reads, of an entry: `g` the address a link goes
+ * to, `v` the values to answer with after `then` and after `else`, `o` the call stays open until the visitor sent the form, `q` the
+ * tool's own questions, `k: "m"` an act that stands for what its island offers now. One function, no import.
+ */
+export function hostMore(d: Document, w: Window) {
+  const LIVE = 'data-s-live',
+    has = Object.hasOwn,
+    isObj = (x: any) => x && typeof x == 'object' && !Array.isArray(x),
+    // a control's name can stand in the way of its form's own methods
+    get = (x: Element, n: string) => Element.prototype.getAttribute.call(x, n),
+    find = (mark: string, n: string) =>
+      d.querySelector('[data-t' + mark + '~="' + n + '"]') as any
+  ;(w as any)._culmTool = (e: any, run: any) => async (input: any) => {
+    const x = find('', e.n),
+      live = x?._c,
+      send = live?.send
+    // the tool's own questions: each checked as the browser checks a field of its kind, then sent by this one press.
+    // The live script reads `send` during the press, which is made before `run` returns
+    if (e.q && live) {
+      const asked: any = {}
+      for (const k in Object(input))
+        if (has(e.q, k)) {
+          const i = Object.assign(d.createElement('input'), e.q[k])
+          i.value = input[k]
+          if (e.q[k].type && (i.value != input[k] || !i.checkValidity()))
+            return { ok: false, reason: 'invalid', field: k }
+          asked[k] = { text: input[k] }
+        }
+      live.send = { ...send, ...asked }
+    }
+    let r: any
+    try {
+      r = run(input)
+    } finally {
+      if (live) live.send = send
+    }
+    r = await r
+    if (!r || r.ok == false) return r
+    // the address is known before the page goes
+    if (e.g) return { goTo: e.g }
+    if (r.pending && e.o)
+      r = await new Promise(res => {
+        // a later call filled the form anew, so this one can no longer say what comes of it
+        x._T?.()
+        const end = (v: any) => {
+            o.disconnect()
+            clearTimeout(t)
+            res(v)
+          },
+          o = new MutationObserver(() => {
+            const state = get(x, LIVE)
+            // ready, empty or error
+            if (/[yr]$/.test(state!)) end({ state, kept: r.kept })
+          }),
+          left = (x._T = () => end(r)),
+          t = setTimeout(left, 3e5)
+        o.observe(x, { attributeFilter: [LIVE] })
+        // the form left with its page
+        d.addEventListener('culm:nav', left, { once: true })
+      })
+    if (r.state) {
+      if (e.v)
+        r.values = Object.fromEntries(
+          e.v[+(r.state == 'error')].map((n: string) => [
+            n,
+            (w as any).__culm.get(n),
+          ]),
+        )
+      if (e.x && e.o) {
+        const all = x.checkVisibility() ? x.innerText.replace(e.x, '') : ''
+        r.text = all.slice(0, 4e3).replace(/[\uD800-\uDBFF]$/, '')
+        r.truncated = all.length > 4e3
+      }
+    }
+    return r
+  }
+  // The table gets the unwrapped entries, and one for each thing an island offers now; the first script sees it change and lists its tools again
+  const draw = () => {
+    const table = d.getElementById('culm-tools') as any
+    if (!table) return
+    const own: any[] = (table._T ||= JSON.parse(table.textContent).map(
+        (e: any) => e.m || e,
+      )),
+      list = own.filter(e => e.k != 'm')
+    for (const e of own) {
+      const x = e.k == 'm' && find('m', e.n)
+      if (!x) continue
+      let now: any
+      try {
+        now = JSON.parse(get(x, 'data-acts')!)
+      } catch {
+        // it offers nothing
+      }
+      const names = (get(x, 'data-t') || '')
+        .split(' ')
+        // the acts it always has, as they stand: one that a `when` took off stays off
+        .filter(n => n && !n.startsWith(e.n + '.'))
+      for (const a of Array.isArray(now) ? now : []) {
+        const { properties: p = {}, required = [] } = Object(a?.input)
+        if (
+          // a name outside the grammar would break the search for its element
+          /^[\w.-]{1,99}$/.test(a?.name) &&
+          typeof a.description == 'string' &&
+          a.description.trim() &&
+          !names.includes(e.n + '.' + a.name) &&
+          isObj(p) &&
+          Object.values(p).every(
+            (v: any) => isObj(v) && Array.isArray(v.enum || []),
+          ) &&
+          Array.isArray(required)
+        ) {
+          const n = e.n + '.' + a.name
+          names.push(n)
+          list.push({
+            n,
+            d: a.description,
+            i: { ...a.input, type: 'object', properties: p, required },
+            h:
+              a.class == 'read'
+                ? { readOnlyHint: true, untrustedContentHint: true }
+                : e.h,
+            k: 'a',
+            a: { name: e.a.name, item: a.name },
+          })
+        }
+      }
+      if ((get(x, 'data-t') || '') != names.join(' '))
+        x.setAttribute('data-t', names.join(' '))
+    }
+    const text = JSON.stringify(list)
+    if (table.textContent != text) table.textContent = text
+  }
+  draw()
+  new MutationObserver(draw).observe(d.documentElement, {
+    attributeFilter: ['data-acts'],
+    childList: true,
+    subtree: true,
+  })
+}

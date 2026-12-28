@@ -59,7 +59,12 @@ export type CompiledSite = {
   reportUri?: string
   manifest: Manifest
   /** The pages that carry a tool table, with its bytes. Not written to the manifest. */
-  toolPages: { id: string; tableBytes: number }[]
+  toolPages: {
+    id: string
+    tableBytes: number
+    /** It loads the second tool script too. */
+    more?: true
+  }[]
   /** On a site with `navigation: "swap"`: how many pages are built, and those that load in full, with why. Not written to the manifest. */
   swap?: { pages: number; full: { title: string; why: string[] }[] }
   /** The `Cache-Control` of each page whose `cache` is set, at the address `_headers` names; absent when none is. */
@@ -237,7 +242,11 @@ export function compileSite(
         value: cacheControl(kept),
       })
     if (r.stats.toolTableBytes !== undefined)
-      toolPages.push({ id: page.id, tableBytes: r.stats.toolTableBytes })
+      toolPages.push({
+        id: page.id,
+        tableBytes: r.stats.toolTableBytes,
+        ...(r.scripts.some(s => s.name === 'tool-more') && { more: true }),
+      })
     if (r.stats.gpuData)
       (manifest.gpuData ??= []).push({ page: page.id, ...r.stats.gpuData })
     manifest.styles.push({

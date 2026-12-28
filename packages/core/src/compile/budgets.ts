@@ -62,7 +62,7 @@ export type PageStats = {
     frame?: number
     /** The bytes of the island modules the page loads, together. */
     modules?: number
-    /** The site's tool script, on a page that carries a tool table. Reported, and not part of `appScripts`. */
+    /** The site's tool script, on a page that carries a tool table, and the second one where a tool of the page needs it. Reported, and not part of `appScripts`. */
     tool?: number
     /** The scripts a host adds, together. Reported, and not part of `appScripts`: the host sets its own ceiling. */
     host?: number

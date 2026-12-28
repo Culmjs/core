@@ -73,7 +73,8 @@ A class `read` tool carries the read-only hint and a class `send` tool the conse
 - To answer with a reference or the reason of a refusal, store it with the form's `then` or `else` and show the value inside the form. The text of a form also holds its labels and the options of its selects, so put those words before a long select. A form in a dialog that its reply closes has no visible text: `text` is `""`.
 - An island's reply is copied through JSON. A reply that cannot be copied is `null`.
 - A form that waits (`confirm: "visitor"`) has the field of each parameter checked. One that fails is `invalid` and the submit button is not focused. A radio still to be chosen, and a field that is no parameter, are left to the visitor: the browser asks for them at the press. A required checkbox or switch is never a parameter; the input schema's `description` names it, so an agent can tell the visitor what to set before they press.
-- The call of a form that waits is over before the visitor presses, so its result cannot say what they did. Offer a second tool that reads the outcome (a trigger-loaded node with `returns: "text"`), and name it in the first tool's description.
+- The call of a form that waits is over before the visitor presses, so its result cannot say what they did. Give a live form `returns` beside `confirm`: the call then stays open, at most 5 minutes, and answers what the server said after the press. A second call before the press fills the form anew and ends the first with `{ "pending": "visitor" }`.
+- `returns: ["ref", "why"]` answers with site values that the reply has stored: `{ "state": "ready", "values": { "ref": "R-1" } }`, or after a refusal `{ "state": "error", "values": { "why": "full" } }`. Use it when the form hides itself, or its dialog closes, once it is sent.
 
 ### Fields
 

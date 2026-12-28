@@ -18,6 +18,7 @@ import {
   originsOf,
   postedFields,
   sharedPostNames,
+  storedBy,
   strayPosts,
   type Found,
   type Origin,
@@ -68,8 +69,48 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
     'A tool cannot be on, inside or run through a form that holds a password',
 }
 
+const RETURNS =
+  'Its returns is "text", or a list of 1 to 8 site values that the node\'s then or else stores.'
+
+/** What is wrong with `returns`. */
+function returnsBad(
+  doc: SiteDocument,
+  { node }: Found,
+  { kind }: Origin,
+): string | null {
+  const tool = node.tool!
+  const { returns } = tool
+  if (returns === undefined) return null
+  if (kind === 'staticForm')
+    return 'A form that posts to an address leaves the page, so there is no answer to return: make it a live form, or remove returns.'
+  if (kind !== 'liveForm' && kind !== 'triggerLoaded')
+    return 'Its returns can only be on a live form or on a node a trigger loads: remove it.'
+  if (returns === 'text') return null
+  if (
+    !Array.isArray(returns) ||
+    !returns.length ||
+    returns.length > 8 ||
+    returns.some(n => typeof n !== 'string') ||
+    new Set(returns).size < returns.length
+  )
+    return RETURNS
+  const stored = [...storedBy(node.live?.then), ...storedBy(node.live?.else)]
+  const stray = returns.find(n => !stored.includes(n))
+  if (stray !== undefined)
+    return `Its returns names "${stray.slice(0, 40)}", which neither then nor else of this node stores.`
+  const secret = returns.find(
+    n => doc.values?.find(v => v.name === n)?.secret !== undefined,
+  )
+  return secret === undefined
+    ? null
+    : `Its returns names "${secret}", a secret: an agent never reads one.`
+}
+
 /** The one thing wrong with a declaration that has an origin, or sits where it cannot be offered. */
-function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
+function placedBad(
+  doc: SiteDocument,
+  f: Found & { origin?: unknown },
+): [string, string?] | null {
   const path = f.node.tool === undefined ? 'acts' : 'tool'
   if (f.inRepeat)
     return ['It is inside a repeating node, so its name would repeat.']
@@ -106,18 +147,8 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
       "Only a form's tool can ask the visitor to confirm.",
       'tool.confirm',
     ]
-  // the others have no answer to wait for: a static form leaves the page, and a form that waits for the visitor has sent nothing yet
-  if (
-    tool.returns !== undefined &&
-    (tool.returns !== 'text' ||
-      (kind !== 'liveForm' && kind !== 'triggerLoaded') ||
-      tool.confirm !== undefined)
-  )
-    return [
-      'Its returns can only be "text", on a live form without confirm or on a node a trigger loads: remove it.',
-      'tool.returns',
-    ]
-  return null
+  const returns = returnsBad(doc, f, f.origin as Origin)
+  return returns ? [returns, 'tool.returns'] : null
 }
 
 /** Whether anything declares a tool or acts: `originsOf` unrolls every page, which a site without them should not pay for. */
@@ -191,7 +222,7 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
         )
         continue
       }
-      const bad = placedBad(f)
+      const bad = placedBad(targetDoc, f)
       if (bad) {
         tell(f.node, bad[0], bad[1] ?? path)
         continue

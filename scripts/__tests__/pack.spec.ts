@@ -227,8 +227,8 @@ test('pack:all installs core, tools, webmcp, surface and culmjs; packed CLI and 
       .split('\n')
       .filter(Boolean)
     assert.ok(
-      !webmcpFiles.includes('package/dist/agentHost.js'),
-      'webmcp ships agentHost.js',
+      !webmcpFiles.some(f => /dist\/agent(Host|Tools)\.js$/.test(f)),
+      'webmcp ships the source of a tool script',
     )
     writeFileSync(join(app, 'package.json'), '{"type":"module"}')
     run(

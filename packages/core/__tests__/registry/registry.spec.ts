@@ -281,6 +281,35 @@ test('tool script: one that reads another shape of tool table is refused, and to
   assert.equal(say(2), undefined)
 })
 
+test('tool script: its second script is held beside it, to the same ceiling', () => {
+  const use = (more: unknown) => {
+    const r = createRegistry()
+    r.use(
+      plug({
+        ...scripted('x'),
+        toolScript: { code: 'x', more, table: 2 } as never,
+      }),
+    )
+    return r.toolScript()!.more
+  }
+  assert.equal(use(undefined), undefined)
+  assert.deepEqual(use('€'), {
+    path: '_culm/agent-tools.js',
+    integrity: integrityOf(new TextEncoder().encode('€')),
+    bytes: 3,
+    code: '€',
+  })
+  for (const more of ['', 1, null])
+    assert.throws(
+      () => use(more),
+      /^Error: Plug-in "p": its second tool script/,
+    )
+  assert.throws(
+    () => use('x'.repeat(3457)),
+    /its second tool script is 3457 bytes; the most is 3456/,
+  )
+})
+
 test('tool script: a second one is refused, naming both plug-ins', () => {
   const r = createRegistry()
   r.use(scripted('a', { name: 'first' }))

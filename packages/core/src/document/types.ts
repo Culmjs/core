@@ -957,8 +957,8 @@ export type Tool = {
   description: string
   /** Form tools only. Absent: the form submits when the tool is called. */
   confirm?: 'visitor'
-  /** A live form that does not wait for the visitor, or a trigger-loaded node: a call also answers the node's visible text. */
-  returns?: 'text'
+  /** A live form, or a trigger-loaded node. A call also answers the node's visible text, or the 1 to 8 site values named here that its `then` (its `else`, when it failed) has just stored. Beside `confirm` the call stays open until the visitor has sent the form, at most 5 minutes. */
+  returns?: 'text' | string[]
 }
 /** Absent from a site: tools are off. */
 export type Agents = { tools: true }

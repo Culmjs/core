@@ -787,7 +787,18 @@ const NODE_KEYS: Record<string, Schema> = {
       name: { type: 'string', pattern: TOOL_NAME.source, maxLength: 128 },
       description: str,
       confirm: { const: 'visitor' },
-      returns: { const: 'text' },
+      returns: {
+        anyOf: [
+          { const: 'text' },
+          {
+            type: 'array',
+            items: str,
+            minItems: 1,
+            maxItems: 8,
+            uniqueItems: true,
+          },
+        ],
+      },
     },
     required: ['name', 'description'],
     additionalProperties: false,

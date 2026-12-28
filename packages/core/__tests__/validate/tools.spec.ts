@@ -29,7 +29,9 @@ const plansOf = (doc: SiteDocument, registry = reg) =>
   doc.pages.flatMap(p => {
     const plans = toolPlans(doc, registry, p.id)
     assert.deepEqual(
-      plans.map(p => without(p, 'kind', 'live', 'params', 'state', 'act')),
+      plans.map(p =>
+        without(p, 'kind', 'live', 'params', 'state', 'act', 'values'),
+      ),
       toolsOf(doc, registry, p.id),
     )
     return plans
@@ -1015,7 +1017,7 @@ test('confirm on a tool that is not a form’s is refused', () => {
   )
 })
 
-test('returns: "text" is for a live form that sends at once and for a trigger-loaded node', () => {
+test('returns: "text" is for a live form and for a trigger-loaded node', () => {
   const opted = { ...tool('a'), returns: 'text' as const }
   const fire = button('g', { on: [loads] })
   const liveForm = (load: 'submit' | 'trigger', t: Node['tool'] = opted) =>
@@ -1040,29 +1042,93 @@ test('returns: "text" is for a live form that sends at once and for a trigger-lo
       { ...before!, returns: 'text' },
     ])
   }
-  const cases: [SiteDocument, string][] = [
-    [site([x, press('b', { tool: opted })]), 'b'],
-    [site([form('f', [], { tool: opted })]), 'f'],
-    [site([liveForm('submit', { ...opted, confirm: 'visitor' })]), 'f'],
+  // beside `confirm` the call stays open, and says so before it is made
+  const waits = site([liveForm('submit', { ...opted, confirm: 'visitor' })])
+  assert.deepEqual(found(waits), [])
+  assert.equal(
+    toolsOf(waits, reg, 'home')[0]!.input.description,
+    'The call stays open until the visitor sends the form, at most 5 minutes.',
+  )
+  const cases: [SiteDocument, string, string][] = [
     [
-      site([lazy({ tool: { ...tool('a'), returns: 'html' as never } }), fire]),
-      'out',
+      site([x, press('b', { tool: opted })]),
+      'b',
+      'Its returns can only be on a live form or on a node a trigger loads: remove it.',
     ],
+    [
+      site([form('f', [], { tool: opted })]),
+      'f',
+      'A form that posts to an address leaves the page, so there is no answer to return: make it a live form, or remove returns.',
+    ],
+    ...['html', [], [1], ['why', 'why'], [...'abcdefghi']].map(
+      (returns): [SiteDocument, string, string] => [
+        site([
+          lazy({ tool: { ...tool('a'), returns: returns as never } }),
+          fire,
+        ]),
+        'out',
+        'Its returns is "text", or a list of 1 to 8 site values that the node\'s then or else stores.',
+      ],
+    ),
   ]
-  for (const [doc, id] of cases)
+  for (const [doc, id, says] of cases)
     assert.deepEqual(
       validateSite(doc, reg)
         .filter(p => p.nodeId === id)
         .map(p => [p.code, p.message, p.path?.endsWith('tool.returns')]),
-      [
-        [
-          'INVALID_NODE',
-          'Its returns can only be "text", on a live form without confirm or on a node a trigger loads: remove it.',
-          true,
-        ],
-      ],
+      [['INVALID_NODE', says, true]],
       JSON.stringify(doc.pages[0]!.root),
     )
+})
+
+test('returns names the site values the reply stores, each with the reply that stores it, and never a secret', () => {
+  const doc = (returns: string[]) =>
+    site(
+      [
+        form('f', [], {
+          tool: { ...tool('a'), returns },
+          live: {
+            source: 'read',
+            load: 'submit',
+            then: [
+              { store: 'ref', field: 'id' },
+              { store: 'token', field: 't' },
+              { clear: 'why' },
+            ],
+            else: [{ store: 'why', field: 'reason' }],
+          },
+        }),
+      ],
+      {
+        values: [
+          ...['ref', 'why', 'other'].map(name => ({
+            name,
+            type: 'text' as const,
+            initial: '',
+            keep: 'view' as const,
+          })),
+          {
+            name: 'token',
+            type: 'text',
+            initial: '',
+            keep: 'tab',
+            secret: { backend: 'api' },
+          },
+        ],
+      },
+    )
+  const says = (returns: string[]) =>
+    validateSite(doc(returns), reg).flatMap(p =>
+      p.path?.endsWith('tool.returns') ? [p.message] : [],
+    )
+  assert.deepEqual(says(['why', 'ref']), [])
+  assert.deepEqual(plansOf(doc(['why', 'ref']))[0]!.values, [['ref'], ['why']])
+  assert.deepEqual(says(['ref', 'other']), [
+    'Its returns names "other", which neither then nor else of this node stores.',
+  ])
+  assert.deepEqual(says(['token']), [
+    'Its returns names "token", a secret: an agent never reads one.',
+  ])
 })
 
 test('a tool is a plain name and description, and nothing else', () => {

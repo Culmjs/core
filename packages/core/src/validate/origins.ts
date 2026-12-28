@@ -119,7 +119,7 @@ export type ToolEntry = {
   /** The node whose trigger loads a live node. */
   fire?: string
   confirm?: 'visitor'
-  returns?: 'text'
+  returns?: 'text' | string[]
 }
 
 /** A tool and how it is performed on its page. */
@@ -133,6 +133,8 @@ export type ToolPlan = ToolEntry & {
   state?: string
   /** An island's act: the name the island hears. */
   act?: string
+  /** The site values it answers with: those `then` stores, and those `else` does. */
+  values?: [string[], string[]]
 }
 
 type Spot = { node: Node; up: Spot | null }
@@ -575,17 +577,26 @@ type Param = {
   default?: string | number | boolean
 }
 
-function schema(params: Param[], left: Node[] = []): JsonSchema {
+function schema(
+  params: Param[],
+  left: Node[] = [],
+  /** The call answers after the visitor's press. */
+  open = false,
+): JsonSchema {
   const required = params.filter(p => p.required).map(p => p.name)
   // the label is what the visitor reads; a tick box's `description` may not say what is agreed to
   const words = left
     .filter(describe)
     .map(n => `"${String(n.props!.label || describe(n))}"`)
+  const said = [
+    words.length &&
+      `Only the visitor can set, on the page: ${words.join(', ')}.`,
+    open &&
+      'The call stays open until the visitor sends the form, at most 5 minutes.',
+  ].filter(Boolean)
   return {
     type: 'object',
-    ...(words.length && {
-      description: `Only the visitor can set, on the page: ${words.join(', ')}.`,
-    }),
+    ...(said.length && { description: said.join(' ') }),
     properties: Object.fromEntries(
       params.map(p => [
         p.name,
@@ -635,6 +646,11 @@ function entries(f: Found): ToolEntry[] {
     return []
   const isForm = o.kind === 'liveForm' || o.kind === 'staticForm'
   const waits = isForm && tool.confirm === 'visitor'
+  const returns =
+    (o.kind === 'liveForm' || o.kind === 'triggerLoaded') &&
+    (tool.returns === 'text' || Array.isArray(tool.returns))
+      ? tool.returns
+      : undefined
   return [
     {
       name: tool.name,
@@ -738,13 +754,11 @@ function entries(f: Found): ToolEntry[] {
           }
         }),
         'left' in o ? o.left : [],
+        waits && !!returns,
       ),
       ...(o.kind === 'triggerLoaded' ? { fire: o.fire.id } : {}),
       ...(waits ? { confirm: 'visitor' as const } : {}),
-      ...((o.kind === 'liveForm' || o.kind === 'triggerLoaded') &&
-      tool.returns === 'text'
-        ? { returns: tool.returns }
-        : {}),
+      ...(returns && { returns }),
     },
   ]
 }
@@ -768,6 +782,12 @@ function stateOf(node: Node): string | undefined {
   return typeof name === 'string' ? name : undefined
 }
 
+/** The site values a list of replies stores. */
+export const storedBy = (replies: unknown): string[] =>
+  (Array.isArray(replies) ? replies : []).flatMap(r =>
+    isObj(r) && typeof r.store === 'string' ? [r.store] : [],
+  )
+
 function plans(f: Found): ToolPlan[] {
   if (!('origin' in f)) return []
   const { origin: o } = f
@@ -778,12 +798,18 @@ function plans(f: Found): ToolPlan[] {
     value: key,
   }))
   const state = o.kind === 'clickTrigger' ? stateOf(o.node) : undefined
+  const { returns } = f.node.tool ?? {}
+  const values = [f.node.live?.then, f.node.live?.else].map(replies => {
+    const stored = storedBy(replies)
+    return Array.isArray(returns) ? returns.filter(n => stored.includes(n)) : []
+  }) as [string[], string[]]
   return entries(f).map(entry => ({
     ...entry,
     kind: KINDS[o.kind],
     live,
     params,
     ...(state === undefined ? {} : { state }),
+    ...(live && Array.isArray(returns) && { values }),
     ...(o.kind === 'islandActs' && { act: entry.name }),
   }))
 }
