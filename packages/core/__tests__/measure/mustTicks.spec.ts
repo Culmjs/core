@@ -580,6 +580,25 @@ test('with the data of both moments, a box that a row or a value no longer draws
       ).length,
       1,
     )
+  // a condition on a field of the list's row
+  const inRow = page(
+    list({
+      ...form('fm', [box('ok')]),
+      showIf: { from: 'item', field: 'off' },
+    } as Node),
+  )
+  assert.deepEqual(validateSite(inRow, reg), [])
+  const [yes, not] = [
+    { t: 'a', off: true },
+    { t: 'b', off: false },
+  ]
+  assert.deepEqual(said(inRow, [yes, yes], [yes, not]), count('2 boxes', '1'))
+  assert.deepEqual(
+    said(inRow, [yes, yes], [not, not]),
+    count('2 boxes', 'none'),
+  )
+  assert.deepEqual(said(inRow, [yes, not], [yes, not]), [])
+  assert.deepEqual(said(inRow, [not, not], [yes, not]), [])
   // a condition on a value of the site
   const shown = page({
     ...form('fm', [box('ok')]),
@@ -629,6 +648,13 @@ test('with the data of both moments, a box that a row or a value no longer draws
     said(some, [on!('d'), no!('e')], [no!('e'), no!('f'), on!('d')]),
     [],
   )
+  // two rows with one address do not hide each other
+  assert.deepEqual(said(some, [on!('d')], [no!('d'), on!('d')]), [
+    `Page "about" had 1 box a visitor must tick and has none now. Not found: ${named(['ok'])}.`,
+  ])
+  assert.deepEqual(said(some, [on!('d'), on!('d')], [on!('d')]), [
+    `Page "about" had 2 boxes a visitor must tick and has 1 now. Not found: ${named(['ok'])}.`,
+  ])
   // only a site with a box, and only what a row or a value draws, needs the data
   assert.equal(drawsData(some, []), true)
   assert.equal(drawsData(shown, []), true)

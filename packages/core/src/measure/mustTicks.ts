@@ -87,10 +87,16 @@ function fieldsOf({ doc, data }: SiteAt, registry: Registry) {
   }
   const chrome = new Map<string | undefined, Fields>()
   // a page made from a row is the one at its address: a row put before its own changes its place, and no visitor's page
+  const taken = new Map<string, number>()
   const pages = data
-    ? rowPages(doc, data.rows).doc.pages.map(p =>
-        'row' in p ? { ...p, id: `${pageSource(p.id)}~${p.slug}` } : p,
-      )
+    ? rowPages(doc, data.rows).doc.pages.map(p => {
+        if (!('row' in p)) return p
+        const id = `${pageSource(p.id)}~${p.slug}`
+        const n = taken.get(id) ?? 0
+        taken.set(id, n + 1)
+        // two rows with one address are refused by the build, and are two pages here, so neither hides the other's box
+        return { ...p, id: n ? `${id}~${n}` : id }
+      })
     : doc.pages
   return {
     pages: new Map(
