@@ -2417,7 +2417,7 @@ for (const swap of [false, true])
     }
     assert.match(
       JSON.stringify(await p.evaluate(`history.state`)),
-      swap ? /^\{"y":0\}$/ : /\["offers",0\],\["left",1\]/,
+      swap ? /^null$/ : /\["offers",0\],\["left",1\]/,
     )
     await leave(
       p,
