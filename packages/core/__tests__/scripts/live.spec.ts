@@ -472,6 +472,63 @@ test('replies_run_in_order_goTo_last', async () => {
   r2.calls[0]!.ok({})
   await flush()
   assert.deepEqual(r2.nav, [])
+  // of two that both run, the last one goes, and only that one
+  const two = new El('form', {
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'submit',
+      then: [{ goTo: 'next' }, { goTo: 'last' }],
+      else: [{ goTo: 'last' }, { status: 401, goTo: 'next' }],
+    }),
+  })
+  const pages = { next: '/next/', last: '/last/' }
+  const r3 = rig({ config: { ...cfg(), pages }, html: [two] })
+  two.fire('submit')
+  r3.calls[0]!.ok({})
+  await flush()
+  assert.deepEqual(r3.nav, ['/last/'])
+  two.fire('submit')
+  r3.calls[1]!.bad(401)
+  await flush()
+  assert.deepEqual(r3.nav, ['/last/', '/next/'])
+  two.fire('submit')
+  r3.calls[2]!.bad(500)
+  await flush()
+  assert.deepEqual(r3.nav, ['/last/', '/next/', '/last/'])
+})
+
+test('an empty text, 0 and false are three values: each is set, kept and sent as its own type', () => {
+  const r = rig({
+    config: cfg({
+      t: ['text', 'x', 'visits'],
+      m: ['number', 5, 'visits'],
+      b: ['boolean', true, 'visits'],
+    }),
+    html: [],
+  })
+  const { get, set } = r.culm()
+  const kept = (n: string) => r.store.local.m.get('culm-v-' + n)
+  // [the value, what is set, what it then holds, what is kept]; a value at its start is not kept
+  const steps: [string, unknown, unknown, string | undefined][] = [
+    ['t', '', '', '""'],
+    ['t', 0, '0', '"0"'],
+    ['t', '', '', '""'],
+    ['t', false, 'false', '"false"'],
+    ['t', 'x', 'x', undefined],
+    ['m', 0, 0, '0'],
+    ['m', '', 0, '0'],
+    ['m', '0', 0, '0'],
+    ['m', 5, 5, undefined],
+    ['b', false, false, 'false'],
+    ['b', 0, false, 'false'],
+    ['b', '', false, 'false'],
+    ['b', 'true', true, undefined],
+  ]
+  for (const [n, x, held, stored] of steps) {
+    set(n, x)
+    assert.strictEqual(get(n), held, `${n} set to ${JSON.stringify(x)}`)
+    assert.strictEqual(kept(n), stored, `${n} set to ${JSON.stringify(x)}`)
+  }
 })
 
 test('view_tab_visits', () => {
@@ -1018,7 +1075,7 @@ test('rows: text, checked links and images, the ceiling, and a bad reply is an e
 })
 
 test('an address that is not a web address is dropped, however it is written, and the good ones in the same reply are kept', async () => {
-  const ul = list({ source: 'items', load: 'view', rows: 'rows' }, 20)
+  const ul = list({ source: 'items', load: 'view', rows: 'rows' }, 30)
   const r = rig({ config: cfg(), html: [ul] })
   const bad = [
     'javascript:alert(1)',
@@ -1028,6 +1085,12 @@ test('an address that is not a web address is dropped, however it is written, an
     'data:text/html,<b>x</b>',
     'vbscript:x',
     'file:///etc/passwd',
+    // a good word that is not at the start, or not the whole of the scheme
+    'javascript:"https://a.test/"',
+    'javascript:"mailto:a@b.test"',
+    'x-https://a.test/',
+    'httpsx:a',
+    'mailtox:a@b.test',
     42,
     null,
     { a: 1 },
@@ -1057,6 +1120,14 @@ test('an address that is not a web address is dropped, however it is written, an
     ],
     // a link may be mailto, an image may not
     ['mailimg', '/ok', 'mailto:a@b.test', 'https://x.test/ok', null],
+    ['upper', 'MAILTO:a@b.test', 'MailTo:a@b.test', 'mailto:a@b.test', null],
+    [
+      'space',
+      ' HTTPS://A.test/x',
+      '\n HTTP://img.test/r.png',
+      'https://a.test/x',
+      'http://img.test/r.png',
+    ],
   ]
   r.calls[0]!.ok({
     rows: [
