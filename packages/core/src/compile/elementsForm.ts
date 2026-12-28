@@ -323,7 +323,9 @@ function unname(
           typeof n.attrs['data-key'] === 'string'
             ? `r-${n.attrs['data-key']}`
             : group
-      else if (n.attrs && n.tag !== keep) delete n.attrs.name
+      // the name of a slot is the place of an island the page draws, and is never sent
+      else if (n.attrs && n.tag !== keep && n.tag !== 'slot')
+        delete n.attrs.name
       if (n.children)
         unname(
           n.children,

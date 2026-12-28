@@ -544,6 +544,7 @@ export function mountSurface(
     end(): void
   }
   const islands = new Map<string, Island>()
+  const boxes = new WeakSet<EventTarget>()
   const drawIslands = () => {
     for (const [id, i] of islands)
       if (attr(els.get(id) ?? root.host, 'data-i') !== i.name) {
@@ -569,6 +570,7 @@ export function mountSurface(
       const at = els.get(id) as HTMLElement
       const box = doc.createElement('div')
       box.slot = `i-${id}`
+      boxes.add(box)
       let stop: unknown
       const i: Island = {
         name: name!,
@@ -651,18 +653,27 @@ export function mountSurface(
       states?.abort()
       const ac = (states = new AbortController())
       const hooked: Element[] = []
+      const hook = (e: Element | null) => {
+        if (!e || own(e, 'closest')) return e
+        hooked.push(e)
+        // the script asks `closest` for `[data-s-<arg>]` and a tab's `[role=tablist]`, no selector for a goTo's address: only those are let through
+        e.closest = (c: string) =>
+          /^\[(data-s-[a-z0-9-]+|role=tablist)\]$/.test(c)
+            ? hook(Element.prototype.closest.call(e, c))
+            : null
+        e.addEventListener = (
+          t: string,
+          f: (e: Event) => void,
+          o?: AddEventListenerOptions,
+        ) =>
+          Element.prototype.addEventListener.call(e, t, x => ours(x) && f(x), o)
+        return e
+      }
       // ids are found only inside the shadow root; a goTo is reported, never followed
       const page: Parameters<typeof hostStates>[0] = {
         querySelectorAll: q => {
           const l = root.querySelectorAll(q)
-          hooked.push(...l)
-          // the script asks `closest` for `[data-s-<arg>]` and a tab's `[role=tablist]`, no selector for a goTo's address: only those are let through
-          l.forEach(e => {
-            e.closest = (c: string) =>
-              /^\[(data-s-[a-z0-9-]+|role=tablist)\]$/.test(c)
-                ? Element.prototype.closest.call(e, c)
-                : null
-          })
+          l.forEach(hook)
           return l
         },
         getElementById: id => root.getElementById(id),
@@ -685,8 +696,11 @@ export function mountSurface(
           ac.signal,
         ),
       )
-      // the script asks `closest` only while it sets up; no override stays on an element the page can see
-      for (const e of hooked) delete (e as { closest?: unknown }).closest
+      // the script asks for these only while it sets up; no override stays on an element the page can see
+      for (const e of hooked as Partial<Element>[]) {
+        delete e.closest
+        delete e.addEventListener
+      }
       for (const [id, at] of Object.entries(p.reset ?? {})) {
         const x = els.get(id)
         if (!x || at <= before) continue
@@ -755,12 +769,15 @@ export function mountSurface(
       }),
     )
   }
+  /** Not an event of what the page draws in an island, which passes through the root on its way: that is the page's own. By the path, as a listener may have removed the target. */
+  const ours = (e: Event) =>
+    isEl(e.target) && !e.composedPath().some(x => boxes.has(x))
   const on = (
     type: string,
     fn: (e: Event, t: Element) => void,
     capture = false,
   ) =>
-    root.addEventListener(type, e => isEl(e.target) && fn(e, e.target), {
+    root.addEventListener(type, e => ours(e) && fn(e, e.target as Element), {
       signal: abort.signal,
       capture,
     })
