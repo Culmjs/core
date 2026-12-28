@@ -629,7 +629,11 @@ export type GridSlot = { cols?: number; rows?: number }
 /** A shape inside a group: its box in the group's `view` units. */
 export type ShapeSlot = { x: number; y: number; w: number; h: number }
 export type Slot =
-  FreeSlot | FlowSlot | GridSlot | ShapeSlot | Record<string, never>
+  FreeSlot | FlowSlot | GridSlot | ShapeSlot | Record<string, never> | IntoSlot
+/** On a child of a component use: the key of the slot property it goes in, the first one when left out, beside what the part it lands in takes. */
+export type IntoSlot = (FlowSlot | GridSlot | Record<never, never>) & {
+  into: string
+}
 
 /** How many rows of a list, a table or a grid of the page show, or how many it has: only a text run reads it. */
 export type CountRef = { from: 'list'; list: string; field: 'shown' | 'total' }
@@ -940,6 +944,9 @@ export type ControlField =
   | 'asset'
   | 'alt'
   | 'fallback'
+  | 'summary'
+  | 'icon'
+  | 'opens'
   | 'color'
   | 'background'
   | 'fontSize'
@@ -997,7 +1004,7 @@ export type Node = {
   /** Instance only: the Component it follows, the values it sets, and its changes to single parts. `bind` maps component props to data; `children` fill the slot. */
   component?: string
   set?: Record<string, PropValue>
-  overrides?: Record<string, Override>
+  overrides?: Record<string, UseOverride>
   state?: StateDecl[]
   on?: Trigger[]
   motion?: Motion
@@ -1025,6 +1032,8 @@ export type Node = {
 
 /** A change to one part of a component: used by looks, and by an instance for its own overrides. */
 export type Override = Pick<Node, 'style' | 'props' | 'hide'>
+/** What an instance changes of one part: its `on` takes the place of the part's list, and its `tool` of the part's tool. An empty list, or null, removes it. */
+export type UseOverride = Override & { on?: Trigger[]; tool?: Tool | null }
 export type ComponentProp = {
   key: string
   label: string
@@ -1040,6 +1049,8 @@ export type ComponentProp = {
   /** The master part the prop writes to (the container for a slot). */
   part?: string
   field?: ControlField
+  /** In place of `field`: the key of a setting of the piece that `part` uses, which the value is handed to. */
+  setting?: string
   /** Text and link only: the one run of the part's text this property sets or binds, so a line with several runs can have several properties. */
   run?: number
   /** Choice only: the looks. The default is `default`, or the first. */
@@ -1088,11 +1099,19 @@ export type Page = {
   root: Node
 }
 
+/** `text` is short for one plain run; `set` is for a use of a piece. */
+export type LanguageChange = Override & {
+  text?: string
+  set?: Record<string, PropValue>
+}
+
 export type Language = {
   code: string
   /** Its name in itself (`فارسی`), 1 to 40 characters, which a `languages` menu shows; the code when unset. */
   name?: string
   dir?: 'rtl'
+  /** What this language changes in the header and the footer, by the id of a block there, or `<use>.<part>` for a part of a piece. */
+  overrides?: Record<string, LanguageChange>
   /** The words a page in this language shows for its menus and links; a word left out stays English. */
   labels?: {
     siteMenu?: string

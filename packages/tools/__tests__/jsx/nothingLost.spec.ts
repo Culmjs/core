@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createRegistry, emptySite, type SiteDocument } from '@culmjs/core'
 import { projectOps } from '@culmjs/core/internal/projection'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
+import { collectImageRequests } from '../../src/image/generate.ts'
 import { buildRequest } from '../../src/jsx/batch.ts'
 import { buildWrite } from '../../src/jsx/write.ts'
 
@@ -167,31 +168,147 @@ const pageOf = (jsx: string, on = doc) => {
   return { doc: r.doc, root: r.doc.pages[0]!.root as Obj, warnings: b.warnings }
 }
 
-test('a block written as another kind keeps the id it is given, or the reply names the new one', () => {
-  const first = pageOf(
-    '<Column id="abc"><Text level="h1">One</Text><Text level="p">Old</Text></Column>',
-  )
-  const second = pageOf(
-    '<Grid id="abc" cols={2}><Text level="h1">One</Text><Text level="p">Two</Text></Grid>',
-    first.doc,
-  )
-  assert.equal(second.root.children[0].id, 'abc')
-  assert.equal(second.root.children[0].kind, 'grid')
-  assert.equal(second.root.children[0].children.length, 2)
-  // a block inside keeps its own id, so the old one goes last and its id is not free: the reply says so
+test('a block written as another kind keeps its id, and so do the blocks in it', () => {
   const kept = pageOf(
-    '<Column id="abc"><Text id="in" level="h1">One</Text></Column>',
+    '<Column id="abc"><Text id="in" level="h1">One</Text><Text id="out" level="p">Old</Text></Column><Button label="Go" href="#abc" />',
   )
   const moved = pageOf(
-    '<Row id="abc"><Text id="in" level="h1">One</Text></Row>',
+    '<Button label="Go" href="#abc" /><Grid id="abc" cols={2} style={{ gap: 8 }}><Text id="new" level="p">Two</Text><Text id="in" level="h1" slot={{ cols: 2 }}>One</Text></Grid>',
     kept.doc,
   )
-  const row = moved.root.children[0]
-  assert.notEqual(row.id, 'abc')
-  assert.match(
-    moved.warnings.map(w => w.message).join(),
-    new RegExp(`"abc" is stored as "${row.id}"`),
+  const grid = moved.root.children[1]
+  assert.deepEqual(
+    [grid.id, grid.kind, grid.style.base.gap],
+    ['abc', 'grid', 8],
   )
+  assert.deepEqual(
+    grid.children.map((c: Obj) => [c.id, c.slot]),
+    [
+      ['new', { cols: 1, rows: 1 }],
+      ['in', { cols: 2 }],
+    ],
+  )
+  // a leaf holds nothing, so a block moved out of it needs a new block in its place: the reply says so
+  const leaf = pageOf(
+    '<Image id="abc" src="/a.png" alt="" /><Text id="in" level="h1">One</Text>',
+    kept.doc,
+  )
+  assert.notEqual(leaf.root.children[0].id, 'abc')
+  assert.match(leaf.warnings.map(w => w.message).join(), /"abc" is stored as "/)
+})
+
+test('a kind changes once the block is released, and never loses a width rule in silence', () => {
+  const on = pageOf('<Form id="fm" keep><Field id="fd" name="email" /></Form>')
+  const form = (keep: string) =>
+    write({ jsx: `<Column id="fm"${keep} />` }, on.doc)
+  const run = (b: ReturnType<typeof write>) => {
+    assert.ok(b.ok)
+    return projectOps(on.doc, registry, {
+      baseRevision: 0,
+      key: 'k',
+      ops: b.ops,
+    } as never)
+  }
+  const no = run(form(''))
+  assert.ok(!no.ok)
+  assert.match(no.problems[0]!.message, /must stay in the site/)
+  const wide = pageOf(
+    '<Column style={{ queryWidth: true }}><Column id="w" states={{ atWidth: [{ min: 448, decl: { gap: 4 } }] }} /></Column>',
+  )
+  const row = write(
+    { jsx: '<Column style={{ queryWidth: true }}><Row id="w" /></Column>' },
+    wide.doc,
+  )
+  assert.ok(row.ok)
+  assert.match(
+    row.errors.map(e => e.message).join(),
+    /^"w" has atWidth and this write leaves it out/,
+  )
+})
+
+test('the ordered op replace puts another kind of block in the place of one', () => {
+  const on = pageOf(
+    '<Column id="c" gap={40}><Text id="t1" level="p">One</Text><Text id="t2" level="p">Two</Text></Column>',
+  ).doc
+  const run = (op: Obj) => {
+    const b = batch([{ op: 'replace', ...op }], on)
+    return {
+      said: b.ok ? '' : b.problems.map(p => `${p.path}: ${p.message}`).join(),
+      node: b.ok
+        ? (() => {
+            const r = projectOps(on, registry, {
+              baseRevision: 0,
+              key: 'k',
+              ops: b.ops,
+            } as never)
+            assert.ok(r.ok, JSON.stringify(r))
+            return r.doc.pages[0]!.root.children![0] as Obj
+          })()
+        : ({} as Obj),
+    }
+  }
+  const row = run({ id: 'c', node: { kind: 'row', style: { gap: 8 } } }).node
+  assert.deepEqual(
+    [row.id, row.kind, row.style.base, row.children.map((c: Obj) => c.id)],
+    ['c', 'row', { gap: 8 }, ['t1', 't2']],
+  )
+  const fresh = run({
+    id: 'c',
+    node: {
+      kind: 'column',
+      children: [
+        { kind: 'text', id: 't1', text: 'New' },
+        { kind: 'text', text: 'More words' },
+      ],
+    },
+  }).node
+  assert.deepEqual(
+    fresh.children.map((c: Obj) => [c.id, c.props.runs[0].text]),
+    [
+      ['t1', 'New'],
+      ['textmorewords', 'More words'],
+    ],
+  )
+  const empty = run({
+    id: 't1',
+    node: { kind: 'button', label: 'Go', link: '/', children: [] },
+  }).node
+  assert.deepEqual(
+    [empty.children[0].kind, empty.children[0].props.link],
+    ['button', { page: '/' }],
+  )
+  const use = run({
+    id: 'c',
+    // a use has no style, but an empty list is how a write takes the old block's away
+    node: { use: 'card', set: { words: 'Hi' }, children: [], atWidth: [] },
+  }).node
+  assert.deepEqual(
+    [use.kind, use.component, use.set, use.children, use.name],
+    ['instance', 'card', { words: 'Hi' }, [], 'Component'],
+  )
+  assert.match(
+    run({ id: 'c', node: { kind: 'text', text: 'x' } }).said,
+    /^ops\[0\]\.node\.children: A text cannot hold the 2 blocks in "c"\. Give "children": \[\] to drop them\.$/,
+  )
+  assert.match(run({ id: 'zz', node: { kind: 'row' } }).said, /No node "zz"/)
+  assert.match(run({ id: 'c' }).said, /Replace takes the one block/)
+  assert.match(
+    run({ id: 'c', node: { kind: 'row', id: 'd' } }).said,
+    /keeps its id "c"/,
+  )
+  // a picture asked for in a replacement is made as one in an insert is
+  const b = batch(
+    [
+      {
+        op: 'replace',
+        id: 'c',
+        node: { kind: 'image', generate: 'a boat', alt: 'x', children: [] },
+      },
+    ],
+    on,
+  )
+  assert.ok(b.ok)
+  assert.equal(collectImageRequests(b.ops).wants.size, 1)
 })
 
 test('a form that must stay says how to release it, and that way works', () => {
@@ -331,8 +448,8 @@ test('a block with no id does not take one that a block further on gives', () =>
   )
   assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
   const ids = b.ops
-    .filter(o => o.op === 'add')
-    .map(o => [(o.node as Obj).kind, (o.node as Obj).id])
+    .filter(o => o.op === 'add' || o.op === 'replace')
+    .map(o => [(o.node as Obj).kind, (o.node as Obj).id ?? o.id])
   assert.deepEqual(
     ids.find(i => i[0] === 'column'),
     ['column', 'phello'],

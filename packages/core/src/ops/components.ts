@@ -1,4 +1,5 @@
 import { ID_RE } from '../document/kinds.ts'
+import { landed, settingEnd, slotOf } from '../document/components.ts'
 import { isObj } from '../document/rules.ts'
 import { stepsTier } from '../document/motionSteps.ts'
 import {
@@ -376,19 +377,21 @@ export const detach: OpFn<'detach'> = (doc, registry, op) => {
   // The slot content goes into the slot parts, as unrolling does; its nodes keep their ids and kinds.
   if (slotted?.length) {
     const comp = doc.components.find(c => c.id === n.component)!
-    const parts = new Set(
-      (Array.isArray(comp.props) ? comp.props : [])
-        .filter(x => x.type === 'slot' && x.part)
-        .map(x => (x.part === comp.root.id ? n.id : `${n.id}.${x.part}`)),
-    )
-    const into = [...parts].map(id => map.get(id) ?? id)
-    walk(copy, w => {
-      if (into.includes(w.id))
-        w.children = [
-          ...(w.children ?? []),
-          ...JSON.parse(JSON.stringify(slotted)),
+    const byId = new Map(doc.components.map(c => [c.id, c]))
+    const at = new Map<string, Node>()
+    walk(copy, w => void at.set(w.id, w))
+    for (const k of slotted) {
+      const p = slotOf(comp, k)
+      const end = p && settingEnd(byId, comp, p)?.id
+      if (end === undefined) continue
+      const id = end === comp.root.id ? n.id : `${n.id}.${end}`
+      const part = at.get(map.get(id) ?? id)
+      if (part)
+        part.children = [
+          ...(part.children ?? []),
+          JSON.parse(JSON.stringify(landed(k))),
         ]
-    })
+    }
   }
   // Compare the actual binding after *all* renames and slot insertions. An
   // unchanged preset stays editable (and keeps its declared tier).

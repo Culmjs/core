@@ -9,6 +9,7 @@ import {
   readSettings,
   targetOf,
   walk,
+  languageTarget,
 } from '@culmjs/core'
 import type {
   Node,
@@ -436,6 +437,8 @@ export function fileEdits(
   }
 
   function syncPlain(file: string, path: JsonPath, b: Node, a: Node, raw: Raw) {
+    // only what it holds changed: its own words stay as they are written
+    if (eq(strip(b), strip(a))) return
     const now = omit(raw, 'children')
     const next = strip(a)
     // id, name and slot may be left out of a file: a change then writes the whole value, not a part of it
@@ -553,7 +556,7 @@ export function fileEdits(
       if (v !== undefined && !declares(a.component, k)) next[k] = v
     }
     Object.assign(next, a.set ?? {})
-    sync(file, path, omit(raw, 'children'), next)
+    if (!eq(strip(b), strip(a))) sync(file, path, omit(raw, 'children'), next)
     if (!eq(b.children, a.children)) syncChildren(file, path, b, a)
   }
 
@@ -599,6 +602,16 @@ export function fileEdits(
   }
 
   // ---- pin unwritten ids that are newly referenced in after
+  const pinTarget = (target: string, tree?: TreeRef) => {
+    const o =
+      (tree && map.origin(tree, target)) ??
+      map.origin('header', target) ??
+      map.origin('footer', target)
+    if (!o || o.written || o.form === 'in-short') return
+    const raw = rawAt(o.file, o.path)
+    if (isObj(raw) && raw.id === undefined)
+      put(o.file, [...o.path, 'id'], target)
+  }
   const pinReferenced = (tree: TreeRef, root: Node) => {
     const inAfter = new Set<string>()
     // a node of a page may name one in the header or the footer as well; a component names only its own
@@ -612,13 +625,17 @@ export function fileEdits(
       })
     walk(root, n => {
       const targets: string[] = []
-      if (typeof n.props?.opens === 'string') targets.push(n.props.opens)
-      if (typeof n.props?.labelledBy === 'string')
-        targets.push(n.props.labelledBy)
-      for (const t of Array.isArray(n.on) ? n.on : []) {
-        const id = targetOf(t?.do)
-        if (id) targets.push(id)
+      for (const o of [n, ...Object.values(n.overrides ?? {})]) {
+        for (const k of ['opens', 'labelledBy'])
+          if (typeof o?.props?.[k] === 'string')
+            targets.push(o.props[k] as string)
+        for (const t of Array.isArray(o?.on) ? o.on : []) {
+          const id = targetOf(t?.do)
+          if (id) targets.push(id)
+        }
       }
+      for (const v of Object.values(n.set ?? {}))
+        if (typeof v === 'string') targets.push(v)
       if (n.motion && 'steps' in n.motion)
         for (const s of n.motion.steps)
           if (
@@ -627,21 +644,17 @@ export function fileEdits(
             typeof s.target.id === 'string'
           )
             targets.push(s.target.id)
-      for (const target of targets) {
-        if (!inAfter.has(target)) continue
-        const o =
-          map.origin(tree, target) ??
-          map.origin('header', target) ??
-          map.origin('footer', target)
-        if (!o || o.written || o.form === 'in-short') continue
-        const raw = rawAt(o.file, o.path)
-        if (isObj(raw) && raw.id === undefined)
-          put(o.file, [...o.path, 'id'], target)
-      }
+      for (const target of targets)
+        if (inAfter.has(target)) pinTarget(target, tree)
     })
   }
   pinReferenced('header', after.header)
   pinReferenced('footer', after.footer)
+  for (const l of after.languages ?? [])
+    for (const key of Object.keys(l.overrides ?? {})) {
+      const id = languageTarget(after, key)
+      if (id !== undefined) pinTarget(id)
+    }
   for (const p of after.pages) pinReferenced({ page: p.id }, p.root)
   for (const c of after.components) pinReferenced({ component: c.id }, c.root)
 

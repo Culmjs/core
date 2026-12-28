@@ -1,4 +1,6 @@
 import type {
+  AtWidth,
+  Has,
   Page,
   Agents,
   Backend,
@@ -15,7 +17,7 @@ import type {
   Look,
   Motion,
   Node,
-  Override,
+  UseOverride,
   Placement,
   Problem,
   PropValue,
@@ -56,6 +58,8 @@ type Nullable<T> = { [K in keyof T]?: T[K] | null }
 export type Op =
   | { op: 'add'; tree: TreeRef; parent: string; index: number; node: NewNode }
   | ({ op: 'remove' } & At)
+  /** `node` takes the place of the block and its id. Without `children` in it, the block's own stay. */
+  | ({ op: 'replace'; node: Omit<NewNode, 'required'> } & At)
   | ({ op: 'move'; parent: string; index: number; slot?: Slot } & At)
   | ({
       op: 'setProps'
@@ -68,6 +72,8 @@ export type Op =
       /** A `when` entry's `layer` names its own `hover`, `dark` or `darkHover`; without one, its `decl`. */
       layer:
         | StyleLayer
+        | 'atWidth'
+        | 'has'
         | {
             when: {
               state: string
@@ -76,7 +82,9 @@ export type Op =
               layer?: 'hover' | 'dark' | 'darkHover'
             }
           }
-      decl: Nullable<Decl>
+      decl?: Nullable<Decl>
+      /** The whole list of the layer `atWidth` or `has`, in place of `decl`; null or an empty list removes it. */
+      list?: AtWidth[] | Has[] | null
     } & At)
   | ({ op: 'setHidden'; layout: Layout; hidden: boolean } & At)
   | ({ op: 'setSlot'; slot?: Slot; placement?: Placement | null } & At)
@@ -112,7 +120,7 @@ export type Op =
   | ({
       op: 'setInstance'
       set?: Record<string, PropValue | null>
-      overrides?: Record<string, Override | null>
+      overrides?: Record<string, UseOverride | null>
     } & At)
   | ({ op: 'detach' } & At)
   | { op: 'removeComponent'; component: string }

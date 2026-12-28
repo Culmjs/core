@@ -57,6 +57,7 @@ const ref = (id: string) => ({ tree: T, id })
 // ---- all operations: unknown tree, unknown id
 const targeted: [keyof typeof ops, object][] = [
   ['remove', {}],
+  ['replace', { node: { kind: 'box' } }],
   ['move', { parent: 'b', index: 0 }],
   ['setProps', { props: {} }],
   ['setText', { text: 'x' }],
@@ -1067,6 +1068,215 @@ test('a block setting may drop an unmarked form in a surface, not a marked one; 
     )
   const done = drop(doc(), PROFILE)
   assert.ok(done.ok, JSON.stringify(done))
-  for (const r of [drop(doc(true), PROFILE), drop(doc())])
-    assert.equal(!r.ok && r.problems[0].rule, 'required')
+  for (const [r, rule] of [
+    [drop(doc(true), PROFILE), 'surface.required'],
+    [drop(doc()), 'required'],
+  ] as const)
+    assert.equal(!r.ok && r.problems[0].rule, rule)
+})
+
+test('setStyle writes atWidth and has whole, and removes them', () => {
+  const set = (op: object, doc = base()) =>
+    run('setStyle', doc, { id: 'b', ...op })
+  const list = [{ min: 448, decl: { gap: 4 } }]
+  const on = ok(set({ layer: 'atWidth', list }))
+  assert.deepEqual(nodeOf(on.doc, 'b').style, { atWidth: list })
+  for (const none of [[], null])
+    assert.equal(
+      nodeOf(ok(set({ layer: 'atWidth', list: none }, on.doc)).doc, 'b').style,
+      undefined,
+    )
+  for (const op of [
+    { decl: { gap: 4 } },
+    { list, decl: {} },
+    {},
+    { list: 3 },
+  ]) {
+    const r = set({ layer: 'has', ...op })
+    assert.equal(
+      !r.ok && r.problems[0].message,
+      '"has" is written whole, as "list".',
+    )
+  }
+  invalid(set({ layer: 'base', list, decl: {} }), { path: 'list' })
+})
+
+// ---- replace
+const swap = (id: string, nodeOrOp: object, doc = base()) =>
+  run('replace', doc, { id, node: nodeOrOp })
+const planned = (doc: SiteDocument, op: object, profile?: SurfaceProfile) =>
+  plan(
+    doc,
+    profile ? surfaceRegistry() : reg,
+    {
+      site: 's',
+      baseRevision: 0,
+      key: 'k',
+      ops: [{ op: 'replace', tree: T, ...op } as never],
+    },
+    undefined,
+    profile,
+  )
+
+test('replace changes the kind of a block and keeps its id, place, slot, name, children and their marks', () => {
+  const doc = siteWith([
+    text('a', 'First'),
+    {
+      ...node('c', 'column', [
+        text('t1', 'One', {
+          props: { level: 'p', runs: [{ text: 'One' }], sample: true },
+          slot: { grow: 1 },
+        }),
+        text('t2', 'Two'),
+      ]),
+      name: 'Mine',
+      slot: { grow: 2 },
+      style: { base: { gap: 40 } },
+    },
+    {
+      ...node('go', 'button'),
+      props: { label: 'Go', link: { url: '#c' } },
+    },
+  ])
+  const kids = nodeOf(doc, 'c').children
+  const r = planned(doc, {
+    id: 'c',
+    node: { kind: 'row', style: { base: { gap: 8 } } },
+  })
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.deepEqual(
+    rootOf(r.doc, T)!.children!.map(c => c.id),
+    ['a', 'c', 'go'],
+  )
+  assert.deepEqual(nodeOf(r.doc, 'c'), {
+    kind: 'row',
+    style: { base: { gap: 8 } },
+    id: 'c',
+    slot: { grow: 2 },
+    name: 'Mine',
+    children: kids,
+  })
+  assert.deepEqual([r.created, r.changed], [[], [ref('c')]])
+  // under a grid a row's slot means nothing: the children start as new ones do
+  const grid = ok(swap('c', { kind: 'grid' }, doc))
+  assert.deepEqual(nodeOf(grid.doc, 't1').slot, { cols: 1, rows: 1 })
+})
+test('replace gives a block with no name of its own the word for its new kind', () => {
+  const r = ok(
+    swap('n1', { kind: 'row' }, ok(add({ node: { kind: 'column' } })).doc),
+  )
+  assert.equal(nodeOf(r.doc, 'n1').name, 'Side by side')
+})
+test('replace takes new children, which may use the ids of the old ones, and nobody else', () => {
+  const r = ok(
+    swap('b', {
+      kind: 'column',
+      id: 'b',
+      children: [{ kind: 'text', id: 'd' }, { kind: 'box' }],
+    }),
+  )
+  assert.deepEqual(
+    nodeOf(r.doc, 'b').children!.map(c => [c.id, c.kind]),
+    [
+      ['d', 'text'],
+      ['n1', 'box'],
+    ],
+  )
+  invalid(swap('b', { kind: 'row', children: [{ kind: 'box', id: 'e' }] }), {
+    nodeId: 'e',
+    path: 'node.children.0.id',
+  })
+  invalid(swap('b', { kind: 'row', id: 'x' }), { path: 'node.id' })
+})
+test('replace puts another block at the top of a page', () => {
+  const doc = base()
+  const top = rootOf(doc, T)!
+  const r = planned(doc, { id: top.id, node: { kind: 'box' } })
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.equal(rootOf(r.doc, T)!.kind, 'box')
+  assert.equal(rootOf(r.doc, T)!.children!.length, 4)
+})
+test('replace refuses a kind that holds nothing while children would stay', () => {
+  const said = (r: OpResult) => !r.ok && r.problems[0].message
+  assert.equal(
+    said(swap('b', { kind: 'button', props: { label: 'Go' } })),
+    'A button cannot hold the 2 blocks in "b". Give "children": [] to drop them.',
+  )
+  assert.match(
+    String(said(swap('b', { kind: 'image' }))),
+    /^An image cannot hold/,
+  )
+  const r = ok(
+    swap('b', { kind: 'button', props: { label: 'Go' }, children: [] }),
+  )
+  assert.equal(nodeOf(r.doc, 'b').kind, 'button')
+})
+test('replace refuses marks, origin and required anywhere in the node', () => {
+  for (const [node, path] of [
+    [{ kind: 'row', required: true }, 'node.required'],
+    [
+      { kind: 'row', children: [{ kind: 'form', required: false }] },
+      'node.children.0.required',
+    ],
+    [{ kind: 'text', props: { sample: true } }, 'node.props.sample'],
+    [{ kind: 'row', origin: {} }, 'node.origin'],
+  ] as const)
+    invalid(swap('b', node), { path })
+})
+test('replace keeps a required block with its id and kind, and loses none', () => {
+  const doc = siteWith([
+    node('c', 'column', [
+      {
+        ...node('pay', 'form', []),
+        required: true,
+        props: { formId: 'pay' },
+      },
+    ]),
+  ])
+  const again = ok(
+    swap('c', { kind: 'row', children: [{ kind: 'form', id: 'pay' }] }, doc),
+  )
+  assert.equal(nodeOf(again.doc, 'pay').required, true)
+  for (const [id, n] of [
+    ['c', { kind: 'row', children: [] }],
+    ['c', { kind: 'row', children: [{ kind: 'column', id: 'pay' }] }],
+    ['pay', { kind: 'column' }],
+  ] as const) {
+    const r = swap(id, n, doc)
+    assert.ok(!r.ok)
+    assert.equal(r.problems[0].rule, 'required')
+    assert.match(
+      r.problems[0].message,
+      /^"pay" must stay in the site\. Release/,
+    )
+  }
+})
+test('on a surface, losing a required block says what to keep, not how to release it', () => {
+  const doc = surfaceDoc(
+    n('c', 'column', {
+      children: [n('pay', 'form', { required: true, children: [] })],
+    }),
+  )
+  const said = [
+    'surface.required',
+    '"pay" must stay on this surface. Keep a block with this id and kind.',
+  ]
+  for (const op of [
+    ops.remove(
+      doc,
+      surfaceRegistry(),
+      { op: 'remove', tree: T, id: 'c' },
+      { surface: true },
+    ),
+    ops.replace(
+      doc,
+      surfaceRegistry(),
+      { op: 'replace', tree: T, id: 'pay', node: { kind: 'column' } },
+      { surface: true },
+    ),
+  ])
+    assert.deepEqual(
+      !op.ok && [op.problems[0].rule, op.problems[0].message],
+      said,
+    )
 })

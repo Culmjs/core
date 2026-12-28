@@ -213,15 +213,23 @@ A `list` or a `table` with `repeat` draws one child for each row. Inside it, `bi
 
 ## Sizes, and the two spellings
 
-A file and an MCP `write` do not take the same short forms. A `write` turns them into the long form, and a file must have the long form:
+A file takes these short forms, as an MCP `write` does. The document keeps the long form, which is also what Culm writes; a block that nobody changed keeps the text you gave it.
 
-| In a `write`                       | In a file                                                                   |
-| ---------------------------------- | --------------------------------------------------------------------------- |
-| `"width": 40`                      | `"width": { "n": 40, "unit": "px" }`                                        |
-| `{ "kind": "text", "text": "Hi" }` | `{ "kind": "text", "props": { "runs": [{ "text": "Hi" }] } }`               |
-| `level`, `label` on the node       | the same under `props`                                                      |
-| `chart` on a shape                 | `props.geometry` with `"type": "chart"`                                     |
-| `"google:Overpass"` for a font     | `"up:overpass"`, a font the site holds: `culm add font Overpass` fetches it |
+| Short                                                                   | Long                                                                        |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `{ "kind": "text", "text": "Hi" }`                                      | `{ "kind": "text", "props": { "runs": [{ "text": "Hi" }] } }`               |
+| `level`, `label` or any other setting, on the block                     | the same under `props`                                                      |
+| `"link": "/about"`, `"https://example.org"`, `"mailto:a@example.org"`   | `{ "page": "/about" }`, `{ "url": … }`, `{ "email": … }`                    |
+| `"width": 40`, and the other sizes that have no plain number            | `"width": { "n": 40, "unit": "px" }`                                        |
+| `"style": { "size": 20 }`                                               | `"style": { "base": { "size": 20 } }`                                       |
+| `"hover": { … }`, `"phone": { … }` and the other layers, beside `style` | the same inside `style`                                                     |
+| `chart` on a shape                                                      | `props.geometry` with `"type": "chart"`                                     |
+| `"font": "google:Overpass"`                                             | `"up:overpass"`, a font the site holds: `culm add font Overpass` fetches it |
+
+- One value has one spelling: `text` and `props.runs` on one block are refused, and so is a `style` that holds layers and plain keys.
+- A key of the block itself (`name`, `slot`, `hide`, `bind`, `on` and the rest) is always that key. The `name` of a field or an icon is written in `props`.
+- In a use of a piece every other key is a setting of the piece, so none of these apply there, but for `text` in `overrides`: `{ "title": { "text": "Hi" } }`.
+- A `write` also corrects what is nearly right and says so in its reply. A file is refused instead, at the line.
 
 A size is `"fit"`, `"fill"` or a number with `px`, `%`, `ch`, `vh` or `vw`.
 

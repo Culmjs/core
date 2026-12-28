@@ -13,10 +13,12 @@ import type {
   Problem,
   SiteDocument,
 } from '../document/index.ts'
+import { canonicalJson } from '../document/hash.ts'
 import { isObj } from '../document/rules.ts'
 import { find, resolvePart } from '../document/tree.ts'
 import type { Registry } from '../registry/index.ts'
 import { dropSamples } from '../document/samples.ts'
+import { defaultSiteStyles } from '../style/siteStyles.ts'
 import { unrollEnv, unrollInstances } from './unroll.ts'
 
 const policy = (
@@ -282,15 +284,25 @@ export function checkShown(
   }
   // Named text styles are not in any tree.
   for (const s of textSizes(doc))
-    if (s.nodeId === undefined && outside(s.size))
+    if (s.nodeId === undefined && outside(s.size)) {
+      const style = doc.styles?.text[Number(s.path.split('.')[2])]
+      const id = style?.id ?? '?'
+      const has = `text style "${id}" has a text size of ${s.size}, outside the site's range of ${range!.min} to ${range!.max} (styles.textRange)`
+      // an author who wrote none of the text styles does not know this one
+      const built = defaultSiteStyles(doc.look).text.some(
+        t => canonicalJson(t) === canonicalJson(style),
+      )
       add(
         sizes,
         policy(
           'textRange',
-          `The text style "${doc.styles?.text[Number(s.path.split('.')[2])]?.id ?? '?'}" has a text size of ${s.size}, outside the site's range of ${range!.min} to ${range!.max} (styles.textRange).`,
+          built
+            ? `The built-in ${has}. Write your own "${id}" in styles.text, or set "${s.size < range!.min ? 'min' : 'max'}" to ${s.size}.`
+            : `The ${has}.`,
           { path: s.path, allowed },
         ),
       )
+    }
   return [...required, ...sizes]
 }
 

@@ -97,7 +97,7 @@ test('the five list replies guide, kinds, operations, recipes and blocks on the 
     total += (await call('catalogue', { what })).length
   assert.ok(total <= 11500, `${total}`)
   // 10,422 before a button could take `current` and `disabled` from a row (19) and `bindData` took `each` (19)
-  assert.equal(total, 10460)
+  assert.equal(total, 10489)
 })
 
 test('the tools README states the real tool counts', async () => {

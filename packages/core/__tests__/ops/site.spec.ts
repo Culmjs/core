@@ -481,3 +481,29 @@ test('setSite with centreMaxWidth false leaves the site as one that never set it
     base(),
   )
 })
+
+test('setSite refuses a list of languages that leaves out what one changes in the header; an empty value removes it', () => {
+  const site = {
+    ...base(),
+    languages: [
+      { code: 'fa' },
+      { code: 'en', overrides: { h1: { hide: { phone: true } } } },
+    ],
+  } as SiteDocument
+  const set = (...languages: object[]) => run('setSite', site, { languages })
+  invalid(set({ code: 'fa' }, { code: 'en', name: 'English' }), {
+    path: 'languages.1.overrides',
+    message:
+      'The language "en" has overrides (h1) and this list leaves them out. Write them again to keep them, or overrides: {} to remove them.',
+  })
+  // a place in the list is not the language: the code is
+  invalid(set({ code: 'en' }), { path: 'languages.0.overrides' })
+  const kept = [{ code: 'en', overrides: site.languages![1]!.overrides! }]
+  assert.deepEqual(ok(set(...kept)).doc!.languages, kept)
+  assert.deepEqual(ok(set({ code: 'en', overrides: {} })).doc!.languages, [
+    { code: 'en' },
+  ])
+  // a language that is taken away takes them with it
+  assert.deepEqual(ok(set({ code: 'fa' })).doc!.languages, [{ code: 'fa' }])
+  for (const odd of [null, 'x']) set(odd as never)
+})

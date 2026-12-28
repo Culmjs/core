@@ -10,6 +10,7 @@ import {
   buildFiles,
   buildPreflight,
   buildSite,
+  everyProblem,
   lossNotices,
 } from '../build/bundle.ts'
 import { readAsset } from '../folder/files.ts'
@@ -719,7 +720,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         ? loaded.problems.some(registryProblem)
         : loaded.problems.length
     ) {
-      show(loaded.problems)
+      show(
+        command === 'check' || command === 'build'
+          ? await everyProblem(project)
+          : loaded.problems,
+      )
       return 1
     }
 

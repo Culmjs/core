@@ -102,6 +102,32 @@ const CASES: [name: string, ops: Op[]][] = [
   ],
   ['remove', [{ op: 'remove', tree: menu, id: 'visit2' }]],
   [
+    'replace',
+    [
+      {
+        op: 'replace',
+        tree: home,
+        id: 'intro',
+        node: {
+          kind: 'button',
+          props: { label: 'New', link: { url: 'https://example.com/' } },
+        },
+      },
+    ],
+  ],
+  [
+    'setStyle with a list',
+    [
+      {
+        op: 'setStyle',
+        tree: home,
+        id: 'homeroot',
+        layer: 'has',
+        list: [{ child: 'text', decl: { gap: 4 } }],
+      },
+    ],
+  ],
+  [
     'move',
     [{ op: 'move', tree: menu, id: 'cards1', parent: 'menuroot', index: 2 }],
   ],
@@ -255,9 +281,9 @@ const CASES: [name: string, ops: Op[]][] = [
   ['addCustomEffect', [define]],
 ]
 
-test('the table has one case for each of the 28 operations', () => {
-  assert.equal(CASES.length, 28)
-  assert.equal(new Set(CASES.map(c => c[0])).size, 28)
+test('the table has 30 cases, each of its own name', () => {
+  assert.equal(CASES.length, 30)
+  assert.equal(new Set(CASES.map(c => c[0])).size, 30)
 })
 
 // The order of `components` is not meaningful (the loader lists pieces by path order of first use), so both sides are sorted by id.
@@ -1091,7 +1117,7 @@ test('a tool on a component use is refused by the writer, never dropped', async 
     assert.deepEqual(e.write, {})
     assert.match(
       e.problems[0]?.message ?? '',
-      /component use cannot carry a tool/,
+      /piece use cannot carry a tool itself\. Write it in "overrides"/,
     )
   }
   // on a use the file already holds

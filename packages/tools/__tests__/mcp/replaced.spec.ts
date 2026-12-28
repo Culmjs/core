@@ -1,0 +1,335 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { createRegistry, emptySite } from '@culmjs/core'
+import { memoryStore } from '@culmjs/core/ops'
+import { LOOK, STYLES } from '../../src/cli/blank.ts'
+import { createMcpServer } from '../../src/mcp/server.ts'
+
+type Obj = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+const closers: (() => Promise<void>)[] = []
+after(async () => {
+  for (const c of closers) await c()
+})
+
+async function connect(jsonOps = false) {
+  const server = createMcpServer({
+    store: memoryStore({ s: { ...emptySite('Ada', LOOK), styles: STYLES } }),
+    registry: createRegistry(),
+    site: 's',
+    data: { rows: {} },
+    jsonOps,
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  closers.push(() => client.close())
+  let revision = 0
+  /** Sends one change and gives its warnings, as one text; with `refused`, the sentences of its refusal. */
+  return async (
+    name: 'write' | 'apply' | 'plan',
+    args: Obj,
+    refused = false,
+  ): Promise<string> => {
+    const r = await client.callTool({
+      name,
+      arguments: { baseRevision: revision, ...args },
+    })
+    const json = JSON.parse((r.content as { text: string }[])[0]!.text) as Obj
+    assert.equal(r.isError === true, refused, JSON.stringify(json))
+    if (refused) return (json.problems as Obj[]).map(p => p.message).join('\n')
+    revision = json.revision
+    return (
+      json.warning ??
+      ((json.warnings ?? []) as Obj[]).map(w => w.message).join('\n')
+    )
+  }
+}
+
+const BUTTON: Obj = {
+  kind: 'button',
+  id: 'cta',
+  label: 'Order',
+  link: 'https://example.com',
+  style: { bg: '#111111' },
+  hover: { opacity: 0.8 },
+  motion: { effect: 'rise', trigger: 'load' },
+  on: [{ on: 'click', do: { scrollTo: 'top' } }],
+}
+const page = (...children: Obj[]) => ({
+  page: 'home',
+  json: { kind: 'column', id: 'top', style: { queryWidth: true }, children },
+})
+
+const GONE = ['on', 'motion', 'link', 'style', 'style.hover']
+/** The settings a warning names, or none when there is no warning. */
+const gone = (said: string) => {
+  const m =
+    /^"cta" was replaced \((.+?)\), .* gone: (.+?)\. Write them again/m.exec(
+      said,
+    )
+  return m ? [m[1], m[2]!.split(', ').sort()] : said
+}
+
+test('a write that changes the kind of a block names the settings the new block does not give', async () => {
+  const ways: [string, boolean, Obj][] = [
+    [
+      'the op replace',
+      true,
+      {
+        page: 'home',
+        ops: [{ op: 'replace', id: 'cta', node: { kind: 'text', text: 'Go' } }],
+      },
+    ],
+    ['a JSON page', false, page({ kind: 'text', id: 'cta', text: 'Go' })],
+    [
+      'a JSX page',
+      false,
+      {
+        page: 'home',
+        jsx: '<Column id="top"><Text id="cta" level="p">Go</Text></Column>',
+      },
+    ],
+  ]
+  for (const [way, jsonOps, change] of ways) {
+    const send = await connect(jsonOps)
+    await send(
+      'write',
+      jsonOps
+        ? { page: 'home', ops: [{ op: 'insert', node: page(BUTTON).json }] }
+        : page(BUTTON),
+    )
+    assert.deepEqual(
+      gone(await send('write', change)),
+      ['button to text', [...GONE].sort()],
+      way,
+    )
+  }
+})
+
+test('no warning when nothing is lost: given again, given another way, taken away on purpose, or set later in the write', async () => {
+  const atWidth = [{ min: 448, decl: { gap: 4 } }]
+  const cases: [string, Obj, Obj][] = [
+    [
+      'the words of a button are those of the text',
+      { kind: 'button', id: 'cta', label: 'Go', link: '/' },
+      {
+        kind: 'text',
+        id: 'cta',
+        props: { runs: [{ text: 'Go', link: { page: '/' } }] },
+      },
+    ],
+    [
+      'a layout setting of the old kind',
+      { kind: 'grid', id: 'cta', cols: 3 },
+      { kind: 'row', id: 'cta' },
+    ],
+    [
+      'given with other values',
+      { ...BUTTON },
+      {
+        kind: 'column',
+        id: 'cta',
+        style: { gap: 8 },
+        hover: { bg: '#222222' },
+        motion: { effect: 'rise', trigger: 'enter-view' },
+        on: [],
+        link: '/',
+        children: [{ kind: 'text', text: 'Order' }],
+      },
+    ],
+    [
+      'an empty list',
+      { kind: 'column', id: 'cta', style: { base: { gap: 4 }, atWidth } },
+      { kind: 'row', id: 'cta', style: { base: { gap: 4 }, atWidth: [] } },
+    ],
+  ]
+  for (const [name, was, now] of cases) {
+    const send = await connect()
+    await send('write', page(was))
+    assert.equal(await send('write', page(now)), '', name)
+  }
+  // later in the same write
+  const send = await connect(true)
+  await send('write', {
+    page: 'home',
+    ops: [{ op: 'insert', node: page({ ...BUTTON, on: [] }).json }],
+  })
+  const later = await send('write', {
+    page: 'home',
+    ops: [
+      {
+        op: 'replace',
+        id: 'cta',
+        node: {
+          kind: 'text',
+          props: { runs: [{ text: 'Order', link: { page: '/' } }] },
+          style: { size: 20 },
+        },
+      },
+      {
+        op: 'update',
+        id: 'cta',
+        motion: BUTTON.motion,
+        hover: { opacity: 0.8 },
+      },
+    ],
+  })
+  assert.equal(later, '')
+})
+
+test('the ordered op and the core operation name a label that goes', async () => {
+  const top = page(BUTTON).json
+  const send = await connect(true)
+  await send('write', { page: 'home', ops: [{ op: 'insert', node: top }] })
+  const op = { op: 'replace', id: 'cta', node: { kind: 'row' } }
+  const names = [...GONE, 'label'].sort()
+  assert.deepEqual(gone(await send('write', { page: 'home', ops: [op] })), [
+    'button to row',
+    names,
+  ])
+  const core = await connect()
+  await core('write', { page: 'home', json: top })
+  assert.deepEqual(
+    gone(
+      await core('apply', {
+        key: 'k',
+        ops: [{ ...op, tree: { page: 'home' } }],
+      }),
+    ),
+    ['button to row', names],
+  )
+})
+
+test('no way to write loses a width rule or a has list by leaving it out, and an empty list takes it away', async () => {
+  const atWidth = [{ min: 448, decl: { gap: 8 } }]
+  const has = [{ child: 'text', decl: { gap: 8 } }]
+  const was = {
+    kind: 'column',
+    id: 'cta',
+    style: { base: { gap: 4 }, atWidth, has },
+    children: [
+      { kind: 'column', id: 'in', style: { base: { gap: 4 }, atWidth } },
+    ],
+  }
+  const T = { page: 'home' }
+  const said = ['atWidth', 'has'].map(
+    k =>
+      `"cta" has ${k} and this write leaves it out. Write the list again to keep it, or ${k}: [] to remove it.`,
+  )
+  const op = (node: Obj) => ({ op: 'replace', id: 'cta', node })
+  const base = { base: { gap: 4 } }
+  const none = { style: { ...base, atWidth: [], has: [] } }
+  const ways: [string, boolean, 'write' | 'apply', (node: Obj) => Obj][] = [
+    ['op', true, 'write', n => ({ page: 'home', ops: [op(n)] })],
+    ['core', false, 'apply', n => ({ key: 'k', ops: [{ ...op(n), tree: T }] })],
+    ['page', false, 'write', n => page({ id: 'cta', ...n })],
+  ]
+  for (const [way, jsonOps, name, change] of ways) {
+    const send = await connect(jsonOps)
+    await send(
+      'write',
+      jsonOps
+        ? { page: 'home', ops: [{ op: 'insert', node: page(was).json }] }
+        : page(was),
+    )
+    const kids = way === 'page' ? { children: was.children } : {}
+    const row = { kind: 'row', style: base, ...kids }
+    assert.deepEqual(
+      (await send(name, change(row), true)).split('\n'),
+      said,
+      way,
+    )
+    if (name === 'apply')
+      assert.deepEqual(
+        (await send('plan', change(row), true)).split('\n'),
+        said,
+      )
+    // a block inside that is written again keeps to the rule too
+    const inner = {
+      kind: 'row',
+      ...none,
+      children: [{ kind: 'column', id: 'in' }],
+    }
+    assert.match(
+      await send(name, change(inner), true),
+      /^"in" has atWidth/,
+      way,
+    )
+    assert.equal(await send(name, change({ ...row, ...none })), '', way)
+  }
+  // another op of the same write may take the list away
+  const send = await connect(true)
+  await send('write', {
+    page: 'home',
+    ops: [{ op: 'insert', node: page(was).json }],
+  })
+  const clear = { op: 'update', id: 'cta', atWidth: null, has: null }
+  assert.equal(
+    await send('write', {
+      page: 'home',
+      ops: [clear, op({ kind: 'row', style: base })],
+    }),
+    '',
+  )
+})
+
+test('an agreement does not become optional without a word, and a block inside that is written again says what it lost', async () => {
+  const agree = {
+    kind: 'field',
+    id: 'cta',
+    label: 'I agree',
+    input: 'checkbox',
+    required: true,
+  }
+  const other = { kind: 'field', label: 'Something' }
+  const form = (...children: Obj[]) =>
+    page({ kind: 'form', id: 'fm', children })
+  const op = await connect(true)
+  await op('write', {
+    page: 'home',
+    ops: [{ op: 'insert', node: form(agree).json }],
+  })
+  const swap = (id: string, node: Obj) => ({
+    page: 'home',
+    ops: [{ op: 'replace', id, node }],
+  })
+  assert.deepEqual(gone(await op('write', swap('cta', other))), [
+    'field to field',
+    ['input', 'required'],
+  ])
+  // a page write that leaves them out keeps the block, and says it as well
+  const json = await connect()
+  await json('write', form(agree))
+  assert.match(
+    await json('write', form({ ...other, id: 'cta' })),
+    /^"cta" is written without these settings it had, so they are gone: input, required\. Write them again if they should stay\.$/m,
+  )
+  // said in so many words, nothing is quiet about it
+  const said = await connect()
+  await said('write', form(agree))
+  assert.equal(await said('write', form({ ...agree, required: false })), '')
+  // inside a block that is replaced
+  const box = await connect(true)
+  await box('write', {
+    page: 'home',
+    ops: [
+      {
+        op: 'insert',
+        node: page({ kind: 'column', id: 'box', children: [BUTTON] }).json,
+      },
+    ],
+  })
+  const { kind, id, label, link } = BUTTON
+  assert.equal(
+    await box(
+      'write',
+      swap('box', {
+        kind: 'row',
+        children: [{ kind, id, label, link }],
+      }),
+    ),
+    'Blocks inside "box" were written again without settings they had, so those are gone: "cta" (motion, on, style, style.hover). Write them again if they should stay.',
+  )
+})

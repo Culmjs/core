@@ -78,7 +78,7 @@ const promptWords = (languages: unknown): string => {
 }
 
 /** The root of a tree of `doc`, or undefined. */
-function rootOf(doc: SiteDocument, tree: unknown): Node | undefined {
+export function rootOf(doc: SiteDocument, tree: unknown): Node | undefined {
   if (tree === 'header' || tree === 'footer') return doc[tree]
   const t = tree as { page?: string; component?: string } | null
   if (typeof t?.page === 'string')

@@ -1,3 +1,4 @@
+import { languageProblems } from './languages.ts'
 import { checkAnchor } from './anchors.ts'
 import { checkApp, imageOriginProblems } from './app.ts'
 import { checkBarOff } from './disabled.ts'
@@ -11,6 +12,7 @@ import type { SiteChecks } from './common.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
 import { checkComposedMotions, checkMotion, linkedHover } from './motion.ts'
 import { checkComposedRows, own, ownerOf } from './rows.ts'
+import { allProblems } from './all.ts'
 import { postNameProblems, toolProblems } from './tools.ts'
 
 /** The site's own checks. Imported by the site's entry points only (`checkedSite`, `plan`, `checkedInput`), never on a surface's path. */
@@ -22,6 +24,7 @@ export const SITE: SiteChecks = {
   ownerOf,
   toolProblems,
   postNameProblems,
+  allProblems,
   checkApp,
   imageOriginProblems,
   checkAnchor,
@@ -32,4 +35,5 @@ export const SITE: SiteChecks = {
   linkedHover,
   checkBarOff,
   checkHeadingAnchors,
+  languageProblems,
 }

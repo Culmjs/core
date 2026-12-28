@@ -837,7 +837,10 @@ test('op "site" with a name sets the site name; anything else is still an unknow
   const { write } = await connect()
   const bad = await write([{ op: 'site', value: { colour: 'red' } }])
   assert.equal(bad.error, true)
-  assert.match(messages(bad)[0]!, /^Use insert, update, move, remove, theme/)
+  assert.match(
+    messages(bad)[0]!,
+    /^Use insert, update, replace, move, remove, theme/,
+  )
   // setSite is not an op of this profile, only the conversion reaches it
   const direct = await write([{ op: 'setSite', name: 'X' }])
   assert.equal(direct.error, true)
@@ -1265,14 +1268,14 @@ test('an unknown op is answered with the ops this site takes, and no other', asy
   assert.equal(plain.error, true)
   assert.equal(
     messages(plain)[0],
-    'Use insert, update, move, remove, theme, addPage, removePage, setPage or site.',
+    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage or site.',
   )
   // a site with live data is offered the live operations, so its list names them
   const live = await connect({ ...blank(), values: [{}] } as never)
   const named = await live.write([{ op: 'frobnicate' }])
   assert.equal(
     messages(named)[0],
-    'Use insert, update, move, remove, theme, addPage, removePage, setPage, site, setValues or setLiveSources.',
+    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage, site, setValues or setLiveSources.',
   )
 })
 

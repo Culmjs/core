@@ -27,6 +27,7 @@ import { isTextarea } from '../document/tools.ts'
 import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
 import { drawsItems, templateIndex, walk } from '../document/tree.ts'
+import { intoOf, landed } from '../document/components.ts'
 import { unrollInstances } from './unroll.ts'
 import {
   isObj,
@@ -62,6 +63,7 @@ import { stylesOf } from '../style/siteStyles.ts'
 import {
   add,
   addComposed,
+  givesOpens,
   bad,
   choices,
   fieldsOf,
@@ -104,9 +106,12 @@ import {
   checkTabs,
   claimProblems,
   heldBad,
+  listRead,
+  listReadSaid,
   stateIn,
   stateWordProblems,
   tagProblems,
+  triggerBad,
   type StateScope,
 } from './states.ts'
 import { checkData, refsFor, rowOf, rowWhenBad, RUN_BIND } from './data.ts'
@@ -517,7 +522,7 @@ export function checkTrees(
   return doc
 }
 
-const an = (label: string) =>
+export const an = (label: string) =>
   `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label.toLowerCase()}`
 const textStyleBad = (c: Ctx, id: unknown) =>
   `Its text style ${choices([id])} is not one this site has: ${choices(c.styles.text.map(x => x.id))}.`
@@ -714,6 +719,23 @@ function checkComposedTrees(
       ? [tree]
       : [tree, hdr, ftr].filter((x): x is Node => !!x))
       walk(r, x => void targets.set(x.id, x))
+    // the parts a use of this tree gives an `on`: a trigger is judged with what is around it, which only the composed tree has
+    const given = new Set<string>()
+    const ids = new Set<string>()
+    walk(tree, x => void ids.add(x.id))
+    for (const { w } of t.entries)
+      for (const [part, o] of Object.entries(
+        w.kind === 'instance' ? (w.overrides ?? {}) : {},
+      )) {
+        if (!Array.isArray(o?.on)) continue
+        const use = t.comp && w !== t.root ? `${tree.id}.${w.id}` : w.id
+        let at = `${use}.${part}`
+        while (!ids.has(at) && at.length > use.length)
+          at = at.slice(0, at.lastIndexOf('.'))
+        given.add(at)
+      }
+    const here = new Map<string, Node>()
+    if (given.size) walk(tree, x => void here.set(x.id, x))
     const parentMap = new Map<Node, Node | null>()
     const scopes = new Map<Node, StateScope>()
     walk(tree, (w, parent) => {
@@ -826,11 +848,24 @@ function checkComposedTrees(
         )
           say(
             'It points at a node that cannot take that command.',
-            'props.command',
+            givesOpens(c, t, authored, tree, w)
+              ? 'props.opens'
+              : 'props.command',
           )
       }
       const scope = { w, parent: (parent && scopes.get(parent)) ?? null }
       scopes.set(w, scope)
+      if (given.has(w.id)) {
+        const at = { ...t, targets, here, closers: new Set<unknown>() }
+        w.on?.forEach((trig, i) => {
+          const m = triggerBad(c, at, scope as Entry, trig)
+          const read = m ? undefined : listRead(c, at, trig)
+          if (read) say(listReadSaid(read), `on.${i}.do`)
+          else if (typeof m === 'string') say(m, `on.${i}`)
+          else if (m)
+            say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
+        })
+      }
       // a use can bring a setting under a state, or a state under a setting, on blocks the page wrote too
       stateWordProblems(
         c,
@@ -978,7 +1013,7 @@ export function placedIn(c: Ctx, e: Entry): Node | null {
   const p = e.parent?.w
   if (p?.kind !== 'instance') return p ?? null
   const comp = c.comps.get(p.component as string)
-  return (comp && slotPart(c, comp)) || p
+  return (comp && slotPart(c, comp, e.w)) || p
 }
 export const hideOk = (h: unknown) =>
   isObj(h) &&
@@ -2394,7 +2429,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   }
   const refs = refsFor(e.items, c.app.values)
   if (w.kind === 'instance') {
-    const ib = instanceBad(c, e, refs)
+    const ib = instanceBad(c, e, refs, t.comp)
     if (ib) say(ib.message, ib.path, ib.code)
   } else if (
     w.component !== undefined ||
@@ -2470,7 +2505,29 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       c.out.at(-1)!.allowed = [...pspec.children.kinds]
     }
   }
-  const sp = slotBad(w, parent && (pspec ? parent : { ...parent, kind: 'box' }))
+  const into = intoOf(w)
+  if (into !== undefined) {
+    const use = e.parent?.w
+    const comp =
+      use?.kind === 'instance'
+        ? c.comps.get(use.component as string)
+        : undefined
+    const slots = (comp?.props ?? []).filter(p => p.type === 'slot')
+    if (use?.kind !== 'instance')
+      say(
+        'Its slot has "into", which only a child of a piece use takes. Remove it.',
+        'slot.into',
+      )
+    else if (slots.length && !slots.some(p => p.key === into))
+      say(
+        `Its slot has "into": ${choices([into])}, which is no slot of "${comp!.name.slice(0, 40)}". Its slots are ${choices(slots.map(p => p.key))}.`,
+        'slot.into',
+      )
+  }
+  const sp = slotBad(
+    landed(w),
+    parent && (pspec ? parent : { ...parent, kind: 'box' }),
+  )
   if (sp) say(`It ${sp}`, 'slot')
 
   // Children.
@@ -2927,7 +2984,13 @@ export function checkSettings(
     if (submitDropped(w, t.which === 'component' ? undefined : inForm(e)))
       say(SUBMIT_ONLY, 'props.type')
     if (openOnDropped(w)) say(OPEN_ON, 'props.openOn')
-    if ((pr.command === undefined) !== (pr.opens === undefined))
+    // a piece may leave the target to a setting: each use is held to giving it
+    const asked =
+      pr.command !== undefined &&
+      t.comp?.props.some(
+        p => isObj(p) && p.field === 'opens' && p.part === w.id,
+      )
+    if (!asked && (pr.command === undefined) !== (pr.opens === undefined))
       say('Its command and its target go together.', 'props.command')
     else if (typeof pr.opens === 'string' && typeof pr.command === 'string') {
       // a close button follows its link too: the states script shuts the dialog, the browser follows the link

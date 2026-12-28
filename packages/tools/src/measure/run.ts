@@ -17,6 +17,7 @@ import {
   type SiteDocument,
   type SiteFonts,
   type SiteIcons,
+  asDrawn,
 } from '@culmjs/core'
 import {
   MEASURE_PROFILE,
@@ -112,11 +113,9 @@ export function skippedStates(doc: SiteDocument, pageId: string): string[] {
   const out: string[] = []
   const done = new Set<string>()
   // The page, its header and footer, and each component an instance in them (or in such a component) draws.
-  const todo = [
-    doc.pages.find(p => p.id === pageId)?.root,
-    doc.header,
-    doc.footer,
-  ]
+  const page = doc.pages.find(p => p.id === pageId)
+  const drawn = asDrawn(doc, page)
+  const todo = [page?.root, drawn.header, drawn.footer]
   for (let r = todo.pop(); r || todo.length; r = todo.pop()) {
     if (!r) continue
     walk(r, n => {
@@ -318,7 +317,7 @@ async function measurePage(
       refused,
       covered,
       ...(probeTheme ? { theme: probeTheme } : {}),
-      doc,
+      doc: asDrawn(doc, { lang }),
       registry,
       loaded,
       problems,

@@ -711,7 +711,7 @@ function entry<K extends Op['op']>(
   }
 }
 
-const LAYER = `${STATES.map(l => `'${l}'`).join(' | ')} | { when: { state: string, is: string | number | boolean, layer?: 'hover' | 'dark' | 'darkHover' } }`
+const LAYER = `${[...STATES, 'atWidth', 'has'].map(l => `'${l}'`).join('|')} | { when: { state: string, is: string|number|boolean, layer?: 'hover'|'dark'|'darkHover' } }`
 const TREE = "'header' | 'footer' | { page: id } | { component: id }"
 const NODE =
   'a node: { kind, id?, name?, slot?, props?, style?, children? ... }'
@@ -767,6 +767,16 @@ export const OPERATIONS: readonly Entry[] = [
   ),
   entry('remove', { tree, id }, { op: 'remove', tree: T, id: 'bt' }),
   entry(
+    'replace',
+    { tree, id, node: [NODE, false] },
+    {
+      op: 'replace',
+      tree: T,
+      id: 'sub',
+      node: { kind: 'button', props: { label: 'Label' } },
+    },
+  ),
+  entry(
     'move',
     {
       tree,
@@ -798,7 +808,8 @@ export const OPERATIONS: readonly Entry[] = [
       tree,
       id,
       layer: [LAYER, false],
-      decl: [UNSET, false],
+      decl: [UNSET, true],
+      list: ['list|null', true],
     },
     {
       op: 'setStyle',
@@ -1166,7 +1177,11 @@ const LIVE_OPS = new Set([
 ])
 
 const hasTool = (n: unknown): boolean =>
-  isObj(n) && (n.tool !== undefined || arr(n.children).some(hasTool))
+  isObj(n) &&
+  (n.tool !== undefined ||
+    (isObj(n.overrides) &&
+      Object.values(n.overrides).some(o => isObj(o) && isObj(o.tool))) ||
+    arr(n.children).some(hasTool))
 
 /** Whether the site has `agents` or any tool: only then do the guide and the operations list name the tool operations. */
 const usesTools = (site: Head | undefined) => {

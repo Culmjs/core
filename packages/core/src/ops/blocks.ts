@@ -1,14 +1,15 @@
 import { canonicalJson } from '../document/hash.ts'
+import { settingEnd } from '../document/components.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { find, replace, slotFor, walk } from '../document/tree.ts'
-import type { Node } from '../document/index.ts'
+import type { Node, SiteDocument } from '../document/index.ts'
 import {
   applySetting,
   insertBlock as insertTree,
   readSettings,
 } from '../registry/index.ts'
-import type { BlockDef } from '../registry/index.ts'
+import type { BlockDef, Registry } from '../registry/index.ts'
 import { nextIds } from './ids.ts'
 import {
   at,
@@ -39,6 +40,37 @@ const idsOf = (n: Node) => {
 /** A node without its children, as text: two nodes with the same text have the same fields. */
 const flat = (n: Node) =>
   canonicalJson({ ...n, children: undefined, origin: undefined })
+
+/** Points the settings of the uses in a new block that end at what a button opens at the block's own ids. Only the document tells such a setting from a text: the look writes both as words. */
+function followOpens(
+  doc: SiteDocument,
+  registry: Registry,
+  root: Node,
+  /** The ids of the blocks that were there before: a person may have set those. */
+  had?: ReadonlyMap<string, unknown>,
+): Node {
+  if (!root.origin || !doc.components.length) return root
+  const comps = new Map(doc.components.map(c => [c.id, c]))
+  const { block, look } = root.origin
+  const top = registry.block(block)?.looks.find(l => l.id === look)?.tree.id
+  const ids = new Set(idsOf(root))
+  const out: Node = JSON.parse(JSON.stringify(root))
+  walk(out, w => {
+    const c = w.kind === 'instance' && comps.get(w.component as string)
+    if (!c || !w.set || had?.has(w.id)) return
+    for (const p of c.props) {
+      const v = w.set[p.key]
+      if (
+        typeof v !== 'string' ||
+        settingEnd(comps, c, p)?.prop.field !== 'opens'
+      )
+        continue
+      if (v === top) w.set[p.key] = root.id
+      else if (ids.has(`${root.id}.${v}`)) w.set[p.key] = `${root.id}.${v}`
+    }
+  })
+  return out
+}
 
 export const insertBlock: OpFn<'insertBlock'> = (doc, registry, op) => {
   const o = op as unknown as Fields
@@ -88,6 +120,7 @@ export const insertBlock: OpFn<'insertBlock'> = (doc, registry, op) => {
     if (!r.ok) return r
     block = r.root
   }
+  block = followOpens(doc, registry, block)
   if (!Object.keys(block.slot).length)
     block = { ...block, slot: slotFor(parent.kind, block) }
 
@@ -130,17 +163,18 @@ export const setBlockSetting: OpFn<'setBlockSetting'> = (
     }
   const before = new Map<string, string>()
   walk(t.node, w => before.set(w.id, flat(w)))
+  const next = followOpens(doc, registry, r.root, before)
   const created: string[] = []
   const changed: string[] = []
-  walk(r.root, w => {
+  walk(next, w => {
     const was = before.get(w.id)
     if (was === undefined) created.push(w.id)
     else if (was !== flat(w)) changed.push(w.id)
   })
   // A setting function is plug-in code and can return any subtree: nothing required may be lost to it.
-  const result = withRoot(doc, t.tree, replace(t.root, t.node.id, r.root))
+  const result = withRoot(doc, t.tree, replace(t.root, t.node.id, next))
   const lost = lostRequired(doc, result, ctx?.surface)
-  if (lost) return requiredRefusal(lost)
+  if (lost) return requiredRefusal(lost, ctx?.surface ? result : undefined)
   return {
     ok: true,
     doc: result,
@@ -198,6 +232,7 @@ export const updateBlock: OpFn<'updateBlock'> = (doc, registry, op, ctx) => {
         text: `The setting "${key}" was reset; the new version does not accept ${JSON.stringify(value)}.`,
       })
   }
+  fresh = followOpens(doc, registry, fresh)
   // The place of the block stays: its slot, placement, visibility, show conditions, lock and name; `replace` keeps the position among siblings.
   // A `required` mark is a person's, not the look's: on every node that is in both subtrees, an explicit mark (true or false) wins over the new look's.
   // A `false` is carried only to a node that is still a form or a field (validation refuses it on any other kind, and the person never wrote it there); the node is then listed in the reset note, as any difference is.
@@ -243,7 +278,7 @@ export const updateBlock: OpFn<'updateBlock'> = (doc, registry, op, ctx) => {
 
   const result = withRoot(doc, t.tree, replace(t.root, id, placed))
   const lost = lostRequired(doc, result, ctx?.surface)
-  if (lost) return requiredRefusal(lost)
+  if (lost) return requiredRefusal(lost, ctx?.surface ? result : undefined)
   const before = new Set(idsOf(old))
   return {
     ok: true,

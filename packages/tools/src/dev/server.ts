@@ -15,7 +15,12 @@ import { extname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { compileSite, policyHeader, policyMeta } from '@culmjs/core'
 import { shown } from '@culmjs/core/internal/projection'
-import { cacheProblems, fontProblems, slugProblems } from '../build/bundle.ts'
+import {
+  cacheProblems,
+  everyProblem,
+  fontProblems,
+  slugProblems,
+} from '../build/bundle.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
@@ -141,7 +146,7 @@ export async function startDev(
         loaded.doc?.origins?.img !== undefined,
       )
       let next: Map<string, string> | undefined
-      let found: Located[] = [...loaded.problems]
+      let found: Located[] = [...(await everyProblem(project))]
       if (loaded.doc && !found.length) {
         const files = await media(root)
         const site = compileSite(

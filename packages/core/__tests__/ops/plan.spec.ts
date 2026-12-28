@@ -628,6 +628,7 @@ test('OP_NAMES lists the operations in table order, each once', () => {
     [
       'add',
       'remove',
+      'replace',
       'move',
       'setProps',
       'setText',
@@ -684,7 +685,7 @@ test('a refusal carries problems and no document, whichever step refused', () =>
 })
 
 test('an unknown operation name lists the allowed names', () => {
-  assert.equal(OP_NAMES.length, 37)
+  assert.equal(OP_NAMES.length, 38)
   const ps = refused(run([{ op: 'paint' }]))
   assert.deepEqual(ps[0].allowed, OP_NAMES)
 })
@@ -1334,14 +1335,19 @@ test('no batch may add or change a required value, by a block setting either', (
       ['POLICY_VIOLATION', 'surface.required', 'm.fm', op],
     )
   }
-  // taking a value away is a change too; a lost `true` is refused first, by the removal rule
+  // taking a value away is a change too
   const unmark = { ...mark('m', true), key: 'unmark' }
-  for (const [required, rule] of [
-    [false, 'surface.required'],
-    [true, 'required'],
-  ] as const) {
+  for (const required of [false, true]) {
     const p = refused(run([unmark], surfaceDoc(marker(required))))
-    assert.deepEqual([p[0].rule, p[0].nodeId, p[0].op], [rule, 'm.fm', 0])
+    assert.deepEqual(
+      [p[0].rule, p[0].nodeId, p[0].op, p[0].message],
+      [
+        'surface.required',
+        'm.fm',
+        0,
+        'A surface batch cannot set "required" on "m.fm".',
+      ],
+    )
   }
   ok(run([unmark], surfaceDoc(marker())))
   // a document's own marks, untouched or written again with the same value, stay accepted

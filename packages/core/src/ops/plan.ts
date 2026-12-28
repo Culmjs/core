@@ -1,3 +1,4 @@
+import { chromeRoots } from '../document/languages.ts'
 import { madeFromRow } from '../document/each.ts'
 import { canonicalJson } from '../document/hash.ts'
 import type {
@@ -81,6 +82,7 @@ export const MAX_REQUEST_CHARS = 1_000_000
 const TABLE: { [K in Op['op']]: OpFn<K> } = {
   add: nodes.add,
   remove: nodes.remove,
+  replace: nodes.replace,
   move: nodes.move,
   setProps: nodes.setProps,
   setText: nodes.setText,
@@ -131,7 +133,7 @@ const SURFACE_TABLE = {
 } satisfies Record<SurfaceOp['op'], unknown>
 /** The operation names in the order of the spec's table. */
 export const OP_NAMES: readonly Op['op'][] = [
-  'add', 'remove', 'move', 'setProps', 'setText', 'setStyle', 'setHidden', 'setSlot', 'setRequired',
+  'add', 'remove', 'replace', 'move', 'setProps', 'setText', 'setStyle', 'setHidden', 'setSlot', 'setRequired',
   'bindData', 'setStates', 'setMotion',
   'insertBlock', 'setBlockSetting', 'updateBlock',
   'makeComponent', 'setInstance', 'detach', 'removeComponent',
@@ -171,13 +173,19 @@ function pageLinks(n: unknown): string[] {
   }
   if (!isObj(n)) return out
   propLinks(n.props, take)
-  if (Array.isArray(n.on))
-    for (const t of n.on) if (isObj(t) && isObj(t.do)) take(t.do.goTo)
+  const goes = (on: unknown) => {
+    if (Array.isArray(on))
+      for (const t of on) if (isObj(t) && isObj(t.do)) take(t.do.goTo)
+  }
+  goes(n.on)
   if (n.kind === 'instance') {
     if (isObj(n.set)) for (const v of Object.values(n.set)) valueLinks(v, take)
     if (isObj(n.overrides))
       for (const o of Object.values(n.overrides))
-        if (isObj(o)) propLinks(o.props, take)
+        if (isObj(o)) {
+          propLinks(o.props, take)
+          goes(o.on)
+        }
   }
   return out
 }
@@ -192,7 +200,10 @@ function linkRows(doc: SiteDocument) {
     if (isObj(l) && typeof l.page === 'string')
       rows.push({ id, slug: l.page, live: live.has(l.page) })
   }
-  for (const { root } of trees(doc))
+  for (const root of new Set([
+    ...trees(doc).map(t => t.root),
+    ...chromeRoots(doc),
+  ]))
     walk(root, n => {
       for (const slug of pageLinks(n))
         rows.push({ id: n.id, slug, live: live.has(slug) })
@@ -367,15 +378,7 @@ function runOps(
       // In a surface only the product marks: no value may differ from the input document's. A node that is gone is `lostRequired`'s.
       const marked =
         given && requiredValues(work).find(([k, , v]) => given.get(k) !== v)
-      if (marked)
-        return fail(
-          refuse(
-            'POLICY_VIOLATION',
-            `A surface batch cannot set "required" on "${marked[1]}".`,
-            { nodeId: marked[1], rule: 'surface.required' },
-          ).problems,
-          i,
-        )
+      if (marked) return fail(nodes.markRefusal(marked[1]).problems, i)
       for (const c of [...r.created, ...r.changed]) {
         last.set(refKey(c.tree, c.id), i)
         lastById.set(c.id, i)
@@ -513,7 +516,11 @@ function planWith(
     // a surface cannot hold values, so no value can drop
     const dropped0 = droppedValue?.(doc, work)
     if (dropped0) return { ok: false, problems: [dropped0] }
-    const problems = checkedCore(work, registry, surface, checks).problems
+    const first = checkedCore(work, registry, surface, checks).problems
+    const problems =
+      first.length && !surface && checks?.allProblems
+        ? checks.allProblems(work, registry, {}, first).problems
+        : first
     if (problems.length)
       return {
         ok: false,

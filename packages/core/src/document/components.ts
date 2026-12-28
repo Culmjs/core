@@ -1,6 +1,14 @@
 import { isObj, UNSAFE_FIELDS } from './rules.ts'
 import { touched } from './samples.ts'
-import type { Component, ControlField, Node, Override } from './types.ts'
+import { find } from './tree.ts'
+import type {
+  Component,
+  ComponentProp,
+  ControlField,
+  Node,
+  UseOverride,
+  PropValue,
+} from './types.ts'
 
 export type ControlType =
   'text' | 'link' | 'asset' | 'color' | 'number' | 'switch'
@@ -15,6 +23,9 @@ export const CONTROL_FIELDS: Record<
   asset: { type: 'asset', path: ['props', 'assetId'] },
   alt: { type: 'text', path: ['props', 'alt'] },
   fallback: { type: 'text', path: ['props', 'fallback'] },
+  summary: { type: 'text', path: ['props', 'summary'] },
+  icon: { type: 'text', path: ['props', 'icon'] },
+  opens: { type: 'text', path: ['props', 'opens'] },
   color: { type: 'color', path: ['style', 'base', 'color'] },
   background: { type: 'color', path: ['style', 'base', 'bg'] },
   fontSize: { type: 'number', path: ['style', 'base', 'size'] },
@@ -29,6 +40,7 @@ export const BIND_KEY: Partial<Record<ControlField, string>> = {
   link: 'link',
   alt: 'alt',
   fallback: 'fallback',
+  summary: 'summary',
   asset: 'src',
 }
 /** The change a value for `field` makes to a part, shaped like an override, so one check holds it to the part's own limits. */
@@ -76,7 +88,7 @@ export function runChange(
 }
 
 /** Lays an override (an instance's, or a look's patch) onto a part: props merge, `hide` merges, style layers merge by layer and the `when`, `atWidth` and `has` lists are appended. Words set by it are the owner's. */
-export function applyOverride(w: Node, o: Override) {
+export function applyOverride(w: Node, o: UseOverride) {
   if (o.props) w.props = { ...w.props, ...structuredClone(o.props) }
   // Words the owner set on a use are the owner's, whatever the master's text was.
   if (
@@ -86,6 +98,13 @@ export function applyOverride(w: Node, o: Override) {
   )
     w.props = touched(w.props)
   if (o.hide) w.hide = { ...w.hide, ...o.hide }
+  // a list or a tool is one thing, so it takes the place of the part's
+  if (o.on) {
+    if (o.on.length) w.on = structuredClone(o.on)
+    else delete w.on
+  }
+  if (o.tool) w.tool = structuredClone(o.tool)
+  else if (o.tool === null) delete w.tool
   if (o.style) {
     const style = (w.style ??= {}) as Record<string, object>
     for (const [layer, decl] of Object.entries(structuredClone(o.style))) {
@@ -104,20 +123,91 @@ export function applyOverride(w: Node, o: Override) {
   }
 }
 
+/**
+ * Where a property ends: the part and the property that write its value, through each `setting` that hands it to a use inside.
+ * `id` is the part as the component's own unrolled tree names it. A ring of components ends nowhere.
+ */
+export function settingEnd(
+  components: ReadonlyMap<string, Component>,
+  c: Component,
+  p: ComponentProp,
+  seen: ReadonlySet<string> = new Set(),
+): { id: string; part: Node; prop: ComponentProp } | undefined {
+  const part = typeof p.part === 'string' ? find(c.root, p.part) : undefined
+  if (!part) return undefined
+  if (p.setting === undefined) return { id: part.id, part, prop: p }
+  const inner =
+    part.kind === 'instance' && !seen.has(c.id)
+      ? components.get(part.component as string)
+      : undefined
+  const next =
+    inner && Array.isArray(inner.props)
+      ? inner.props.find(x => isObj(x) && x.key === p.setting)
+      : undefined
+  const end =
+    next && settingEnd(components, inner!, next, new Set([...seen, c.id]))
+  return (
+    end && {
+      ...end,
+      id: end.id === inner!.root.id ? part.id : `${part.id}.${end.id}`,
+    }
+  )
+}
+
+/** The slot property a child of a use goes in: the one its `slot.into` names, else the first. */
+export function slotOf(c: Component, child?: Node): ComponentProp | undefined {
+  const slots = (Array.isArray(c.props) ? c.props : []).filter(
+    p => isObj(p) && p.type === 'slot' && typeof p.part === 'string',
+  )
+  const into = intoOf(child)
+  return slots.find(p => p.key === into) ?? slots[0]
+}
+export const intoOf = (w: Node | undefined): unknown =>
+  isObj(w?.slot) ? (w.slot as { into?: unknown }).into : undefined
+/** A child of a use as the part it lands in holds it. */
+export function landed(w: Node): Node {
+  if (intoOf(w) === undefined) return w
+  const slot = { ...w.slot } as Record<string, unknown>
+  delete slot.into
+  return { ...w, slot: slot as Node['slot'] }
+}
+
+/** What a use hands to the uses inside its component, by their ids: its value, else the default. A choice always hands one. */
+export function handDown(
+  c: Component,
+  set: unknown,
+): Map<string, Record<string, PropValue>> {
+  const given = isObj(set) ? set : {}
+  const out = new Map<string, Record<string, PropValue>>()
+  for (const p of Array.isArray(c.props) ? c.props : []) {
+    if (p.setting === undefined || p.type === 'slot' || !p.part) continue
+    const own = Object.hasOwn(given, p.key) ? given[p.key] : undefined
+    const v = (
+      p.type === 'choice' ? pickOf(p, own) : (own ?? p.default)
+    ) as PropValue
+    if (v !== undefined) out.set(p.part, { ...out.get(p.part), [p.setting]: v })
+  }
+  return out
+}
+
+/** A use inside a component with what the use of that component hands it. */
+export const handed = (c: Component, set: unknown, inner: Node): Node => {
+  const to = handDown(c, set).get(inner.id)
+  return to ? { ...inner, set: { ...inner.set, ...to } } : inner
+}
+
+const pickOf = (p: ComponentProp, v: unknown) =>
+  typeof v === 'string' && p.options?.includes(v)
+    ? v
+    : (p.default ?? p.options?.[0])
+
 /** The looks of a component that apply under a use's `set`, in order: a choice with no value, or one the component lacks, is at its default. */
 export function looksOn(c: Component, set: unknown): Component['variants'] {
   const given = isObj(set) ? set : {}
   const picked = new Map(
     (Array.isArray(c.props) ? c.props : []).map(p => {
       const v = Object.hasOwn(given, p.key) ? given[p.key] : undefined
-      return [
-        p.key,
-        p.type !== 'choice'
-          ? (v ?? p.default)
-          : typeof v === 'string' && p.options?.includes(v)
-            ? v
-            : (p.default ?? p.options?.[0]),
-      ]
+      return [p.key, p.type !== 'choice' ? (v ?? p.default) : pickOf(p, v)]
     }),
   )
   return (Array.isArray(c.variants) ? c.variants : []).filter(v =>
@@ -154,7 +244,7 @@ export function topHide(
   ]
   return {
     ...(c.root.kind === 'instance'
-      ? topHide(components, c.root, [...seen, c.id])
+      ? topHide(components, handed(c, use.set, c.root), [...seen, c.id])
       : undefined),
     ...Object.assign({}, ...patches.map(o => o?.hide)),
   }
