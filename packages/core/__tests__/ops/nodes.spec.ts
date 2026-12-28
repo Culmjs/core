@@ -1166,6 +1166,46 @@ test('replace changes the kind of a block and keeps its id, place, slot, name, c
   const box = ok(swap('c', { kind: 'box' }, list.doc))
   assert.deepEqual(nodeOf(box.doc, 't1').slot, {})
 })
+test('replace keeps an accepted finding where the new block can have it, on the same block only', () => {
+  const why = 'On purpose.'
+  const accept = { overlap: why, contrast: why, 'line-length': why }
+  const doc = siteWith([
+    text('a', 'First', { accept }),
+    {
+      ...node('c', 'column', [
+        text('t1', 'One', { accept }),
+        text('t2', 'Two'),
+      ]),
+      accept: { ...accept, 'gradient-text': why },
+    },
+  ])
+  const accepts = (id: string, node: object, at = id) =>
+    nodeOf(ok(swap(id, node, doc)).doc, at).accept
+  // a button has words too, a divider and a row have none
+  assert.deepEqual(accepts('a', { kind: 'button' }), accept)
+  assert.deepEqual(accepts('a', { kind: 'divider' }), { overlap: why })
+  assert.deepEqual(accepts('c', { kind: 'row' }), { overlap: why })
+  assert.equal(accepts('a', { kind: 'instance', component: 'x' }), undefined)
+  // what the new node gives stands
+  const own = { overlap: 'Mine.' }
+  assert.deepEqual(accepts('a', { kind: 'button', accept: own }), own)
+  assert.equal(accepts('a', { kind: 'button', accept: null }), undefined)
+  // a block in it keeps its own, by its id, and gives it to no other
+  const children = [
+    { kind: 'text', id: 't2' },
+    { kind: 'text', id: 't1' },
+    { kind: 'text' },
+  ]
+  const r = ok(swap('c', { kind: 'row', children }, doc))
+  assert.deepEqual(
+    nodeOf(r.doc, 'c').children!.map(c => [c.id, c.accept]),
+    [
+      ['t2', undefined],
+      ['t1', accept],
+      ['n1', undefined],
+    ],
+  )
+})
 test('replace gives a block with no name of its own the word for its new kind', () => {
   const r = ok(
     swap('n1', { kind: 'row' }, ok(add({ node: { kind: 'column' } })).doc),

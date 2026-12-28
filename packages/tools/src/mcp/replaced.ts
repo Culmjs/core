@@ -152,6 +152,11 @@ const lostSlot = (was: Node, now: Node): string[] =>
   Object.entries(was.slot)
     .filter(([k, v]) => v !== USUAL[k] && !Object.hasOwn(now.slot, k))
     .map(([k]) => k)
+/** The findings a block accepted that it does not accept now. */
+const lostAccept = (was: Node, now?: Node): string[] =>
+  Object.keys(was.accept ?? {}).filter(
+    k => !Object.hasOwn(now?.accept ?? {}, k),
+  )
 /** How many blocks inside a replaced one a warning names. */
 const NAMED = 5
 const AGAIN = 'Write them again if they should stay.'
@@ -223,6 +228,22 @@ export function writeLosses(
         `"${was.id}" was replaced (${was.kind} to ${now.kind}), and the new block does not give these settings of the old one, so they are gone: ${gone.join(', ')}. ${AGAIN}${tick}`,
       )
     else if (tick) out.set(was.id, `"${was.id}":${tick}`)
+    // the block of a page that took the place of one of another kind is told by the write itself
+    if (isObj(op.node) && op.node.accept !== null) {
+      const root = rootOf(after, op.tree)!
+      const drops = op.node.children !== undefined
+      walk(was, n => {
+        const here = find(root, n.id)
+        const accept = n === was || drops ? lostAccept(n, here) : []
+        if (accept.length)
+          out.set(
+            `${n.id} accept`,
+            here
+              ? `"${n.id}" no longer accepts these findings of culm check: ${accept.join(', ')}.`
+              : `"${n.id}" is gone, and with it the findings it accepted (${accept.join(', ')}): leave "children" out to keep the blocks inside as they are.`,
+          )
+      })
+    }
     const less: string[] = []
     const inner = (n: unknown) => {
       if (!isObj(n) || !Array.isArray(n.children)) return

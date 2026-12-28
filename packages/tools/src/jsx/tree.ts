@@ -739,6 +739,8 @@ function swap(tree: unknown, o: Node, w: Want, out: Entry[], errs: JsxError[]) {
   delete node.id
   delete node.required
   node.slot ??= {}
+  // a page names a block of another kind by this id: nobody said it is the one that accepts a finding
+  if (o.accept) node.accept = null
   out.push({ op: { op: 'replace', ...at, node }, want: w })
   if (w.keep || (w.keep === false && ['form', 'field'].includes(w.kind)))
     out.push({ op: { op: 'setRequired', required: w.keep, ...at }, want: w })

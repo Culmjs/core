@@ -1054,22 +1054,17 @@ export function buildWrite(
   }
   const ops = entries.map(e => e.op)
   for (const op of ops)
-    if (op.op === 'remove' || op.op === 'replace')
+    // of the one block of an op `replace`, `mcp/replaced.ts` says what goes
+    if (op.op === 'remove' || (op.op === 'replace' && !a.replace))
       walk(nodes.get(op.id as string)!, n => {
-        // a block that is replaced keeps its place, not what it accepted; those in it stay when the new block gives no children, and else are judged by their own operation
-        const gone =
-          op.op === 'remove' ||
-          (a.replace && isObj(op.node) && op.node.children)
-            ? !kept.has(n.id)
-            : n.id === op.id
+        // a block of another kind in a page takes its place, not what it accepted; those in it are judged by their own operation
+        const gone = op.op === 'remove' ? !kept.has(n.id) : n.id === op.id
         if (n.accept && gone)
           warns.push({
             message: `"${n.id}" is gone, and with it the findings it accepted (${Object.keys(n.accept).join(', ')}): ${
-              op.op === 'replace' && n.id !== op.id
-                ? 'leave "children" out to keep the blocks inside as they are.'
-                : byId.has(n.id) || stored.has(n.id)
-                  ? 'the block written with its id is of another kind, in another tree, or one of two with that id, and accepts none.'
-                  : `write the block with id="${n.id}" to keep them.`
+              byId.has(n.id) || stored.has(n.id)
+                ? 'the block written with its id is of another kind, in another tree, or one of two with that id, and accepts none.'
+                : `write the block with id="${n.id}" to keep them.`
             }`,
             jsx: { path: n.id, line: start.line, column: start.col },
           })

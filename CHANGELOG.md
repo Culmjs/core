@@ -118,6 +118,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **`replace` keeps an accepted finding (`accept`) where the new block can have it**, and the reply names the others, also of `apply` (`--full`), which said nothing. A block inside that is written again under its id keeps its own, and is no longer said to be gone. In a page write a block of another kind still accepts none.
 - **A `move` keeps what the new parent takes of the slot**: `grow`, `basis` and `align` between rows, columns, lists and forms, `cols` and `rows` between grids. Every move to another parent gave the usual slot, without a word. The reply of a write names what a parent of another kind does not take.
 - **A reply names what goes from inside a change of a language, by block and key**: `logo (text, style.base.color)`, in one line for each language. Only a block that was left out whole was named.
 - **A `replace` that a language of the header does not fit says what to send first.** A text that English changes can become a button once the overrides of English give that change up; the refusal named neither the language nor the op. A problem in what a language changes names the language.

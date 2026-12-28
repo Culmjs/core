@@ -360,21 +360,32 @@ test('a child that stays in a replaced block is not said to be gone with what it
   const t1 = { kind: 'text', id: 't1', text: 'In' }
   const slot = { grow: 0, align: 'stretch' }
   const kept = { id: 't1', kind: 'text', name: 't1', slot, accept }
-  const say = /"(\w+)" is gone, and with it/g
-  const lost = async (node: Obj) => {
+  const lost = async (node: Obj, jsonOps: boolean) => {
     const children = [{ ...kept, props: { runs: [{ text: 'In' }] } }]
     const box = { kind: 'column', id: 'box', name: 'box', slot, accept }
-    const send = await connect(true, [{ ...box, children }])
-    const said = await send('write', {
-      page: 'home',
-      ops: [{ op: 'replace', id: 'box', node }],
-    })
-    return [...said.matchAll(say)].map(m => m[1])
+    const send = await connect(jsonOps, [{ ...box, children }])
+    const op = { op: 'replace', id: 'box', node }
+    return jsonOps
+      ? send('write', { page: 'home', ops: [op] })
+      : send('apply', { key: 'k', ops: [{ ...op, tree: { page: 'home' } }] })
   }
-  assert.deepEqual(await lost({ kind: 'row' }), ['box'])
-  // written again, it is a new block, and that is said
-  assert.deepEqual(await lost({ kind: 'row', children: [t1] }), ['box', 't1'])
-  assert.deepEqual(await lost({ kind: 'row', children: [] }), ['box', 't1'])
+  // a row has no words of its own, so nothing in it can be too faint
+  const box = '"box" no longer accepts these findings of culm check: contrast.'
+  const t = { kind: 'text', props: { runs: [{ text: 'In' }] } }
+  for (const jsonOps of [true, false]) {
+    const again = jsonOps ? t1 : { ...t, id: 't1' }
+    assert.equal(await lost({ kind: 'row' }, jsonOps), box)
+    // written again under its id, it is the same block
+    assert.equal(await lost({ kind: 'row', children: [again] }, jsonOps), box)
+    const icon = { kind: 'divider', id: 't1' }
+    const other = await lost({ kind: 'row', children: [icon] }, jsonOps)
+    assert.match(other, /"t1" no longer accepts these .*: contrast\./)
+    assert.doesNotMatch(other, /is gone/)
+    assert.equal(
+      await lost({ kind: 'row', children: [] }, jsonOps),
+      `${box} "t1" is gone, and with it the findings it accepted (contrast): leave "children" out to keep the blocks inside as they are.`,
+    )
+  }
 })
 
 test('a live block in a replace is told that the site has no live data, as in an insert', async () => {

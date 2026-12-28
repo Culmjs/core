@@ -1,6 +1,7 @@
+import { acceptedOn } from '../document/checkIds.ts'
 import { landed } from '../document/components.ts'
 import { STATES, WHEN_PARTS, whenDecls } from '../document/layers.ts'
-import { ID_RE, MAX_DEPTH, kindSpec } from '../document/kinds.ts'
+import { ID_RE, KINDS, MAX_DEPTH, kindSpec } from '../document/kinds.ts'
 import { requiredRefs } from '../document/required.ts'
 import { UNSAFE_FIELDS, choices, isObj } from '../document/rules.ts'
 import { touched } from '../document/samples.ts'
@@ -432,6 +433,12 @@ export const replace: OpFn<'replace'> = (doc, registry, op, ctx) => {
     const old = held.get(w.id)
     if (old?.required !== undefined && old.kind === w.kind)
       w.required = old.required
+    // `null` is how a write says that none stays
+    if (w.accept === null) delete w.accept
+    else if (w.accept === undefined && old?.accept) {
+      const kept = acceptedOn(old.accept, w.kind, Object.hasOwn(KINDS, w.kind))
+      if (kept) w.accept = kept
+    }
   })
   if (kids.length) {
     // a row and a column place their children alike; under another kind a child keeps what that one takes
