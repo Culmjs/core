@@ -129,7 +129,11 @@ export const stirs = (on: On) =>
       (node.live?.load === 'enter-view' && !quietLoad(node, on)),
   )
 
-/** Whether a trigger's action leads to a `POST` with no press: of the block it loads, or of one that sends a value it changes. */
+/**
+ * Whether a trigger's action leads to a `POST` with no press: of the block it loads, or of one that sends a value it changes. Unlike `quiet`
+ * it leaves islands out, on purpose: one that hears of a value is the site's own code, and must not send it while a form waits (a written
+ * limit). To refuse every waiting form beside an island would hit ordinary sites.
+ */
 export function sendsAlone(d: unknown, { doc, spots }: On): boolean {
   const all = lives(doc)
   const seen = new Set<unknown>()
@@ -142,15 +146,16 @@ export function sendsAlone(d: unknown, { doc, spots }: On): boolean {
     seen.add(name)
     return all.nodes.some(n => {
       const { live } = n
-      // a form sends at a press
-      if (!names(live, name) || live.load === 'submit') return false
-      if (!posts(live, doc)) return answer(live)
-      return (
-        live.load !== 'trigger' ||
+      if (!names(live, name)) return false
+      // a press is the visitor's, or a call of a tool that says it sends; a trigger can load a form too
+      const alone =
+        !['trigger', 'submit'].includes(live.load as string) ||
         all.loads.some(
           l => l.id === n.id && !['click', 'submit'].includes(l.on),
         )
-      )
+      if (posts(live, doc)) return alone
+      // a form does not ask again when a value changes
+      return (live.load !== 'submit' || alone) && answer(live)
     })
   }
   if (!isObj(d)) return false

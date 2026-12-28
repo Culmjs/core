@@ -288,7 +288,7 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
   for (const { form, sent, value } of unseenValues(doc, registry))
     tell(
       form,
-      `The form "${form.id.slice(0, 41)}" waits for the visitor and sends the site value "${value}", but no text in the form always shows it, so their press could send what they never saw. Add a text to the form with the run { "text": "", "bind": { "from": "value", "field": "${value}" } }, outside its steps and anything that hides, folds, cuts or repeats. A field does not show it: to send what a field holds, send the field.`,
+      `The form "${form.id.slice(0, 41)}" waits for the visitor and sends the site value "${value}", but no text in the form always shows it, so their press could send what they never saw. Add a text to the form with the run { "text": "", "bind": { "from": "value", "field": "${value}" } }, outside its steps, an island and anything that hides, folds, cuts or repeats, with nothing on or around the form that cuts it either. A field does not show it: to send what a field holds, send the field.`,
       `live.send.${sent}`,
     )
 }

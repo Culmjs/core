@@ -2,7 +2,7 @@
  * A form that waits for the visitor shows each site value its press sends, whoever sets it: a tool, another page, another tab or a block that
  * comes into sight. The visitor could not see otherwise what they send.
  */
-import type { Node, SiteDocument } from '../document/index.ts'
+import type { Decl, Node, SiteDocument } from '../document/index.ts'
 import { declsOf } from '../document/layers.ts'
 import { reasonOf } from '../document/required.ts'
 import { isObj } from '../document/rules.ts'
@@ -10,10 +10,14 @@ import type { Registry } from '../registry/index.ts'
 import { chain, type Spot } from './effects.ts'
 import { compose } from './origins.ts'
 
+const cropped = (d: Decl) => d.clip || d.cut || d.mask || d.fade
+
 /** Whether nothing in or on a block hides or cuts what it holds, in any width, scheme or state. */
 function drawn(n: Node): boolean {
   const { layer, foldOn } = n.props ?? {}
   return !(
+    // its module empties it when it starts
+    n.kind === 'island' ||
     n.showIf ||
     n.showIfAny ||
     n.repeat ||
@@ -28,11 +32,21 @@ function drawn(n: Node): boolean {
         d.nowrap ||
         d.appearAfter !== undefined ||
         (d.overflow ?? 'visible') !== 'visible' ||
-        d.clip ||
-        d.cut ||
-        d.mask ||
-        d.fade,
+        cropped(d),
     )
+  )
+}
+
+/**
+ * Whether the form, or a block around it, can cut the text off while the button still shows. What hides or folds the form hides the button
+ * too, and what scrolls can be scrolled.
+ */
+function cutsOff({ style }: Node): boolean {
+  const all = declsOf(style)
+  return (
+    all.some(cropped) ||
+    (all.some(d => d.overflow === 'clip') &&
+      all.some(d => isObj(d.height) || isObj(d.maxHeight)))
   )
 }
 
@@ -53,7 +67,8 @@ const shows = (form: Spot, spots: Spot[], value: string) =>
           r.bind.field === value,
       ) &&
       up.includes(form) &&
-      up.slice(0, up.indexOf(form)).every(a => drawn(a.node))
+      up.slice(0, up.indexOf(form)).every(a => drawn(a.node)) &&
+      !up.slice(up.indexOf(form)).some(a => cutsOff(a.node))
     )
   })
 

@@ -2065,6 +2065,70 @@ test('a form that waits shows each site value it sends, whoever sets it', () => 
   assert.ok(unseen(app([sets])))
 })
 
+test('a value that a block stores by itself, also on another page, must be shown', () => {
+  for (const load of ['view', { every: 60 }]) {
+    const doc = app([waiting([])])
+    const there = app([
+      block('b', 'read', { load, then: [{ store: 'code', field: 'c' }] }),
+    ]).pages[0]!
+    doc.pages.push({
+      ...there,
+      id: 'there',
+      slug: '/there',
+      title: 'There',
+      root: { ...there.root, id: 'thereroot' },
+    })
+    assert.ok(unseen(doc), JSON.stringify(load))
+    doc.pages[0]!.root.children![0]!.children!.push(says('code'))
+    assert.ok(!unseen(doc), JSON.stringify(load))
+  }
+})
+
+test('a label is no proof, also one that is hidden only in the dark or on a phone', () => {
+  const label = (id: string, is: string, hidden: object): Node => ({
+    ...text(id, id),
+    style: {
+      ...hidden,
+      when: [{ state: 'site.code', is, decl: { hidden: true } }],
+    },
+  })
+  for (const hidden of [
+    {},
+    { dark: { hidden: true } },
+    { phone: { hidden: true } },
+  ])
+    assert.ok(
+      unseen(
+        app([
+          waiting([label('yes', 'no', hidden), label('no', 'yes', hidden)]),
+        ]),
+      ),
+    )
+})
+
+test('the form and what is around it do not cut the text off', () => {
+  const px = (n: number) => ({ n, unit: 'px' })
+  const cases: [object, boolean][] = [
+    [{ base: { height: px(90), overflow: 'clip' } }, true],
+    [{ base: { overflow: 'clip' }, phone: { maxHeight: px(90) } }, true],
+    [{ base: { clip: 'circle' } }, true],
+    [{ base: { cut: { shape: 'notch', size: 20 } } }, true],
+    [{ base: { mask: { edge: 'bottom', strength: 50 } } }, true],
+    [{ dark: { fade: 'bottom' } }, true],
+    // a card with round corners, and a box that scrolls
+    [{ base: { overflow: 'clip' } }, false],
+    [{ base: { height: px(90) } }, false],
+    [{ base: { maxHeight: px(90), overflow: 'scroll-y' } }, false],
+  ]
+  for (const [style, cuts] of cases) {
+    const f = waiting([says('code')])
+    const around = { ...node('h', 'column', [f]), style: style as never }
+    assert.equal(unseen(app([around])), cuts, `around ${JSON.stringify(style)}`)
+    const on = waiting([says('code')], true, { style: style as never })
+    assert.equal(unseen(app([on])), cuts, `on ${JSON.stringify(style)}`)
+  }
+})
+
 test('the text may be in a piece, but the piece in the form', () => {
   const piece = (kids: Node[]) =>
     Object.assign(app(kids), card(node('part', 'column', [says('code')])))
@@ -2100,6 +2164,7 @@ test('a text that something can hide, fold, cut or repeat does not show a value'
       props: { summary: 'More', open: true } as never,
     }),
     layer: holder({ props: { layer: 'popover-auto' } as never }),
+    island: { ...island('chart'), children: [says('code')] },
     clamped: { ...says('code'), style: { base: { clampLines: 1 } } },
     'on a phone clamped': {
       ...says('code'),
@@ -2362,6 +2427,28 @@ test('a form that waits is refused where filling its field makes another block s
     ),
     1,
   )
+  // a trigger can load a form that else sends at a press
+  const form2 = form('g', [field('b', { key: 'b', label: 'B' })], {
+    live: { source: 'save', load: 'submit', ...sends },
+  })
+  const loads2 = (on: string): Node => ({
+    ...node('c', 'column', [text('ct', 'c')]),
+    on: [{ on, do: { load: 'g' } }] as never,
+  })
+  assert.equal(refused(doc([{ load: 'g' }], form2)), 1)
+  for (const on of ['enter-view', 'leave-view', 'hover'])
+    assert.equal(refused(doc([keep], form2, loads2(on))), 1, on)
+  assert.deepEqual(
+    problems(
+      doc(
+        [keep],
+        form2,
+        button('b2', { on: [{ on: 'click', do: { load: 'g' } }] }),
+      ),
+    ),
+    [],
+  )
+  assert.deepEqual(problems(doc([keep], form2)), [])
   // a read, a write behind the visitor's own press, and a value nothing sends
   const press = button('b', { on: [{ on: 'click', do: { load: 'blk' } }] })
   for (const d of [

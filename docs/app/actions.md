@@ -116,8 +116,10 @@ The press of a form with `confirm: "visitor"` also sends the site values its `se
 
 - **Every site value the form sends needs one,** also where nothing on the page changes it: a value kept for the `tab` may come from another page.
 - **It is the value itself,** bound as above. A label for it does not count.
-- **The text is always there with the form, and whole:** not hidden in a width, in the dark or by a state, not in a layer, a `details` that folds, a list or a block with `showIf`, and without `clampLines`, `nowrap`, `overflow` or a mask on it or around it. In a form of steps it stands outside the steps. A piece may hold it, if the piece stands in the form.
+- **The text is always there with the form, and whole:** not hidden in a width, in the dark or by a state, not in a layer, a `details` that folds, a list, an island (its module empties it) or a block with `showIf`, and without `clampLines`, `nowrap`, `overflow` or a mask on it or around it. In a form of steps it stands outside the steps. A piece may hold it, if the piece stands in the form. The form and the blocks around it have no `clip`, `cut`, `mask` or `fade`, and no `overflow: "clip"` together with a `height` or `maxHeight` in numbers; they may scroll.
 - **A field does not count,** also not the one that sets the value: it does not follow a value that something else sets, and it is empty on the next page while the value lives on. To send what a field holds, send the field. Nor does a list that asks with the value count: it shows what the server answered.
+- **An island that listens to a value must not send it by itself while a form waits.** The build cannot see what an island does.
+- **A `GET` is not refused.** Where a field's `change` trigger makes a block read with `GET`, the words an agent filled in reach the site's own server before the press. So a `GET` there must change nothing.
 - **Not checked:** a text scrolled out of a dialog, covered, tiny or in the colour of its ground; an empty value, which shows as nothing (put a word before it, such as "Train: "); and a value that changes just before the press.
 - **It proves that the visitor could see the value, not that they noticed that it changed.**
 
