@@ -35,7 +35,8 @@ export type Product = {
   send(patch: Patch, host?: string): Promise<boolean>
   /** The message `views[host].patch` threw, or undefined. */
   throws(patch: unknown, host?: string): Promise<string | undefined>
-  events(): Promise<(SurfaceEvent & { host: string })[]>
+  /** What was reported, without the state each was made on (`raw` keeps it: events.spec.ts). */
+  events(raw?: boolean): Promise<(SurfaceEvent & { host: string })[]>
   /** The shadow root of `host` as data: elements as `[namespace, localName, sorted [name, value][], children]`, text as itself; `ignore` names attributes left out. */
   /** What the shadow root holds, without the line that says changes aloud (a11y.spec.ts). */
   dom(host?: string, ignore?: string[]): Promise<unknown>
@@ -126,7 +127,12 @@ window.views = {}
       page.evaluate(`(() => {
         try { window.views[${JSON.stringify(host)}].patch(${lit(patch)}) } catch (e) { return String(e.message) }
       })()`),
-    events: () => page.evaluate('window.events'),
+    events: raw =>
+      page.evaluate(
+        raw
+          ? 'window.events'
+          : 'window.events.map(({ v, revision, ...e }) => e)',
+      ),
     dom: (host = 'host', ignore = []) =>
       page.evaluate(`(() => { ${WALK}
         return [...document.querySelector('[data-host]#' + ${JSON.stringify(host)}).shadowRoot.childNodes].filter(c => c.role !== 'status').map(c => walk(c, ${lit(ignore)})) })()`),

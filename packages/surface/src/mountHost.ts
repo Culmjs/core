@@ -2,6 +2,12 @@ import { hostStates } from '@culmjs/core/scripts'
 import type { MountOptions, SurfaceView } from './mount.js'
 import type { Content, Patch, PatchElement, SurfaceEvent } from './types.ts'
 
+/** An event before the state it was made on is put to it. */
+type Told = SurfaceEvent extends infer E
+  ? E extends unknown
+    ? Omit<E, 'v' | 'revision'>
+    : never
+  : never
 const own = Object.hasOwn
 const attr = (x: Element, n: string) => x.getAttribute(n)
 const isEl = (x: unknown): x is Element => x instanceof Element
@@ -109,7 +115,7 @@ export function mountSurface(
   let live = true
   let states: AbortController | undefined
   let linking = false // a click on a link is being dispatched: the link reports, not a goTo trigger inside it
-  let shown: { surface: string; v: number } | undefined
+  let shown: { surface: string; v: number; revision?: number } | undefined
   let held = new Map<string, PatchElement>()
   let parents = new Map<string, string>()
   let cssText = ''
@@ -473,7 +479,7 @@ export function mountSurface(
       if (shown?.surface === p.surface) announce(next)
       held = next
       refocus()
-      shown = { surface: p.surface, v: p.v }
+      shown = { surface: p.surface, v: p.v, revision: p.revision }
       states?.abort()
       const ac = (states = new AbortController())
       const hooked: Element[] = []
@@ -534,7 +540,17 @@ export function mountSurface(
     },
   }
   // each listener cancels first; an `onAction` that throws is rethrown on a microtask, so the product sees it and the mount goes on
-  const report = (e: SurfaceEvent) => run(() => options.onAction(e))
+  const report = (e: Told) => {
+    // nothing is drawn yet for an element the page put in itself; a server before 0.0.1-beta.11 names no revision
+    const { v, revision } = shown ?? { v: 0 }
+    run(() =>
+      options.onAction({
+        ...e,
+        v,
+        ...(revision !== undefined && { revision }),
+      }),
+    )
+  }
   const on = (
     type: string,
     fn: (e: Event, t: Element) => void,
@@ -749,6 +765,8 @@ export function checkPatch(p: unknown): asserts p is Patch {
     !int(p.v) ||
     (p.from as number) < 0 ||
     (p.from as number) > (p.v as number) ||
+    (p.revision !== undefined &&
+      (!int(p.revision) || (p.revision as number) < 0)) ||
     [p.css, p.fonts].some(v => v !== undefined && typeof v !== 'string') ||
     !plain(p.nodes)
   )

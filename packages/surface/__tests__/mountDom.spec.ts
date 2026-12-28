@@ -235,7 +235,7 @@ const snap = (
   v: number,
   nodes: Record<string, PatchElement>,
   from = 0,
-): Patch => ({ surface: 's', from, v, nodes })
+): Patch => ({ surface: 's', from, v, revision: 0, nodes })
 
 const treeOf = (n: FakeNode): unknown =>
   n instanceof FakeText
@@ -733,7 +733,12 @@ test('compileSurface with image.link produces a valid patch accepted by checkPat
     host.shadowRoot!.dispatchEvent(click)
     assert.equal(click.defaultPrevented, true)
     assert.deepEqual(events, [
-      { kind: 'goTo', href: 'https://example.com/banner' },
+      {
+        kind: 'goTo',
+        href: 'https://example.com/banner',
+        v: 2,
+        revision: 1,
+      },
     ])
     view.destroy()
   })

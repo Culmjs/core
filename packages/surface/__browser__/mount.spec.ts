@@ -74,6 +74,7 @@ test('order of nodes does not matter', async () => {
       surface: full.surface,
       from: 1,
       v: 2,
+      revision: 1,
       nodes: { homeroot: { ...home, content: [...home.content].reverse() } },
     }),
     true,

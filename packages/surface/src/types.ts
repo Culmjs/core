@@ -10,14 +10,21 @@ export type Patch = {
   surface: string
   from: number
   v: number
+  /** The document's, for an event made on what this patch draws. A server before 0.0.1-beta.11 sends none. */
+  revision: number
   css?: string
   fonts?: string
   /** `''` is `div.s-site`. */
   nodes: Record<string, PatchElement>
 }
 
-/** What the mounted surface reports: a form submit, a button press, or a navigation. */
-export type SurfaceEvent =
+/** What the mounted surface reports: a form submit, a button press, or a navigation; with the state it was made on. */
+export type SurfaceEvent = {
+  /** The drawn state the person was looking at. A mount before 0.0.1-beta.11 sends none. */
+  v: number
+  /** The document's revision then: `apply(ops, { baseRevision: event.revision })`. Left out when the patches had none. */
+  revision?: number
+} & (
   | {
       kind: 'submit'
       node: string
@@ -27,6 +34,7 @@ export type SurfaceEvent =
     }
   | { kind: 'press'; node: string; row?: string; action: string }
   | { kind: 'goTo'; href: string }
+)
 
 /** One counted line of a stream: the op as applied, or why it was refused. */
 export type LineResult =

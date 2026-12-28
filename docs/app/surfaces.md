@@ -188,7 +188,10 @@ Surfaces do not run the site rule in [overview.md](../overview.md#required-conte
 The mount reports three events:
 
 ```ts
-export type SurfaceEvent =
+export type SurfaceEvent = {
+  v: number
+  revision?: number
+} & (
   | {
       kind: 'submit'
       node: string
@@ -198,9 +201,12 @@ export type SurfaceEvent =
     }
   | { kind: 'press'; node: string; row?: string; action: string }
   | { kind: 'goTo'; href: string }
+)
 ```
 
 `node` is the stored node id, and `row` is the row key of the keyed row the node is in. `action` is the action's name. A `number` or `range` input gives a number, a checkbox or a switch `true` or `false`, and everything else text. An empty optional number, and a radio with no choice made, are left out. Only visible fields with a key are read. Check every value again on your server.
+
+`v` and `revision` say which state the person was looking at. Pass `revision` on, and a batch that answers an event made on an older document is refused: `apply(ops, { baseRevision: event.revision })`. `v` also changes when only the rows, the layout or the scheme did. `surface.revision`, `surface.v` and `surface.id` read the present ones. A mount before 0.0.1-beta.11 sends neither.
 
 ## Rows
 
@@ -230,10 +236,11 @@ The MCP Apps view does not follow its host's theme.
 
 ## The patch
 
-A patch is `{ surface, from, v, css?, fonts?, nodes }`.
+A patch is `{ surface, from, v, revision, css?, fonts?, nodes }`.
 
 - `surface` is an id fixed for one `createSurface` instance.
 - `v` counts drawn states. It goes up on every batch, `setData`, `setLayout` or `setScheme` that changes the output, and it is separate from the document revision.
+- `revision` is the document's. Send a patch that changes nothing on the screen too: without it the mount reports the revision before.
 - `from: 0` marks a full state, so the first `v` is 1. A call that changes nothing returns `from` equal to `v` and no nodes.
 - `nodes` is keyed by each element's `data-id`, and `''` is the root. Each entry has the tag, attributes and content in order: child ids, text, and inner elements that have no id.
 - `css` holds the CSS, and `fonts` the font faces, apart from the rest of the CSS. In a partial patch `nodes`, `css` and `fonts` hold only what changed. A full state holds everything.

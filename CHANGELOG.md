@@ -59,6 +59,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Surfaces draw a select, checkbox, radio, switch and range field, and take `min`, `max` and `step`. A number field with no `step` takes decimals.
 - Buttons side by side that set one state to each of its values say which is chosen (`aria-pressed`), on sites and surfaces.
 - **A button takes `pressed`**, for one that is on or off, on sites and surfaces. It writes `aria-pressed`, follows the state its click sets or toggles or the site value it sets, and can be bound to a row when no click of its own decides it. On a toggle it takes the place of `aria-expanded`, and Escape leaves the state alone unless another toggle of the same state has no `pressed`. The `current` layer is its look while on.
+- **An event of a surface says which state it was made on**: `v`, the drawn state, and `revision`, the document's. `apply(ops, { baseRevision: event.revision })` then refuses an answer to a document that has changed since. Every patch holds `revision`, and `surface.id`, `surface.v` and `surface.revision` read the present ones. A product that refuses unknown keys in an event has to let the two by.
 - `surface.setScheme` and `view.setScheme` switch a live surface between light, dark and automatic.
 - `culm add font <family> [--weights 400,700] [--italic]` fetches a Google font and its licence into `fonts/`, and `culm add icon <set:name> …` fetches Iconify icons into `assets/icons/`.
 - A smaller copy beside a picture (`photo-800w.jpg` beside `photo.jpg`) is offered to small screens.

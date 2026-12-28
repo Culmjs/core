@@ -181,6 +181,7 @@ How a patch gets from the server to `view.patch` is the product's own transport.
 - To hide the surface, hide an element around `el`. The mount sets `display: block` on `el` itself with `!important`, so `hidden` or `display: none` on it does nothing.
 - [The mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount) says what a patch keeps, how to empty a sent field, where the focus goes and what is read out.
 - `onAction` events are `submit`, `press` and `goTo`. Send them to the server and check every value there. The mount reports what the person did and trusts none of it.
+- Each event holds `v` and `revision`, the state it was made on. `surface.apply(ops, { baseRevision: event.revision })` refuses an answer to a document that has changed since. For that, send every patch, also one with no `nodes`.
 
 Behaviour of the patch and the mount: [the patch](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-patch), [the mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount).
 

@@ -151,6 +151,7 @@ export function merge(state: Patch, patch: Patch): Patch {
   return {
     ...state,
     v: patch.v,
+    revision: patch.revision,
     css: patch.css ?? state.css,
     fonts: patch.fonts ?? state.fonts,
     nodes,
@@ -549,6 +550,7 @@ export function fullState(
     surface,
     from: 0,
     v: 1,
+    revision: 0,
     css: c.css,
     fonts: c.fonts,
     nodes: changed(new Map(), entries(c.tree)),

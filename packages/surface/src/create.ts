@@ -52,6 +52,11 @@ export type Changed =
 
 export type Surface = {
   readonly page: { tree: { page: 'home' }; root: 'homeroot' }
+  readonly id: string
+  /** The document's revision. */
+  readonly revision: number
+  /** The drawn state: it also goes up when only the rows, the layout or the scheme changed. */
+  readonly v: number
   apply(
     ops: HomeOp[],
     options?: { baseRevision?: number; key?: string },
@@ -421,7 +426,7 @@ export function createSurface(
     }
 
     /** What takes the drawn state to `next`. */
-    const patchTo = (next: typeof drawn): Patch => {
+    const patchTo = (next: typeof drawn, revision = held.revision): Patch => {
       const nodes = changed(held.drawn.nodes, next.nodes)
       const css = next.css !== held.drawn.css
       const fonts = next.fonts !== held.drawn.fonts
@@ -430,6 +435,7 @@ export function createSurface(
         surface: surfaceId,
         from: held.v,
         v: moved ? held.v + 1 : held.v,
+        revision,
         ...(css && { css: next.css }),
         ...(fonts && { fonts: next.fonts }),
         nodes,
@@ -541,12 +547,9 @@ export function createSurface(
         const next = draw(doc, held.rows)
         if (!next.ok) return next
 
-        const patch = patchTo(next)
-        const result: Changed = {
-          ok: true,
-          revision: held.revision + 1,
-          patch,
-        }
+        const revision = held.revision + 1
+        const patch = patchTo(next, revision)
+        const result: Changed = { ok: true, revision, patch }
         const record =
           key === undefined
             ? latest
@@ -614,6 +617,13 @@ export function createSurface(
       ok: true,
       surface: {
         page: { tree: { page: 'home' }, root: 'homeroot' },
+        id: surfaceId,
+        get revision() {
+          return held.revision
+        },
+        get v() {
+          return held.v
+        },
         apply,
         setData,
         setLayout,
@@ -622,6 +632,7 @@ export function createSurface(
           surface: surfaceId,
           from: 0,
           v: held.v,
+          revision: held.revision,
           css: held.drawn.css,
           fonts: held.drawn.fonts,
           nodes: changed(new Map(), held.drawn.nodes),

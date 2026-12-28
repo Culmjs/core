@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mcpAppsResource } from '../src/mcpApps.ts'
+import { Ajv2020 } from 'ajv/dist/2020.js'
+import { mcpAppsActionTool, mcpAppsResource } from '../src/mcpApps.ts'
 
 test('the resource origin must be a bare https origin: it goes into the host policy', () => {
   for (const origin of [
@@ -91,4 +92,28 @@ test('a server on this machine may use http while it is developed, and nothing t
       /localhost\[:port\]/.test(e.message) && e.message.length < 400,
   )
   assert.throws(() => mcpAppsResource(undefined as never), TypeError)
+})
+
+test('the action tool takes each event of this mount and of an older one, and no other key', () => {
+  const takes = new Ajv2020({ strict: false }).compile(
+    mcpAppsActionTool().inputSchema,
+  )
+  const at = { v: 4, revision: 2 }
+  for (const event of [
+    { kind: 'submit', node: 'f', action: 'send', input: { a: 1, b: true } },
+    { kind: 'press', node: 'b', row: 'k', action: 'go' },
+    { kind: 'goTo', href: 'https://example.com/' },
+  ]) {
+    assert.ok(takes({ event }), `${event.kind} of beta.10`)
+    assert.ok(
+      takes({ event: { ...event, v: 4 } }),
+      `${event.kind}, no revision`,
+    )
+    assert.ok(takes({ event: { ...event, ...at } }), event.kind)
+    for (const wrong of [{ v: '4' }, { revision: -1 }, { v: 1.5 }, { x: 1 }])
+      assert.ok(
+        !takes({ event: { ...event, ...at, ...wrong } }),
+        `${event.kind} ${JSON.stringify(wrong)}`,
+      )
+  }
 })

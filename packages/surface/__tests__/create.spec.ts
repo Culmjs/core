@@ -248,6 +248,7 @@ test('merging a patch replaces entries and drops what nothing reaches', () => {
     surface: 's1',
     from: 1,
     v: 2,
+    revision: 0,
     nodes: empty.nodes,
   })
   assert.deepEqual(merged, { ...empty, v: 2, css: state.css })
@@ -312,7 +313,13 @@ test('a batch is answered with what changed', () => {
     { op: 'setProps', tree: home, id: 't', props: {}, name: 'renamed' },
   ])
   assert.equal(renamed.revision, 4)
-  assert.deepEqual(renamed.patch, { surface: 's1', from: 4, v: 4, nodes: {} })
+  assert.deepEqual(renamed.patch, {
+    surface: 's1',
+    from: 4,
+    v: 4,
+    revision: 4,
+    nodes: {},
+  })
   assert.equal(surface.state().revision, 4)
   assert.equal(surface.snapshot().v, 4)
 })
@@ -625,7 +632,13 @@ test('setData answers with what changed and keeps the revision', () => {
   assert.ok(r.patch.css)
 
   const same = set(surface, moved())
-  assert.deepEqual(same.patch, { surface: 's1', from: 2, v: 2, nodes: {} })
+  assert.deepEqual(same.patch, {
+    surface: 's1',
+    from: 2,
+    v: 2,
+    revision: 0,
+    nodes: {},
+  })
   assert.ok(set(surface, untitled()).patch.css)
   assert.equal(surface.state().revision, 0)
 })
@@ -1090,4 +1103,30 @@ test('setScheme redraws in another scheme, keeps the revision and the document, 
   const bad = surface.setScheme('night' as never)
   assert.ok(!bad.ok)
   assert.equal(bad.problems[0]!.path, 'scheme')
+})
+
+test('every patch says the revision it draws, and the surface its id, v and revision', () => {
+  const surface = listed({ look: undefined, document: listDoc(), revision: 7 })
+  assert.deepEqual([surface.id, surface.v, surface.revision], ['s1', 1, 7])
+  assert.equal(surface.snapshot().revision, 7)
+  assert.equal(accepted(surface, [text('t', 'Hi')]).patch.revision, 8)
+  const step = surface.stream().write(JSON.stringify(text('u', 'U')) + '\n')
+  assert.deepEqual(
+    step.patches.map(p => p.revision),
+    [9],
+  )
+  assert.equal(set(surface, moved()).patch.revision, 9)
+  const phone = surface.setLayout('phone')
+  assert.ok(phone.ok)
+  assert.equal(phone.patch.revision, 9)
+  const dark = surface.setScheme('dark')
+  assert.ok(dark.ok)
+  assert.equal(dark.patch.revision, 9)
+  assert.deepEqual([surface.v, surface.revision], [surface.snapshot().v, 9])
+  const refusedOne = surface.apply([remove('nothing')] as never)
+  assert.equal(refusedOne.ok, false)
+  assert.equal(surface.revision, 9)
+  assert.throws(() => {
+    ;(surface as { revision: number }).revision = 1
+  }, TypeError)
 })

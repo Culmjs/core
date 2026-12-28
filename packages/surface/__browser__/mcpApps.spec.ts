@@ -376,6 +376,8 @@ test('a press and a link leave as the one action tool, never as their own name o
   assert.deepEqual(calls[1]!.arguments.event, {
     kind: 'goTo',
     href: 'https://example.com/',
+    v: calls[1]!.arguments.event.v,
+    revision: 1,
   })
   const out = await seen()
   assert.ok(!out.some(m => m.method === 'ui/open-link'))
@@ -507,6 +509,8 @@ test('with allow-forms on the proxy and view frames, a submit leaves as the one 
       message: 'Hello there',
       count: 3,
     },
+    v: 5,
+    revision: 4,
   })
   const out = await seen()
   assert.ok(!out.some(m => m.method === 'ui/open-link'))

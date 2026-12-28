@@ -25,6 +25,7 @@ const patch = (more: Partial<Patch>): Patch => ({
   surface: 's',
   from: 0,
   v: 1,
+  revision: 0,
   nodes: { '': el('div') },
   ...more,
 })
@@ -162,4 +163,17 @@ test('a very deep patch is refused as a patch', () => {
     () => mergeEntries(patch({ nodes }), new Map()),
     /^Error: The patch /,
   )
+})
+
+test('a revision is a whole number, 0 or more, or left out by an older server', () => {
+  checkPatch(patch({ revision: 3 }))
+  const older: Partial<Patch> = patch({})
+  delete older.revision
+  checkPatch(older)
+  for (const revision of [-1, 1.5, '3', null, NaN, 2 ** 60, {}])
+    assert.throws(
+      () => checkPatch(patch({ revision: revision as number })),
+      /^Error: The patch is malformed\.$/,
+      String(revision),
+    )
 })

@@ -5,6 +5,11 @@ import { FRAME_SOURCE } from './frameSource.ts'
 export const MCP_APPS_ACTION_TOOL = 'culm_surface_event'
 
 const text = { type: 'string' }
+/** The state an event was made on. */
+const state = {
+  v: { type: 'integer', minimum: 0 },
+  revision: { type: 'integer', minimum: 0 },
+}
 
 /** The action tool's definition. App-only (apps.mdx l.394-401): the host keeps it out of the model's tool list. */
 export function mcpAppsActionTool() {
@@ -24,6 +29,7 @@ export function mcpAppsActionTool() {
                 node: text,
                 row: text,
                 action: text,
+                ...state,
                 input: {
                   type: 'object',
                   additionalProperties: {
@@ -41,13 +47,14 @@ export function mcpAppsActionTool() {
                 node: text,
                 row: text,
                 action: text,
+                ...state,
               },
               required: ['kind', 'node', 'action'],
               additionalProperties: false,
             },
             {
               type: 'object',
-              properties: { kind: { const: 'goTo' }, href: text },
+              properties: { kind: { const: 'goTo' }, href: text, ...state },
               required: ['kind', 'href'],
               additionalProperties: false,
             },
