@@ -609,12 +609,8 @@ test('keys: a page that sets no keys leaves the arrow keys alone', async () => {
     assert.equal(await now(p), 'a')
     assert.equal(
       await p.evaluate(`document.scripts.length`),
-      1,
-      'only the base script',
-    )
-    assert.equal(
-      await p.evaluate(`document.scripts[0].text.includes('data-keys')`),
-      false,
+      0,
+      'no script at all',
     )
   })
 })

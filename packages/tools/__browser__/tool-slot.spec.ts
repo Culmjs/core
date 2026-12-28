@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import '../../core/__tests__/asWritten.ts'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -102,7 +103,7 @@ test('tools off and the tool script listed: every file and header equals the too
   const dir = await sampleApp(t, { plugins })
   const built = await build(dir)
   assert.equal(built.tools.script?.plugin, 'culm-tool-fixture')
-  assert.ok(built.tools.pages.every(p => !p.fullLoad))
+  assert.deepEqual(built.swap?.full, [])
   assert.deepEqual(await builtHashes(dir), await json(OFF))
 })
 
@@ -133,29 +134,25 @@ test('tools on with the tool script: the shipped snapshot, and each page is the 
 
   // the policy header carries the hash, and without it is the tools-off header
   const headers = await text(on.out, '_headers')
-  assert.ok(headers.includes(`'${hash}' `))
+  assert.ok(headers.includes(` '${hash}'`))
   assert.equal(
-    headers.replace(`'${hash}' `, ''),
+    headers.replace(` '${hash}'`, ''),
     await text(plain.out, '_headers'),
   )
 
+  assert.equal(on.swap?.pages, 4)
   assert.deepEqual(
-    on.tools.pages.map(p => [p.id, p.fullLoad]),
-    [
-      ['home', false],
-      ['items', true],
-      ['account', true],
-      ['about', true],
-    ],
+    on.swap?.full.map(p => p.why),
+    [['page tools'], ['page tools'], ['page tools']],
   )
   const tables: Record<string, ReturnType<typeof tableOf>> = {}
   for (const f of PAGES) {
     const a = await text(on.out, f)
     const b = await text(plain.out, f)
     tables[f] = tableOf(a)
-    assert.ok(META.exec(a)![0].includes(`&#39;${hash}&#39; `), f)
+    assert.ok(META.exec(a)![0].includes(` &#39;${hash}&#39;`), f)
     assert.equal(
-      META.exec(a)![0].replace(`&#39;${hash}&#39; `, ''),
+      META.exec(a)![0].replace(` &#39;${hash}&#39;`, ''),
       META.exec(b)![0],
       f,
     )
@@ -281,13 +278,13 @@ test('in Chromium the account page runs the tool script under the site’s own p
 
 test('control: with the script’s hash taken out of the header and the policy tag, the policy stops it', async t => {
   const { out, header, hash } = await onSite(t)
-  const bare = header.replace(`'${hash}' `, '')
+  const bare = header.replace(` '${hash}'`, '')
   assert.notEqual(bare, header)
   const page = await readFile(join(out, 'account/index.html'), 'utf8')
-  assert.ok(page.includes(`&#39;${hash}&#39; `))
+  assert.ok(page.includes(` &#39;${hash}&#39;`))
   const p = await account(
     t,
-    await serve(t, out, bare, s => s.replace(`&#39;${hash}&#39; `, '')),
+    await serve(t, out, bare, s => s.replace(` &#39;${hash}&#39;`, '')),
   )
   assert.equal(await p.evaluate(NAMES), null)
   assert.ok(

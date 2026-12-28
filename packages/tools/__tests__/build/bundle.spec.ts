@@ -1,3 +1,4 @@
+import '../../../core/__tests__/asWritten.ts'
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -39,6 +40,7 @@ import {
   usedPackages,
 } from '../../src/build/bundle.ts'
 import { withUses } from '../../../core/__tests__/islandKit.ts'
+import { withPattern } from '../../../core/__tests__/withPattern.ts'
 import { edit } from '../cuj/kit.ts'
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
@@ -938,7 +940,7 @@ test('a site that names no fetched font builds byte for byte as before the folde
     )
 })
 
-test('the result says what tools ship: pages that are on, the script by npm name, the largest table', async () => {
+test('the result says which pages that are on load in full, and what tools ship: the script by npm name, the largest table', async () => {
   const dir = await toolSite()
   await edit(
     dir,
@@ -951,21 +953,21 @@ test('the result says what tools ship: pages that are on, the script by npm name
   const build = async () => {
     const r = await buildSite(await openProject(dir))
     assert.ok(r.ok, JSON.stringify(r))
-    return r.tools
+    return { ...r.tools, swap: r.swap }
   }
-  const pages = (about: boolean) => [
-    { id: 'home', fullLoad: false },
-    { id: 'about', fullLoad: about },
-  ]
+  const swap = (...full: string[]) => ({
+    pages: 2,
+    full: full.map(title => ({ title, why: ['page tools'] })),
+  })
 
   const off = await build()
-  assert.deepEqual(off.pages, pages(false))
+  assert.deepEqual(off.swap, swap())
   assert.equal(off.largestTable, 0)
   assert.equal(off.unshipped, false)
 
   await edit(dir, 'site.json', ['agents'], { tools: true })
   const on = await build()
-  assert.deepEqual(on.pages, pages(true))
+  assert.deepEqual(on.swap, swap('About'))
   assert.equal(on.script?.plugin, 'culm-tool-fixture')
   assert.ok(on.script!.bytes > 0 && on.largestTable > 0)
   assert.equal(on.unshipped, false)
@@ -973,7 +975,7 @@ test('the result says what tools ship: pages that are on, the script by npm name
   await writeFile(join(dir, 'culm.json'), '{ "plugins": [] }')
   const unlisted = await build()
   assert.deepEqual(unlisted, {
-    pages: pages(false),
+    swap: swap(),
     largestTable: 0,
     unshipped: true,
   })
@@ -982,10 +984,13 @@ test('the result says what tools ship: pages that are on, the script by npm name
 // sha256 of every file the build lists, keys sorted: the method of fixtures/site-basic.hashes.json
 async function hashed(dir: string, files: string[]) {
   const out: Record<string, string> = {}
-  for (const f of [...files].sort())
+  for (const f of [...files].sort()) {
+    const content = await readFile(join(dir, ...f.split('/')))
     out[f] = createHash('sha256')
-      .update(await readFile(join(dir, ...f.split('/'))))
+      // beta.11: only a page with a pattern has the pattern script
+      .update(f.endsWith('.html') ? withPattern(String(content)) : content)
       .digest('hex')
+  }
   return out
 }
 async function built(culm?: string) {
@@ -997,6 +1002,7 @@ async function built(culm?: string) {
 }
 // The page files and the manifest's lists are unchanged since beta.9; only the manifest's `build` field moves, with SCRIPTS_DIGEST
 // (it is hashed into the build identity). b1fb3e61 changed the beacon script, so the digest and this one hash moved.
+// beta.11: the search script joined the scripts and nav.js leaves a page with a search list alone; with the digest of before, the hash is the one of before.
 // beta.10 Task 1.33: rules of one body in one layer share a selector list, so each page's CSS, and the style sizes in the manifest, moved.
 const BEFORE = JSON.parse(
   readFileSync(

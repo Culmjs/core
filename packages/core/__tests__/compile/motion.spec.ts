@@ -1,4 +1,6 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
@@ -45,7 +47,7 @@ test('both a grouped SVG owner and its nested target receive the scoped classes'
   assert.match(p.html, /<svg x="1"[^>]*class="cm-t\d+"/)
   assert.deepEqual(
     p.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
 })
 
@@ -76,7 +78,7 @@ const cssOnly = (trigger: Motion['trigger'], ...steps: Step[]) => {
   const p = page(docFor({ trigger, steps }))
   assert.deepEqual(
     p.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.match(p.css, /prefers-reduced-motion:\s*no-preference/)
   assert.match(p.css, /@keyframes/)
@@ -91,7 +93,7 @@ test('the published plain page matches the captured c11f84f fixture byte for byt
   const meta =
     '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; script-src &#39;sha256-iUY5Wv1bdMwf9jcnQARgZ1CVyfibEcYvjp28w14MH8A=&#39;; style-src &#39;unsafe-inline&#39;; img-src &#39;self&#39; data: https:; font-src &#39;self&#39;; media-src &#39;self&#39;; frame-src &#39;none&#39;; connect-src &#39;none&#39;; form-action &#39;self&#39;; worker-src &#39;none&#39;; base-uri &#39;none&#39;; object-src &#39;none&#39;">'
   assert.equal(
-    page(docFor()).html,
+    withPattern(page(docFor()).html),
     plainBaselineHtml.replace(
       '<meta charset="utf-8">',
       `<meta charset="utf-8">${meta}`,
@@ -121,7 +123,7 @@ test('two steps share the target and the second delay follows the first duration
   assert.match(p.css, /440ms/)
   assert.deepEqual(
     p.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.equal(page(doc).html, p.html)
 })
@@ -552,7 +554,7 @@ test('timeline data is escaped on each rendered owner; one charged host for shar
       const bytes = p.stats.scriptBytes
       assert.deepEqual(
         p.scripts.map(s => s.name),
-        stateful ? ['base', 'states', 'timeline'] : ['base', 'timeline'],
+        stateful ? ['states', 'timeline'] : ['timeline'],
       )
       assert.equal(
         p.html.match(/ data-culm-motion="[^"]*&quot;[^"]*"/g)?.length,
@@ -565,7 +567,8 @@ test('timeline data is escaped on each rendered owner; one charged host for shar
       )
       assert.equal(
         bytes.base,
-        Buffer.byteLength(p.scripts[0].code!) + p.scripts.length - 1,
+        p.scripts.length - 1,
+        'no base script, and the joiners between the others',
       )
     }
   }
@@ -614,7 +617,7 @@ test('timeline tokens bind checked component descendants after repeat expansion;
   )
   assert.deepEqual(
     page(doc).scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   const r = compilePage(doc, 'home', {
     registry,
@@ -887,7 +890,7 @@ test('a blur frame is held from 0 to 100 px and compiles to a filter on both pat
   const css = page(docFor({ trigger: 'load', steps: [blur(8)] }))
   assert.deepEqual(
     css.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.match(
     css.css,

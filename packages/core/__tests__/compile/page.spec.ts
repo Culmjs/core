@@ -50,21 +50,26 @@ const noScripts = (html: string) =>
 const rows = (...titles: string[]) => ({
   rows: { projects: titles.map(title => ({ title })) },
 })
+const patterned = (): Node => ({
+  ...node('pat', 'box'),
+  props: {
+    pattern: { tile: 'dots', color: 'ink', strength: 10, cursor: 'glow' },
+  },
+})
 const scriptOf = (html: string) => /<script>([\s\S]*)<\/script>/.exec(html)?.[1]
 
 // ---- the document ----
 
-test('a plain page is one HTML document with its content, and ships the base script only', () => {
+test('a plain page is one HTML document with its content, and ships no script', () => {
   const r = page(siteWith([text('t', 'Hello')]))
   assert.match(r.html, /^<!doctype html><html lang="en">/)
   assert.ok(r.html.includes('Hello'))
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.deepEqual(r.problems, [])
-  assert.ok(r.html.endsWith('</script></body></html>'))
-  assert.equal(r.html.match(/<script/g)?.length, 1, 'one inline script')
+  assert.ok(!r.html.includes('<script'))
   assert.ok(!/\sstyle="/.test(r.html), 'no inline styles')
   assert.ok(r.stats.bytes <= 100_000 && r.stats.styleBytes <= BUDGETS.css)
 })
@@ -361,15 +366,21 @@ test('the same input compiles to the same bytes twice', () => {
 
 // ---- scripts ----
 
-test('a page with a declared state ships base and states, in that order, in one script', () => {
+test('a page with a pattern and a declared state ships the pattern script and states, in that order, in one script; without the pattern, states alone', () => {
   const r = page(siteWith([stateful()]))
   assert.deepEqual(
     r.scripts.map(s => s.name),
+    ['states'],
+  )
+  assert.equal(r.scripts[0].code, STATES_SCRIPT)
+  assert.equal(scriptOf(r.html), STATES_SCRIPT)
+  const both = page(siteWith([patterned(), stateful()]))
+  assert.deepEqual(
+    both.scripts.map(s => s.name),
     ['base', 'states'],
   )
-  assert.equal(r.scripts[0].code, BASE_SCRIPT)
-  assert.equal(r.scripts[1].code, STATES_SCRIPT)
-  const code = scriptOf(r.html)!
+  assert.equal(both.scripts[0].code, BASE_SCRIPT)
+  const code = scriptOf(both.html)!
   assert.ok(code.startsWith(BASE_SCRIPT) && code.endsWith(STATES_SCRIPT))
   assert.ok(code.indexOf(BASE_SCRIPT) < code.indexOf(STATES_SCRIPT))
 })
@@ -379,16 +390,14 @@ test('a state in the header or footer alone adds the states script', () => {
     const r = page(siteWith([text('t', 'x')], { [where]: stateful('s') }))
     assert.deepEqual(
       r.scripts.map(s => s.name),
-      ['base', 'states'],
+      ['states'],
       where,
     )
   }
 })
 
 test('a page with no states has no states script, nor does one that only opens a layer', () => {
-  assert.ok(
-    !scriptOf(page(siteWith([text('t', 'x')])).html)!.includes(STATES_SCRIPT),
-  )
+  assert.equal(scriptOf(page(siteWith([text('t', 'x')])).html), undefined)
   const dlg = node('dlg', 'box')
   dlg.props = { layer: 'dialog', labelledBy: 'dlgname' }
   dlg.children = [text('dlgname', 'Hi')]
@@ -397,7 +406,7 @@ test('a page with no states has no states script, nor does one that only opens a
   open.on = [{ on: 'click', do: { open: 'dlg' } }]
   assert.deepEqual(
     page(siteWith([dlg, open])).scripts.map(s => s.name),
-    ['base'],
+    [],
   )
 })
 
@@ -407,7 +416,7 @@ test('a trigger other than open or close adds the states script, with no state d
   go.on = [{ on: 'click', do: { goTo: { url: 'https://x.org/t' } } }]
   assert.deepEqual(
     page(siteWith([go])).scripts.map(s => s.name),
-    ['base', 'states'],
+    ['states'],
   )
 })
 
@@ -419,10 +428,10 @@ test('a loose trigger entry cannot crash the compile', () => {
 
 test('a popover marked open at load adds the open snippet to the base script', () => {
   const r = page(siteWith([openPopover()]))
-  assert.equal(r.scripts[0].code, BASE_SCRIPT + OPEN_SCRIPT)
+  assert.equal(r.scripts[0].code, OPEN_SCRIPT)
   const plain = openPopover('pop2')
   plain.props = { layer: 'popover-manual' }
-  assert.equal(page(siteWith([plain])).scripts[0].code, BASE_SCRIPT)
+  assert.deepEqual(page(siteWith([plain])).scripts, [])
 })
 
 test('a hidden address: no mailto and no address in the HTML, the words read user [at] domain, the script is on the page', () => {
@@ -434,7 +443,7 @@ test('a hidden address: no mailto and no address in the HTML, the words read use
     /<a[^>]*href="#"[^>]*data-u="ada"[^>]*data-d="lab.example"[^>]*>ada \[at\] lab.example<\/a>/,
   )
   assert.match(r.html, /<a[^>]*data-u="ada"[^>]*>Write to me<\/a>/)
-  assert.equal(r.scripts[0].code, BASE_SCRIPT + EMAIL_SCRIPT)
+  assert.equal(r.scripts[0].code, EMAIL_SCRIPT)
   assert.ok(r.html.includes(EMAIL_SCRIPT))
 })
 
@@ -482,7 +491,7 @@ test('on the first touch of a hidden address the link becomes mailto: and the wo
 
 test('every script that can share one page is written, and its reported bytes are the written bytes', () => {
   const all = BASE_SCRIPT + OPEN_SCRIPT + EMAIL_SCRIPT
-  const r = page(siteWith([openPopover(), mail(), stateful()]))
+  const r = page(siteWith([patterned(), openPopover(), mail(), stateful()]))
   assert.deepEqual(r.problems, [])
   // the reported bytes are the written bytes: base and states together are the script element's content, joiner included
   assert.equal(
@@ -764,7 +773,7 @@ test('stats match the output', () => {
   const r = page(siteWith([text('t', 'Hello'), stateful()]))
   assert.equal(r.stats.bytes, byteLength(r.html))
   assert.equal(r.stats.styleBytes, byteLength(r.css))
-  assert.equal(r.scripts.length, 2)
+  assert.equal(r.scripts.length, 1)
   assert.equal(r.stats.scriptBytes.states, byteLength(STATES_SCRIPT))
   assert.equal(
     r.stats.scriptBytes.base + r.stats.scriptBytes.states,
@@ -774,8 +783,8 @@ test('stats match the output', () => {
     r.html.includes(`>${r.scripts.map(s => s.code).join(';')}</script>`),
   )
   const base = page(siteWith([text('t', 'Hello')]))
-  assert.equal(base.scripts.length, 1)
-  assert.equal(base.stats.scriptBytes.base, byteLength(base.scripts[0].code!))
+  assert.equal(base.scripts.length, 0)
+  assert.equal(base.stats.scriptBytes.base, 0)
   assert.ok(r.css.length > 0 && r.html.includes(r.css))
   assert.equal(page(siteWith([text('t', 'Hello')])).stats.scriptBytes.states, 0)
 })
@@ -938,10 +947,10 @@ test('hostile text in the site name, page title, a row and a setting cannot open
     (r.html.match(/&lt;\/script&gt;/g)?.length ?? 0) >= 4,
     'written as text in each place',
   )
-  assert.equal(r.html.match(/<script>/g)?.length, 1)
+  assert.equal(r.html.match(/<script>/g), null)
   assert.ok(!r.html.includes('window.x=1</script><'))
   assert.ok(!r.html.includes('<script>window.x'))
-  assert.equal(r.html.match(/<\/script>/g)?.length, 1)
+  assert.equal(r.html.match(/<\/script>/g), null)
   assert.equal(r.html.match(/<\/style>/g)?.length, 1)
   assert.equal(r.html.match(/<\/title>/g)?.length, 1)
   assert.ok(r.html.includes('&lt;/title&gt;&lt;/style&gt;'))
@@ -1093,7 +1102,7 @@ test('the states script ships only when a state attribute or trigger entry is wr
   const doc = siteWith([text('t', 'x'), hiddenEverywhere])
   const r = page(doc)
   assert.ok(r.ok && !r.html.includes('data-s-tab'))
-  assert.deepEqual(names(doc), ['base'])
+  assert.deepEqual(names(doc), [])
   // drawn: attribute, trigger entry and script together
   const shown = page(siteWith([text('t', 'x'), stateful()]))
   assert.ok(shown.ok)
@@ -1101,7 +1110,7 @@ test('the states script ships only when a state attribute or trigger entry is wr
   assert.ok(shown.html.includes('data-s-on='))
   assert.deepEqual(
     shown.scripts.map(s => s.name),
-    ['base', 'states'],
+    ['states'],
   )
   // a state on the header root is written on the wrapper: the script follows what was written
   const withHeader = siteWith([text('t', 'x')])

@@ -60,6 +60,7 @@ const SITE_KEYS = [
   'cache',
   'dnsPrefetch',
   'url',
+  'redirects',
 ]
 
 /** What the loader recorded, as the lookups of {@link SourceMap}. `at` finds a place in a parsed file. */
@@ -83,8 +84,12 @@ export function makeSourceMap(r: Recorded): SourceMap {
     r.origins.get(`${treeKey(tree)}|${id}`)
   // The nearest place that exists: a path the file lacks falls back to its parent.
   const spot = (file: string, path: JsonPath): Spot => {
-    let p = r.at(file, [])
-    for (let i = 0, n = 1, done: JsonPath = []; i + n <= path.length;) {
+    // a Markdown page knows the places of its blocks, not of every step to them
+    let known = path.length
+    while (known && !r.at(file, path.slice(0, known))) known--
+    let done = path.slice(0, known)
+    let p = r.at(file, done)
+    for (let i = known, n = 1; i + n <= path.length;) {
       // a key may hold a dot itself, such as `<use>.<part>`
       const step = n === 1 ? path[i]! : path.slice(i, i + n).join('.')
       const next = r.at(file, [...done, step])
@@ -248,7 +253,16 @@ export function makeSourceMap(r: Recorded): SourceMap {
           ...spot('site.json', ['styles', 'textRange']),
         }
       if (SITE_KEYS.includes(segs[0] ?? ''))
-        return { ...p, ...spot('site.json', steps(p.path!)) }
+        return {
+          ...p,
+          ...spot(
+            'site.json',
+            // an old address is one key, whatever dots it has
+            segs[0] === 'redirects' && segs.length > 1
+              ? ['redirects', p.path!.slice('redirects.'.length)]
+              : steps(p.path!),
+          ),
+        }
       // the feed is asked for in culm.json
       if (segs[0] === 'features') return { ...p, ...spot('culm.json', segs) }
       if (segs[0] === 'pages' && segs[1] !== undefined) {

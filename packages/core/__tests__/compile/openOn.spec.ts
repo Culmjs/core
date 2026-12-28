@@ -4,11 +4,7 @@ import { test } from 'node:test'
 import { compilePage } from '../../src/compile/index.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import { validateSite, type Node } from '../../src/index.ts'
-import {
-  BASE_SCRIPT,
-  HOVER_SCRIPT,
-  KEYS_SCRIPT,
-} from '../../src/scripts/scriptsMin.ts'
+import { HOVER_SCRIPT, KEYS_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 import { found, n, surfaceDoc } from '../surfaceKit.ts'
 
@@ -44,9 +40,9 @@ test('openOn marks the button data-hover and adds the hover script as the last p
   const r = compiled(kids({ openOn: 'hover' })),
     plain = compiled(kids({}))
   assert.match(tagOf(r.html), / data-hover[ >]/)
-  assert.equal(r.scripts[0]!.code, BASE_SCRIPT + KEYS_SCRIPT + HOVER_SCRIPT)
+  assert.equal(r.scripts[0]!.code, KEYS_SCRIPT + HOVER_SCRIPT)
   assert.equal(r.scripts.length, 1, 'no states script')
-  assert.equal(plain.scripts[0]!.code, BASE_SCRIPT + KEYS_SCRIPT)
+  assert.equal(plain.scripts[0]!.code, KEYS_SCRIPT)
   const strip = (s: string) =>
     s
       .replace(HOVER_SCRIPT, '')

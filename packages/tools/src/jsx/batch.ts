@@ -954,13 +954,13 @@ export function buildRequest(
       case 'site':
         if (opts.convert) {
           const asked = { ...(isObj(edit.value) ? edit.value : {}), ...edit }
-          const elsewhere = ['cache', 'dnsPrefetch', 'url'].filter(k =>
-            Object.hasOwn(asked, k),
+          const elsewhere = ['cache', 'dnsPrefetch', 'url', 'redirects'].filter(
+            k => Object.hasOwn(asked, k),
           )
           for (const k of elsewhere)
             error(
               `${path}.${k}`,
-              `This op sets the site's name and what its languages change in the header and footer. Write ${k} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
+              `This op sets the site's name and what its languages change in the header and footer. Write ${k} in site.json, or send the core operation setSite to a server that takes it${k === 'redirects' ? '' : '; for one page, use setPage here'}.`,
             )
           if (elsewhere.length) return
         }
@@ -1068,6 +1068,8 @@ export function buildRequest(
             'inFooter',
             'icon',
             'navLabel',
+            'group',
+            'search',
             'cache',
             'dnsPrefetch',
             'description',
@@ -1103,6 +1105,8 @@ export function buildRequest(
             'inFooter',
             'icon',
             'navLabel',
+            'group',
+            'search',
             'cache',
             'dnsPrefetch',
             'description',

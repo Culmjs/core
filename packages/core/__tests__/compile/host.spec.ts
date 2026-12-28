@@ -1,4 +1,6 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import {
@@ -290,7 +292,7 @@ test('with no host option, every fixture page is byte for byte what it was', () 
   const all = FIXTURES.map(([name, d, o]) => {
     const r = compilePage(d, 'home', o)
     assert.ok(r.ok, name)
-    return r.html
+    return withPattern(r.html)
   }).join('\n')
   assert.equal(
     createHash('sha256').update(all).digest('hex'),

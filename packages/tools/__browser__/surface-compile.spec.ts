@@ -1,4 +1,5 @@
 // What `compileSurface` returns, drawn in a real shadow root. No script of Culm's runs: the harness is the whole renderer.
+import { shortening } from '../../core/src/compile/shortCss.ts'
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -225,7 +226,10 @@ test('each layout in a 1400 px window has the boxes of the compiled page at that
   assert.equal(new Set(sizes).size, 3, `fluid type sizes ${sizes.join()}`)
 })
 
-test('control: the same css with its width queries left in differs at phone', async () => {
+test('control: the same css with its width queries left in differs at phone', async t => {
+  // a surface writes its rules as the style compiler does, and a page shorter
+  shortening.on = false
+  t.after(() => void (shortening.on = true))
   const doc = layoutDoc()
   const made = surface(doc, { ...PROFILE, layout: 'phone' })
   const { css } = pageOf(doc)

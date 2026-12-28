@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
-import { createReadStream, watch } from 'node:fs'
+import { createReadStream, existsSync, watch } from 'node:fs'
 import type { FSWatcher } from 'node:fs'
 import {
   lstat,
@@ -19,8 +19,10 @@ import {
   cacheProblems,
   everyProblem,
   fontProblems,
+  redirectFileProblems,
   slugProblems,
 } from '../build/bundle.ts'
+import { pagesInMemory } from '../build/pageCache.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
@@ -61,7 +63,7 @@ const forDev = (policy: string) =>
  */
 export async function startDev(
   dir: string,
-  options: { port?: number } = {},
+  options: { port?: number; plugins?: readonly string[] } = {},
 ): Promise<{
   url: string
   port: number
@@ -73,6 +75,7 @@ export async function startDev(
   const root = resolve(dir)
   let pages = new Map<string, string>() // `/` or `/slug` -> html
   let assets = new Map<string, string>()
+  let moved = new Map<string, string>() // old address, decoded -> new one
   let policy = `script-src ${clientHash}; worker-src 'none'`
   let assetPolicy = NO_SCRIPTS
   let problems: Located[] = []
@@ -119,16 +122,18 @@ export async function startDev(
     return JSON.stringify([
       project.loaded.files.map(f => [f.path, f.text]),
       pkgs,
+      project.plugins.loaded.map(p => p.hash),
       project.loaded.problems,
       media.sort(),
     ])
   }
+  const reuse = pagesInMemory()
   let last = ''
   let notice: string | undefined
 
   async function reload(): Promise<void> {
     try {
-      const project = await openProject(root)
+      const project = await openProject(root, { plugins: options.plugins })
       const now = await stamp(project)
       // the file system may report one save in two bursts more than the pause apart; the second finds nothing new
       const same = now === last
@@ -165,11 +170,12 @@ export async function startDev(
               : {}),
             ...trackerOptions(project.config),
           },
-          project.config.features,
+          { ...project.config.features, reuse: reuse(project) },
         )
         found = [
           ...slugProblems(loaded.doc, loaded),
           ...cacheProblems(loaded.doc, loaded, project.config.host),
+          ...redirectFileProblems(loaded.doc, loaded, project.config.host),
           ...site.problems.map(p => loaded.map.locateProblem(p)),
           ...[...files.refused].map(([rel, why]) => refusal(rel, why)),
           ...fontProblems(site.files, files.hashes, loaded, project.held.fonts),
@@ -200,6 +206,9 @@ export async function startDev(
           policy = devPolicy
           assetPolicy = basePolicy
           assets = content
+          moved = new Map(
+            site.redirects?.map(r => [decodeURIComponent(r.from), r.to]),
+          )
         }
       }
       if (!found.length && !loaded.doc)
@@ -255,6 +264,16 @@ export async function startDev(
     },
   )
   watcher.on('error', () => {})
+  // a plug-in being written may stand anywhere; inside the project the watcher above sees it too, and one save is one reload
+  const pluginWatchers = (options.plugins ?? [])
+    .map(folder => resolve(root, folder))
+    .filter(folder => existsSync(folder))
+    .map(folder =>
+      watch(folder, { recursive: true }, (_e, name) => {
+        if (!name || !/(^|[\\/])node_modules([\\/]|$)/.test(name.toString()))
+          schedule()
+      }).on('error', () => {}),
+    )
 
   const page = (html: string) => {
     const at = html.lastIndexOf('</body>')
@@ -330,7 +349,7 @@ export async function startDev(
       if (js === undefined) return end(res, 404)
       return void res
         .writeHead(200, {
-          'content-type': MIME['.js']!,
+          'content-type': MIME[extname(path)] ?? MIME['.js']!,
           'content-security-policy': assetPolicy,
           'cache-control': 'no-cache',
           'x-content-type-options': 'nosniff',
@@ -365,6 +384,12 @@ export async function startDev(
       if (path.startsWith(prefix))
         return void file(res, base, path.slice(prefix.length))
     const slug = path.length > 1 ? path.replace(/\/+$/, '') : path
+    const to = moved.get(slug)
+    // not a permanent one: a browser would remember it after the site has changed
+    if (to !== undefined)
+      return void res
+        .writeHead(302, { location: to, 'cache-control': 'no-store' })
+        .end()
     const html = pages.get(slug)
     if (html !== undefined)
       return void res
@@ -408,6 +433,7 @@ export async function startDev(
   }).catch(e => {
     clearTimeout(timer)
     watcher?.close()
+    pluginWatchers.forEach(w => w.close())
     throw e
   })
   const { port, address } = server.address() as {
@@ -425,6 +451,7 @@ export async function startDev(
       clearTimeout(timer)
       watcher?.close()
       watcher = undefined
+      pluginWatchers.forEach(w => w.close())
       await chain
       clients.forEach(c => c.end())
       clients.clear()

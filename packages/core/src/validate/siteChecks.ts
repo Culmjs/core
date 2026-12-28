@@ -11,6 +11,8 @@ import {
 } from './dialogs.ts'
 import type { SiteChecks } from './common.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
+import { checkPageMenus } from './pageMenus.ts'
+import { checkSearch } from './search.ts'
 import { checkComposedMotions, checkMotion, linkedHover } from './motion.ts'
 import { checkComposedRows, own, ownerOf } from './rows.ts'
 import { allProblems } from './all.ts'
@@ -38,4 +40,6 @@ export const SITE: SiteChecks = {
   checkBarOff,
   checkHeadingAnchors,
   languageProblems,
+  checkPageMenus,
+  checkSearch,
 }

@@ -1,4 +1,5 @@
 // Task 1.22: a text control's own text: a placeholder colour, a control size and a colour scheme (a field's control and a button).
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'

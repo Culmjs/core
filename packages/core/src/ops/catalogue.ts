@@ -454,6 +454,9 @@ function islandView(i: RegisteredIsland): Entryview {
         ...(arr(i.sources).length
           ? { sources: listed(i.sources, LISTED, x => str(x)).items }
           : {}),
+        ...(arr(i.creates).length
+          ? { creates: listed(i.creates, LISTED, x => str(x)).items }
+          : {}),
       }
       const acts = listed(i.acts, LISTED, a =>
         isObj(a)
@@ -957,6 +960,8 @@ export const OPERATIONS: readonly Entry[] = [
       inFooter: ['boolean', true],
       icon: ['string', true],
       navLabel: ['string', true],
+      group: ['string', true],
+      search: ['boolean', true],
       cache: ['boolean|number', true],
       dnsPrefetch: ['boolean', true],
       description: ['string', true],
@@ -986,6 +991,8 @@ export const OPERATIONS: readonly Entry[] = [
       inFooter: ['boolean', true],
       icon: ['string', true],
       navLabel: ['string|null', true],
+      group: ['string|null', true],
+      search: ['boolean|null', true],
       cache: ['boolean|number|null', true],
       dnsPrefetch: ['boolean|null', true],
       description: ['string|null', true],
@@ -1014,6 +1021,7 @@ export const OPERATIONS: readonly Entry[] = [
       cache: ['boolean|number|null', true],
       dnsPrefetch: ['boolean|null', true],
       url: ['string|null', true],
+      redirects: ['object|null', true],
     },
     { op: 'setSite', name: 'My site' },
   ),

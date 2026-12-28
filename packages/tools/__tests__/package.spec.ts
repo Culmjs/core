@@ -15,6 +15,7 @@ test('the dependencies are pinned to exact versions, and playwright is not one',
     esbuild: '0.28.2',
     htmlparser2: '12.0.0',
     'jsonc-parser': '3.3.1',
+    marked: '18.4.4',
     postcss: '8.5.33',
   })
   assert.equal(pkg.devDependencies?.playwright, undefined)

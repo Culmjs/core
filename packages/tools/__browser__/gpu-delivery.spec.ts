@@ -493,7 +493,7 @@ test('an explicitly measured draft runs its own joined state script under its pa
   assert.ok(standalone.ok)
   assert.deepEqual(
     standalone.scripts.map(s => s.name),
-    ['base', 'states'],
+    ['states'],
   )
   const hash = createHash('sha256')
     .update(standalone.scripts.map(s => s.code).join(';'))

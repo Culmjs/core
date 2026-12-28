@@ -13,7 +13,6 @@ import {
   kindSpec,
   migrate,
   targetOf,
-  validateSite,
   walk,
   languageTarget,
 } from '@culmjs/core'
@@ -39,10 +38,25 @@ import {
   packagesOf,
   type PackageState,
 } from '../packages/view.ts'
-import { allProblems, ownerOf } from '@culmjs/core/internal/projection'
+import {
+  allProblems,
+  ownerOf,
+  validateOnce,
+} from '@culmjs/core/internal/projection'
 import { derivedId } from './ids.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
 import { islandFile, islandModule } from './islands.ts'
+import {
+  MD_PIECES,
+  MD_TEXT,
+  isMarkdown,
+  mdSlug,
+  readFront,
+  readMarkdown,
+  type Front,
+  type MdPiece,
+  type MdSite,
+} from './markdown.ts'
 import { readByPlugins, type Located } from './plugins.ts'
 import { makeSourceMap, treeKey } from './sourceMap.ts'
 import {
@@ -110,7 +124,7 @@ type Scan = {
   unreadable?: Located
 }
 
-/** Reads project JSON and referenced local shader pairs. Refused links are never read. */
+/** Reads project JSON, the Markdown pages and referenced local shader pairs. Refused links are never read. */
 export async function readFolder(dir: string): Promise<Scan> {
   let walked
   let islandsWalked
@@ -118,7 +132,7 @@ export async function readFolder(dir: string): Promise<Scan> {
     walked = await walkFiles(
       dir,
       ['culm.json', 'site.json', 'pages', 'pieces', 'blocks', 'data'],
-      rel => rel.endsWith('.json'),
+      rel => rel.endsWith('.json') || isMarkdown(rel),
     )
     // islands/<name>.js is the module text: read as text for its hash, never run; kept inside islands/ to match islandHashes
     islandsWalked = await walkFiles(dir, ['islands'], islandFile, true)
@@ -364,7 +378,8 @@ async function build(
   const unread = new Set<string>()
   let broken = false
   for (const [file] of files) {
-    if (file.endsWith('.frag') || islandModule(file)) continue
+    if (file.endsWith('.frag') || islandModule(file) || isMarkdown(file))
+      continue
     const e = parse(file).errors[0]
     if (!e) continue
     if (/^(pages|pieces|data)\/.+\.json$/.test(file) && !opts.registryFailed) {
@@ -610,19 +625,13 @@ async function build(
       bad(r.message, file, [...path, ...r.path], 'INVALID_NODE', { nodeId })
   }
 
-  function useOf(
+  /** The piece file `target` names, or undefined with the reason reported at `key` of `file`. A path is read from the folder of `from`. */
+  function pieceRel(
+    target: string,
     file: string,
-    path: JsonPath,
-    raw: Record<string, unknown>,
-    parent: string | undefined,
-    tree: TreeRef,
-  ): Node | undefined {
-    const target = raw.use
-    const key = [...path, 'use']
-    if (typeof target !== 'string' || target === '') {
-      bad('"use" must be the path of a piece file.', file, key)
-      return undefined
-    }
+    key: JsonPath,
+    from = file,
+  ): string | undefined {
     // inside a package, a use stays in that package's own files
     const home = packageFile(file)?.name
     let rel: string
@@ -641,7 +650,7 @@ async function build(
       if (!found) return undefined
       rel = found
     } else {
-      rel = posix.normalize(posix.join(posix.dirname(file), target))
+      rel = posix.normalize(posix.join(posix.dirname(from), target))
       if (posix.isAbsolute(target) || rel === '..' || rel.startsWith('../')) {
         bad(
           `"${target}" is outside the project.`,
@@ -666,7 +675,8 @@ async function build(
       if (refer(rel, file, key)) return undefined
       if (
         !(files.has(rel) || (home && pkgText(rel) !== undefined)) ||
-        rel.endsWith('.frag')
+        rel.endsWith('.frag') ||
+        isMarkdown(rel)
       ) {
         bad(`The piece file ${rel} is missing.`, file, key)
         return undefined
@@ -680,8 +690,25 @@ async function build(
       )
       return undefined
     }
-    const comp = loadPiece(rel)
-    if (!comp) return undefined
+    return rel
+  }
+
+  function useOf(
+    file: string,
+    path: JsonPath,
+    raw: Record<string, unknown>,
+    parent: string | undefined,
+    tree: TreeRef,
+  ): Node | undefined {
+    const target = raw.use
+    const key = [...path, 'use']
+    if (typeof target !== 'string' || target === '') {
+      bad('"use" must be the path of a piece file.', file, key)
+      return undefined
+    }
+    const rel = pieceRel(target, file, key)
+    const comp = rel === undefined ? undefined : loadPiece(rel)
+    if (rel === undefined || !comp) return undefined
     const id = written(file, path, raw)
     const nodeId = id ?? derivedId(file, path)
     const set: Record<string, PropValue> = {}
@@ -990,6 +1017,160 @@ async function build(
     bad('"centreMaxWidth" must be true or false.', 'site.json', [
       'centreMaxWidth',
     ])
+  // ---- the Markdown pages: how the site draws them, and the lines between `---` of each, which say the address of the page
+  const markdown = isObj(site.markdown) ? site.markdown : {}
+  if (site.markdown !== undefined && !isObj(site.markdown))
+    bad('"markdown" must be an object.', 'site.json', ['markdown'])
+  for (const k of Object.keys(markdown))
+    if (k !== 'text' && !MD_PIECES.some(p => p === k))
+      bad(
+        `"markdown" has no key "${k.slice(0, 40)}".`,
+        'site.json',
+        ['markdown', k],
+        'INVALID_DOCUMENT',
+        { allowed: [...MD_PIECES, 'text'] },
+      )
+  const mdText = isObj(markdown.text) ? markdown.text : {}
+  if (markdown.text !== undefined && !isObj(markdown.text))
+    bad('"text" must be an object.', 'site.json', ['markdown', 'text'])
+  for (const [k, v] of Object.entries(mdText))
+    if (!MD_TEXT.includes(k) || typeof v !== 'string')
+      bad(
+        'A key of "text" is one of these, and its value is the id of a text style of the site.',
+        'site.json',
+        ['markdown', 'text', k],
+        'INVALID_DOCUMENT',
+        { allowed: MD_TEXT },
+      )
+  /** The piece that draws a part of a Markdown page; its path is read from the project folder, wherever the page is. */
+  function mdPiece(
+    part: (typeof MD_PIECES)[number],
+    target: unknown,
+    file: string,
+    key: JsonPath,
+  ): MdPiece | undefined {
+    if (target === undefined) return undefined
+    if (typeof target !== 'string' || target === '') {
+      bad(`"${part}" must be the path of a piece file.`, file, key)
+      return undefined
+    }
+    const rel = pieceRel(target, file, key, 'site.json')
+    const comp = rel === undefined ? undefined : loadPiece(rel)
+    if (rel === undefined || !comp) return undefined
+    if (part === 'tab') {
+      const label = comp.props.find(p => p.key === 'label')
+      if (
+        comp.root.kind !== 'button' ||
+        label?.type !== 'text' ||
+        label.part !== comp.root.id
+      ) {
+        bad(
+          `The tab ${rel} must be a button with a text setting "label" of its own.`,
+          file,
+          key,
+        )
+        return undefined
+      }
+    } else if (!comp.props.some(p => p.type === 'slot')) {
+      bad(
+        `The ${part} ${rel} has no slot for the words of the page.`,
+        file,
+        key,
+      )
+      return undefined
+    }
+    return {
+      file: rel,
+      props: comp.props,
+      root: comp.root,
+      ...(PACKAGE_REF.test(target) ? { ref: target } : {}),
+    }
+  }
+  const drawn = Object.fromEntries(
+    MD_PIECES.map(k => [
+      k,
+      mdPiece(k, markdown[k], 'site.json', ['markdown', k]),
+    ]),
+  ) as Pick<MdSite, (typeof MD_PIECES)[number]>
+  const fronts = new Map<string, Front>()
+  const slugs = new Map<string, string>()
+  const stems = new Map<string, number>()
+  /** The letters and digits of a Markdown page's path. */
+  const stemOf = (file: string) =>
+    mdSlug(file)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '') || 'home'
+  for (const name of names) {
+    const file =
+      typeof name === 'string' && posix.normalize(posix.join('pages', name))
+    if (!file || !files.has(file) || slugs.has(file)) continue
+    if (isMarkdown(file)) {
+      const front = readFront(files.get(file)!)
+      fronts.set(file, front)
+      parsed.set(file, {
+        value: undefined,
+        errors: [],
+        at: path => ({
+          offset: 0,
+          line: front.fields.get(String(path[0]))?.line ?? 1,
+          column: 1,
+        }),
+      })
+      stems.set(stemOf(file), (stems.get(stemOf(file)) ?? 0) + 1)
+    }
+    const of = (key: 'id' | 'slug') =>
+      isMarkdown(file)
+        ? fronts.get(file)!.fields.get(key)?.value
+        : (parse(file).value as Record<string, unknown> | undefined)?.[key]
+    const slug = of('slug') ?? (isMarkdown(file) ? mdSlug(file) : undefined)
+    if (typeof slug === 'string') slugs.set(file, slug)
+    const id = of('id')
+    if (typeof id === 'string') stems.set(id, (stems.get(id) ?? 0) + 1)
+  }
+  const addresses = new Set(slugs.values())
+  const redirects = isObj(site.redirects) ? site.redirects : {}
+  /** Puts what a Markdown page says where `parse` finds it, as the object its JSON file would hold. False when it was refused. */
+  function markdownPage(file: string): boolean {
+    const front = fronts.get(file)!
+    const own = front.fields.get('layout')
+    const layout = own
+      ? mdPiece('layout', own.value, file, ['layout'])
+      : drawn.layout
+    const stem = stemOf(file)
+    const read = readMarkdown(file, front, {
+      ...drawn,
+      layout,
+      text: mdText,
+      // the path says who it is, unless another page has the same letters
+      ...(ID_RE.test(stem) &&
+      stem !== 'header' &&
+      stem !== 'footer' &&
+      stems.get(stem) === 1
+        ? { id: stem }
+        : {}),
+      slugOf: f => slugs.get(f),
+      hasPage: slug => addresses.has(slug),
+      answers: href => {
+        const path = href.split(/[?#]/)[0]!.replace(/(?<=.)\/$/, '')
+        return (
+          addresses.has(path) ||
+          /\.[^/]*$/.test(path) ||
+          Object.hasOwn(redirects, path)
+        )
+      },
+    })
+    parsed.set(file, read.parsed)
+    for (const p of read.problems)
+      problems.push({
+        code: 'INVALID_DOCUMENT',
+        message: p.message,
+        file,
+        line: p.line,
+        column: 1,
+      })
+    return !read.problems.length && !(own && !layout)
+  }
+
   const listed = new Set<string>()
   const pages: Page[] = []
   for (const [i, name] of names.entries()) {
@@ -1019,6 +1200,7 @@ async function build(
       continue
     }
     if (unread.has(file)) continue
+    if (isMarkdown(file) && !markdownPage(file)) continue
     const v = parse(file).value
     if (!isObj(v)) {
       bad('A page file must be an object.', file, [])
@@ -1043,7 +1225,7 @@ async function build(
   }
   for (const file of files.keys())
     if (
-      /^pages\/.+\.json$/.test(file) &&
+      /^pages\/.+\.(json|md)$/.test(file) &&
       !listed.has(file) &&
       !refused.has(file)
     )
@@ -1199,7 +1381,7 @@ async function build(
     ...(Array.isArray(site.languages)
       ? { languages: site.languages as SiteDocument['languages'] }
       : {}),
-    // carried as written: validateSite below judges them, so a bad value is a located problem and never dropped
+    // carried as written: validateOnce below judges them, so a bad value is a located problem and never dropped
     ...(site.backends !== undefined
       ? { backends: site.backends as SiteDocument['backends'] }
       : {}),
@@ -1228,6 +1410,9 @@ async function build(
       ? { dnsPrefetch: site.dnsPrefetch as SiteDocument['dnsPrefetch'] }
       : {}),
     ...(site.url !== undefined ? { url: site.url as SiteDocument['url'] } : {}),
+    ...(site.redirects !== undefined
+      ? { redirects: site.redirects as SiteDocument['redirects'] }
+      : {}),
   }
   const treeOf = new Map<Node, TreeRef>([
     [doc.header, 'header'],
@@ -1239,8 +1424,9 @@ async function build(
   ])
   // the refusals of one id come in the order of its uses
   const repeated = new Map<string, number>()
+  // the build that follows takes this answer, so the document may not change after this
   const read = !problems.length && !opts.lostSources?.length
-  const first = validateSite(doc, registry)
+  const first = validateOnce(doc, registry)
   const all =
     opts.registryFailed || (read && !first.length)
       ? undefined

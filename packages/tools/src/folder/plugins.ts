@@ -27,6 +27,7 @@ import type {
 import { ID_RE, PLAIN, SOURCES, isObj } from '../shared.ts'
 import { IMAGE_PROVIDERS, type ImageConfig } from '../image/providers.ts'
 import { loadIslands } from './islands.ts'
+import { loadPluginFolder, type PluginFolder } from './pluginFolder.ts'
 import { LOCK_FILE } from '../packages/lock.ts'
 import { nameOk } from '../packages/manifest.ts'
 import { short } from '../packages/facts.ts'
@@ -53,7 +54,7 @@ export const RESERVED = new RegExp(
   `^(${SOURCES.map(n => n.replaceAll('.', '\\.')).join('|')})([\\\\/]|$)`,
   'i',
 )
-const NAME_RE = /^(@[a-z0-9._~-]+\/)?[a-z0-9._~-]+$/
+export const NAME_RE = /^(@[a-z0-9._~-]+\/)?[a-z0-9._~-]+$/
 const FEED_TEXTS = ['source', 'title', 'link', 'description', 'date']
 /** What is wrong with `features.feed`, or undefined. */
 const feedWrong = (v: unknown): string | undefined =>
@@ -279,7 +280,17 @@ function entryOf(
   } catch {
     return { error: `package ${pkgName} is not installed in node_modules` }
   }
-  const p = isObj(pkg) ? pkg : {}
+  return entryIn(root, name, isObj(pkg) ? pkg : {}, pkgName, sub)
+}
+
+/** The file to import for the package in `root`, by its package.json `p`. */
+export function entryIn(
+  root: string,
+  name: string,
+  p: Record<string, unknown>,
+  pkgName = name,
+  sub: string[] = [],
+): { entry: string; root: string; version: unknown } | { error: string } {
   const ex = p.exports
   // a subpath is only what exports names for it: no main, no guessing at a file of the package
   // shortcut: an exact key only, so "./features/*" patterns are not followed; add them when a kit needs one
@@ -384,6 +395,8 @@ export type PluginRecord = {
     root: string
     /** This one supplied the site's tool script: the registry holds it under the declared name, the commands print this one. */
     toolScript?: true
+    /** Loaded from a folder of the command line (`--plugin`): the hash of its code. */
+    hash?: string
   }[]
   refused: { name: string; reason: string }[]
 }
@@ -404,6 +417,8 @@ export async function loadPlugins(
   dir: string,
   files: ReadonlyMap<string, string>,
   packages?: Packages,
+  /** Folders of plug-ins being written, which a person's command line named: they stand in for a listed plug-in of the same name, and are added after the listed ones otherwise. */
+  folders: readonly string[] = [],
 ): Promise<{
   registry: Registry
   config: ProjectConfig
@@ -422,6 +437,34 @@ export async function loadPlugins(
   const notices: Located[] = []
   const record: PluginRecord = { loaded: [], refused: [] }
   let gpu = false
+  const local = new Map<string, PluginFolder>()
+  const failed = new Set<string>()
+  for (const folder of folders) {
+    const r = await loadPluginFolder(dir, folder)
+    if ('problem' in r) {
+      problems.push(r.problem)
+      failed.add(r.name)
+    } else local.set(r.name, r)
+  }
+  const use = (
+    name: string,
+    plugin: Plugin,
+    from: { root: string; version: unknown; hash?: string },
+  ) => {
+    const had = registry.toolScript()
+    registry.use(plugin)
+    const v = from.version
+    record.loaded.push({
+      name,
+      npmVersion:
+        typeof v === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(v)
+          ? v
+          : 'unknown',
+      root: from.root,
+      ...(!had && registry.toolScript() && { toolScript: true }),
+      ...(from.hash && { hash: from.hash }),
+    })
+  }
 
   // Reads one JSON file; every problem it reports carries the file and, where the path is known, the line.
   const read = (file: string) => {
@@ -797,6 +840,21 @@ export async function loadPlugins(
             bad(code, reason, ['plugins', i])
             record.refused.push({ name, reason })
           }
+          // its folder has said why already
+          if (failed.has(name)) continue
+          const own = local.get(name)
+          if (own) {
+            local.delete(name)
+            try {
+              use(name, own.plugin, own)
+            } catch (e) {
+              refuse(
+                'INVALID_DOCUMENT',
+                `Plug-in "${name}" was refused: ${e instanceof Error ? e.message : String(e)}`,
+              )
+            }
+            continue
+          }
           const found = entryOf(dir, name)
           if ('error' in found) {
             refuse('INVALID_DOCUMENT', found.error)
@@ -809,7 +867,7 @@ export async function loadPlugins(
           if (within !== undefined) {
             refuse(
               'POLICY_VIOLATION',
-              `Plug-in "${name}" is inside the project (${within}). A code plug-in is loaded only from node_modules.`,
+              `Plug-in "${name}" is inside the project (${within}). A code plug-in is loaded only from node_modules. While you write it, run: culm dev --plugin ${relative(realOf(dir), found.root).replace(/^(?!\.\.?([\\/]|$))/, './')}`,
             )
             continue
           }
@@ -817,18 +875,7 @@ export async function loadPlugins(
             const mod = (await import(pathToFileURL(found.entry).href)) as {
               default?: Plugin
             }
-            const had = registry.toolScript()
-            registry.use(mod.default as Plugin)
-            const v = found.version
-            record.loaded.push({
-              name,
-              npmVersion:
-                typeof v === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(v)
-                  ? v
-                  : 'unknown',
-              root: found.root,
-              ...(!had && registry.toolScript() && { toolScript: true }),
-            })
+            use(name, mod.default as Plugin, found)
           } catch (e) {
             refuse(
               'INVALID_DOCUMENT',
@@ -836,6 +883,19 @@ export async function loadPlugins(
             )
           }
         }
+      for (const [name, own] of local) {
+        config.plugins.push(name)
+        try {
+          use(name, own.plugin, own)
+        } catch (e) {
+          const reason = short(e instanceof Error ? e.message : String(e), 5000)
+          problems.push({
+            code: 'INVALID_DOCUMENT',
+            message: `Plug-in "${name}" was refused: ${reason}`,
+          })
+          record.refused.push({ name, reason })
+        }
+      }
       if (out !== undefined) {
         const ok =
           typeof out === 'string' &&

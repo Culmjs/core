@@ -1,3 +1,5 @@
+// the stored pages have the text of before beta.11 made it shorter
+import '../../core/__tests__/asWritten.ts'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import test from 'node:test'

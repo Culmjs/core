@@ -1,3 +1,5 @@
+// the page is put in its dark scheme by hand, so the rules of every scheme are kept
+import '../__tests__/asWritten.ts'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'

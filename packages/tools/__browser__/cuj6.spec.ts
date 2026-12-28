@@ -457,14 +457,14 @@ test('4. the framed attack module fails on every attempt inside the real site: s
   assert.notEqual(await p.evaluate(`document.body.innerHTML`), 'taken')
 })
 
-test('5. about has no live node: with navigation on it loads the navigation script only; with navigation off its scripts are base and nothing of _culm', async t => {
+test('5. about has no live node: with navigation on it loads the navigation script only; with navigation off it loads no script', async t => {
   const api = await startBackend()
   t.after(() => api.close())
   const on = await build(await approvedApp(api.url))
   const scripts = (b: Built) =>
     b.manifest.scripts.filter(s => s.pages.includes('about')).map(s => s.name)
   const html = (b: Built) => readFile(join(b.out, 'about/index.html'), 'utf8')
-  assert.deepEqual(scripts(on), ['base', 'nav'])
+  assert.deepEqual(scripts(on), ['nav'])
   assert.deepEqual(
     [...new Set((await html(on)).match(/\/_culm\/[^"' ]+/g))],
     ['/_culm/nav.js'],
@@ -476,14 +476,8 @@ test('5. about has no live node: with navigation on it loads the navigation scri
       },
     }),
   )
-  assert.deepEqual(scripts(off), ['base'])
+  assert.deepEqual(scripts(off), [])
   assert.equal(/_culm\//.test(await html(off)), false)
-  assert.equal(
-    off.manifest.scripts.some(
-      s => s.pages.includes('about') && s.name !== 'base',
-    ),
-    false,
-  )
   // the other pages still load live, and none loads navigation
   assert.ok(off.files.includes('_culm/live.js'))
   assert.equal(off.files.includes('_culm/nav.js'), false)

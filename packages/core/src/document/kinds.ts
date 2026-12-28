@@ -1,4 +1,6 @@
+import { CODE_NAMES } from './codeLanguages.ts'
 import { EMBED_PROVIDERS } from './embed.ts'
+import { PAGE_MENUS } from './pageMenus.ts'
 import { isObj } from './rules.ts'
 import type { CoreKind, Decl, Kind, Node, StyleLayer } from './types.ts'
 
@@ -133,6 +135,9 @@ export type PropField = {
     | 'options'
     | 'bound'
     | 'scalar'
+    | 'addresses'
+    | 'levels'
+    | 'search'
   min?: number
   max?: number
   int?: boolean
@@ -537,6 +542,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       // How many rows `more` shows at a time, or `turn` shows from one place; with `showFirst`, only the first `chunk` rows are drawn until a turn.
       chunk: { type: 'number', min: 1, max: 50, int: true, unlisted: true },
       showFirst: { type: 'switch', unlisted: true },
+      // the rows are the pages of the site that hold the words typed in a field
+      search: { type: 'search', unlisted: true },
     },
     styles: [...LAYOUT, ...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE],
     bindable: [],
@@ -594,6 +601,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       disabled,
       // the text's own direction, as `dir`: `auto` takes it from the first strong letter (a field's words in another script than the page's)
       dir: { ...sel(['auto', 'ltr', 'rtl']), unlisted: true },
+      // of a code text, whose words the build colours by it
+      language: { ...sel(CODE_NAMES), unlisted: true },
       // a heading's own address on the page (`/guide#old-history`), written as given
       anchor: { type: 'text', maxLength: 64, unlisted: true },
       lang,
@@ -775,7 +784,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     inner: ['a'],
     // `currentMark` draws the open page's entry: an arrow or a dot before it, or brackets round it; `rows: lines` sets each entry on its own ruled row
     props: {
-      which: sel(['menu', 'footer', 'languages']),
+      which: sel(['menu', 'footer', 'languages', ...PAGE_MENUS]),
+      // `groups` and `next` list the pages at or below it, and `page` the headings of these levels (2 and 3 when unset)
+      under: { type: 'addresses', max: 20, unlisted: true },
+      levels: { type: 'levels', unlisted: true },
       half: sel(['first', 'second']),
       currentMark: sel(['arrow', 'brackets', 'dot']),
       rows: sel(['lines']),

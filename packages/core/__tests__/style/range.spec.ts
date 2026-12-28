@@ -1,4 +1,6 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import {
@@ -724,7 +726,7 @@ test('a document with no range field compiles byte for byte as it did at 14c0a44
     const r = compilePage(doc, 'home', { registry: reg, mode })
     assert.ok(r.ok)
     // beta.10: a form's trap takes no focus
-    const html = r.html.replaceAll('true" inert>', 'true">')
+    const html = withPattern(r.html).replaceAll('true" inert>', 'true">')
     assert.deepEqual(
       [html.length, sha(html), r.css.length, sha(r.css)],
       was[mode],

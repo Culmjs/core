@@ -24,15 +24,29 @@ import { loadFiles, loadFolder, readFolder } from './load.ts'
 import type { Loaded } from './load.ts'
 import { readLimits, type Located } from './plugins.ts'
 import { parseFile } from './jsonc.ts'
+import { isMarkdown } from './markdown.ts'
 import { fileEdits } from './write.ts'
 import { isObj } from '../shared.ts'
 import { shaderInput, shaderParentOk, shaderPath } from './shaders.ts'
 import { inside, resolveFile } from './files.ts'
 
 // After a look change the loader re-derives the look-derived `fonts` and site `styles` from the new look (load.ts:731-735, siteStyles.ts:50-55) and the plan keeps the old ones, so only then are those two left out; an unchanged look compares everything.
-const sameDoc = (a: SiteDocument, b: SiteDocument, lookChanged: boolean) => {
+// The blocks of a Markdown page follow its file: a new title is its heading too, and a new address is in the links of other pages. `fileEdits` has refused every other change of them, so they are left out as well.
+const sameDoc = (
+  a: SiteDocument,
+  b: SiteDocument,
+  lookChanged: boolean,
+  fileOf: (page: string) => string | undefined,
+) => {
   const skip = lookChanged ? { styles: undefined, fonts: undefined } : {}
-  return isDeepStrictEqual({ ...a, ...skip }, { ...b, ...skip })
+  const part = (d: SiteDocument) => ({
+    ...d,
+    ...skip,
+    pages: d.pages.map(p =>
+      isMarkdown(fileOf(p.id)) ? { ...p, root: undefined } : p,
+    ),
+  })
+  return isDeepStrictEqual(part(a), part(b))
 }
 
 export const KEPT_REVISIONS = 200
@@ -1173,6 +1187,7 @@ export async function fileStore(
             verified.doc,
             planned,
             !isDeepStrictEqual(loaded.doc.look, planned.look),
+            verified.map.pageFile,
           )
         )
           return end<Refusal>({

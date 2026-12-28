@@ -171,7 +171,7 @@ test('build, dev, check, the MCP tools and render all write the same head and th
   const clean = (who: string, skip: RegExp) =>
     policyOf(seen[who])!
       .replaceAll('&#39;', "'")
-      .replaceAll(`'${beaconHash}'`, '')
+      .replaceAll(`'${beaconHash}'`, "'none'")
       .replace(/ {2,}/g, ' ')
       .replace(/ ;/g, ';')
       .split(';')

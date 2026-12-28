@@ -91,30 +91,35 @@ With `navigation: "swap"`, a click on a link to another page of the site fetches
 It is taken over only when all of these hold; otherwise the browser does an ordinary load:
 
 - The link is on the same origin, no modifier key is down, the button is the main one, `target` is not another window, and it is not a download.
-- The fetched page answers 200 as HTML, ends on this origin (a redirect from `/about` to `/about/` is followed), and is marked as swappable. A page with a timeline, a GPU effect, a tool table ([actions.md](actions.md)), a container with `track` or a list tool (`copy`, `progress`, `filter`, `more`, `turn`, `scheme`) is not: the pointer and tools scripts wire their nodes only as the page loads. A `track` or a list tool in the header or footer is on every page, so no page of that site is swappable.
+- The fetched page answers as HTML with no error, ends on this origin (a redirect from `/about` to `/about/` is followed), and is marked as swappable. A page with a timeline, a GPU effect, a tool table ([actions.md](actions.md)) or a container with `track` is not: the pointer script wires its nodes only as the page loads. A `track` in the header or footer is on every page, so no page of that site is swappable. Nor is a page whose scripts would pass `appScripts` together with `nav.js`: it is not refused, it loads in full.
 - **A page that loads in full does not load `nav.js`.** It never swaps, so it needs no script: the file, its hash and the page's tag are left out, and `stats.scriptBytes.nav` is absent. A site with no page that can swap ships no `_culm/nav.js`, and its policy drops the `'self'` that navigation puts in `connect-src`; declared backends stay, and it is `'none'` only with no backend and no island with `fetch: "self"`. Where one page can swap, the file and `'self'` stay, and only that page loads the script.
-- **Every `_culm/` script of the fetched page is already loaded on this page, with the same tracker `data-*` attributes.** A swap never adds a script, and reloads in full when a tracker tag's `data-*` settings (such as vendor IDs or `consent`) change. So to move from a page to a page that draws an island, the page you leave has to load that island's module too. The sample application draws the chart on each of its three live pages for this reason.
+- **Every `_culm/` script of the fetched page is already loaded on this page, with the same tracker `data-*` attributes.** The three files of list tools (`page.js`, `list-tools.js`, `tools.js`) and the search (`search.js`) are the exception: a swap adds those the new page needs, each once, with its integrity hash, and no other file. One that fails to load is asked for again by the next page that needs it. A change of page loads in full when a tracker tag's `data-*` settings (such as vendor IDs or `consent`) change. To move from a page to a page that draws an island, the page you leave has to load that island's module too. The sample application draws the chart on each of its three live pages for this reason.
 - **The fetched page carries the same policy text.** A page of another build, after a redeploy, has other hashes; the visitor gets a full load ([policy.md](policy.md)).
+
+**The list tools after a change of page.** The scheme a visitor chose stays, on every page with a scheme button; a page with none shows as it was built. A filter is in the address, so the back button finds it again. The rows that `more` had shown are not kept. With storage blocked the scheme is not kept either.
 
 The back button swaps too. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
 
-Cost: the navigation script is 2,489 bytes.
+Cost: the navigation script is 2,497 bytes.
 
 ## Bytes
 
 A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, measured from the build:
 
-| Script             | Bytes |
-| ------------------ | ----: |
-| live               | 5,093 |
-| navigation         | 2,489 |
-| islands (+broker)  | 2,853 |
-| pointer (`track`)  | 1,036 |
-| tools (list tools) | 3,717 |
-| a frame's runtime  |   714 |
+| Script                                                    | Bytes |
+| --------------------------------------------------------- | ----: |
+| live                                                      | 5,093 |
+| navigation                                                | 2,497 |
+| islands (+broker)                                         | 2,852 |
+| pointer (`track`)                                         | 1,036 |
+| `page.js`: copy, progress, scheme                         | 1,480 |
+| `list-tools.js`: filter, more, turn                       | 2,505 |
+| `tools.js`: a page with some of both, in place of the two | 3,625 |
+| the scheme's restore, on a page with a scheme button      |   275 |
+| a frame's runtime                                         |   714 |
 
-The five scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,149 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,733 by the build's own page figures (5,093 + 2,489 + 2,853 + 584 for the two modules, counted after they are minified, + 714), 340 under the ceiling; the items and account pages are 10,844. With its tools on and a `more` list button, the items page loads the list tools script in place of navigation and is 12,072 (5,093 + 2,853 + 3,717 + 409 for its chart module), 1 under the ceiling.
+The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,156 before any module; each further frame adds 714 and its module. In the sample application the items page is 10,851 with navigation (5,093 + 2,497 + 2,852 + 409 for its chart module). With a `more` list button it is 10,859 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 10,109.
 
-The five scripts together are 15,188 bytes, over the 12,073 default before any island module or frame, but no page loads all five: a page with a tool table, a `track` or a list tool is loaded in full and loads no navigation script. Live, navigation and islands are 10,435. Live, islands, pointer and tools are 12,699 (12,974 with a scheme button, whose 275-byte restore the tools figure carries), already over the 12,073 default before any module or frame: such a page is refused until the ceiling is raised. On the default registry a page with swap navigation, a live list and an island is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when its frames and modules add 1,665 bytes or more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
+A page with live data, an island and a scheme button has 2,373 bytes for the island's module (5,093 + 2,852 + 1,480 + 275 are the rest). Live, islands and `tools.js` leave 503, and 228 with a scheme button. Such a page is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when it adds more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,456 bytes, outside `appScripts`. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling: one for the tool table and one for the tool script's tag.

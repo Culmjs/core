@@ -13,6 +13,7 @@ import { isObj } from '../document/rules.ts'
 import { type TabAttrs } from '../document/tabs.ts'
 import { STATE_NAME, stateNameOk } from '../style/decl.ts'
 import { type HtmlNode } from './html.ts'
+import type { SiteParts } from './siteParts.ts'
 import { ICONS } from './icons.ts'
 import { ICON_NAME_RE, siteIcon, type SiteIcons } from './siteIcon.ts'
 import { type Alternate, type Links } from './links.ts'
@@ -68,10 +69,14 @@ export type ElementCtx = {
   surface?: boolean
   /** The one layout a runtime surface is drawn for. */
   layout?: SurfaceProfile['layout']
+  /** What only a site draws; absent on a surface. */
+  parts?: SiteParts
   /** Below a form that has an `action`. */
   inActionForm?: boolean
   /** The id of the page being shown, so its menu link gets aria-current. */
   current?: string
+  /** The page being shown as it is drawn, whose headings a `page` menu lists. */
+  pageTree?: Node
   /** Nodes a trigger points at, across the page, header and footer; without it the tree's own are used. */
   targets?: ReadonlyMap<string, Node>
   /** This root's states are written on the site wrapper (the header's and the page's), not on the root itself. */
@@ -124,6 +129,13 @@ export const UI = {
   footerMenu: 'Footer menu',
   languages: 'Languages',
   breadcrumb: 'Breadcrumb',
+  pages: 'Pages',
+  onThisPage: 'On this page',
+  previous: 'Previous',
+  next: 'Next',
+  searchCount: 'Results',
+  searchNone: 'No results',
+  searchFailed: 'The search did not load. Type again to retry.',
   skip: 'Skip to main content',
   trap: 'Leave this empty',
   name: 'Name',

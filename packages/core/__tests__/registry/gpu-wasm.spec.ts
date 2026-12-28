@@ -264,6 +264,22 @@ test('compileSite emits manifest.wasmModules only for used WASM pages and _heade
   ])
   const headers = site.files.find(f => f.path === '_headers')!.content
   assert.match(headers, /'wasm-unsafe-eval'/)
+  // pages taken from the last build, as text from a disk, tell the site the same
+  const kept = new Map<string, string>()
+  const again = () =>
+    compileSite(
+      mixed,
+      { registry: reg },
+      {
+        reuse: {
+          salt: '',
+          get: k => kept.has(k) && JSON.parse(kept.get(k)!),
+          set: (k, page) => void kept.set(k, JSON.stringify(page)),
+        },
+      },
+    )
+  assert.deepEqual(again(), { ...site, reused: 0 })
+  assert.deepEqual(again(), { ...site, reused: 2 })
   // Inert per-page GPU stats: contours-only page reports wasmBytes = 0 when compiled alone or per page.
   const contoursPage = compilePage(mixed, 'about', { registry: reg })
   assert.ok(contoursPage.ok)

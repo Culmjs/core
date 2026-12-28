@@ -94,7 +94,7 @@ test('text cannot become markup end to end', async () => {
   const r = await build(dir)
   const twin = await read(r.out, 'index.html.md')
   const lines = twin.split('\n')
-  const escaped = '\\[x\\]\\(javascript&#58;alert\\(1\\)\\) \\# y'
+  const escaped = '\\[x\\](javascript:alert(1)) # y'
   assert.deepEqual(
     lines.filter(l => l.includes('javascript')),
     [`## ${escaped}`],

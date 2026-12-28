@@ -1,3 +1,4 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
@@ -150,7 +151,7 @@ test('a page with a track loads _culm/pointer.js by hash, and a page without one
   // the pointer file is not a states script: no data-s-* is written for it
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['base', 'pointer'],
+    ['pointer'],
   )
   // page-wide
   const page = ok(siteWith([tracked([], 'page')]))
@@ -164,7 +165,7 @@ test('a page with a track loads _culm/pointer.js by hash, and a page without one
     const none = ok(doc)
     assert.deepEqual(
       none.scripts.map(s => s.name),
-      ['base'],
+      [],
     )
     assert.ok(!/_culm\/pointer|data-track/.test(none.html))
     assert.equal(none.stats.scriptBytes.pointer, undefined)

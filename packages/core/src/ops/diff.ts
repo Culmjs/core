@@ -196,6 +196,8 @@ const PAGE_FIELDS = [
   'inFooter',
   'icon',
   'navLabel',
+  'group',
+  'search',
   'cache',
   'dnsPrefetch',
   'description',
@@ -295,6 +297,7 @@ export function diffAll(
     'cache',
     'dnsPrefetch',
     'url',
+    'redirects',
     'agents',
   ])
     if (!same(da[k], db[k])) site.push(k)

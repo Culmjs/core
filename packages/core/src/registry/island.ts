@@ -15,6 +15,8 @@ export const ISLAND_MODULE_MAX = 20_000
 /** The most bytes a plug-in's tool script may be (`BUDGETS.toolScript` is this). */
 export const TOOL_SCRIPT_MAX = 3_456
 export const ISLAND_LOADS = ['now', 'idle', 'visible', 'interact'] as const
+/** The rule groups of the base CSS an island may say its module makes elements for (`creates`): dialogs and popovers, forms, table headers, quotes. */
+export const ISLAND_CREATES = ['layer', 'form', 'table', 'quote'] as const
 export const ISLAND_NAME = /^[a-z][a-z0-9-]{0,31}$/
 
 /** Something a visiting agent can ask an island to do. */
@@ -49,6 +51,8 @@ export type IslandDef = {
   keep?: true
   /** It reads files of its own site: a page that draws it in the page has `'self'` in `connect-src`. A framed island ignores it. */
   fetch?: 'self'
+  /** Elements its module makes that its text does not show, such as markup from a server: the page then carries Culm's base rules for them. */
+  creates?: (typeof ISLAND_CREATES)[number][]
   /** At most 500 characters, for a person or an agent. */
   guide?: string
   acts?: IslandAct[]
@@ -161,6 +165,14 @@ export function islandProblems(def: unknown): IslandProblem[] {
     bad('"keep" is true or left out.', 'keep')
   if (def.fetch !== undefined && def.fetch !== 'self')
     bad('"fetch" is "self" or left out.', 'fetch')
+  if (
+    def.creates !== undefined &&
+    !(
+      Array.isArray(def.creates) &&
+      def.creates.every(x => ISLAND_CREATES.includes(x))
+    )
+  )
+    bad(`"creates" is a list of ${ISLAND_CREATES.join(', ')}.`, 'creates')
   if (
     def.guide !== undefined &&
     !(typeof def.guide === 'string' && def.guide.length <= 500)

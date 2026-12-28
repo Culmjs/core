@@ -2,7 +2,8 @@ import { postedName, walk, type Link } from '../document/index.ts'
 import { fieldRole, isTextarea } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
 import { langOf } from '../document/languages.ts'
-import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
+import { PAGE_MENUS } from '../document/pageMenus.ts'
+import { DETAILS_NAME, isObj, oneOf, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
 import {
   SAFE_ID,
@@ -142,6 +143,13 @@ function menu(b: Build): HtmlNode | null {
       ),
       labelOf(ctx, 'languages'),
     )
+  }
+  if (oneOf(p.which, PAGE_MENUS)) {
+    const m = ctx.parts?.pageMenu(p, ctx)
+    // the editor keeps the block in reach; a page has no landmark with nothing in it
+    if (!m) return live ? null : el('nav', attrs)
+    const word = labelOf(ctx, p.which === 'page' ? 'onThisPage' : 'menu')
+    return wrap(word, undefined, m.items, m.name)
   }
   const footer = p.which === 'footer'
   const many = doc.pages.some(pg => pg.lang !== undefined)

@@ -14,6 +14,7 @@ import {
   type SiteStyles,
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
+import type { SiteParts } from './siteParts.ts'
 import { tabsOf } from '../document/tabs.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
@@ -350,6 +351,8 @@ export function prepareStyles(
     prefix?: string
     /** The kinds a registry's plug-ins add; a node of one is styled like any other node. */
     kinds?: ReadonlyMap<string, KindSpec>
+    /** What only a site draws; absent on a surface. */
+    parts?: SiteParts
   },
 ) {
   const classOf = new Map<string, string>()
@@ -1592,10 +1595,21 @@ export function prepareStyles(
           }
         : own3
     const own = own4
+    const which = w.kind === 'menu' ? String(props.which) : ''
+    const listed =
+      ctx.parts && Object.hasOwn(ctx.parts.PAGE_MENU_BASE, which)
+        ? ctx.parts
+        : undefined
+    if (listed) r.base.unshift(listed.PAGE_MENU_BASE[which])
     // More rules written for the class: a details marker or fold, a menu's dropdown and its links' hover, each keyed by what it depends on.
     const more: { key: string; rules: (cls: string) => string }[] = []
     let relined: ((cls: string) => string) | undefined
     let late: Late | undefined
+    if (listed)
+      more.push({
+        key: `menu|${which}|${rtl}`,
+        rules: listed.pageMenuRules(which, rtl),
+      })
     if (placed && aligned(''))
       more.push({ key: `aligned|${aligned('')}`, rules: aligned })
     // the browser gives `code` a font of its own, so the block's would not reach the words

@@ -12,6 +12,7 @@ import {
   LOOK_FAMILIES,
   SCHEMA_VERSION,
   TOOL_NAME,
+  CODE_PARTS,
 } from '@culmjs/core'
 import type { BlockDef, Decl, KindSpec, Registry } from '@culmjs/core'
 import {
@@ -19,6 +20,7 @@ import {
   PLACEMENT_MODES,
 } from '@culmjs/core/internal/projection'
 import { descriptorPattern } from '../shared.ts'
+import { MD_TEXT } from '../folder/markdown.ts'
 import { UMAMI_PATH, UMAMI_WEBSITE, VENDOR_IDS } from '../folder/trackers.ts'
 
 type Schema = Record<string, unknown>
@@ -653,6 +655,13 @@ const styles: Schema = {
       required: ['min', 'max'],
       additionalProperties: false,
     },
+    code: {
+      type: 'object',
+      properties: Object.fromEntries(
+        CODE_PARTS.map(k => [k, ref('style.color')]),
+      ),
+      additionalProperties: false,
+    },
   },
 }
 
@@ -827,7 +836,28 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                     ? shortLink
                     : f.type === 'geometry'
                       ? ref(f.type)
-                      : {}
+                      : f.type === 'addresses'
+                        ? { anyOf: [str, { type: 'array', items: str }] }
+                        : f.type === 'levels'
+                          ? { type: 'array', items: whole(2, 6) }
+                          : f.type === 'search'
+                            ? {
+                                type: 'object',
+                                properties: {
+                                  field: str,
+                                  max: whole(1, 50),
+                                  under: {
+                                    anyOf: [str, { type: 'array', items: str }],
+                                  },
+                                  keys: {
+                                    type: 'array',
+                                    items: { enum: ['/', 'mod+k'] },
+                                  },
+                                },
+                                required: ['field'],
+                                additionalProperties: false,
+                              }
+                            : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
@@ -1080,6 +1110,13 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
                   menu: label,
                   languages: label,
                   breadcrumb: label,
+                  pages: label,
+                  onThisPage: label,
+                  previous: label,
+                  next: label,
+                  searchCount: label,
+                  searchNone: label,
+                  searchFailed: label,
                   skip: label,
                   trap: label,
                   missing: label,
@@ -1166,13 +1203,59 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           description:
             'Where the site is published, as "https://example.org". With it each page names its full address and the build writes sitemap.xml.',
         },
+        redirects: {
+          type: 'object',
+          maxProperties: 1000,
+          additionalProperties: { type: 'string', pattern: '^(/|https://)' },
+          description:
+            'Old addresses, each with its new one: "/guide/setup": "/guide/install". The new one is a page, with or without a #section, or an https: address.',
+        },
         agents: {
           type: 'object',
           properties: { tools: { const: true } },
           required: ['tools'],
           additionalProperties: false,
         },
-        pages: { type: 'array', items: str },
+        pages: {
+          type: 'array',
+          items: str,
+          description:
+            'The page files in pages/, in the order of the site: .json, or .md for a page written in Markdown.',
+        },
+        markdown: {
+          type: 'object',
+          description:
+            'How the Markdown pages are drawn. Every key is optional.',
+          properties: {
+            layout: {
+              type: 'string',
+              description:
+                'A piece with a slot for the words of the page: "pieces/doc.json".',
+            },
+            code: {
+              type: 'string',
+              description:
+                'A piece with a slot for the code; its text setting "title" takes the title of the fence.',
+            },
+            callout: {
+              type: 'string',
+              description:
+                'A piece with a slot for the words; its settings "type" (note, tip, important, warning, caution) and "title" are filled.',
+            },
+            tab: {
+              type: 'string',
+              description:
+                'A piece that is a button with a text setting "label".',
+            },
+            text: {
+              type: 'object',
+              description: 'The text style of each part, by its id.',
+              properties: Object.fromEntries(MD_TEXT.map(k => [k, str])),
+              additionalProperties: false,
+            },
+          },
+          additionalProperties: false,
+        },
         customEffects: {
           type: 'array',
           maxItems: 32,
@@ -1428,7 +1511,9 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         inMenu: { type: 'boolean' },
         inFooter: { type: 'boolean' },
         icon: str,
-        navLabel: { type: 'string', minLength: 1, maxLength: 60 },
+        navLabel: label,
+        group: label,
+        search: { type: 'boolean' },
         cache,
         dnsPrefetch: { type: 'boolean' },
         description: {
@@ -1553,6 +1638,10 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         persistent: bool,
         keep: bool,
         fetch: str,
+        creates: {
+          type: 'array',
+          items: { enum: ['layer', 'form', 'table', 'quote'] },
+        },
         guide: str,
         acts: { type: 'array', items: { type: 'object' } },
       },

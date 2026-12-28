@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { copyFixture } from '../fixtures.ts'
+import { main } from '../../src/cli/main.ts'
+import { startDev } from '../../src/dev/server.ts'
+import { openProject } from '../../src/folder/project.ts'
+
+const source = (word: string) => `
+import { word } from './word.ts'
+import { readFileSync } from 'node:fs'
+type Props = { label: string }
+const beside: string = readFileSync(new URL('./beside.txt', import.meta.url), 'utf8')
+const props: Props = { label: word + beside }
+export default {
+  name: 'acme', version: 1, api: [2], runs: ['load', 'edit', 'build'], trust: 'declarative',
+  blocks: [{
+    id: 'note', version: 1, name: 'Note', category: 'Text', icon: 'text', description: 'A note', keywords: [],
+    settings: [], looks: [{ id: 'plain', name: 'Plain', tree: { id: 'n', kind: 'text', name: 'Note', slot: {}, props: { level: 'p', runs: [{ text: props.label }] } } }],
+  }],
+}
+// ${word}
+`
+/** A site with a plug-in being written inside it, in TypeScript and in two files, whose block the about page shows. */
+async function ground(t: TestContext, plugins: string[] = []) {
+  const dir = await copyFixture('site-basic')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const put = (file: string, text: string) => {
+    mkdirSync(join(dir, file, '..'), { recursive: true })
+    writeFileSync(join(dir, file), text)
+  }
+  mkdirSync(join(dir, 'node_modules'))
+  put('culm.json', JSON.stringify({ plugins }))
+  const about = readFileSync(join(dir, 'pages/about.json'), 'utf8')
+  put(
+    'pages/about.json',
+    about.replace(
+      '"children": [',
+      '"children": [{ "block": "note", "id": "acme1" },',
+    ),
+  )
+  put(
+    'plugin/package.json',
+    '{ "name": "acme", "version": "0.1.0", "exports": "./index.ts" }',
+  )
+  put('plugin/index.ts', source('one'))
+  put('plugin/word.ts', "export const word: string = 'First '")
+  put('plugin/beside.txt', 'beside')
+  return { dir, put }
+}
+const run = async (dir: string, ...args: string[]) => {
+  let out = ''
+  let err = ''
+  const code = await main(args, {
+    cwd: dir,
+    out: s => void (out += s),
+    err: s => void (err += s),
+  })
+  return { code, out, err }
+}
+
+test('a plug-in in TypeScript inside the project runs from --plugin, after those of culm.json or in place of the one of its name', async t => {
+  for (const listed of [[], ['acme']]) {
+    const { dir } = await ground(t, listed)
+    const p = await openProject(dir, { plugins: ['./plugin'] })
+    assert.deepEqual(p.loaded.problems, [])
+    assert.deepEqual(
+      p.plugins.loaded.map(x => [x.name, x.npmVersion]),
+      [['acme', '0.1.0']],
+    )
+    assert.ok(p.registry.block('note'))
+    const r = await run(dir, 'build', '--plugin', './plugin')
+    assert.equal(r.code, 0, r.err)
+    assert.match(
+      r.err,
+      /^Running the plug-in in \.\/plugin with your rights\.$/m,
+    )
+  }
+})
+
+test('culm.json still cannot name a plug-in inside the project, and only dev, build and check take --plugin', async t => {
+  const { dir, put } = await ground(t, ['./plugin'])
+  const r = await run(dir, 'build')
+  assert.equal(r.code, 1)
+  assert.match(r.err, /"\.\/plugin" is not a package name/)
+  put('culm.json', '{ "plugin": ["./plugin"] }')
+  assert.match((await run(dir, 'build')).err, /No block "note"/)
+  for (const command of [['mcp'], ['schema'], ['render', 'home']]) {
+    const no = await run(dir, ...command, '--plugin', './plugin')
+    assert.equal(no.code, 2)
+    assert.match(no.err, new RegExp(`culm ${command[0]} has no --plugin\\.`))
+  }
+})
+
+test('--plugin says what is missing, and where a mistake is', async t => {
+  const { dir, put } = await ground(t, ['acme'])
+  const said = async (folder: string) =>
+    (await openProject(dir, { plugins: [folder] })).loaded.problems.filter(
+      p => !/"note"/.test(p.message),
+    )
+  assert.deepEqual(
+    (await said('./gone')).map(p => p.message)[0],
+    './gone has no package.json with an entry.',
+  )
+  put('empty/package.json', '{ "exports": { "./sub": "./x.js" } }')
+  assert.equal(
+    (await said('./empty'))[0]!.message,
+    './empty has no package.json with an entry.',
+  )
+  put('plugin/word.ts', "export const word: string = 'x'\nexport const = 1")
+  const [bad, ...rest] = await said('./plugin')
+  assert.match(bad!.message, /^The plug-in in \.\/plugin was refused: /)
+  assert.deepEqual([bad!.file, bad!.line], ['plugin/word.ts', 2])
+  // and not that "acme" is not installed as well
+  assert.deepEqual(rest, [])
+  put('plugin/word.ts', "throw new Error('boom')\nexport const word = ''")
+  assert.match((await said('./plugin'))[0]!.message, /refused: boom$/)
+  rmSync(join(dir, 'node_modules'), { recursive: true })
+  assert.equal(
+    (await said('./plugin'))[0]!.message,
+    '--plugin needs a node_modules folder in the project: run npm install.',
+  )
+})
+
+test('culm dev loads the plug-in again on a save; with a mistake in it the last good pages stay', async t => {
+  const { dir, put } = await ground(t)
+  const dev = await startDev(dir, { port: 0, plugins: ['./plugin'] })
+  t.after(() => dev.close())
+  const about = async () => (await fetch(`${dev.url}/about`)).text()
+  assert.match(await about(), />First beside</)
+  const events: string[] = []
+  const stop = new AbortController()
+  t.after(() => stop.abort())
+  const stream = await fetch(`${dev.url}/__culm/events`, {
+    signal: stop.signal,
+  })
+  void (async () => {
+    const from = stream.body!.getReader()
+    for (let r = await from.read(); !r.done; r = await from.read())
+      events.push(Buffer.from(r.value).toString())
+  })().catch(() => {})
+  const until = async (re: RegExp) => {
+    for (let i = 0; i < 200 && !re.test(events.join('')); i++)
+      await new Promise(r => setTimeout(r, 50))
+    assert.match(events.join(''), re)
+    events.length = 0
+  }
+  await new Promise(r => setTimeout(r, 200))
+  events.length = 0
+  put('plugin/word.ts', "export const word: string = 'Second '")
+  await until(/event: reload/)
+  assert.match(await about(), />Second beside</)
+  put('plugin/word.ts', 'export const word: string =')
+  await until(/event: problems[\s\S]*The plug-in in \.\/plugin was refused/)
+  assert.match(await about(), />Second beside</)
+})

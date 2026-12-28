@@ -872,10 +872,11 @@ test('operations list: 38 strings and a legend, at most 3,100 characters; rows[0
   for (const row of r.rows) assert.equal(typeof row, 'string')
   assert.equal(r.rows[0], 'add(tree:T, parent:string, index:number, node:N)')
   assert.deepEqual(Object.keys(r.legend), ['T', 'N', 'L', 'U', 'V'])
+  // 3,150, was 3,100: a page's `group` and `search`, and the site's `redirects` (3,128 now)
   // 3,100, was 3,000: the `each` of a page made from rows
   // 3,000, was 2,700: what a page says of itself (`description`, `image`, `jsonLd`, `titleOnly`, `notFound`) and the site's `url`, for the same reason as below
   // 2,700, was 2,500: addPage, setPage and setSite each name `cache` and `dnsPrefetch`, and a field left out would be hidden from agents
-  assert.ok(size(r) <= 3100, `${size(r)}`)
+  assert.ok(size(r) <= 3150, `${size(r)}`)
   assert.equal(JSON.stringify(r.rows).includes('example'), false)
 })
 

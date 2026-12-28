@@ -224,6 +224,8 @@ export const PRESSED_SEL = ':where([aria-current="page"],[aria-pressed="true"])'
 export const SELECTED_SEL =
   ':where([aria-current="page"],[aria-selected="true"])'
 /** Added to a page that uses the list tools only: the ring a busy button shows, and the end cue of a `turn` button. */
+/** The line that says how many hits a search has takes no room before it says anything, and is there for a screen reader to watch. */
+export const SEARCH_CSS = '.s-q{margin:0}.s-q:empty{position:absolute}'
 export const TOOLS_CSS =
   '[aria-busy=true][data-s-busy]::before{content:"";display:inline-block;width:12px;height:12px;margin-inline-end:8px;vertical-align:-1px;border:2px solid var(--s-line);border-top-color:var(--s-brand);border-radius:50%;animation:s-spin .7s linear infinite}' +
   '[data-s-on*=":turn:"][aria-disabled=true]{opacity:.35;cursor:default}' +

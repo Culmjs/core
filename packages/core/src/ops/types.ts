@@ -133,6 +133,8 @@ export type Op =
       inFooter?: boolean
       icon?: string
       navLabel?: string
+      group?: string
+      search?: boolean
       cache?: boolean | number
       dnsPrefetch?: boolean
       description?: string
@@ -156,6 +158,8 @@ export type Op =
       icon?: string
       /** `null` takes this one and those below away. */
       navLabel?: string | null
+      group?: string | null
+      search?: boolean | null
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
       description?: string | null
@@ -177,6 +181,7 @@ export type Op =
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
       url?: string | null
+      redirects?: Record<string, string> | null
     }
   | { op: 'setLook'; look: Look }
   | { op: 'setSiteStyles'; styles: Nullable<SiteStyles> }

@@ -117,7 +117,7 @@ const attr = (html: string, name: string) =>
 
 test('no_feature_page_is_unchanged: a page with no live node has the same scripts and no stage 5 markup', () => {
   // the fixture home page's HTML digest is pinned by packages/tools/__tests__/build/policy.spec.ts, which core cannot import
-  assert.deepEqual(names(siteWith([text('a', 'Hello')])), ['base'])
+  assert.deepEqual(names(siteWith([text('a', 'Hello')])), [])
   const r = compile(siteWith([text('a', 'Hello')]))
   assert.ok(!/culm-live|data-l|data-v|<template/.test(r.html))
   assert.deepEqual(
@@ -129,10 +129,10 @@ test('no_feature_page_is_unchanged: a page with no live node has the same script
         },
       ]),
     ),
-    ['base', 'states'],
+    ['states'],
   )
   // declared values and sources alone write nothing
-  assert.deepEqual(names(withApp([text('a', 'Hello')])), ['base'])
+  assert.deepEqual(names(withApp([text('a', 'Hello')])), [])
 })
 
 test('live_page_adds_one_script', () => {
@@ -143,9 +143,9 @@ test('live_page_adds_one_script', () => {
   assert.ok(r.html.includes(`integrity="${computed}"`))
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['base', 'states', 'live'],
+    ['states', 'live'],
   )
-  const live = r.scripts[2]!
+  const live = r.scripts[1]!
   assert.deepEqual(live, {
     name: 'live',
     src: `/${LIVE_PATH}`,
@@ -537,7 +537,7 @@ test('values_and_whens: a when layer on a site value is a root-scoped rule, its 
   // only this layer needs the script: no live node, but the values are in the config
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['base', 'live'],
+    ['live'],
   )
   assert.deepEqual(configOf(r.html).v, { theme: ['text', 'light', 'tab'] })
   // a page that reads no value carries nothing
@@ -566,7 +566,7 @@ test('values_and_whens: a text bound to a value shows its initial and is marked'
   assert.match(r.html, /<[a-z]+ [^>]*data-v-text="theme">light<\//)
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['base', 'live'],
+    ['live'],
   )
 })
 

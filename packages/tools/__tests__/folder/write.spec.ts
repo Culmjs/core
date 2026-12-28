@@ -475,6 +475,30 @@ test('dnsPrefetch round-trips through setPage and setSite, false included, and n
   assert.ok(!('dnsPrefetch' in (await fileOf(gone.dir, 'site.json'))))
 })
 
+test('a page group round-trips through setPage, and null removes it', async () => {
+  const set = await run([{ op: 'setPage', page: 'menu', group: 'Food' }])
+  assert.equal(set.again.doc!.pages.find(p => p.id === 'menu')!.group, 'Food')
+  const gone = await run([{ op: 'setPage', page: 'menu', group: null }])
+  assert.ok(!('group' in gone.again.doc!.pages.find(p => p.id === 'menu')!))
+  const out = await run([{ op: 'setPage', page: 'menu', search: false }])
+  assert.equal(out.again.doc!.pages.find(p => p.id === 'menu')!.search, false)
+})
+
+test('redirects round-trip through setSite and site.json, and null removes them', async () => {
+  const redirects = { '/old.html': '/menu', '/a': 'https://x.org/' }
+  const set = await run([{ op: 'setSite', redirects }])
+  assert.deepEqual(set.again.doc!.redirects, redirects)
+  const gone = await run([{ op: 'setSite', redirects: null }], async dir => {
+    const f = join(dir, 'site.json')
+    const was = await readFile(f, 'utf8')
+    await writeFile(
+      f,
+      was.replace('"name"', '"redirects": { "/a": "/menu" },\n  "name"'),
+    )
+  })
+  assert.doesNotMatch(await read(gone.dir, 'site.json'), /redirects/)
+})
+
 test('a page made from each row round-trips through setPage and the files, and null makes it one page again', async () => {
   const set = await run([
     {

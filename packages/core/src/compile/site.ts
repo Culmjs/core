@@ -1,6 +1,12 @@
-import { pageSource } from '../data/index.ts'
+import { asDrawn, chromeRoots, langOf } from '../document/languages.ts'
+import { searchOf } from '../document/search.ts'
+import { href } from './links.ts'
+import { pageKeys, type KeptPage, type PageReuse } from './reuse.ts'
+import { searchEntries, searchPath, type SearchEntry } from './search.ts'
+import { pageSource, type BuiltPage } from '../data/index.ts'
 import { feedXml, FEED_PATH, type Feed } from './feed.ts'
 import { pageUrl, sitemap } from './pageHead.ts'
+import { redirectProblems } from '../validate/redirects.ts'
 import { sectionsAsked } from '../document/sections.ts'
 import { walk, type Problem, type SiteDocument } from '../document/index.ts'
 import { llmsIndex, twinPath } from './llms.ts'
@@ -19,7 +25,10 @@ import {
   checkedInput,
   type CompiledPage,
   type CompileOptions,
+  type OtherPages,
+  partsOf,
   resolve,
+  statesOf,
 } from './page.ts'
 
 export type Manifest = {
@@ -55,12 +64,25 @@ export type CompiledSite = {
   manifest: Manifest
   /** The pages that carry a tool table, with its bytes. Not written to the manifest. */
   toolPages: { id: string; tableBytes: number }[]
+  /** On a site with `navigation: "swap"`: how many pages are built, and those that load in full, with why. Not written to the manifest. */
+  swap?: { pages: number; full: { title: string; why: string[] }[] }
   /** The `Cache-Control` of each page whose `cache` is set, at the address `_headers` names; absent when none is. */
   cache?: { path: string; value: string }[]
+  /** The index of the search in each language that has a search list: its file, its bytes and its sections. */
+  search?: { path: string; bytes: number; sections: number }[]
+  /** How many pages were taken from the last build as they were, when `reuse` is given. */
+  reused?: number
   /** What a page draws less of than it asks for; the site is still built. */
   notices?: Problem[]
+  /** Each old address with its new one, written as the site links to it: what a host is told, in its own file. */
+  redirects?: { from: string; to: string }[]
   problems: Problem[]
 }
+
+type WasmModule = NonNullable<Manifest['wasmModules']>[number]
+
+/** An index of more bytes than this is advised about. */
+const SEARCH_ADVISED = 1_000_000
 
 const cacheControl = (c: boolean | number) =>
   c === false
@@ -70,15 +92,63 @@ const cacheControl = (c: boolean | number) =>
       : `public, max-age=${c}`
 
 /**
+ * One page and what the site takes of it, all of which is kept for the next build. It stands outside `compileSite`, so that it reads
+ * nothing but what it is given: each argument is in the key of the page (`pageKeys`), and a new one belongs there too.
+ */
+function compileOne(
+  doc: SiteDocument,
+  page: BuiltPage,
+  options: CompileOptions,
+  effects: ReturnType<typeof checkedInput>['effects'],
+  others: OtherPages,
+  also: { llms: boolean; searches: boolean },
+): Omit<KeptPage, 'page'> & { page: CompiledPage } {
+  const keep: { tree?: HtmlNode } = {}
+  const hashes = new Set<string>()
+  const modules = new Map<string, WasmModule>()
+  const r = build(
+    doc,
+    page,
+    { ...options, mode: 'live' },
+    effects,
+    hashes,
+    modules,
+    keep,
+    others,
+  )
+  // a twin that cannot be written is this page's problem, like any other page failure
+  const tree = r.ok ? keep.tree : undefined
+  const to =
+    also.searches && href({ page: page.slug }, doc, resolve(doc, options).links)
+  return {
+    page: r,
+    hashes: [...hashes],
+    wasm: [...modules.values()].map(
+      ({ name, sha256, bytes, transportBytes }) => ({
+        name,
+        sha256,
+        bytes,
+        transportBytes,
+      }),
+    ),
+    ...(also.llms && tree
+      ? { twin: writeMarkdown(tree, { title: page.title }) }
+      : {}),
+    ...(to && tree ? { search: searchEntries(page, to, tree) } : {}),
+  }
+}
+
+/**
  * Every page that is on, as a file: `index.html` for the slug `/`, `<slug>/index.html` for the rest. A page that fails is left out and its problems come back
  * with the page's path in front; so do the ceilings a page that compiled passes. The site is compiled for the live site: `mode` is not an option here.
  */
 export function compileSite(
   doc: SiteDocument,
   options: CompileOptions,
-  more?: { llms?: true; feed?: Feed },
+  more?: { llms?: true; feed?: Feed; reuse?: PageReuse },
 ): CompiledSite {
   const files: { path: string; content: string }[] = []
+  const search: NonNullable<CompiledSite['search']> = []
   const titled: { title: string; path: string }[] = []
   const twins: { path: string; content: string }[] = []
   const manifest: Manifest = {
@@ -94,7 +164,9 @@ export function compileSite(
     const checked = checkedInput(doc, options)
     doc = checked.doc
     effects = checked.effects
-    invalid = checked.problems
+    invalid = checked.problems.length
+      ? checked.problems
+      : redirectProblems(doc, true)
   } catch (e) {
     invalid = failed('site', e)
   }
@@ -116,13 +188,11 @@ export function compileSite(
   let loadedNav = false
   const embeds = new Set<string>()
   const formTo = new Set<string>()
-  const wasmModules = new Map<
-    string,
-    NonNullable<Manifest['wasmModules']>[number]
-  >()
+  const wasmModules = new Map<string, WasmModule>()
   const assets = new Map<string, string>()
   const toolPages: CompiledSite['toolPages'] = []
   const cache: NonNullable<CompiledSite['cache']> = []
+  const full: NonNullable<CompiledSite['swap']>['full'] = []
   function price(name: string, bytes: number, page: string) {
     const known = manifest.scripts.find(s => s.name === name)
     if (known) {
@@ -143,19 +213,59 @@ export function compileSite(
   }
   const urls: string[] = []
   const { links } = resolve(doc, options)
+  // the index is written only for a site with a search list
+  let searches = false
+  for (const tree of [
+    ...chromeRoots(doc),
+    ...doc.pages.map(p => p.root),
+    ...doc.components.map(c => c.root),
+  ])
+    walk(tree, w => void (searches ||= !!searchOf(w)))
+  const index = new Map<string, SearchEntry[]>()
+  const searched = new Set<string>()
   const asked = sectionsAsked(doc, options.data?.rows)
+  const states = statesOf(doc)
+  const partAt = partsOf(doc, asDrawn)
+  const also = { llms: !!more?.llms, searches }
+  let reused = 0
+  const keyOf =
+    more?.reuse &&
+    pageKeys(doc, options, links, {
+      salt: more.reuse.salt,
+      also,
+      asked,
+      states,
+    })
   for (const page of doc.pages) {
     if (!page.on) continue
     let r: CompiledPage
-    const keep: { tree?: HtmlNode } | undefined = more?.llms ? {} : undefined
-    let twin: string | undefined
-    try {
-      r = build(doc, page, live, effects, hashes, wasmModules, keep, asked)
-      // inside the try: a twin that cannot be written is this page's problem, like any other page failure
-      if (keep?.tree) twin = writeMarkdown(keep.tree, { title: page.title })
-    } catch (e) {
-      r = { ok: false, problems: failed(page.id, e) }
+    const key = keyOf?.(page)
+    let one = key === undefined ? undefined : more!.reuse!.get(key)
+    if (one) reused++
+    else {
+      try {
+        const others = {
+          asked: asked.get(page.slug),
+          states,
+          partAt,
+        }
+        const [from, how, told] = more?.reuse?.watch?.(
+          page,
+          doc,
+          live,
+          others,
+        ) ?? [doc, live, others]
+        const made = compileOne(from, page, how, effects, told, also)
+        r = made.page
+        if (made.page.ok) {
+          one = { ...made, page: made.page }
+          if (key !== undefined) more?.reuse?.set(key, one)
+        }
+      } catch (e) {
+        r = { ok: false, problems: failed(page.id, e) }
+      }
     }
+    r = one?.page ?? r!
     const at = (p: Problem): Problem => ({
       ...p,
       path:
@@ -164,7 +274,14 @@ export function compileSite(
           : `pages.${pageSource(page.id)}.${p.path}`,
     })
     problems.push(...r.problems.filter(once(page.id)).map(at))
-    if (!r.ok) continue
+    if (!r.ok || !one) continue
+    one.hashes.forEach(h => hashes.add(h))
+    for (const m of one.wasm) {
+      const id = `${m.name}:${m.sha256}`
+      const known = wasmModules.get(id)
+      if (known) known.pages.push(page.id)
+      else wasmModules.set(id, { ...m, pages: [page.id] })
+    }
     notices.push(...(r.notices ?? []).filter(once(page.id)).map(at))
     worker ||= r.scripts.some(s => s.worker)
     wasm ||= !!r.gpu?.usesWasm
@@ -178,12 +295,19 @@ export function compileSite(
       : page.slug === '/'
         ? 'index.html'
         : `${page.slug.slice(1)}/index.html`
-    const full = page.notFound ? undefined : pageUrl(doc, page, links)
-    if (full) urls.push(full)
+    const url = page.notFound ? undefined : pageUrl(doc, page, links)
+    if (url) urls.push(url)
+    if (searches) {
+      const lang = langOf(doc, page)
+      if (r.scripts.some(s => s.name === 'search')) searched.add(lang)
+      if (one.search)
+        index.set(lang, [...(index.get(lang) ?? []), ...one.search])
+    }
+    if (r.fullLoad) full.push({ title: page.title, why: r.fullLoad })
     files.push({ path, content: r.html })
     if (!page.notFound) {
-      if (twin !== undefined)
-        twins.push({ path: twinPath(path), content: twin })
+      if (one.twin !== undefined)
+        twins.push({ path: twinPath(path), content: one.twin })
       titled.push({ title: page.title, path })
     }
     manifest.pages.push({ id: page.id, path })
@@ -230,7 +354,7 @@ export function compileSite(
     scriptHashes: hashes,
     // only a page that loaded nav can swap, and only then does a page fetch its neighbours
     navigation: loadedNav,
-    fetchSelf,
+    fetchSelf: fetchSelf || searched.size > 0,
     worker,
     wasm,
     backends: doc.backends,
@@ -260,6 +384,21 @@ export function compileSite(
   if (files.length) {
     for (const page of files) page.content = withPolicy(page.content, policy)
     for (const [path, content] of assets) files.push({ path, content })
+    for (const lang of searched) {
+      const entries = index.get(lang) ?? []
+      const file = { path: searchPath(lang), content: JSON.stringify(entries) }
+      const bytes = byteLength(file.content)
+      files.push(file)
+      search.push({ path: file.path, bytes, sections: entries.length })
+      if (bytes > SEARCH_ADVISED)
+        notices.push({
+          code: 'RESOURCE_LIMIT_EXCEEDED',
+          path: 'search',
+          measured: bytes,
+          limit: SEARCH_ADVISED,
+          message: `The search index ${file.path} is ${bytes} bytes, which each visitor who searches loads. Give the pages nobody searches for "search": false.`,
+        })
+    }
     files.push({
       path: '_headers',
       content: `/*\n  Content-Security-Policy: ${policyHeader({ policy, reportUri })}\n${cache.map(c => `${c.path}\n  Cache-Control: ${c.value}\n`).join('')}`,
@@ -287,7 +426,23 @@ export function compileSite(
     ...(reportUri && { reportUri }),
     manifest,
     toolPages,
+    ...(doc.navigation === 'swap' && {
+      swap: { pages: manifest.pages.length, full },
+    }),
     ...(cache.length && { cache }),
+    ...(search.length && { search }),
+    ...(more?.reuse && { reused }),
+    ...(doc.redirects && {
+      redirects: Object.entries(doc.redirects).map(([from, to]) => {
+        const at = to.startsWith('/') ? to.search(/#|$/) : 0
+        const next = at ? links.page(to.slice(0, at)) + to.slice(at) : to
+        return {
+          from,
+          // it goes into a header and a list of plain lines
+          to: next.replace(/[^\x21-\x7e]+/gu, encodeURIComponent),
+        }
+      }),
+    }),
     ...(notices.length && { notices }),
     problems,
   }

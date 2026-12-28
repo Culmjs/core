@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { readFileSync } from 'node:fs'
 import { compilePage } from '../../src/compile/index.ts'
 import type { Node, SiteDocument } from '../../src/document/index.ts'
@@ -35,7 +36,7 @@ export const linklessAsButton = (html: string): string =>
 /** Asserts two pages hold the same element tree: equal once the `<style>` is removed and every class value is blanked, since class numbering may shift when rules change. */
 export function sameTree(a: string, b: string): void {
   const bare = (h: string) =>
-    linklessAsButton(h)
+    linklessAsButton(withPattern(h))
       // beta.9: a dialog has a name, so the features page's dialog points at the button that opens it, which gets an id
       .replace(' aria-labelledby="w-open1"', '')
       .replace(' id="w-open1"', '')

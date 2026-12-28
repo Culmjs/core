@@ -1,3 +1,4 @@
+import { searchOf } from '../document/search.ts'
 import {
   kindSpec,
   walk,
@@ -90,6 +91,9 @@ export function pageTargets(
         if (typeof load === 'string') ids.add(load)
       }
       if (typeof w.props?.labelledBy === 'string') ids.add(w.props.labelledBy)
+      // the field a search list reads
+      const search = searchOf(w)
+      if (search) ids.add(search.field)
       // the layer a button opens on hover, which may describe the button
       if (w.props?.openOn === 'hover' && typeof w.props.opens === 'string')
         ids.add(w.props.opens)
@@ -291,6 +295,8 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
     if (typeof max === 'number' && Number.isInteger(max) && max >= 0)
       out['data-l-max'] = String(max)
   }
+  const search = ctx.mode === 'live' && searchOf(w)
+  if (search && ctx.parts) out['data-q'] = ctx.parts.searchAttr(search, ctx)
   // inside a live list's row: the fields the script writes into the copy
   for (const [k, r] of Object.entries(isObj(w.bind) ? w.bind : {}))
     if (
@@ -518,12 +524,14 @@ function draw(
   // A live list keeps its row as a template (the last child, never a table's header row); the live script copies it for each row of the answer.
   const last = w.children?.at(-1)
   const rowTemplate =
-    mode === 'live' &&
-    w.live !== undefined &&
-    w.repeat !== undefined &&
-    !(w.kind === 'table' && !!p.header && last === children[0])
+    mode === 'live' && searchOf(w)
       ? last
-      : undefined
+      : mode === 'live' &&
+          w.live !== undefined &&
+          w.repeat !== undefined &&
+          !(w.kind === 'table' && !!p.header && last === children[0])
+        ? last
+        : undefined
   const kids = () =>
     children
       .flatMap(c => {

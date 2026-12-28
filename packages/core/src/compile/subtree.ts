@@ -14,7 +14,9 @@ import {
   checkedInput,
   siteElement,
   type CompileOptions,
+  partsOf,
 } from './page.ts'
+import { SITE_PARTS } from './siteParts.ts'
 import { ruleList } from './shareRules.ts'
 
 const refused = (problems: Problem[]) => ({ ok: false as const, problems })
@@ -160,6 +162,7 @@ export function compileSubtree(
       nodeId,
       undefined,
       page.row,
+      SITE_PARTS,
     )
     const barred: Problem[] = []
     const site = siteElement(
@@ -172,8 +175,7 @@ export function compileSubtree(
       undefined,
       barred,
       undefined,
-      undefined,
-      asDrawn,
+      { partAt: partsOf(doc, asDrawn) },
     )
     const found = elementsFor(site, nodeId)
     const used = new Set<string>()

@@ -60,6 +60,7 @@ export type {
   Step,
   StepMotion,
 } from './motion.ts'
+export { CODE_NAMES, CODE_PARTS, type CodePart } from './codeLanguages.ts'
 export { isRequired, textRangeFor } from './required.ts'
 export { onlyScheme } from './scheme.ts'
 export { checkShader } from './shader/check.ts'

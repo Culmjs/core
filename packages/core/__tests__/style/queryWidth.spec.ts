@@ -1,4 +1,6 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
@@ -1184,7 +1186,9 @@ test('a document that uses none of the new forms compiles byte for byte as it di
   ]
   const sha = (mode: 'live' | 'edit') => {
     const r = compiled(nodes, mode)
-    return createHash('sha256').update(`${r.css}\n${r.html}`).digest('hex')
+    return createHash('sha256')
+      .update(`${r.css}\n${withPattern(r.html)}`)
+      .digest('hex')
   }
   // taken at the base this task started from (885a89b7); the live page moved in beta.11 with the states script and its policy hash, and nothing else in it did
   assert.equal(

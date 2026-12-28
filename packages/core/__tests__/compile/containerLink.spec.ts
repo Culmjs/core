@@ -1,4 +1,5 @@
 // Task 1.30: `props.link` on a row, column or box makes the block one link: an `a`, focusable, holding no control of its own.
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'

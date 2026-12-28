@@ -1,3 +1,4 @@
+import { searchOf } from './search.ts'
 import type { Component, FreeSlot, Kind, Node, Slot } from './types.ts'
 import { isObj } from './rules.ts'
 import { TOOL_TARGETS, toolWord } from './listTools.ts'
@@ -240,6 +241,10 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
       const cur = w.props[k]
       if (typeof cur === 'string' && ids.has(cur)) w.props[k] = ids.get(cur)!
     }
+    // the field a search list reads
+    const search = searchOf(w)
+    if (search && ids.has(search.field))
+      w.props.search = { ...search, field: ids.get(search.field)! }
     swapHash(w.props.link)
     swapHash(w.props.viewAll)
     if (Array.isArray(w.props.runs))
@@ -281,6 +286,7 @@ export function refsTo(root: Node, id: string): Node[] {
     if (
       w.props?.opens === id ||
       w.props?.labelledBy === id ||
+      searchOf(w)?.field === id ||
       (Array.isArray(w.on) && w.on.some(t => targetOf(t?.do) === id))
     )
       out.push(w)

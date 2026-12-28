@@ -17,6 +17,7 @@ An island is two files in the project's `islands/` folder, `islands/<name>.js` a
 - `load`: `now`, `idle`, `visible` or `interact`.
 - `acts`: optional. Things the module can be asked to do, each `{ name, description, class, input? }`: see [Acts](#acts).
 - `$schema`: optional, as in every other file of the folder (`"../culm.schema.json"`). It is for the editor; the loader reads nothing from it.
+- `creates`: optional. A list of `layer` (dialogs and popovers), `form`, `table` (`th` and `caption`) and `quote`. The page carries Culm's base rules for the elements the module's text shows it makes, such as `<dialog` or `createElement("form")`. When the module takes its markup from a server or builds a tag name while it runs, name them here. A framed island ignores it.
 - `settings`, `sources`, `persistent`, `keep`, `fetch`, `guide`: optional. `sources` are the live sources of the site its module may load. `keep: true` mounts the module over its fallback, and `fetch: "self"` lets it read files of its own site: see [Keeping the fallback](#keeping-the-fallback) and [Reading the site](#reading-the-site).
 
 A page draws one with a node `{ "kind": "island", "props": { "island": "<name>", "settings": { … } } }`. Its children are the fallback, shown with scripts off, until the module mounts, and in place of the module if it throws. The page empties the element before `mount`, so the module draws into an empty element, unless the island has `keep`. See `islands/chart.js` in the sample application for the shortest working one.

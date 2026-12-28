@@ -85,13 +85,19 @@ test('an island file with "$schema" loads', async () => {
   assert.ok(!('$schema' in isl))
 })
 
-test('keep and fetch in the descriptor reach the registered island, and a wrong value is a located problem', async () => {
+test('keep, fetch and creates in the descriptor reach the registered island, and a wrong value is a located problem', async () => {
   const p = await openProject(
-    await withIsland(JS, { ...DESCRIPTOR, keep: true, fetch: 'self' }),
+    await withIsland(JS, {
+      ...DESCRIPTOR,
+      keep: true,
+      fetch: 'self',
+      creates: ['form'],
+    }),
   )
   assert.deepEqual(p.loaded.problems, [])
   assert.equal(p.registry.island('counter')?.keep, true)
   assert.equal(p.registry.island('counter')?.fetch, 'self')
+  assert.deepEqual(p.registry.island('counter')?.creates, ['form'])
   const bad = await openProject(
     await withIsland(JS, { ...DESCRIPTOR, fetch: 'any' }),
   )

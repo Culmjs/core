@@ -1,3 +1,4 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type Look, type Node, type Problem } from '../../src/document/index.ts'

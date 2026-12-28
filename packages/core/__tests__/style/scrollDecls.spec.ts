@@ -1,4 +1,6 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
@@ -65,7 +67,7 @@ test('a page that uses none of the four scroll decls compiles to the bytes it ha
     compiled(baselineDoc(), 'fa'),
   ]) {
     assert.ok(r.ok)
-    h.update(r.html).update('\0').update(r.css).update('\0')
+    h.update(withPattern(r.html)).update('\0').update(r.css).update('\0')
   }
   assert.equal(h.digest('hex'), BASELINE)
 })

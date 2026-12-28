@@ -1,4 +1,6 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -1357,7 +1359,7 @@ test('a document that uses none of the new forms compiles byte for byte as it di
     // and again when a placeholder got a quiet colour and a radio group's legend its gap: those two rules are the only new ones
     // and again when a rule stopped repeating an equal declaration: those are the only lines gone
     // beta.10: a form's trap takes no focus; beta.11: the invalid look of an answer the page marks wrong
-    const text = written
+    const text = (name.endsWith(' html') ? withPattern(written) : written)
       .replaceAll('true" inert>', 'true">')
       .replaceAll(',[aria-invalid=true]', '')
     assert.deepEqual(

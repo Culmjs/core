@@ -4,6 +4,7 @@ import { COMMANDS } from '../document/kinds.ts'
 import { declsOf } from '../document/layers.ts'
 import { LANG_RE } from '../document/languages.ts'
 import { isObj, urlOk } from '../document/rules.ts'
+import { codeLanguage } from '../document/codeLanguages.ts'
 import { codeRunKey } from './stylesRules.ts'
 import { submits } from '../validate/surface.ts'
 import { MATH_ATTRS, MATH_TAG, MATH_TAGS, mathOk } from '../validate/tree.ts'
@@ -220,7 +221,21 @@ export function textElement(b: Build): HtmlNode | null {
               ? p.dir
               : undefined,
         },
-        p.level === 'code' ? [el('code', {}, body)] : body,
+        p.level === 'code'
+          ? [
+              el(
+                'code',
+                {
+                  // for the Markdown twin's fence, and a script that looks for it
+                  class:
+                    !ctx.surface && codeLanguage(p.language)
+                      ? `language-${str(p.language)}`
+                      : undefined,
+                },
+                body,
+              ),
+            ]
+          : body,
       )
     }
     case 'image': {

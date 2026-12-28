@@ -72,7 +72,7 @@ async function journey(t: Target, headerRoot: string) {
   ) as { tree: unknown; id: string }[]
   assert.equal(created.length, applied.json.counts.created)
 
-  // the site as it is now: within every ceiling, the base script only, and the grid shows the rows
+  // the site as it is now: within every ceiling, no script (nothing in it needs one), and the grid shows the rows
   const doc = await t.doc()
   const compiled = compileSite(doc, {
     registry: t.registry,
@@ -82,7 +82,7 @@ async function journey(t: Target, headerRoot: string) {
   assert.deepEqual(compiled.problems, [])
   assert.deepEqual(
     compiled.manifest.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   const page = compiled.files.find(f => f.path === 'index.html')!.content
   const rows = (t.data.rows as { menu: { name: string }[] }).menu

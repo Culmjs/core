@@ -66,6 +66,7 @@ export const TOP_KEYS = fieldsOf<SiteDocument>({
   grants: true,
   navigation: true,
   cache: true,
+  redirects: true,
   dnsPrefetch: true,
   url: true,
   agents: true,
@@ -76,6 +77,8 @@ export const PAGE_KEYS = fieldsOf<Page>({
   slug: true,
   icon: true,
   navLabel: true,
+  group: true,
+  search: true,
   cache: true,
   dnsPrefetch: true,
   description: true,
@@ -161,6 +164,13 @@ export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
   menu: true,
   languages: true,
   breadcrumb: true,
+  pages: true,
+  onThisPage: true,
+  previous: true,
+  next: true,
+  searchCount: true,
+  searchNone: true,
+  searchFailed: true,
   skip: true,
   trap: true,
   missing: true,
@@ -196,6 +206,31 @@ export function checkedSite(
   surface?: SurfaceProfile,
 ) {
   return checkedCore(doc, registry, surface, SITE)
+}
+
+const judged = new WeakMap<
+  object,
+  {
+    registry: Registry
+    plugins: number
+    result: ReturnType<typeof checkedCore>
+  }
+>()
+/**
+ * `validateSite` for a caller that compiles this very object next, with this registry, and changes neither in between: the compile then
+ * takes this answer and does not check the site again.
+ */
+export function validateOnce(doc: SiteDocument, registry: Registry): Problem[] {
+  const result = checkedSite(doc, registry)
+  judged.set(doc, { registry, plugins: registry.plugins().length, result })
+  return result.problems
+}
+/** The answer `validateOnce` gave for this object and this registry. */
+export function judgedAlready(doc: unknown, registry: Registry) {
+  const was = isObj(doc) ? judged.get(doc) : undefined
+  return was?.registry === registry && was.plugins === registry.plugins().length
+    ? was.result
+    : undefined
 }
 
 /** `checkedSite` with the site's checks given: a surface's path passes none. */
@@ -267,16 +302,16 @@ export function checkDocument(
           )
       for (const k of ['title', 'icon'] as const)
         if (!isStr(p[k])) bad(`A page ${k} must be text.`, `${at}.${k}`)
-      if (
-        p.navLabel !== undefined &&
-        (!isStr(p.navLabel, 60) ||
-          !p.navLabel ||
-          p.navLabel !== p.navLabel.trim())
-      )
-        bad(
-          'A page navLabel is 1 to 60 characters of text, with no space at either end.',
-          `${at}.navLabel`,
-        )
+      for (const k of ['navLabel', 'group'] as const) {
+        const v = p[k]
+        if (v !== undefined && (!isStr(v, 60) || !v || v !== v.trim()))
+          bad(
+            `A page ${k} is 1 to 60 characters of text, with no space at either end.`,
+            `${at}.${k}`,
+          )
+      }
+      if (p.search !== undefined && typeof p.search !== 'boolean')
+        bad('A page search must be on or off.', `${at}.search`)
       for (const k of ['on', 'inMenu', 'inFooter'] as const)
         if (typeof p[k] !== 'boolean')
           bad(`A page ${k} must be on or off.`, `${at}.${k}`)
@@ -501,7 +536,7 @@ export function checkDocument(
               ))
           )
             bad(
-              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, skip, trap, missing, wrong, consent, consentText, accept and decline are known.",
+              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, pages, onThisPage, previous, next, searchCount, searchNone, searchFailed, skip, trap, missing, wrong, consent, consentText, accept and decline are known.",
               `${at}.labels`,
             )
         }

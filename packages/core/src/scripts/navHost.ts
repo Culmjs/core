@@ -6,8 +6,9 @@ type J = any
  * its own (`_culm/nav.js`, with an integrity hash), on every page of a site with `navigation: 'swap'`. A click on a link to another page
  * of the site fetches that page and puts its `.s-site`, `<title>` and `<style>` in place of this page's, then runs the page's own inline
  * script text again (its hash is already in the one site policy). A page marked `data-n` other than `1` (a timeline, a GPU effect,
- * a tool table) is never taken over, and a fetched page that is marked so, fails, is not 200 HTML, or needs a `_culm/` script this page did not
- * load is loaded in full with `location.assign`. A swap never adds a script. An element with `data-n-keep` and an `id` that the fetched
+ * a script of a plug-in) is never taken over, and a fetched page that is marked so, fails, is not HTML, or needs a `_culm/` script this page did not
+ * load is loaded in full with `location.assign`. The page tools, the list tools, the search and the tool scripts for agents are the exception: a swap adds their file, with its
+ * integrity hash, once. One that fails to load takes its tag away, so the next page that needs it asks again. An element with `data-n-keep` and an `id` that the fetched
  * page also has is moved into the new page, not replaced.
  * The inline text is one string the compiler hashed, so it cannot be cut: the email listeners on `document` that it adds (which cannot be
  * deduped) are kept out by hiding `addEventListener` while it runs, once this page has them. Keep it plain: the minified text must
@@ -19,37 +20,43 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
     h = w.history,
     // the start of the email script: the page text holds its listeners when this is in it
     mark = '["pointerdown","f',
+    // every inline script of a page: its own text, and the scheme's
     code = (x: Document) =>
-      [...x.scripts].find(s => !s.src && !s.type) as HTMLScriptElement,
+      [...x.scripts].filter(s => !s.src && !s.type).map(s => s.text),
     no = () => 0,
+    root = (x: Document) => x.documentElement,
+    // `1`: a page that can change in place
+    can = (x: Document) => (root(x).dataset.n as J) > 0,
     pol = (x: Document) =>
-      (
-        x.querySelector('meta[http-equiv=Content-Security-Policy]') ||
-        x.documentElement
-      ).getAttribute('content'),
+      (x.querySelector('[http-equiv*=Sec]') || root(x)).getAttribute('content'),
     // a page's own `<style>`: only Culm's base rules set `--s-brand` from this name, so one a host, a vendor or an island wrote before it is never taken for it, even one that reads the colour
     css = (x: Document) =>
       [...x.querySelectorAll('style')].find(s =>
         s.textContent!.includes('and:var(--s-brand-l'),
       ),
-    // include sorted `data-*` attributes so a redeploy changing tracker IDs, paths or consent reloads instead of swapping stale config
+    // with its sorted `data-*` settings, so a redeploy that changes a tracker ID, a path or the consent reloads instead of swapping stale settings
+    key = (s: HTMLScriptElement) =>
+      ((s.getAttribute('src') as J) +
+        Object.entries(s.dataset).sort()) as string,
+    // the files of `x` this page has not loaded
     files = (x: Document) =>
-      [...x.scripts]
-        .map(
-          s => (s.getAttribute('src') as J) + Object.entries(s.dataset).sort(),
-        )
-        .filter(s => s.startsWith('/_culm/')),
+      [...x.scripts].filter(
+        s =>
+          key(s).includes('/_culm/') &&
+          ![...d.scripts].map(key).includes(key(s)),
+      ),
+    add = () => d.body.appendChild(d.createElement('script')),
     here = (u: { pathname: string; search: string } = L) =>
       u.pathname + u.search
   let k = 0,
-    mail = !!code(d) && code(d).text.includes(mark),
+    mail: J = code(d).join().includes(mark),
     cur = here()
   const go = (u: string, push: number, y?: number) => {
     const id = ++k
     w.fetch(u)
       .then(r => {
         if (
-          r.status == 200 &&
+          r.ok &&
           r.url.startsWith(L.origin + '/') &&
           /html/.test(r.headers.get('content-type')!)
         )
@@ -57,17 +64,23 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           return r.text().then(t => [t, r.url + new URL(u).hash])
         throw 0
       })
-      .then(([t, at]) => {
+      .then(([t, at]: J[]) => {
         if (id != k) return
         const x = new w.DOMParser().parseFromString(t, 'text/html'),
           s = d.querySelector('.s-site'),
           n = x.querySelector('.s-site'),
           dStyle = css(d),
           xStyle = css(x)
-        let now: J = files(d)
+        const more = files(x)
         if (
-          x.documentElement.getAttribute('data-n') != '1' ||
-          !files(x).every(f => now.includes(f)) ||
+          !can(x) ||
+          // the files a swap may add: each starts by itself on the page it finds. Any other needs a full load
+          more.some(
+            s =>
+              !/^\/_culm\/(page|search|agent|(list-|agent-)?tools)\.js$/.test(
+                key(s),
+              ),
+          ) ||
           // a page of another build (a redeploy) has hashes this document's policy does not list
           pol(x) != pol(d) ||
           !(s && n && dStyle && xStyle)
@@ -76,7 +89,7 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
         const apply = () => {
           if (id != k) return
           let a: J
-          s.querySelectorAll('[data-n-keep][id]').forEach(
+          s.querySelectorAll('[data-n-keep]').forEach(
             o => (a = x.getElementById(o.id)) && a.replaceWith(o),
           )
           // the way back finds this page where it was scrolled to
@@ -93,53 +106,54 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           }
           s.replaceWith(n)
           dStyle.textContent = xStyle.textContent
-          ;['lang', 'dir'].map(k =>
-            (a = x.documentElement.getAttribute(k)) == null
-              ? d.documentElement.removeAttribute(k)
-              : d.documentElement.setAttribute(k, a),
-          )
+          ;['lang', 'dir'].map(k => ((root(d) as J)[k] = (root(x) as J)[k]))
           if ((a = d.getElementById('culm-live'))) a.remove()
           if ((a = x.getElementById('culm-live'))) d.body.append(a)
-          if ((a = code(x))) {
-            // the states script does nothing once it has run; the email listeners are already on `document`
+          // the states script does nothing once it has run; the email listeners are already on `document`
+          code(x).map(c => {
             delete (d as J)._r
             if (mail) (d as J).addEventListener = no
-            const t = d.createElement('script')
-            t.text = a.text
-            try {
-              d.body.append(t)
-            } finally {
-              t.remove()
-              delete (d as J).addEventListener
-            }
-            mail = mail || a.text.includes(mark)
-          }
+            const t = add()
+            // an error in it is the page's: it is reported, not thrown here
+            t.text = c
+            t.remove()
+            delete (d as J).addEventListener
+            mail |= c.includes(mark) as J
+          })
           if ((w as J).__culm) (w as J).__culm.scan(d.body)
           cur = here()
           // the address, title and page are the new ones: a page-view beacon reads them now
           d.dispatchEvent(new Event('culm:nav'))
+          more.map(s => {
+            const t = add()
+            t.integrity = s.integrity
+            // a tag that stays counts as a loaded file
+            t.onerror = t.remove
+            // the address as it was written, which `files` compares: a file that may be added has no settings
+            t.src = key(s)
+          })
           if ((a = d.querySelector('main'))) {
-            a.setAttribute('tabindex', '-1')
+            a.tabIndex = -1
             a.focus({ preventScroll: true })
           }
-          if ((a = L.hash.slice(1))) {
-            try {
-              a = decodeURIComponent(a)
-            } catch {
-              /* malformed fragment: fall back to raw id */
-            }
-            a = d.getElementById(a)
+          a = L.hash.slice(1)
+          try {
+            a = decodeURIComponent(a)
+          } catch {
+            /* malformed fragment: fall back to raw id */
           }
+          a = d.getElementById(a)
           if (a) a.scrollIntoView()
-          else w.scrollTo(0, y || 0)
+          // no `y` is the top: a browser reads it as 0
+          else w.scrollTo(0, y as number)
         }
         return (d as J).startViewTransition &&
-          !w.matchMedia('(prefers-reduced-motion:reduce)').matches
+          !w.matchMedia('(prefers-reduced-motion)').matches
           ? // a swap that starts before this one has drawn skips it, and its `ready` and `finished` reject with nobody to take them
-            ((now = (d as J).startViewTransition(apply)),
-            now.ready.catch(no),
-            now.finished.catch(no),
-            now.updateCallbackDone)
+            ((t = (d as J).startViewTransition(apply)),
+            t.ready.catch(no),
+            t.finished.catch(no),
+            t.updateCallbackDone)
           : apply()
       })
       .catch(
@@ -147,7 +161,7 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
       )
   }
   d.addEventListener('click', (e: J) => {
-    const a = e.target.closest && e.target.closest('a[href]')
+    const a = e.target.closest && e.target.closest('a[href]:not([download])')
     if (
       !a ||
       e.defaultPrevented |
@@ -156,21 +170,19 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
         e.ctrlKey |
         e.shiftKey |
         e.altKey ||
-      a.hasAttribute('download') ||
       (a.getAttribute('target') || '_self') != '_self'
     )
       return
     const u = new URL(a.getAttribute('href'), L.href)
-    if (u.origin != L.origin || here(u) == cur) return
+    // a page that is not marked 1 (a timeline, a GPU effect, a tool table) is left to the browser
+    if (u.origin != L.origin || here(u) == cur || !can(d)) return
     e.preventDefault()
-    // a page that is not marked 1 (a timeline, a GPU effect, a tool table) is loaded in full
-    if (d.documentElement.getAttribute('data-n') == '1') go(u.href, 1)
-    else L.assign(u.href)
+    go(u.href, 1)
   })
   // back and forward between two pages of this document; a step to another place of the same page is the browser's
   w.addEventListener('popstate', (e: J) => {
     // whatever was still on its way is not what the visitor stepped to
     k++
-    if (here() != cur) go(L.href, 0, e.state && e.state.y)
+    if (here() != cur) go(L.href, 0, (e.state || 0).y)
   })
 }

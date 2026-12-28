@@ -146,6 +146,28 @@ function losses(doc: SiteDocument, ...[data, links, icons]: Asked): Problem[] {
       const say = (path: string, message: string) =>
         out.push({ code: 'INVALID_NODE', message, nodeId: w.id, path })
       const p = w.props ?? {}
+      if (w.kind === 'menu' && p.which === 'page') {
+        // the header's menu is empty only where no page has a heading for it; a component's headings are known once the page is drawn
+        const roots = doc.pages.some(x => x.root === root)
+          ? [root]
+          : doc.pages.map(x => x.root)
+        const levels = Array.isArray(p.levels) ? p.levels : [2, 3]
+        let full = false
+        for (const r of roots)
+          walk(
+            r,
+            x =>
+              void (full ||=
+                x.kind === 'instance' ||
+                (x.props?.anchor !== undefined &&
+                  levels.some(l => x.props?.level === `h${l}`))),
+          )
+        if (!full)
+          say(
+            'props.which',
+            `This menu is empty: give the headings of level ${levels.join(', ')} an anchor.`,
+          )
+      }
       const at = w.kind === 'icon' ? 'name' : 'icon'
       const lost =
         (w.kind === 'icon' || w.kind === 'button') && iconLost(p[at], icons)

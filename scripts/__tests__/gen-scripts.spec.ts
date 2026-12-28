@@ -40,6 +40,8 @@ import {
   LIVE_SCRIPT,
   LIVE_INTEGRITY,
   NAV_SCRIPT,
+  PAGE_SCRIPT,
+  LIST_SCRIPT,
   NAV_INTEGRITY,
   ISLANDS_SCRIPT,
   ISLANDS_INTEGRITY,
@@ -244,14 +246,13 @@ test('a script that is not one of the shipped ones gets no hash: a base, states,
     BASE_SCRIPT + KEYS_SCRIPT + KEYS_SCRIPT,
     BASE_SCRIPT + HOVER_SCRIPT + KEYS_SCRIPT,
     BASE_SCRIPT + ';' + STATES_SCRIPT,
-    KEYS_SCRIPT,
+    KEYS_SCRIPT + BASE_SCRIPT,
   ])
     refused({ name: 'base', code })
   for (const name of ['states', 'pictures', 'timeline', 'gpuLoader'] as const)
     refused(base, { name, code: 'alert(1)' })
   refused(base, { name: 'states', code: STATES_SCRIPT + ';alert(1)' })
   refused(base, { name: 'timeline', code: STATES_SCRIPT })
-  refused({ name: 'states', code: STATES_SCRIPT })
 })
 
 test('the shipped scripts use no syntax newer than ES2017 and make no request and touch no storage', () => {
@@ -426,6 +427,8 @@ test('the premises of the nav script hold: no other shipped script has the email
     BEACON_SCRIPT,
     VENDORS_SCRIPT,
     TOOLS_SCRIPT,
+    PAGE_SCRIPT,
+    LIST_SCRIPT,
     POINTER_SCRIPT,
   }))
     assert.ok(!text.includes(mark), name)

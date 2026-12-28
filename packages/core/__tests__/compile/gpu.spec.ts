@@ -124,17 +124,17 @@ test('two rendered copies share one checked definition and fixed lazy asset; JSO
   )
   assert.deepEqual(
     p.scripts.map(s => s.name),
-    ['base', 'gpuLoader'],
+    ['gpuLoader'],
   )
   assert.equal(p.assets?.length, 1)
   const [host] = p.assets!
   assert.equal(host.path, '_culm/gpu.js')
-  assert.ok(p.scripts[1].code!.includes(hash(host.content)))
+  assert.ok(p.scripts[0].code!.includes(hash(host.content)))
   assert.deepEqual(p.gpu, { usesWasm: false })
   assert.equal(p.stats.scriptBytes.gpuHost, Buffer.byteLength(host.content))
   assert.equal(
     p.stats.scriptBytes.gpuLoader,
-    Buffer.byteLength(p.scripts[1].code!) + 1,
+    Buffer.byteLength(p.scripts[0].code!),
   )
   assert.equal(
     Object.values(p.stats.scriptBytes).reduce((a, b) => a + b, 0),
@@ -168,7 +168,7 @@ test('plain, zero rows, dropped samples, edit, subtree and unpublished pages kee
   ]) {
     assert.deepEqual(
       p.scripts.map(s => s.name),
-      ['base'],
+      [],
     )
     assert.equal(p.assets?.length ?? 0, 0)
     assert.equal(p.stats.gpuData, undefined)
@@ -255,7 +255,11 @@ test('one host manifest entry across using pages; site policy is the union of ac
     new Set(csp.match(/sha256-[A-Za-z0-9+/=]+/g)),
     new Set([
       hash(host.content),
-      ...pages.map(f => hash(f.content.match(/<script>(.*?)<\/script>/s)![1])),
+      ...pages.flatMap(f =>
+        [...f.content.matchAll(/<script>(.*?)<\/script>/gs)].map(m =>
+          hash(m[1]),
+        ),
+      ),
     ]),
   )
   for (const f of pages) assert.equal(policy(f.content), csp)
@@ -270,7 +274,8 @@ test('one host manifest entry across using pages; site policy is the union of ac
   )
   assert.equal(site.manifest.wasmModules?.length, 1)
   assert.deepEqual(site.manifest.wasmModules?.[0].pages, ['home'])
-  assert.notEqual(policy(p.html), csp)
+  // the site's one inline script is the GPU loader, so this page alone allows what the site allows
+  assert.equal(policy(p.html), csp)
 })
 
 test('a rendered owner can lose its last visible descendant during data/sample and file resolution', () => {
@@ -377,7 +382,7 @@ test('exact 1,999 and 2,000 body-element boundaries include the live canvas rese
   assert.equal(full.assets, undefined)
   assert.equal(full.stats.elements, count(full.html))
   delete kids[0].motion
-  kids.push(node('plainonly', 'box'))
+  kids.push(node('plainonly', 'box'), node('plainonly2', 'box'))
   const plain = page(doc)
   assert.equal(count(plain.html), 2000)
   assert.equal(plain.stats.elements, 2000)
@@ -619,7 +624,7 @@ test('a GPU owner outside main ships no GPU delivery', () => {
   const p = page(doc)
   assert.deepEqual(
     p.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.equal((p.assets ?? []).length, 0)
   assert.equal(p.stats.scriptBytes.gpuHost, undefined)

@@ -1,3 +1,4 @@
+import { SITE_PARTS, type SiteParts } from './siteParts.ts'
 import {
   asDrawn,
   chromeRoots,
@@ -40,7 +41,7 @@ import {
   type Row,
 } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
-import { BASE_GROUPS, SKIP_CSS, baseCss } from '../style/baseCss.ts'
+import { SKIP_CSS, baseCss } from '../style/baseCss.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
@@ -65,7 +66,7 @@ import {
   GPU_LOADER_SCRIPT,
   GPU_HOST_PATH,
 } from '../scripts/index.ts'
-import { checkedCore } from '../validate/validate.ts'
+import { checkedCore, judgedAlready } from '../validate/validate.ts'
 import type { SiteChecks } from '../validate/common.ts'
 import { SITE } from '../validate/siteChecks.ts'
 import {
@@ -92,7 +93,16 @@ import {
   POINTER_SCRIPT,
   SCHEME_INTEGRITY,
   SCHEME_SCRIPT,
+  PAGE_INTEGRITY,
+  PAGE_PATH,
+  PAGE_SCRIPT,
+  LIST_INTEGRITY,
+  LIST_PATH,
+  LIST_SCRIPT,
   TOOLS_INTEGRITY,
+  SEARCH_INTEGRITY,
+  SEARCH_PATH,
+  SEARCH_SCRIPT,
   TOOLS_PATH,
   TOOLS_SCRIPT,
   VENDORS_INTEGRITY,
@@ -106,7 +116,8 @@ import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
 import { CONSENT_CSS, consentPrompt, vendorsOf } from './vendors.ts'
 import { nameAnchors } from './anchor.ts'
-import { baseGroups } from './baseGroups.ts'
+import { baseGroups, scriptGroups } from './baseGroups.ts'
+import { heaviest, shortCss } from './shortCss.ts'
 import { el, labelOf, refusable } from './elementsBase.ts'
 import {
   stateAttrs,
@@ -118,7 +129,7 @@ import { writeHtml, type HtmlNode } from './html.ts'
 import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
-import { TOOLS_CSS } from './stylesRules.ts'
+import { SEARCH_CSS, TOOLS_CSS } from './stylesRules.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
@@ -213,6 +224,8 @@ export type CompiledPage =
       formTo: string[]
       /** Present when the page draws an in-page island that reads its own site: the site policy then has `'self'` in `connect-src`. */
       fetch?: 'self'
+      /** On a site with `navigation: "swap"`: why this page loads in full. Absent on a page that changes in place. */
+      fullLoad?: string[]
       stats: PageStats
       problems: Problem[]
       /** What the page draws less of than it asks for; it is still built. */
@@ -243,25 +256,32 @@ export function checkedInput(
 ) {
   // site-only, like `SITE`: a surface never reaches this function, so the sentences stay out of its client
   const analytics = analyticsProblems(options.analytics)
-  const checked = checkedInputWith(doc, options, surface, SITE)
+  const checked = checkedInputWith(
+    doc,
+    options,
+    surface,
+    SITE,
+    surface ? undefined : judgedAlready(doc, options.registry),
+  )
   return analytics.length
     ? { doc, problems: [...analytics, ...checked.problems] }
     : checked
 }
 
-/** `checkedInput` with the site's checks given: `compileSurface` passes none. */
+/** `checkedInput` with the site's checks given, and the answer they gave where one is known: `compileSurface` passes neither, and naming `SITE` here would put every site check in its client. */
 export function checkedInputWith(
   doc: SiteDocument,
   options: CompileOptions,
   surface: SurfaceProfile | undefined,
   site: SiteChecks | undefined,
+  known?: ReturnType<typeof checkedCore>,
 ) {
   const { registry, data } = options
   const bad = [
     ...optionProblems(options),
     ...alternateProblems(options.alternates, doc),
   ]
-  const checked = checkedCore(doc, registry, surface, site)
+  const checked = known ?? checkedCore(doc, registry, surface, site)
   const problems = [...bad, ...checked.problems]
   if (problems.length || !checked.doc) return { doc, problems }
   const rows =
@@ -591,6 +611,8 @@ export function prepare(
   },
   /** The row the page, the first of the roots, is made from. */
   row?: Row,
+  /** `SITE_PARTS` for a page; a surface passes none. */
+  parts?: SiteParts,
 ) {
   const r = resolve(doc, o)
   const plugin = o.registry.styles()
@@ -606,6 +628,10 @@ export function prepare(
       // a published page keeps one template for a live list; the editor draws sample rows
       lower: r.mode === 'live',
       sources: surface?.sources,
+      search: parts && {
+        rows: parts.searchRows(doc, r.links, r.lang ?? 'en'),
+        slots: parts.SEARCH_SLOTS,
+      },
       row: i === 0 ? row : undefined,
     }),
   )
@@ -619,6 +645,7 @@ export function prepare(
     slot: {},
     children: done.map(d => d.tree),
   })
+  parts?.colourCode(shell, doc.look, styles)
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,
@@ -628,6 +655,7 @@ export function prepare(
     plugin,
     dir: r.rtl ? 'rtl' : undefined,
     kinds: r.kinds,
+    parts,
     prefix,
     style: {
       fileUrl: r.links.file,
@@ -639,6 +667,7 @@ export function prepare(
     ...r,
     surface: !!surface,
     layout: surface?.layout,
+    parts,
     shell,
     trees: shell.children!,
     ...stylesForPage,
@@ -716,19 +745,11 @@ export function siteElement(
   missingMedia?: Map<string, Problem>,
   barred?: Problem[],
   formTo?: Set<string>,
-  /** The parts of each page that links from other pages name (`sectionsAsked`). */
-  asked?: ReadonlyMap<string, ReadonlySet<string>>,
-  /** The header and the footer of a page in its language: a surface has neither, and passes nothing. */
-  draws?: typeof asDrawn,
+  others?: Pick<OtherPages, 'asked' | 'partAt'>,
 ): HtmlNode {
   const [root, header, footer] = p.trees
   const { mode } = p
-  const known = new Map<string, ReturnType<typeof idsOn>>()
-  const idsAt = (slug: string) => {
-    const ids = known.get(slug) ?? idsOn(doc, slug, draws)
-    known.set(slug, ids)
-    return ids
-  }
+  const partAt = others?.partAt ?? partsOf(doc)
   const plan =
     mode === 'live' && !p.surface
       ? planPictures(root, header, footer, p.ids, doc.values)
@@ -740,9 +761,9 @@ export function siteElement(
     links: {
       ...p.links,
       section: (slug, id) =>
-        idsAt(slug).get(id) === 'anchor'
+        partAt(slug, id) === 'anchor'
           ? id
-          : SAFE_ID.test(id) && (id.includes('.') || idsAt(slug).has(id))
+          : SAFE_ID.test(id) && (id.includes('.') || partAt(slug, id))
             ? domId(id)
             : undefined,
     },
@@ -763,10 +784,12 @@ export function siteElement(
     islands: p.islands,
     look: doc.look,
     ...(p.surface ? { surface: true, layout: p.layout } : {}),
+    parts: p.parts,
     // the editor shows the address as written; its page has no script to join it, and nor has a surface
     ...(mode === 'live' && !p.surface ? { mail } : {}),
     current: page.id,
-    targets: pageTargets([header, root, footer], asked?.get(page.slug)),
+    pageTree: root,
+    targets: pageTargets([header, root, footer], others?.asked),
     ...marks,
   }
   const strip = (tag: string, cls: string, tree: Node, holds?: true) =>
@@ -832,6 +855,61 @@ export function compilePage(
   }
 }
 
+/** What the blocks of the whole site say that each page's scripts are chosen by. */
+export type SiteStates = {
+  /** The names some block of the site holds as a state: `data-s-<name>` is then that state's attribute wherever it is written, as before the list tools. */
+  held: ReadonlySet<string>
+  /** A button that a `when` hides or shows, itself or with the block around it, may hide itself. */
+  swaps: boolean
+}
+export function statesOf(doc: SiteDocument): SiteStates {
+  const held = new Set<string>()
+  const pressable = (w: Node): boolean =>
+    (w.kind === 'button' && !!w.on?.length) || !!w.children?.some(pressable)
+  let swaps = false
+  // pages made from rows share one tree
+  for (const t of new Set([
+    ...chromeRoots(doc),
+    ...doc.pages.map(x => x.root),
+    ...doc.components.map(x => x.root),
+  ]))
+    walk(t, w => {
+      swaps ||=
+        Array.isArray(w.style?.when) &&
+        w.style.when.some(x =>
+          whenDecls(x).some(([, d]) => d.hidden !== undefined),
+        ) &&
+        pressable(w)
+      for (const x of Array.isArray(w.state) ? w.state : [])
+        if (isObj(x) && typeof x.name === 'string') held.add(x.name)
+    })
+  return { held, swaps }
+}
+
+/**
+ * All that the compile of a page is told of the blocks of other pages, as answers: each is in the key of the page (`compile/reuse.ts`).
+ * Never hand it the site itself, which a test could not tell from the page's own part of it.
+ */
+export type OtherPages = {
+  /** The parts of this page that links from other pages name (`sectionsAsked`). */
+  asked?: ReadonlySet<string>
+  states: SiteStates
+  /** What the page at this address has by this name. */
+  partAt(slug: string, id: string): 'block' | 'anchor' | undefined
+}
+/** `draws` gives a page the header and the footer of its language; a surface has neither, and passes nothing. */
+export const partsOf = (
+  doc: SiteDocument,
+  draws?: typeof asDrawn,
+): OtherPages['partAt'] => {
+  const known = new Map<string, ReturnType<typeof idsOn>>()
+  return (slug, id) => {
+    const ids = known.get(slug) ?? idsOn(doc, slug, draws)
+    known.set(slug, ids)
+    return ids.get(id)
+  }
+}
+
 export function build(
   doc: SiteDocument,
   page: BuiltPage,
@@ -849,7 +927,11 @@ export function build(
     }
   >,
   keep?: { tree?: HtmlNode },
-  parts = sectionsAsked(doc, options.data?.rows),
+  others: OtherPages = {
+    asked: sectionsAsked(doc, options.data?.rows).get(page.slug),
+    states: statesOf(doc),
+    partAt: partsOf(doc, asDrawn),
+  },
 ): CompiledPage {
   // what the host says wins: one that keeps a document for each language knows its pages' languages
   options = {
@@ -866,6 +948,7 @@ export function build(
     undefined,
     undefined,
     page.row,
+    SITE_PARTS,
   )
   const { mode } = p
   const mail = { used: false }
@@ -907,8 +990,7 @@ export function build(
     missingMedia,
     barred,
     formTo,
-    parts,
-    asDrawn,
+    others,
   )
   nameAnchors(site, p.anchors)
   // the editor still opens the page: it is told, and the form has no address
@@ -973,27 +1055,7 @@ export function build(
     // Decided from what was written, not from the source trees: a node that is not drawn writes nothing for the script to read.
     // Every `data-s-*` attribute is the script's (a state, or `data-s-on`) except the pattern cursor (the base script), `open`, and what
     // only the list tools read: their settings, and a `data-s-on` whose every entry is a list tool's.
-    // A name some node of the site holds as a state is that state's attribute wherever it is written, as before the list tools.
-    const held = new Set<string>()
-    // a button that a `when` hides or shows, itself or with the block around it, may hide itself
-    const pressable = (w: Node): boolean =>
-      (w.kind === 'button' && !!w.on?.length) || !!w.children?.some(pressable)
-    let swaps = false
-    for (const t of [
-      ...chromeRoots(doc),
-      ...doc.pages.map(x => x.root),
-      ...doc.components.map(x => x.root),
-    ])
-      walk(t, w => {
-        swaps ||=
-          Array.isArray(w.style?.when) &&
-          w.style.when.some(x =>
-            whenDecls(x).some(([, d]) => d.hidden !== undefined),
-          ) &&
-          pressable(w)
-        for (const x of Array.isArray(w.state) ? w.state : [])
-          if (isObj(x) && typeof x.name === 'string') held.add(x.name)
-      })
+    const { held, swaps } = others.states
     const states = anyElement(site, e =>
       Object.entries(e.attrs ?? {}).some(
         ([k, v]) =>
@@ -1036,17 +1098,19 @@ export function build(
             anyElement(e, x => x.attrs?.command === 'show-modal')) ||
           e.attrs?.class === 's-dd',
       ) || swaps
-    scripts.push({
-      name: 'base',
-      code:
-        BASE_SCRIPT +
-        (open ? OPEN_SCRIPT : '') +
-        (mail.used ? EMAIL_SCRIPT : '') +
-        (keys ? KEYS_SCRIPT : '') +
-        (hover ? HOVER_SCRIPT : '') +
-        (forms ? FORM_SCRIPT : '') +
-        (layers ? LAYER_SCRIPT : ''),
-    })
+    const pattern = anyElement(
+      site,
+      e => e.attrs?.['data-s-pattern'] !== undefined,
+    )
+    const code =
+      (pattern ? BASE_SCRIPT : '') +
+      (open ? OPEN_SCRIPT : '') +
+      (mail.used ? EMAIL_SCRIPT : '') +
+      (keys ? KEYS_SCRIPT : '') +
+      (hover ? HOVER_SCRIPT : '') +
+      (forms ? FORM_SCRIPT : '') +
+      (layers ? LAYER_SCRIPT : '')
+    if (code) scripts.push({ name: 'base', code })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     // a picture that waits in a block that scrolls or opens; a measured page has none
     const pictures = anyElement(
@@ -1079,33 +1143,56 @@ export function build(
   // The page-view beacon: a file every live page of a site with analytics loads, so a swap never meets a page that needs one this page lacks.
   const counted = beaconOf(options.analytics)
   const beacon = mode === 'live' && !p.ids && counted.connect.length > 0
-  // A list, clipboard, scheme or progress action: the tools script reads its `data-s-on` entry. Decided from what was written, as the states script is.
-  const hasToolEntry = anyElement(site, e => {
-    const on = e.attrs?.['data-s-on']
-    return typeof on === 'string' && on.split(' ').some(toolEntry)
-  })
-  const listTools = mode === 'live' && !p.ids && hasToolEntry
-  // A scheme button: a small inline script right after the site puts the visitor's last choice on the page before it paints.
-  const scheme =
-    listTools &&
+  // The actions of the page tools (scheme, copy, progress) and of the list tools (filter, more, turn). Decided from what was written, as the states script is.
+  const acts = new Set<string>()
+  if (mode === 'live' && !p.ids)
     anyElement(site, e => {
       const on = e.attrs?.['data-s-on']
-      return (
-        typeof on === 'string' &&
-        on.split(' ').some(s => s.split(':')[1] === 'scheme')
-      )
+      if (typeof on === 'string')
+        for (const s of on.split(' '))
+          if (toolEntry(s)) acts.add(s.split(':')[1]!)
+      return false
     })
-  // Only a page that can be swapped to loads the nav script: a page loaded in full never swaps, so it needs none.
-  const swaps =
-    nav &&
-    !(
-      motion?.timeline ||
-      gpu ||
-      tools ||
-      pointer ||
-      listTools ||
-      hostScripts.length
-    )
+  const listActs = ['filter', 'more', 'turn'].filter(a => acts.has(a)).length
+  // the one file that holds what the page uses
+  const toolFile = !acts.size
+    ? undefined
+    : !listActs
+      ? {
+          name: 'page' as const,
+          path: PAGE_PATH,
+          content: PAGE_SCRIPT,
+          integrity: PAGE_INTEGRITY,
+        }
+      : listActs === acts.size
+        ? {
+            name: 'list-tools' as const,
+            path: LIST_PATH,
+            content: LIST_SCRIPT,
+            integrity: LIST_INTEGRITY,
+          }
+        : {
+            name: 'tools' as const,
+            path: TOOLS_PATH,
+            content: TOOLS_SCRIPT,
+            integrity: TOOLS_INTEGRITY,
+          }
+  // A list that searches the site: its own file, and the index it fetches when the field gets the focus.
+  const search =
+    mode === 'live' &&
+    !p.ids &&
+    anyElement(site, e => e.attrs?.['data-q'] !== undefined)
+  // A scheme button: a small inline script right after the site puts the visitor's last choice on the page before it paints.
+  const scheme = acts.has('scheme')
+  // What a swap can take over, before its size is known (`swaps`).
+  const cannotSwap = [
+    motion?.timeline && 'motion on a timeline',
+    gpu && 'an effect on the graphics card',
+    pointer && 'pointer tracking',
+    hostScripts.length && 'a script of a plug-in',
+    tools && 'page tools',
+  ].filter(why => typeof why === 'string')
+  const canSwap = nav && !cannotSwap.length
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
   // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
@@ -1132,6 +1219,19 @@ export function build(
     mode === 'live' && !p.ids
       ? (page.dnsPrefetch ?? doc.dnsPrefetch)
       : undefined
+  // the links of a menu of `next`, said in the head too, so a browser or a reader knows the order
+  const near: HtmlNode[] = []
+  if (mode === 'live' && !p.ids)
+    anyElement(site, e => {
+      const { rel, href } = e.attrs ?? {}
+      if (
+        e.tag === 'a' &&
+        (rel === 'prev' || rel === 'next') &&
+        !near.some(l => l.attrs!.rel === rel)
+      )
+        near.push({ tag: 'link', attrs: { rel, href } })
+      return near.length === 2
+    })
   const dns: HtmlNode[] =
     prefetch === undefined
       ? []
@@ -1169,17 +1269,19 @@ export function build(
           8 +
             Number(!!favicon) +
             dns.length +
+            near.length +
             about.length +
             siteCount +
             exemptElements +
             (gpu ? countElements(gpu.element) : 0) +
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +
-            Number(swaps) +
+            Number(canSwap) +
             Number(pointer) +
             Number(beacon) +
             Number(vendors) +
-            Number(listTools) +
+            Number(!!toolFile) +
+            Number(search) +
             Number(scheme) +
             // the tool table and the tool script tag
             (tools ? 2 : 0) +
@@ -1195,6 +1297,28 @@ export function build(
           },
         )
       : undefined
+  // Only a page that can be swapped to loads the nav script: a page loaded in full never swaps, so it needs none. A page
+  // whose scripts would pass the ceiling with it is loaded in full. So is a page with a tool and no room for one more element:
+  // 12 is more than the script tags a page gets beside one for each island.
+  const toolBytes =
+    (toolFile ? byteLength(toolFile.content) : 0) +
+    (scheme ? byteLength(SCHEME_SCRIPT) : 0)
+  const moduleBytes =
+    islands.reduce((n, u) => n + u.file.bytes, 0) +
+    frames.reduce((n, f) => n + f.script.module, 0)
+  const roomForNav =
+    !(toolFile || search) || siteCount + islands.length + 12 < BUDGETS.elements
+  const swaps =
+    canSwap &&
+    roomForNav &&
+    toolBytes +
+      (search ? byteLength(SEARCH_SCRIPT) : 0) +
+      moduleBytes +
+      byteLength(NAV_SCRIPT) +
+      (live?.used ? byteLength(LIVE_SCRIPT) : 0) +
+      (hasIslands ? byteLength(ISLANDS_SCRIPT) : 0) +
+      frames.length * byteLength(FRAME_SCRIPT) <=
+      options.registry.limits.appScripts
   if (live?.used)
     scripts.push({
       name: 'live',
@@ -1225,11 +1349,17 @@ export function build(
       src: `/${VENDORS_PATH}`,
       integrity: VENDORS_INTEGRITY,
     })
-  if (listTools)
+  if (toolFile)
     scripts.push({
-      name: 'tools',
-      src: `/${TOOLS_PATH}`,
-      integrity: TOOLS_INTEGRITY,
+      name: toolFile.name,
+      src: `/${toolFile.path}`,
+      integrity: toolFile.integrity,
+    })
+  if (search)
+    scripts.push({
+      name: 'search',
+      src: `/${SEARCH_PATH}`,
+      integrity: SEARCH_INTEGRITY,
     })
   if (tools && agent)
     scripts.push({
@@ -1239,38 +1369,47 @@ export function build(
     })
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
-  // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
-  // (not `skip`, `code`, `label`, `picture` or `two`: only what the page itself writes carries their classes)
-  const base = (every: boolean) =>
-    baseCss(
-      new Set([
-        ...(every
-          ? BASE_GROUPS.filter(
-              g =>
-                g !== 'skip' &&
-                g !== 'code' &&
-                g !== 'label' &&
-                g !== 'picture' &&
-                g !== 'two',
-            )
-          : []),
-        ...baseGroups(site),
-      ]),
+  // an island in the page, a host script or a plug-in's tool script may add elements the page does not hold; a frame is a document of its own
+  const groups = new Set([
+    ...baseGroups(site),
+    ...[
+      ...islands.map(u => u.def.module),
+      ...hostScripts,
+      ...(tools && agent ? [agent.code] : []),
+    ].flatMap(scriptGroups),
+    ...islands.flatMap(u => u.def.creates ?? []),
+  ])
+  // a script of the page may change the site's scheme: a scheme button's, and maybe one that is not Culm's
+  const schemeFixed = !(
+    options.hostScripts?.length ||
+    (tools && agent) ||
+    anyElement(
+      site,
+      e =>
+        e.attrs?.['data-i'] !== undefined ||
+        `${e.attrs?.['data-s-on'] ?? ''}`.includes(':scheme:'),
     )
-  const every = !!(hasIslands || hostScripts.length || (tools && agent))
+  )
+  const short = (css: string) =>
+    mode === 'live'
+      ? shortCss(css, schemeFixed ? doc.look.dark : undefined)
+      : css
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
-    base(every) +
     // the cookie prompt's rule, on a page that has the prompt (not in the base rules, so the surface client carries none of it)
     (asks ? CONSENT_CSS : '') +
-    // the live header is sticky, so a focused field or an anchor scrolls in below it; its height is the content's, known only at run time, so 6em covers a usual header (57 to 84 px in the examples)
-    (p.mode === 'live' && shows(p.trees[1], p.mode)
-      ? 'html{scroll-padding-top:6em}'
-      : '') +
-    p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
-    (listTools ? TOOLS_CSS : '') +
-    (motion?.css ?? '') +
-    (gpu?.css ?? '')
+    short(
+      baseCss(groups) +
+        // the live header is sticky, so a focused field or an anchor scrolls in below it; its height is the content's, known only at run time, so 6em covers a usual header (57 to 84 px in the examples)
+        (p.mode === 'live' && shows(p.trees[1], p.mode)
+          ? 'html{scroll-padding-top:6em}'
+          : '') +
+        p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
+        (toolFile ? TOOLS_CSS : '') +
+        (search ? SEARCH_CSS : '') +
+        (motion?.css ?? '') +
+        (gpu?.css ?? ''),
+    )
   const body: HtmlNode[] = [site]
   if (scheme)
     body.push({
@@ -1337,10 +1476,24 @@ export function build(
       },
       raw: { kind: 'script', content: '' },
     })
-  if (listTools)
+  if (toolFile)
     body.push({
       tag: 'script',
-      attrs: { defer: true, src: `/${TOOLS_PATH}`, integrity: TOOLS_INTEGRITY },
+      attrs: {
+        defer: true,
+        src: `/${toolFile.path}`,
+        integrity: toolFile.integrity,
+      },
+      raw: { kind: 'script', content: '' },
+    })
+  if (search)
+    body.push({
+      tag: 'script',
+      attrs: {
+        defer: true,
+        src: `/${SEARCH_PATH}`,
+        integrity: SEARCH_INTEGRITY,
+      },
       raw: { kind: 'script', content: '' },
     })
   if (tools && agent)
@@ -1358,7 +1511,7 @@ export function build(
       lang: p.lang,
       dir: p.rtl ? 'rtl' : undefined,
       // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run,
-      // and one with a tracked container or a list tool, which their scripts wire only as the page loads
+      // and one with a tracked container, which its script wires only as the page loads
       'data-n': nav ? (swaps ? '1' : '0') : undefined,
       // first paint of a style that reads a site value, before the script mirrors the real one; a secret is only ever set or unset
       ...Object.fromEntries(
@@ -1392,6 +1545,7 @@ export function build(
           ...(favicon
             ? [{ tag: 'link', attrs: { rel: 'icon', href: favicon } }]
             : []),
+          ...near,
           ...dns,
           ...about,
           ...(options.head ?? []),
@@ -1466,7 +1620,10 @@ export function build(
     // Preserve the original base joins. The GPU loader pays for its own separator.
     scriptBytes: {
       base: inline.length
-        ? byteLength(inline[0].code) + inline.length - 1 - Number(!!gpu)
+        ? byteLength(inline.find(s => s.name === 'base')?.code ?? '') +
+          inline.length -
+          1 -
+          Number(!!gpu && inline.length > 1)
         : 0,
       states: byteLength(scripts.find(s => s.name === 'states')?.code ?? ''),
       ...(scripts.some(s => s.name === 'pictures') && {
@@ -1474,7 +1631,7 @@ export function build(
       }),
       ...(motion?.timeline && { timeline: byteLength(timeline) }),
       ...(gpu && {
-        gpuLoader: byteLength(GPU_LOADER_SCRIPT) + 1,
+        gpuLoader: byteLength(GPU_LOADER_SCRIPT) + Number(inline.length > 1),
         gpuHost: byteLength(GPU_HOST_SCRIPT),
       }),
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
@@ -1483,10 +1640,8 @@ export function build(
       ...(beacon && { beacon: byteLength(BEACON_SCRIPT) }),
       ...(vendors && { vendors: byteLength(VENDORS_SCRIPT) }),
       // the scheme restore is the tools' own, so it is priced with them
-      ...(listTools && {
-        tools:
-          byteLength(TOOLS_SCRIPT) + (scheme ? byteLength(SCHEME_SCRIPT) : 0),
-      }),
+      ...(toolBytes && { tools: toolBytes }),
+      ...(search && { search: byteLength(SEARCH_SCRIPT) }),
       ...(hasIslands && {
         islands: byteLength(ISLANDS_SCRIPT),
         // each frame counts the text of its module and its own copy of the runtime (`frame`)
@@ -1524,6 +1679,16 @@ export function build(
     embeds: [...embeds],
     formTo: [...formTo],
     ...(fetchSelf && { fetch: 'self' as const }),
+    ...(nav &&
+      !swaps && {
+        fullLoad: cannotSwap.length
+          ? cannotSwap
+          : [
+              roomForNav
+                ? 'its scripts and nav.js pass limits.appScripts'
+                : `its elements come close to the limit of ${BUDGETS.elements}`,
+            ],
+      }),
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
     ...((gpu ||
       live?.used ||
@@ -1531,7 +1696,8 @@ export function build(
       pointer ||
       beacon ||
       vendors ||
-      listTools ||
+      toolFile ||
+      search ||
       tools ||
       hasIslands) && {
       assets: [
@@ -1541,7 +1707,10 @@ export function build(
         ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
         ...(beacon ? [{ path: BEACON_PATH, content: BEACON_SCRIPT }] : []),
         ...(vendors ? [{ path: VENDORS_PATH, content: VENDORS_SCRIPT }] : []),
-        ...(listTools ? [{ path: TOOLS_PATH, content: TOOLS_SCRIPT }] : []),
+        ...(toolFile
+          ? [{ path: toolFile.path, content: toolFile.content }]
+          : []),
+        ...(search ? [{ path: SEARCH_PATH, content: SEARCH_SCRIPT }] : []),
         ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
         ...(hasIslands ? islandAssets(islands) : []),
       ],
@@ -1563,9 +1732,13 @@ export function build(
       ...lostTagProblems(p.lostTags),
       ...(mode === 'live' ? persistentProblems(p.trees, p.islands) : []),
       // a cut page already says so: its elements ceiling is the same cause
-      ...checkBudgets(stats, options.limits, options.registry).filter(
-        b => !(p.over && b.path === 'elements'),
-      ),
+      ...checkBudgets(stats, options.limits, options.registry)
+        .filter(b => !(p.over && b.path === 'elements'))
+        .map(b =>
+          b.path === 'css'
+            ? { ...b, message: b.message + heaviest(css, p.trees, p.classOf) }
+            : b,
+        ),
     ],
   }
 }

@@ -5,7 +5,7 @@ import { byteLength } from '../../src/compile/budgets.ts'
 import type { KindSpec } from '../../src/document/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import { createRegistry } from '../../src/registry/index.ts'
-import { BASE_SCRIPT, STATES_SCRIPT } from '../../src/scripts/index.ts'
+import { STATES_SCRIPT } from '../../src/scripts/index.ts'
 import { SCHEME_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import {
   agentRegistry,
@@ -48,18 +48,15 @@ test('the manifest charges just the page that delivers the universal timeline', 
   assert.ok(p.ok)
   assert.equal(
     byteLength(p.html.match(/<script>([\s\S]*?)<\/script>/)![1]),
-    p.stats.scriptBytes.base + out.manifest.scripts[1].bytes,
+    p.stats.scriptBytes.base + out.manifest.scripts[0].bytes,
   )
   assert.deepEqual(
     out.manifest.scripts.map(s => [s.name, s.pages]),
-    [
-      ['base', ['home', 'about', 'scene']],
-      ['timeline', ['scene']],
-    ],
+    [['timeline', ['scene']]],
   )
   assert.equal(
-    out.manifest.scripts[1].bytes,
-    Buffer.byteLength(p.scripts[1].code!),
+    out.manifest.scripts[0].bytes,
+    Buffer.byteLength(p.scripts[0].code!),
   )
 })
 
@@ -98,13 +95,9 @@ test('compileSite writes one file per page that is on, and a manifest of scripts
   assert.ok(out.files[0].content.includes('Home'))
   assert.deepEqual(
     out.manifest.scripts.map(s => [s.name, s.pages]),
-    [
-      ['base', ['home', 'about']],
-      ['states', ['about']],
-    ],
+    [['states', ['about']]],
   )
-  assert.equal(out.manifest.scripts[0].bytes, byteLength(BASE_SCRIPT))
-  assert.equal(out.manifest.scripts[1].bytes, byteLength(STATES_SCRIPT))
+  assert.equal(out.manifest.scripts[0].bytes, byteLength(STATES_SCRIPT))
 })
 
 test('the manifest names the schema version, each page with its file, and each page style with its size', () => {
@@ -274,7 +267,7 @@ test('a font address that could bend the font rules is refused once for the site
 })
 
 test('compileSite compiles for the live site whatever the options say about the editor', () => {
-  const out = compileSite(siteWith([text('t', 'x')]), {
+  const out = compileSite(siteWith([stateful()]), {
     registry,
     mode: 'edit',
   })

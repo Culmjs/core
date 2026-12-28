@@ -121,7 +121,7 @@ test('CUJ 1 on a folder', async () => {
     ['top1', 'hero1', 'grid1'],
   )
 
-  // the folder as it is now compiles within every ceiling, with the base script only
+  // the folder as it is now compiles within every ceiling, with no script
   const now = await openProject(dir)
   assert.deepEqual(now.loaded.problems, [])
   const compiled = compileSite(now.loaded.doc!, {
@@ -132,7 +132,7 @@ test('CUJ 1 on a folder', async () => {
   assert.deepEqual(compiled.problems, [])
   assert.deepEqual(
     compiled.manifest.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   const page = compiled.files.find(f => f.path === 'index.html')!.content
   for (const name of ['Sourdough', 'Croissant', 'Cinnamon bun', 'Lemon cake'])

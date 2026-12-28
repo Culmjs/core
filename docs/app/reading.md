@@ -42,12 +42,13 @@ Links are root-relative because no setting names the site's address. Characters 
 
 ## What a twin leaves out
 
-A twin is the page's text and structure: headings, paragraphs, lists, tables, code blocks (a `pre`), links and the text of buttons and labels. Two links that follow each other, and two inline elements that are separate nodes side by side (two `span` texts in one box), are written with one space between them; the runs of one text (a styled run, a link run) are written as they are, so a word split across styled runs stays whole. It leaves out:
+A twin is the page's text and structure: headings, paragraphs, lists, tables, code blocks (a `pre`), links (a button that is a link is one) and labels. The page's title is its first line, and is not written again when the first `h1` says the same. Two links that follow each other, and two inline elements that are separate nodes side by side (two `span` texts in one box), are written with one space between them; the runs of one text (a styled run, a link run) are written as they are, so a word split across styled runs stays whole. It leaves out:
 
 - **Live content.** A node that reads a live source (a list or a table; a live form is written the same way in the code, but no test covers it) is written as a line `Live content: <source>`, naming the source and not showing any row. A published live page holds no rows anyway; they come from the backend when the page runs.
 - **Nodes hidden on every layout.** The page does not draw them, so the twin does not hold them. A node hidden on the phone only is still in the twin.
 - **Nodes the style hides on every layout in the default state.** A node whose `style.hidden` hides it on desktop, tablet and phone (`base.hidden`, with no `tablet`, `md`, `sm` or `phone` `hidden: false`) is left out even when a `when` state would show it (the twin is the page as it loads) or an `atWidth` entry would (the twin has no width to ask). A node hidden in the base and shown on the tablet or the phone (a phone is inside `sm` and `md`, so a `hidden: false` in either shows it there) is still in the twin. The page marks a left-out node `data-tw-hidden` (live pages only) so the twin can tell it from content.
-- **Closed dialogs.** A `dialog` without `open` is not read, with everything in it.
+- **The way round the site.** The site's header and footer, every menu and breadcrumb (`nav`), and buttons that are no link. `llms.txt` lists the pages.
+- **Dialogs and popovers,** with everything in them.
 - **Styling.** No colour, size, spacing or layout.
 - **Mail addresses.** A plain `mailto:` link on a live page is already written without its address in the page; the twin does not write it either. A hidden `mailto:` whose text is the address itself is still written as `user [at] domain`, the same as the page.
 - **Images, as their alt text.** An image is written as `Image: <alt>`, and nothing if it has no alt text.
@@ -61,15 +62,18 @@ A value from the site's own data (`data-v-text`) is written as `Site value: <tex
 
 The twin has its own Markdown writer and its own escape. The HTML escape is not reused, because it does not protect Markdown. Author text reaches the file only through `escapeMarkdown`, which:
 
-- puts a backslash before every ASCII punctuation character;
-- writes `:` and `@` as the character references `&#58;` and `&#64;`, so no `https://` or `a@b.co` is left in the source to be read as an autolink;
+- puts a backslash before `\`, a backtick, `*`, `[`, `]`, `<` and `~`; before `_` at the edge of a word (`snake_case` stays as it is); before `&` where a character reference would start; and before `|` in a table;
+- at the start of a line, puts one in what would start a heading, a quote, a list, a rule or an underline: `1. Not a list` is written `1\. Not a list`;
+- writes `https\://`, `www\.` and `a\@b.co`, so plain words do not become links;
 - makes each run of whitespace, line breaks included, one space, with none at either end.
 
-**A `pre` is the one exception.** It is written as a fenced code block, its text as it is (line breaks and indents kept, hidden and `raw` nodes left out), inside a fence of backticks one longer than the longest run of backticks in it, and at least three. A parser reads a fenced block as literal code, so no escape is needed or written there, and nothing in it can end the fence.
+Everything else comes out as it was typed: `Photograph: acediscovery, CC BY 4.0.` has no backslash. The runs of one text are escaped where they meet too, so `!` before a link makes no image.
 
-So `[x](javascript:alert(1))` in a page's text is written as `\[x\]\(javascript&#58;alert\(1\)\)`, and a line that starts `# ` in the text is not a heading in the twin. Link destinations from the page are written inside `<...>` with `<`, `>`, whitespace, backslash and `|` percent-encoded.
+**A `pre` is the one exception.** It is written as a fenced code block, its text as it is (line breaks and indents kept, hidden and `raw` nodes left out), inside a fence of backticks one longer than the longest run of backticks in it, and at least three. A parser reads a fenced block as literal code, so no escape is needed or written there, and nothing in it can end the fence. The fence names the `language` of a code text that has one.
 
-**What checked it, and what did not.** No CommonMark or GFM parser could be installed (the registry was unreachable), so the committed escape tests run in fallback mode: they assert the exact written text, that no line starts with a block marker, and that no punctuation is left unescaped. They do not parse. Outside the repository, and not committed, the written text of about 35 hostile inputs, and a twin built from hostile page text, were read by markdown-it 14.3.3 and marked 18.0.11; neither gave a link, image, heading, list, quote, code, table or HTML that the input did not make itself. A parse-based test with micromark and remark is still owed, and one risk is unverified: a parser that finds autolinks after it decodes character references (remark-gfm may) could link `a&#64;b\.co`.
+So `[x](javascript:alert(1))` in a page's text is written as `\[x\](javascript:alert(1))`, and a line that starts `# ` in the text is not a heading in the twin. Link destinations from the page are written inside `<...>` with `<`, `>`, whitespace, backslash and `|` percent-encoded.
+
+**What checked it, and what did not.** The tests read the twins with the Markdown parser that prettier carries (remark, with tables, strikethrough and bare addresses): 4,000 texts of random marks and words, cut into random runs, come back as the same words from a paragraph, a heading, a list item, a link and a table cell, with nothing else in the tree. One risk is left: a parser that looks for mail addresses after it has taken the backslashes out (GitHub's does) can still link `a\@b.co`, with the same words.
 
 ## Sizes
 
