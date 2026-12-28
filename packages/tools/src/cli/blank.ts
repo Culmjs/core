@@ -156,20 +156,19 @@ const HOME = {
     id: 'homeroot',
     kind: 'column',
     name: 'Page',
-    style: {
-      base: { padding: [40, 16, 40, 16], align: 'center', gap: 16 },
-      phone: { padding: [24, 16, 24, 16] },
-    },
     children: [
       {
         kind: 'column',
         id: 'intro',
+        // the padding is here and not on the page, so a band written in its place reaches both edges (1,132 px: the words stand 1,100 wide)
         style: {
           base: {
             width: 'fill',
-            maxWidth: { n: 1100, unit: 'px' },
+            maxWidth: { n: 1132, unit: 'px' },
+            padding: [40, 16, 40, 16],
             gap: 16,
           },
+          phone: { padding: [24, 16, 24, 16] },
         },
         children: [
           {

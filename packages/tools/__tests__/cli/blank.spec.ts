@@ -75,6 +75,12 @@ test('LOOK and STYLES hold their values', () => {
     assert.ok(t.decl.size! >= min && t.decl.size! <= max, t.id)
 })
 
+test('the page of a new site has no style of its own, so a band in it reaches both edges', () => {
+  const home = parse(BLANK_SITE['pages/home.json']!)
+  assert.equal(home.root.style, undefined)
+  assert.deepEqual(home.root.children[0].style.base.padding, [40, 16, 40, 16])
+})
+
 test('the three files of BLANK_SITE load, compile and pass the schema with no problem', async () => {
   assert.deepEqual(Object.keys(BLANK_SITE), [
     'culm.json',
