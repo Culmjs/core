@@ -261,6 +261,69 @@ test('a press that sends a POST and leaves the page loses it no more, and a larg
   assert.deepEqual(ended, ['/book'])
 })
 
+test('a key that a late answer brings after a sign-out is not stored, on the page or after a page load', async t => {
+  const refresh: Node = {
+    ...node('book', 'column', []),
+    live: {
+      source: 'book',
+      load: 'trigger',
+      then: [
+        { store: 'token', field: 'token' },
+        { store: 'who', field: 'name' },
+      ],
+    },
+  }
+  const go: Node = {
+    ...node('go', 'button'),
+    props: { label: 'Refresh' },
+    on: [{ on: 'click', do: { load: 'book' } }],
+  }
+  const { p, calls, ended } = await open(t, [refresh, go], {
+    site: {
+      values: [
+        ...LIVE_SITE.values!,
+        {
+          name: 'token',
+          type: 'text',
+          initial: '',
+          keep: 'tab',
+          secret: { backend: 'api' },
+        },
+        { name: 'who', type: 'text', initial: '', keep: 'visits' },
+      ],
+    },
+    answers: { '/book': { token: 'T2', name: 'Ada' } },
+    wait: { '/book': 400 },
+  })
+  // until the server has answered so many requests, and the page has read the last
+  const late = async (n: number) => {
+    for (let i = 0; i < 200 && ended.length < n; i++)
+      await new Promise(ok => setTimeout(ok, 50))
+    assert.equal(ended.length, n)
+    await new Promise(ok => setTimeout(ok, 300))
+  }
+  const kept = () =>
+    p.evaluate(
+      `[__culm.get('token'), sessionStorage.getItem('culm-v-token'), localStorage.getItem('culm-v-who')]`,
+    )
+  const press = `__culm.set('token', 'T1'), document.querySelector('main button').click()`
+  const out = `__culm.set('token', '')`
+  await p.evaluate(`(${press}, ${out})`)
+  await late(1)
+  assert.deepEqual(await kept(), ['unset', null, null])
+  // the write goes on when the page is left, and its answer finds no page
+  await p.evaluate(`(${press}, location.href = '/b')`).catch(() => 0)
+  await arrive(p, '/b')
+  await p.evaluate(out)
+  await late(2)
+  assert.deepEqual(await kept(), ['unset', null, null])
+  // an ordinary refresh
+  await p.evaluate(press)
+  await late(3)
+  assert.deepEqual(await kept(), ['set', '"T2"', '"Ada"'])
+  assert.equal(calls.length, 3)
+})
+
 test('an island sends a large object, and many texts at once', async t => {
   const { p, calls } = await open(t, [trains([choose]), book])
   const sent = () => calls.filter(c => c.path === '/book').map(c => c.body)

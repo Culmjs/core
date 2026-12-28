@@ -703,6 +703,86 @@ test('an answer does not store over a value its block sent that has changed sinc
   assert.equal(r.culm().get('n'), 5)
 })
 
+test('an answer to before a key was cleared or changed does not store over it', async () => {
+  const box = new El('div', {
+    id: 'w-box',
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'trigger',
+      then: [
+        { clear: 'q' },
+        { store: 'token', field: 'token' },
+        { store: 'who', field: 'name' },
+      ],
+      else: [
+        { store: 'token', field: 'token' },
+        { store: 'q', field: 'error' },
+      ],
+    }),
+  })
+  const go = new El('button', { 'data-l-on': 'click:load:w-box' })
+  const r = rig({
+    config: cfg({
+      token: ['text', '', 'tab', 'api'],
+      who: ['text', '', 'visits'],
+    }),
+    html: [box, go],
+  })
+  const set = (x: string) => r.culm().set('token', x)
+  const late = { token: 'T2', name: 'Ada', error: 'no' }
+  const press = async (
+    meanwhile: () => void,
+    answer = (c: Call) => c.ok(late),
+  ) => {
+    set('T1')
+    r.culm().set('who', '')
+    r.culm().set('q', 'a')
+    go.fire('click')
+    meanwhile()
+    answer(r.calls.at(-1)!)
+    await flush()
+    // the key as this tab keeps it and as it is sent, the name, and a reply that stores nothing
+    const kept = r.store.session.m.get('culm-v-token')
+    go.fire('click')
+    const sent = r.calls.at(-1)!.init.headers.Authorization
+    r.calls.at(-1)!.bad(500)
+    await flush()
+    return [
+      kept && JSON.parse(kept),
+      sent,
+      r.store.local.m.get('culm-v-who'),
+      r.culm().get('q'),
+    ]
+  }
+  // an ordinary refresh
+  assert.deepEqual(await press(() => {}), ['T2', 'Bearer T2', '"Ada"', ''])
+  // a sign-out: neither the key nor the name comes back, and what stores nothing still runs
+  assert.deepEqual(await press(() => set('')), [
+    undefined,
+    undefined,
+    undefined,
+    '',
+  ])
+  // a refusal may still say why
+  set('T1')
+  go.fire('click')
+  set('')
+  r.calls.at(-1)!.bad(403, late)
+  await flush()
+  assert.equal(r.culm().get('token'), 'unset')
+  assert.equal(r.culm().get('q'), 'no')
+  // another person has signed in, after a sign-out and without one
+  const other = () => (set(''), set('G1'))
+  assert.deepEqual(await press(other), ['G1', 'Bearer G1', undefined, ''])
+  // a key that only changed, as by another refresh, holds back no more than itself
+  assert.deepEqual(await press(() => set('T3')), [
+    'T3',
+    'Bearer T3',
+    '"Ada"',
+    '',
+  ])
+})
+
 test('value_change_reloads_once_after_300ms', async () => {
   const ul = list({
     source: 'items',
