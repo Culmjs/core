@@ -85,7 +85,7 @@ An in-page island can declare **acts**, which a page offers as tools with `acts:
 
 The page offers it as any act, `"acts": ["practice"]` or `{ "act": "practice", "name": "quiz" }`. While it runs, the module writes the list of the moment on its element:
 
-```js
+```js fragment
 el.setAttribute(
   'data-acts',
   JSON.stringify([

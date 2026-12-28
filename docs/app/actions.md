@@ -86,7 +86,7 @@ A page carries something only when all of these hold: the build is of a publishe
 
 `returns` says what a call brings back beside the state:
 
-```json
+```json fragment
 "live": { "source": "startReturn", "load": "submit", "send": { "parcel": { "field": "parcel" } },
   "then": [{ "store": "retid", "field": "id" }, { "show": "done", "is": "yes" }],
   "else": [{ "store": "why", "field": "reason" }] },
@@ -101,7 +101,7 @@ A page carries something only when all of these hold: the build is of a publishe
 
 A tool of a node that only reads (class `read`) can ask questions that are not on the page:
 
-```json
+```json fragment
 {
   "kind": "list",
   "repeat": { "max": 10 },

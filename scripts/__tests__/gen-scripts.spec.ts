@@ -81,11 +81,9 @@ test('agentSource.ts is up to date', () => {
 
 test('AGENT_SOURCE is never longer than its key-shared form', () => {
   const shared = shareScriptKeys(plainAgentCode(), ['defaults', 'vars'])
-  const src = renderAgentSource()
-  assert.ok(
-    Buffer.byteLength(JSON.parse(src.slice(src.indexOf('= ') + 2))) <=
-      Buffer.byteLength(shared),
-  )
+  // the first of the two scripts it writes
+  const src = /AGENT_SOURCE = (.*)/.exec(renderAgentSource())![1]!
+  assert.ok(Buffer.byteLength(JSON.parse(src)) <= Buffer.byteLength(shared))
 })
 
 test('rippleModule.ts is up to date and within fixed WASM ceilings', async () => {
