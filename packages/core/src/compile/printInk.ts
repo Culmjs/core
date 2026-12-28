@@ -347,7 +347,8 @@ export function printInk(
           now.screen = over(h.screen, on)
           now.left = bare.has(w.id) ? h.left : over(h.left, printed)
         }
-        if (shader) now.screen = undefined
+        // the layers do not say what a motion leaves behind the words on the screen
+        if (shader || moved?.get(w.id)?.bg) now.screen = undefined
         if (printed.color) now.color = paint(printed.color)
         if (printed.links?.color) now.links = printed.links.color
         fills.add(

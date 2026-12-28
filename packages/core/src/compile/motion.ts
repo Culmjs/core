@@ -1130,7 +1130,7 @@ export const printedColours = (
   for (const { node, part, end } of endsOf(tree, registry, o)) {
     const d = pick(end as Decl, ['color', 'bg'])
     if (part !== 'block' || !Object.keys(d).length) continue
-    const st = withTextStyle(node, o.texts ?? [])
+    const st = node.style ?? {}
     // a ground that a motion alone gives such letters is drawn inside them only, and is none
     if (d.bg && st.base?.textFill && !hasOwnBox(st)) d.bg = '#00000000'
     // a motion that repeats is an entry beside the one that ends

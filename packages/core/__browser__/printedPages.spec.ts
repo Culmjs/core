@@ -950,3 +950,26 @@ test('the colour that print gives, a chosen card and the light look of a dark si
     { look: { dark: 'dark' }, act: press },
   )
 })
+
+test('words that read only on the ground a motion leaves, where the sheet has another or none', () => {
+  const turns = [step('self', { bg: WHITE }, { bg: NAVY })]
+  const clear = {
+    angle: 0,
+    from: NAVY,
+    to: NAVY,
+    fromAlpha: 0,
+    toAlpha: 0,
+  } as const
+  return prints(
+    [
+      moving(
+        block('m1', 'box', { base: { padding: 20 }, print: { bg: WHITE } }, [
+          say('m1t', 'White in print', { color: WHITE }),
+        ]),
+        turns,
+      ),
+      moving(say('m2', 'Ground in the letters', { textFill: clear }), turns),
+    ],
+    ['White in print', 'Ground in the letters'],
+  )
+})
