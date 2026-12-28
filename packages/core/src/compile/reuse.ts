@@ -33,7 +33,7 @@ export type PageReuse = {
   set(key: string, page: KeptPage): void
   /**
    * For tests: what the compile of `page` is given in place of the site and its options, so a test can notice a read that is not in the
-   * key (`__tests__/reuseGuard.ts`).
+   * key (`__tests__/reuseGuard.ts`). Which parts another page has is asked of the whole site, since those answers are in the key.
    */
   watch?(
     page: BuiltPage,

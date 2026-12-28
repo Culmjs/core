@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict'
-import { access, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import {
+  access,
+  mkdtemp,
+  readdir,
+  readFile,
+  writeFile,
+  rm,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -154,8 +161,9 @@ test('a disk that ignores case, or a twin, makes one file of two: that is said b
   }
 })
 
-test('the writer of the output refuses every path that leaves its folder', async () => {
+test('the writer of the output refuses every path that leaves its folder', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'culm-out-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
   const out = join(dir, 'out')
   const put = (path: string) => writeOutput(out, path, to => writeFile(to, 'x'))
   for (const path of [

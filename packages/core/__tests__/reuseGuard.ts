@@ -39,9 +39,6 @@ export function guarded(): PageReuse & { reads: string[]; pages: number } {
     get: () => undefined,
     set: (_, page) => void kept.push(page),
     watch(page, doc, options) {
-      // `idsOn` alone may read the blocks of another page: its answers are in the key
-      const byIds = () =>
-        /^\s*at idsOn /.test(new Error().stack!.split('\n')[3] ?? '')
       const named = JSON.stringify([
         page,
         doc.header,
@@ -58,7 +55,7 @@ export function guarded(): PageReuse & { reads: string[]; pages: number } {
                   enumerable: true,
                   get: () =>
                     /* pages made from rows share one tree */ p.root ===
-                      page.root || byIds()
+                    page.root
                       ? p.root
                       : no(`"${page.id}": the blocks of "${p.id}"`),
                 },

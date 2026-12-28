@@ -479,21 +479,20 @@ test('no page reads what its key leaves out', () => {
 
 test('the guard notices a read of another page, of rows and of the registry that is not in the key', () => {
   const s = site()
-  const [page, other] = s.doc.pages
+  const [page] = s.doc.pages
   const g = guarded()
   const [doc, options] = g.watch!(page!, s.doc, s.options)
   assert.equal(doc.pages[0], page)
-  assert.ok(idsOn(doc, other!.slug).size)
-  assert.deepEqual(g.reads, [])
   for (const read of [
     () => doc.pages[1]!.root,
+    () => idsOn(doc, doc.pages[1]!.slug),
     () => (doc.pages[1] as { row?: unknown }).row,
     () => options.data!.rows.items,
     () => options.registry.source('items')!.sample,
     () => options.registry.rules(),
   ])
     assert.throws(read, /is not in the key of the page/)
-  assert.equal(g.reads.length, 5)
+  assert.equal(g.reads.length, 6)
 })
 
 type Keys = Parameters<typeof pageKeys>

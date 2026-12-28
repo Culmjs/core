@@ -736,12 +736,14 @@ export function siteElement(
   formTo?: Set<string>,
   /** The parts of each page that links from other pages name (`sectionsAsked`). */
   asked?: ReadonlyMap<string, ReadonlySet<string>>,
+  /** The site whose pages a link names a part of: a test hands `doc` without their blocks (`PageReuse.watch`). */
+  whole = doc,
 ): HtmlNode {
   const [root, header, footer] = p.trees
   const { mode } = p
   const known = new Map<string, ReturnType<typeof idsOn>>()
   const idsAt = (slug: string) => {
-    const ids = known.get(slug) ?? idsOn(doc, slug)
+    const ids = known.get(slug) ?? idsOn(whole, slug)
     known.set(slug, ids)
     return ids
   }
@@ -898,6 +900,7 @@ export function build(
   keep?: { tree?: HtmlNode },
   parts = sectionsAsked(doc, options.data?.rows),
   siteStates = statesOf(doc),
+  whole = doc,
 ): CompiledPage {
   // what the host says wins: one that keeps a document for each language knows its pages' languages
   options = {
@@ -955,6 +958,7 @@ export function build(
     barred,
     formTo,
     parts,
+    whole,
   )
   nameAnchors(site, p.anchors)
   // the editor still opens the page: it is told, and the form has no address

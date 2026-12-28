@@ -208,6 +208,7 @@ export function compileSite(
           keep,
           asked,
           states,
+          doc,
         )
         // inside the try: a twin that cannot be written is this page's problem, like any other page failure
         if (r.ok) {
