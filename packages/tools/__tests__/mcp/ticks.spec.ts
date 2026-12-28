@@ -1,5 +1,6 @@
 // The boxes a visitor has to tick ("I agree"), as the replies of a folder site tell them.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { copyFixture } from '../fixtures.ts'
 import { folderMcpOptions } from '../../src/cli/main.ts'
@@ -7,6 +8,7 @@ import { openProject } from '../../src/folder/project.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { connectClient } from './serve.ts'
 
+const sha = (t: string) => createHash('sha256').update(t).digest('hex')
 type Obj = Record<string, unknown>
 const slot = { grow: 0, align: 'stretch' }
 const block = (id: string, kind: string, more: Obj): Obj => ({
@@ -128,4 +130,39 @@ test('a list drawn from a data file is compared with its rows', async () => {
     }),
     '"I agree" (id "ok") on page "about": a visitor had to tick these 4 boxes, and need not now.',
   )
+})
+
+test('a data file that takes a box away says so, and so does putting an old file back', async () => {
+  const { send } = await folder(true)
+  const rows = (...names: string[]) =>
+    JSON.stringify({
+      fields: { name: 'text', must: 'boolean' },
+      rows: names.map(name => ({ name, must: true })),
+    })
+  const file = (text: string, was?: string) =>
+    send('write', {
+      ops: [
+        {
+          ...{ op: 'file', path: 'data/consent.json', text },
+          ...(was === undefined ? {} : { replaces: sha(was) }),
+        },
+      ],
+    })
+  const one = rows('Terms')
+  const two = rows('Terms', 'Privacy')
+  await file(two)
+  const list = block('ls', 'list', {
+    repeat: { source: 'consent' },
+    children: [block('one', 'column', { children: [box('ok')] })],
+  })
+  const { slot: _s, ...node } = form(
+    block('in', 'column', { children: [list] }),
+  )
+  void _s
+  await send('write', { page: 'about', ops: [{ op: 'insert', node }] })
+  const fewer = await file(one, two)
+  assert.ok(fewer.startsWith(gone('about', '2 boxes', '1')), fewer)
+  assert.equal(await file(two, one), '')
+  const none = await file(rows(), two)
+  assert.ok(none.startsWith(gone('about', '2 boxes')), none)
 })

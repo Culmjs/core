@@ -2878,9 +2878,17 @@ export function createMcpServer(o: McpOptions): Server {
       if (lastRead?.stamp !== undefined && lastRead.stamp === w.stamps.before)
         lastRead = { ...lastRead, stamp: w.stamps.after }
       last = undefined
+      const lost = w.data
+        ? lostTicks(
+            { doc: h.doc, data: w.data.before },
+            { doc: h.doc, data: w.data.after },
+            registry,
+          )
+        : []
       return reply({
         revision: h.revision,
         file: w.file,
+        ...(lost.length ? { warning: warningText(lost) } : {}),
         ...(w.replaced ? { replaced: w.replaced } : {}),
       })
     }

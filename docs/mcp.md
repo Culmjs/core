@@ -188,7 +188,7 @@ A write that leaves a page over a ceiling (`css`, 40,000 bytes unless `culm.json
 - `path` is `data/<name>.json`, or `assets/<name>.svg` in at most three folders below `assets/`. Names have letters, digits, `-` and `_`. `assets/icons/` and `assets/gen/` belong to `culm add icon` and to generated pictures.
 - `text` has at most 65,536 characters. `null` deletes the file.
 - `replaces` is the SHA-256 of the file that is there, and is needed when there is one: `assets/hero.svg exists. Send its sha256 as replaces to write over it: <sha>.` If the file has changed since, the refusal gives its SHA-256 now.
-- A data file is read with the whole site first, as at the start of a session, and a problem refuses the write. The next write can use its rows.
+- A data file is read with the whole site first, as at the start of a session, and a problem refuses the write. The next write can use its rows. When a list draws boxes a visitor must tick from its rows and one goes, `warning` names it, also when an old file is put back.
 - An SVG is written again from what may only draw: shapes, words, gradients, patterns, masks and filters. Comments go. A script, a handler (`onclick`), `<style>`, `style="…"`, `<image>`, `<foreignObject>`, an animation, a document type or an address outside the file refuses it: `assets/hero.svg holds <script>. An SVG written here may only draw.`
 - Nothing is written through a symbolic link.
 
