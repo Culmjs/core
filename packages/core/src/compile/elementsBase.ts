@@ -11,7 +11,7 @@ import { LAYERS } from '../document/kinds.ts'
 import type { Follow } from '../document/follows.ts'
 import { isObj } from '../document/rules.ts'
 import { type TabAttrs } from '../document/tabs.ts'
-import { STATE_NAME, stateNameOk } from '../style/decl.ts'
+import { STATE_NAME, lastsOk, stateNameOk } from '../style/decl.ts'
 import { type HtmlNode } from './html.ts'
 import { ICONS } from './icons.ts'
 import { ICON_NAME_RE, siteIcon, type SiteIcons } from './siteIcon.ts'
@@ -99,6 +99,7 @@ export const domId = (id: string) => `w-${id}`
  */
 export function stateAttrs(w: Node): Record<string, string> {
   const out: Record<string, string> = {}
+  const ends: string[] = []
   for (const s of Array.isArray(w.state) ? w.state : []) {
     const ok =
       isObj(s) &&
@@ -108,8 +109,11 @@ export function stateAttrs(w: Node): Record<string, string> {
       (s.values === 'on-off'
         ? s.initial === 'on' || s.initial === 'off'
         : Array.isArray(s.values) && s.values.includes(s.initial))
-    if (ok) out[`data-s-${s.name}`] = s.initial as string
+    if (!ok) continue
+    out[`data-s-${s.name}`] = s.initial as string
+    if (lastsOk(s.lasts)) ends.push(`${s.name}:${s.lasts}:${s.initial}`)
   }
+  if (ends.length) out['data-ls'] = ends.join(' ')
   return out
 }
 

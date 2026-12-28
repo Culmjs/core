@@ -119,6 +119,7 @@ const left = (key: string, keys: string[], kind: string) =>
   (key === 'disabled' && DISABLED_LEFT.has(kind)) ||
   (kind === 'field' && key === 'rows') ||
   (kind === 'field' && CONTROL.has(key)) ||
+  key === 'announce' ||
   (key === 'open' && keys.includes('layer'))
 
 /** The styles the text teaches: [who, key, value]; describe.spec.ts applies each on a surface. */

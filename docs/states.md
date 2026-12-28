@@ -43,6 +43,7 @@ Three keys do the work.
 | `values`  | A list of such words, or `"on-off"` for the two values `on` and `off`                                           |
 | `initial` | The value it has when the page loads                                                                            |
 | `follows` | Optional: the `id` of a [field that gives its value](forms.md#a-question-that-depends-on-an-answer)             |
+| `lasts`   | Optional: how many ms, 3000 to 60000, any other value stays before the state goes back to `initial`             |
 
 **`on`** is a list of triggers. Each says when, in `on`, and what, in `do`.
 
@@ -99,6 +100,48 @@ A [motion](motion.md) may also start on a state.
 Buttons side by side that `set` one state, one button for each of its values, are a choice, and a screen reader hears which one is chosen (`aria-pressed`). You write nothing for it. The [overview](overview.md#nodes) says when buttons are not such a choice.
 
 A button that `toggle`s a state says that it opens something (`aria-expanded`), and Escape turns the state off again. For a button that is simply on or off, write `"pressed": true` or `false` in its `props`: it then says whether it is pressed, and Escape leaves it alone, unless another toggle of the same state has no `pressed`. Its `current` layer is its look while it is on.
+
+## Words that are said when they change
+
+A screen reader does not notice that a price or a message changed. `"announce": true` in the `props` of a text, row, column, grid or box has it say the block's words each time those that show change. It waits its turn and takes no focus. (`alert` interrupts and takes the focus: use it for what went wrong.)
+
+With `lasts` on the state, a message leaves by itself:
+
+```json node
+{
+  "id": "app",
+  "kind": "column",
+  "state": [
+    { "name": "saved", "values": "on-off", "initial": "off", "lasts": 6000 }
+  ],
+  "children": [
+    {
+      "id": "keep",
+      "kind": "button",
+      "props": { "label": "Keep this" },
+      "on": [{ "on": "click", "do": { "set": "saved", "to": "on" } }]
+    },
+    {
+      "id": "toast",
+      "kind": "row",
+      "props": { "announce": true },
+      "style": {
+        "base": { "hidden": true },
+        "when": [{ "state": "saved", "is": "on", "decl": { "hidden": false } }]
+      },
+      "children": [
+        {
+          "id": "toastwords",
+          "kind": "text",
+          "props": { "runs": [{ "text": "Kept" }] }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Setting the state again starts its time again. The time waits while the pointer or the focus is in a block of it that has `announce`, and while the tab is hidden. A live form opens such a message with `{ "show": "saved", "is": "on" }`. Put `announce` around a live list, not in its row. Both need a script, and a surface, which announces its own changes, refuses them.
 
 ## Tabs
 

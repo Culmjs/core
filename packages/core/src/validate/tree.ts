@@ -2552,6 +2552,11 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       if (w.motion !== undefined)
         say('Nobody sees this text move: remove the motion.', 'motion')
     }
+    if (pr.announce === true && pr.alert === true)
+      say(
+        'One block is either announced or an alert: remove one.',
+        'props.announce',
+      )
     if (w.kind === 'field') checkField(e, say)
     checkSettings(c, t, e, pr, say)
   }

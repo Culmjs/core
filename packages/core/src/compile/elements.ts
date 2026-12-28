@@ -731,6 +731,10 @@ function container(b: Build, spec: KindSpec): HtmlNode {
     p.alert === true && ctx.mode === 'live' && !ctx.surface && !layer
       ? { role: 'alert', tabindex: -1, autofocus: '' }
       : {}
+  const says: Attrs =
+    p.announce === true && ctx.mode === 'live' && !ctx.surface
+      ? { 'data-say': true }
+      : {}
   // A disabled block is a group a screen reader hears as disabled. One with a tag or role of its own keeps it, and ARIA takes `aria-disabled` on a group or a tab list only.
   const role = named.role ?? attrs.role ?? (tag === 'div' ? 'group' : undefined)
   const off: Attrs = isOff(w)
@@ -756,6 +760,7 @@ function container(b: Build, spec: KindSpec): HtmlNode {
           : undefined,
       ...named,
       ...alarm,
+      ...says,
       ...off,
       ...(to === undefined ? {} : linkProps(to, ctx.mail).props),
       // the pointer script writes the pointer's place on it (scripts/pointerHost.ts); `page` for a pointer anywhere on the page. A surface runs no page script.

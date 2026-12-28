@@ -469,3 +469,57 @@ test('a bound field follows its value until the visitor changes it, and again af
     },
   )
 })
+
+test('words that change are said, and a toast leaves by itself unless it is in use', async () => {
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('app', 'column', [
+          button('save', { label: 'Save' }, set('saved', 'on')),
+          {
+            ...node('toast', 'row', [
+              text('done', 'Saved'),
+              button('undo', { label: 'Undo' }),
+            ]),
+            props: { announce: true },
+            style: {
+              base: { hidden: true },
+              when: [{ state: 'saved', is: 'on', decl: { hidden: false } }],
+            },
+          } as Node,
+        ]),
+        state: [
+          { name: 'saved', values: 'on-off', initial: 'off', lasts: 3000 },
+        ],
+      } as Node,
+    ],
+    {},
+    async p => {
+      const wait = (ms: number) =>
+        p.evaluate(`new Promise(r => setTimeout(r, ${ms}))`)
+      const state = `document.querySelector('[data-ls]').getAttribute('data-s-saved')`
+      const status = `document.querySelector('[role=status]').innerText.trim()`
+      const save = `document.querySelector('main button').click()`
+      // the region is there before the words are
+      assert.equal(await p.evaluate(status), '')
+      await p.evaluate(save)
+      await wait(150)
+      assert.equal(await p.evaluate(status), 'Saved Undo')
+      await p.evaluate(`document.querySelectorAll('main button')[1].focus()`)
+      await wait(3300)
+      assert.equal(await p.evaluate(state), 'on')
+      await p.evaluate(`document.activeElement.blur()`)
+      await wait(1200)
+      assert.equal(await p.evaluate(state), 'off')
+      // set again before it ends, the time starts again
+      await p.evaluate(save)
+      await wait(1800)
+      await p.evaluate(save)
+      await wait(1800)
+      assert.equal(await p.evaluate(state), 'on')
+      await wait(1600)
+      assert.equal(await p.evaluate(state), 'off')
+    },
+  )
+})

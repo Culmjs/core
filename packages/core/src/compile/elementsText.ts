@@ -228,6 +228,9 @@ export function textElement(b: Build): HtmlNode | null {
               .join(' ') || undefined,
           id: attrs.id ?? anchor,
           'aria-current': p.current === true ? 'page' : undefined,
+          'data-say':
+            (p.announce === true && ctx.mode === 'live' && !ctx.surface) ||
+            undefined,
           lang: langAttr(p.lang, ctx),
           // a site's own: a surface refuses a text's `dir` (`surface.dir`), so the guard only keeps a client from writing it
           dir:

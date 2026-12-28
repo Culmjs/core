@@ -17,6 +17,7 @@ import {
   LAYER_SOURCE,
   FOLLOW_SOURCE,
   OPEN_SOURCE,
+  SAY_SOURCE,
 } from '../packages/core/src/scripts/base.ts'
 
 const dir = new URL('../packages/core/src/scripts/', import.meta.url)
@@ -210,6 +211,7 @@ export function render(checked = RELEASE_CHECKED): string {
     FORM_SCRIPT: minify(FORM_SOURCE),
     LAYER_SCRIPT: minify(LAYER_SOURCE),
     FOLLOW_SCRIPT: minify(FOLLOW_SOURCE),
+    SAY_SCRIPT: minify(SAY_SOURCE),
     HOVER_SCRIPT: ';' + shipHost('hoverHost', 'hostHover', 'document'),
     STATES_SCRIPT: shipHost(),
     TIMELINE_SCRIPT: renderTimeline(),

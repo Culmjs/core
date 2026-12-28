@@ -54,6 +54,7 @@ import {
   KEYS_SCRIPT,
   LAYER_SCRIPT,
   OPEN_SCRIPT,
+  SAY_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
   GPU_HOST_SCRIPT,
@@ -1052,6 +1053,10 @@ export function build(
     const follows = anyElement(site, e =>
       ['data-sf', 'data-w', 'data-vf'].some(k => e.attrs?.[k] !== undefined),
     )
+    const says = anyElement(
+      site,
+      e => !!e.attrs?.['data-say'] || !!e.attrs?.['data-ls'],
+    )
     scripts.push({
       name: 'base',
       code:
@@ -1062,7 +1067,8 @@ export function build(
         (hover ? HOVER_SCRIPT : '') +
         (forms ? FORM_SCRIPT : '') +
         (layers ? LAYER_SCRIPT : '') +
-        (follows ? FOLLOW_SCRIPT : ''),
+        (follows ? FOLLOW_SCRIPT : '') +
+        (says ? SAY_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })

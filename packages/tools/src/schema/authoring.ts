@@ -261,6 +261,7 @@ const states: Schema = {
       },
       initial: word,
       follows: str,
+      lasts: { type: 'integer', minimum: 3000, maximum: 60000 },
     },
     required: ['name', 'values', 'initial'],
     additionalProperties: false,

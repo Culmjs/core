@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A `when` entry takes `disabled` and `current`** in its `props`: a button that waits for its step, one row of sizes for every colour, the current step of a list.
 - **An island's act may depend on a state**: `{ "act": "bookVisit", "when": { "state": "site.signed", "is": "yes" } }` in `acts` offers it only while that holds.
 - **A field takes `bind`**, on `value` or `checked`: it follows a site value until the visitor changes it, or is filled from its row, on sites and surfaces.
+- **A block takes `announce` and a state takes `lasts`**: a screen reader says a price or a message when it changes, and a message leaves by itself after the time given.
 - **`{ close: true }` is a reply**: a form that saved closes the dialog or popover it is in.
 - **`sending` is a value of the state `live`**, while the `POST` of a form or a trigger is on its way. A form still starts at `loading`.
 - **A field takes `on: "change"`**, to keep what was chosen in a site value (a range shows its number while it is dragged), clear one, or load a live node.

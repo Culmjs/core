@@ -291,6 +291,8 @@ const lang = { type: 'text', maxLength: 35, unlisted: true } as const
 
 /** What a page says first when it comes back with something wrong: it takes the focus and is read out. */
 const alert = { type: 'switch' } as const
+/** What a screen reader says each time the block's shown words change, without taking the focus. */
+const announce = { type: 'switch', unlisted: true } as const
 
 const flowTag = (parent: Kind | null, w: Node) =>
   parent === 'list'
@@ -381,6 +383,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       keys,
       labelledBy: { type: 'id' },
       alert,
+      announce,
       disabled,
       ...LAYER_PROPS,
     },
@@ -420,6 +423,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       keys,
       labelledBy: { type: 'id' },
       alert,
+      announce,
       disabled,
       ...LAYER_PROPS,
     },
@@ -453,6 +457,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       keys,
       labelledBy: { type: 'id' },
       alert,
+      announce,
       disabled,
       ...LAYER_PROPS,
     },
@@ -599,6 +604,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       lang,
       // words for a screen reader only (the class `s-vh`): validate/tree.ts refuses a link in them, and a motion
       visuallyHidden: { type: 'switch', unlisted: true },
+      announce,
       // Provenance (`sample` is true until the words are edited and false after; `chrome` is the block's own wording).
       sample: { type: 'switch' },
       chrome: { type: 'switch' },

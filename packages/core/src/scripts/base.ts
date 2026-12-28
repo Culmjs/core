@@ -233,3 +233,38 @@ addEventListener("pageshow",run);
 new MutationObserver(l=>l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName))&&run()).observe(d.documentElement,{attributes:true,subtree:true,childList:true});
 try{run()}catch(e){}
 })())`
+
+/**
+ * Added only when the page needs it: a block that says its words when they change (`data-say`), or a state that ends by itself
+ * (`data-ls="<state>:<ms>:<initial>"` on its holder). One empty `role="status"` stands at the end of the page, and of each dialog
+ * that needs one, before any words do. It looks only when words, a state, a site value or `open` change, so a motion does not wake it.
+ */
+export const SAY_SOURCE = `;document._Y||(document._Y=1,(function(){
+var d=document,T=new Map,
+say=e=>{
+var x=(e.getClientRects().length?e.innerText:"").trim().replace(/\\s+/g," "),p=e.closest("dialog")||d.body,g;
+if(e._y===x)return;
+g=[...p.children].find(c=>c._y1);
+if(!g){g=d.createElement("div");g._y1=1;g.className="s-vh";g.setAttribute("role","status");p.append(g)}
+if(e._y!=null&&x)setTimeout(()=>{var i=d.createElement("p");i.textContent=x;g.append(i);setTimeout(()=>i.remove(),5e3)},50);
+e._y=x
+},
+run=l=>{
+d.querySelectorAll("[data-say]").forEach(say);
+l.forEach(m=>{
+var h=m.target,k=m.attributeName,s=k&&h.getAttribute("data-ls");
+if(s)s.split(" ").forEach(t=>{
+var p=t.split(":");
+if("data-s-"+p[0]!=k)return;
+var o=T.get(h)||{},end=()=>{
+if(d.hidden||[h,...h.querySelectorAll("[data-say]")].some(e=>e.hasAttribute("data-say")&&e.matches(":hover,:focus-within")))return o[k]=setTimeout(end,1e3);
+d._P?d._P(h,k,p[2]):h.setAttribute(k,p[2])
+};
+T.set(h,o);clearTimeout(o[k]);
+if(h.getAttribute(k)!=p[2])o[k]=setTimeout(end,+p[1])
+})
+})
+};
+new MutationObserver(l=>(l=l.filter(m=>m.type!="attributes"?!m.target._y1:/^(data-[sv]-|open$)/.test(m.attributeName)))[0]&&run(l)).observe(d.documentElement,{attributes:true,subtree:true,childList:true,characterData:true});
+try{run([])}catch(e){}
+})())`

@@ -448,6 +448,13 @@ export function surfaceProblems(
         id,
         { path: 'state' },
       )
+    if (objects(w.state).some(s => s.lasts !== undefined))
+      refuse(
+        'trigger',
+        'A surface runs no timer, so a state there cannot have lasts: set it back with a button.',
+        id,
+        { path: 'state' },
+      )
     if (isObj(w.style))
       objects(w.style.when).forEach((x, i) => {
         for (const k of ['disabled', 'current'])
@@ -610,6 +617,13 @@ export function surfaceProblems(
           { path },
         )
     }
+    if (p.announce !== undefined)
+      refuse(
+        'trigger',
+        'A surface announces its own changes: remove announce.',
+        id,
+        { path: 'props.announce' },
+      )
     if (kind === 'text' && p.anchor !== undefined)
       refuse(
         'anchor',

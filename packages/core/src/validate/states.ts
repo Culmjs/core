@@ -15,7 +15,7 @@ import {
   toolEvent,
   type ListTool,
 } from '../document/listTools.ts'
-import { RESERVED, STATE_NAME, stateNameOk } from '../style/decl.ts'
+import { RESERVED, STATE_NAME, lastsOk, stateNameOk } from '../style/decl.ts'
 import {
   add,
   isInt,
@@ -333,7 +333,7 @@ export function checkStates(
         }
         if (
           !isObj(s) ||
-          !only(s, ['name', 'values', 'initial', 'follows']) ||
+          !only(s, ['name', 'values', 'initial', 'follows', 'lasts']) ||
           !stateNameOk(s.name) ||
           !values ||
           typeof s.initial !== 'string' ||
@@ -380,6 +380,13 @@ export function checkStates(
         const lost =
           s.follows !== undefined && followsBad(t, e, s as unknown as StateDecl)
         if (lost) say(lost, 'state')
+        if (s.lasts !== undefined)
+          if (!lastsOk(s.lasts)) say('A state lasts 3000 to 60000 ms.', 'state')
+          else if (s.follows !== undefined)
+            say(
+              `The state "${name}" follows a field, so it cannot also have lasts.`,
+              'state',
+            )
         names.add(name)
       }
     }

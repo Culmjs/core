@@ -522,6 +522,8 @@ export type StateDecl = {
   initial: string
   /** The id of a field, or of a block with fields, inside the block that holds the state: its value follows what is chosen there, or whether it is right. */
   follows?: string
+  /** After this many ms (3000 to 60000) any other value goes back to `initial`; setting it again starts the time again. */
+  lasts?: number
 }
 /** `scroll` takes `progress` only; `change` goes on a field and changes or clears a site value, or reloads a live node. */
 export type TriggerEvent =

@@ -2115,6 +2115,9 @@ export const RESERVED = new Set([
   'scope',
   'pattern',
 ])
+/** How long a state may last before it goes back to its `initial`, in ms: under 3 s nobody has read it. */
+export const lastsOk = (v: unknown): v is number =>
+  Number.isInteger(v) && (v as number) >= 3000 && (v as number) <= 60000
 /** A state's name: the grammar, and not a reserved word. */
 export const stateNameOk = (v: unknown): v is string =>
   typeof v === 'string' && STATE_NAME.test(v) && !RESERVED.has(v)
