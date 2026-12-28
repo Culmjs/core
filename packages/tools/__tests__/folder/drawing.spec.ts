@@ -82,6 +82,8 @@ test('a file a browser would show as a broken picture is refused', () => {
   assert.match(d.svg, /<text>a \]\]&gt; b &#10; \u{1F414}<\/text>/u)
 })
 
+const OVER = 'references and filters that draw as much as 50,000 elements'
+
 test('a drawing that grows with each level it names is refused', () => {
   const levels = (n: number, each: (i: number) => string) =>
     wrap(Array.from({ length: n }, (_, i) => each(i + 1)).join(''))
@@ -89,12 +91,88 @@ test('a drawing that grows with each level it names is refused', () => {
     `<g id="a${i}"><use href="#a${i - 1}"/><use href="#a${i - 1}"/></g>`
   const filled = (i: number) =>
     `<pattern id="a${i}" width="1" height="1"><g fill="url(#a${i - 1})"><path/><path/></g></pattern>`
-  const over = 'references that draw over 50,000 elements'
+  const over = OVER
   assert.equal(bad(levels(12, twice)), undefined)
   for (const each of [twice, filled]) assert.equal(bad(levels(18, each)), over)
   assert.equal(
     bad(wrap('<g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g>')),
     'a part that draws itself (#a)',
+  )
+})
+
+test('a marker counts at each point, and with the paint of the group it stands in', () => {
+  const marker = (id: string, shapes: number) =>
+    `<marker id="${id}">${'<path d="M0 0h1"/>'.repeat(shapes)}</marker>`
+  const line = (points: number, at = 'marker-mid') =>
+    `<path ${at}="url(#m)" d="M0 0${'L1 1'.repeat(points)}"/>`
+  assert.equal(bad(wrap(marker('m', 1000) + line(1000))), OVER)
+  // closing a shape is a point with no number
+  assert.equal(
+    bad(
+      wrap(
+        `${marker('m', 1000)}<path marker-mid="url(#m)" d="M0 0${'z'.repeat(1000)}"/>`,
+      ),
+    ),
+    OVER,
+  )
+  // inherited by what a use draws
+  assert.equal(
+    bad(
+      wrap(
+        `${marker('m', 1000)}<path id="l" d="M0 0${'L1 1'.repeat(1000)}"/><g marker-mid="url(#m)"><use href="#l"/></g>`,
+      ),
+    ),
+    OVER,
+  )
+  assert.equal(bad(wrap(marker('m', 1) + line(500))), undefined)
+  assert.equal(bad(wrap(marker('m', 20) + line(3000, 'marker-end'))), undefined)
+  for (const [tag, attr] of [
+    ['marker', 'marker-start'],
+    ['pattern', 'fill'],
+  ])
+    assert.equal(
+      bad(
+        wrap(
+          `${Array.from({ length: 7 }, (_, i) => `<g ${attr}="url(#a${i})"><${tag} id="a${i + 1}">${'<path d="M0 0h1"/>'.repeat(10)}</${tag}></g>`).join('')}<path ${attr}="url(#a7)" d="M0 0h1"/>`,
+        ),
+      ),
+      OVER,
+      tag,
+    )
+  // the usual place of the arrow head and the colours of a whole drawing
+  assert.equal(
+    bad(
+      `<svg fill="url(#c)" marker-end="url(#m)"><defs><linearGradient id="c"><stop/></linearGradient>${marker('m', 1)}</defs><path d="M0 0h1"/></svg>`,
+    ),
+    undefined,
+  )
+})
+
+test('a filter counts by what its steps cost: shadows on fifty shapes pass, big ones many times over do not', () => {
+  const on = (steps: string, shapes: number) =>
+    bad(
+      wrap(
+        `<filter id="f">${steps}</filter>${'<rect filter="url(#f)"/>'.repeat(shapes)}`,
+      ),
+    )
+  const shadow =
+    '<feGaussianBlur stdDeviation="4"/><feOffset dy="2"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>'
+  assert.equal(on(shadow, 50), undefined)
+  assert.equal(on('<feDropShadow stdDeviation="4"/>', 50), undefined)
+  assert.equal(on('<feMorphology radius="1"/>', 4), undefined)
+  assert.equal(on('<feMorphology radius="1"/>', 5), OVER)
+  assert.equal(on('<feGaussianBlur stdDeviation="50"/>', 200), OVER)
+  assert.equal(on('<feGaussianBlur stdDeviation="2000"/>', 50), OVER)
+  const kernel = `<feConvolveMatrix order="15" kernelMatrix="${'1 '.repeat(225)}"/>`
+  assert.equal(on(kernel, 3), OVER)
+  // one filter on a group of many shapes goes over the group once
+  assert.equal(
+    bad(
+      wrap(
+        `<filter id="f">${shadow}</filter><g filter="url(#f)">${'<path/>'.repeat(500)}</g>`,
+      ),
+    ),
+    undefined,
   )
 })
 

@@ -570,6 +570,7 @@ test('a kept copy goes through no link that came with the folder, and none is re
       symlinkSync(home, join(dir, at))
     })
     assert.match(JSON.stringify(w.json), /is a symbolic link/, at)
+    assert.equal(w.json.problems?.length, 1, at)
     assert.equal(readFileSync(join(dir, path), 'utf8'), evil)
   }
   // a text that only a linked copy holds is not one of the site's own
@@ -604,6 +605,10 @@ test('a save by hand during the write is kept', async () => {
   ) => {
     const dir = await copyFixture('site-basic')
     const abs = join(dir, at)
+    if (at.endsWith('.svg')) {
+      mkdirSync(join(dir, 'assets'))
+      writeFileSync(abs, start!)
+    }
     const { write } = await open(dir)
     const hand = `${start ?? EMPTY}\n\n`
     const w = write({
@@ -624,6 +629,7 @@ test('a save by hand during the write is kept', async () => {
   for (let i = 0; i < 20; i++) {
     if (await race(i, old, `${old}\n`, path)) lost++
     if (await race(i, undefined, EMPTY, 'data/new.json')) lost++
+    if (await race(i, DRAWN, null, 'assets/a.svg')) lost++
   }
   assert.equal(lost, 0)
 })
@@ -733,6 +739,30 @@ test('rows that break the pages made from them are refused, and pages that go wi
     '2 pages made from rows are gone: /news/a, /news/b.',
   )
   assert.equal((await call('build')).error, false)
+})
+
+test('an address that was there twice before stays no reason to refuse, wherever its row goes, and the reply says the build still stops', async () => {
+  const { dir, rows } = await withArticles()
+  const path = 'data/articles.json'
+  const twice = rows('/news/a', '/news/a')
+  writeFileSync(join(dir, path), twice)
+  const { write } = await open(dir)
+  const send = (text: string, was: string) =>
+    write({ op: 'file', path, text, replaces: sha(was) })
+  const moved = rows('/news/z', '/news/a', '/news/a')
+  const r = await send(moved, twice)
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.match(
+    r.json.warning,
+    /culm build still stops, as before this write: Row 3 of "articles"/,
+  )
+  assert.match(
+    said(await send(rows('/news/a', '/news/a', '/news/z', '/news/z'), moved)),
+    /"\/news\/z", which row 3/,
+  )
+  const right = await send(rows('/news/z', '/news/a'), moved)
+  assert.equal(right.error, false)
+  assert.doesNotMatch(right.json.warning ?? '', /still stops/)
 })
 
 test('a deleted drawing says where the site still names it', async () => {

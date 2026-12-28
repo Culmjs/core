@@ -219,13 +219,19 @@ export async function writeFolderFile(
       )
       // the pages made from rows; what was wrong with them before is not this write's, or two broken files could not be put right
       const [had, has] = [madePages(before), madePages(after)]
-      const known = new Set(had.problems.map(x => x.message))
+      // without the numbers of rows: one put in front moves them all
+      const which = (x: Problem) => x.message.replace(/\brow \d+/gi, 'row')
+      const known = new Set(had.problems.map(which))
       const problems = [
         ...p.problems,
         ...after.problems,
-        ...has.problems.filter(x => !known.has(x.message)),
+        ...has.problems.filter(x => !known.has(which(x))),
       ]
       if (problems.length) return { ok: false, problems }
+      if (has.problems.length)
+        said.push({
+          message: `culm build still stops, as before this write: ${has.problems[0]!.message}`,
+        })
       source = p.registry.source(basename(path, '.json'))
       const still = new Set(has.slugs)
       const gone = had.slugs.filter(s => !still.has(s))
@@ -242,6 +248,11 @@ export async function writeFolderFile(
         })
     }
     const kept = `${KEPT}/${path}.${was}`
+    const barred = old && !same && (await linkedFolder(dir, dirname(kept)))
+    if (barred)
+      return no(
+        `${path} is not written: its copy goes under ${barred}, which is a symbolic link or is not a folder. Delete it, then write again.`,
+      )
     if (!same) {
       const staged = `.culm/tmp/${randomUUID()}`
       try {
@@ -251,13 +262,26 @@ export async function writeFolderFile(
         if (old) await writeAtomic(dir, kept, old)
         else await mkdir(dirname(abs), { recursive: true })
         if (await linkedFolder(dir, dirname(path))) return through()
-        // shortcut: a save between this look and the next call is still lost, as in the store, since a rename cannot compare and swap
+        // shortcut: a save between this look and the rename over the file is still lost, as in the store, since a rename cannot compare and swap
         const now = await look(abs)
         if (now === 'odd') return odd()
         if (old ? !now?.equals(old) : now)
           return old ? changed(now) : exists(now!)
-        if (text === null) await rm(abs)
-        else if (old) await rename(join(dir, staged), abs)
+        if (text === null) {
+          // moved away first and looked at there, so a save that came between is put back and not deleted
+          const away = join(dir, staged)
+          await mkdir(dirname(away), { recursive: true })
+          await rename(abs, away)
+          const moved = await look(away)
+          if (moved === 'odd') {
+            await rename(away, abs)
+            return odd()
+          }
+          if (!moved?.equals(old!)) {
+            await copyFile(away, abs, constants.COPYFILE_EXCL)
+            return changed(moved)
+          }
+        } else if (old) await rename(join(dir, staged), abs)
         else await copyFile(join(dir, staged), abs, constants.COPYFILE_EXCL)
       } finally {
         await rm(join(dir, staged), { force: true }).catch(() => {})

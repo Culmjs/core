@@ -58,7 +58,43 @@ const notXml = (text: string) => {
 const MAX_DEPTH = 200
 /** What a drawing may come to when each `use` and each pattern, mask, marker or filter is drawn where it is named. */
 const MAX_DRAWN = 50_000
-type Shape = { id?: string; kids: Shape[]; use?: string; paint: string[] }
+/** What takes the paint of the elements around it, wherever it is named from. */
+const PAINTED = words('pattern marker mask')
+/** Filter steps that only move, mix or recolour pixels. */
+const LIGHT = words(`feBlend feColorMatrix feComponentTransfer feFuncR feFuncG
+  feFuncB feFuncA feComposite feDistantLight feFlood feMerge feMergeNode
+  feOffset fePointLight feSpotLight feTile`)
+const numbers = (s = '') => s.match(/\d*\.\d+|\d+/g)?.length ?? 0
+/** No fewer than there are: each point has a number of its own, but for the end of a closed shape. */
+const pointsOf = (s = '') => numbers(s) + (s.match(/z/gi)?.length ?? 0)
+
+/**
+ * What an element counts as. A filter step goes over each pixel of its area: over 2,000 x 2,000 pixels Chrome takes about 0.5 s for a
+ * blur, 1.5 s for a very wide one, 12 s for a wide `feMorphology` and 0.08 s for each number of a kernel. A radius is no bound for
+ * `feMorphology`, since a transform makes it larger.
+ */
+const weight = (tag: string, at: Map<string, string>) => {
+  if (!tag.startsWith('fe')) return 1
+  if (LIGHT.has(tag)) return 50
+  if (tag === 'feMorphology') return 9000
+  if (tag === 'feConvolveMatrix')
+    return 500 + 100 * numbers(at.get('kernelMatrix'))
+  return parseFloat(at.get('stdDeviation') ?? '0') > 100 ? 1500 : 500
+}
+
+type Shape = {
+  tag: string
+  id?: string
+  up?: Shape
+  kids: Shape[]
+  use?: string
+  weight: number
+  /** The most points it has, each of which may get a marker. */
+  points: number
+  /** What it names by the attribute that names it. */
+  paint: [attr: string, id: string][]
+}
+type Cost = { n: number; points: number }
 
 /** Why a drawing of a few lines may be too much to draw: a part that names one twice, which names another twice, and so on. */
 function tooMuch(root: Shape): string | undefined {
@@ -68,32 +104,71 @@ function tooMuch(root: Shape): string | undefined {
     s.kids.forEach(index)
   }
   index(root)
-  const known = new Map<Shape, number>()
+  const known = new Map<Shape, Cost>()
+  const wanted = new Map<Shape, number>()
   const inside = new Set<Shape>()
+  const asked = new Set<Shape>()
   let bad: string | undefined
-  const named = (id: string) => {
-    const s = byId.get(id)
-    return s ? drawn(s) : 0
+  const itself = (s: Shape) => {
+    bad ??= `a part that draws itself${s.id === undefined ? '' : ` (#${s.id.slice(0, 40)})`}`
   }
-  const drawn = (s: Shape): number => {
-    const had = known.get(s)
-    if (had !== undefined || bad) return had ?? 0
-    if (inside.has(s)) {
-      bad = `a part that draws itself${s.id === undefined ? '' : ` (#${s.id.slice(0, 40)})`}`
+  /** `n` with the markers and the paint each shape in it takes from `s`. */
+  const taking = ({ n, points }: Cost, s: Shape, but?: Shape) => {
+    const sum = (of: RegExp) => {
+      let all = 0
+      for (const [attr, id] of s.paint)
+        if (of.test(attr) && byId.get(id) !== but) all += named(id)
+      return all
+    }
+    // markers first: one can be filled with the paint of the shape it is on
+    const marked = n * (1 + sum(/^marker-(?:start|end)$/))
+    return (
+      (marked + points * sum(/^marker-mid$/)) * (1 + sum(/^(?:fill|stroke)$/))
+    )
+  }
+  const named = (id: string): number => {
+    const s = byId.get(id)
+    if (!s || bad) return 0
+    const had = wanted.get(s)
+    if (had !== undefined) return had
+    if (asked.has(s)) {
+      itself(s)
       return 0
     }
+    asked.add(s)
+    const { points, ...of } = drawn(s)
+    let { n } = of
+    if (PAINTED.has(s.tag))
+      for (let up = s.up; up; up = up.up) n = taking({ n, points }, up, s)
+    asked.delete(s)
+    wanted.set(s, n)
+    return n
+  }
+  const drawn = (s: Shape): Cost => {
+    const had = known.get(s)
+    if (had || bad) return had ?? { n: 0, points: 0 }
+    if (inside.has(s)) {
+      itself(s)
+      return { n: 0, points: 0 }
+    }
     inside.add(s)
-    let n = 1 + (s.use === undefined ? 0 : named(s.use))
-    for (const k of s.kids) n += drawn(k)
-    // a group's paint is that of each shape in it
-    let paint = 0
-    for (const id of s.paint) paint += named(id)
-    n += n * paint
+    let { weight: n, points } = s
+    const used = s.use === undefined ? undefined : byId.get(s.use)
+    for (const k of used ? [used, ...s.kids] : s.kids) {
+      const of = drawn(k)
+      n += of.n
+      points += of.points
+    }
+    n = taking({ n, points }, s)
+    // a mask, a clip path and a filter go over the whole of an element once
+    for (const [attr, id] of s.paint)
+      if (!/^(?:marker-|fill$|stroke$)/.test(attr)) n += named(id)
     inside.delete(s)
     if (n > MAX_DRAWN)
-      bad ??= `references that draw over ${MAX_DRAWN.toLocaleString('en')} elements`
-    known.set(s, n)
-    return n
+      bad ??= `references and filters that draw as much as ${MAX_DRAWN.toLocaleString('en')} elements`
+    const cost = { n, points }
+    known.set(s, cost)
+    return cost
   }
   drawn(root)
   return bad
@@ -122,7 +197,7 @@ export function drawing(text: string): { svg: string } | { bad: string } {
   const open: string[] = []
   let svg = ''
   let done = false
-  const top: Shape = { kids: [], paint: [] }
+  const top: Shape = { tag: '', kids: [], weight: 0, points: 0, paint: [] }
   const shapes = [top]
   while (rest) {
     if (rest.startsWith('<!--')) {
@@ -176,13 +251,22 @@ export function drawing(text: string): { svg: string } | { bad: string } {
       seen.set(k!, v)
     }
     const shape: Shape = {
+      tag: tag!,
+      up: shapes.at(-1),
+      weight: weight(tag!, seen),
+      points:
+        tag === 'line'
+          ? 2
+          : pointsOf(seen.get('d')) + pointsOf(seen.get('points')),
       id: seen.get('id'),
       kids: [],
       use: (seen.get('href') ?? seen.get('xlink:href'))?.slice(1),
       paint: [...seen].flatMap(([k, v]) =>
         k.startsWith('aria-')
           ? []
-          : [...v.matchAll(/url\(\s*#([\w.-]+)/g)].map(m => m[1]!),
+          : [...v.matchAll(/url\(\s*#([\w.-]+)/g)].map(
+              (m): [string, string] => [k, m[1]!],
+            ),
       ),
     }
     shapes.at(-1)!.kids.push(shape)
