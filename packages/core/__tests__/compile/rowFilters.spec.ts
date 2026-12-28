@@ -2,7 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Node } from '../../src/index.ts'
 import { node } from '../kit.ts'
-import { LIVE, LIVE_SITE, page, problems, said, trains } from '../rowsKit.ts'
+import {
+  item,
+  LIVE,
+  LIVE_SITE,
+  page,
+  problems,
+  said,
+  trains,
+} from '../rowsKit.ts'
 
 const list = (more: Partial<Node> = {}) => trains([said('t', 'code')], {}, more)
 const press = (id: string, d: object): Node => ({
@@ -227,4 +235,61 @@ test('a count goes in a run of a text and reads a list of the page', () => {
     ],
     /./,
   )
+})
+
+test('what works on a list inside a row, or counts it, sits in that row: from anywhere else it would name none', () => {
+  const stops: Node = {
+    ...node('stops', 'list', [
+      { ...node('stop', 'column', [said('sn', 'name')]) },
+    ]),
+    repeat: { source: item('stops') },
+  }
+  const works: Node[] = [
+    {
+      ...node('fb', 'button'),
+      props: { label: 'A' },
+      on: [{ on: 'click', do: { filter: 'stops', field: 'name', is: 'a' } }],
+    },
+    {
+      ...node('fs', 'field'),
+      props: { input: 'search', label: 'Find' },
+      on: [{ on: 'change', do: { filter: 'stops', field: 'name' } }],
+    },
+    {
+      ...node('sb', 'button'),
+      props: { label: 'Name' },
+      on: [{ on: 'click', do: { sort: 'stops', field: 'name' } }],
+    },
+    {
+      ...node('n', 'text'),
+      props: {
+        level: 'p',
+        runs: [
+          { text: '', bind: { from: 'list', list: 'stops', field: 'total' } },
+        ],
+      },
+    },
+  ]
+  const no =
+    'It names a list that is inside a row, and there is one of those for each row: put this block in the same row, or take the list out of the row.'
+  for (const w of works) {
+    assert.deepEqual(problems([w, trains([stops])]), [no], w.id)
+    assert.deepEqual(problems([trains([w, stops])]), [], w.id)
+    if (w.kind === 'field') continue
+    // the header of a table is in the table, and in no row of it
+    const table = (head: Node[], row: Node[]): Node => ({
+      ...node('tb', 'table', [
+        node('hr', 'table-row', [cell('hc', head)]),
+        node('br', 'table-row', [cell('bc', row)]),
+      ]),
+      props: { header: true },
+      repeat: { source: 'trains' },
+    })
+    assert.deepEqual(problems([table([w], [stops])]), [no], w.id)
+    assert.deepEqual(problems([table([said0('x')], [w, stops])]), [], w.id)
+  }
+})
+const said0 = (id: string): Node => ({
+  ...node(id, 'text'),
+  props: { level: 'p', runs: [{ text: 'Train' }] },
 })

@@ -156,3 +156,28 @@ test('a mail address in the data of a row is not in the page in the clear, as a 
     link: 'mailto:ada@example.com',
   })
 })
+
+test('a sheet does not open on hover, and a popover of the row does', () => {
+  const over = (opens: string) =>
+    details({
+      props: {
+        label: 'Details',
+        opens,
+        command: 'toggle-popover',
+        openOn: 'hover',
+      },
+    })
+  const pop = { layer: 'popover-auto' }
+  assert.deepEqual(
+    problems([trains([over('sheet')]), sheet([title], { props: pop })]),
+    [
+      '"sheet" is filled from the row when its button is pressed, so it does not open on hover: remove openOn, or put a popover of its own in the row.',
+    ],
+  )
+  assert.deepEqual(
+    problems([
+      trains([over('own'), { ...node('own', 'box', [title]), props: pop }]),
+    ]),
+    [],
+  )
+})

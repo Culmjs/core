@@ -163,17 +163,24 @@ export type TCtx = Tree & {
 /** What opens or closes a layer of a row from outside that row: each row has its own, so the name finds none. */
 export const OTHER_ROW =
   'It opens a layer inside a list, and there is one of those for each row: put this button in the same row, or move the layer out of the list.'
+/** The same for what works on the rows of a list, or counts them. */
+export const OTHER_LIST =
+  'It names a list that is inside a row, and there is one of those for each row: put this block in the same row, or take the list out of the row.'
 /** Whether the node `id` is in a repeated row that `e` is not in. */
 export const otherRow = (t: TCtx, e: Entry, id: string): boolean => {
   const around = new Set<Node>()
   for (let a: Entry | null = e; a; a = a.parent) around.add(a.w)
   if (!t.here.has(id)) return false
-  for (
-    let a = t.entries.find(x => x.w.id === id)?.parent ?? null;
-    a;
-    a = a.parent
-  )
-    if (a.w.repeat !== undefined && !around.has(a.w)) return true
+  // the row, not the list: a table's header is in the table and in none of its rows
+  for (let a = t.entries.find(x => x.w.id === id); a?.parent; a = a.parent) {
+    const list = a.parent.w
+    if (
+      list.repeat !== undefined &&
+      list.children?.[templateIndex(list)] === a.w &&
+      !around.has(a.w)
+    )
+      return true
+  }
   return false
 }
 

@@ -72,6 +72,7 @@ import {
   isStr,
   oneOf,
   only,
+  OTHER_LIST,
   OTHER_ROW,
   otherRow,
   sheetBad,
@@ -2534,6 +2535,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
           'A count reads a list, a table or a grid of this page that repeats its rows, not a live one.',
           'props.runs',
         )
+      else if (otherRow(t, e, list.id)) say(OTHER_LIST, 'props.runs')
     }
   const sorted: unknown = isObj(w.props) ? w.props.sorted : undefined
   if (w.kind === 'table-cell' && sorted !== undefined) {
@@ -2952,6 +2954,11 @@ export function checkSettings(
       else if (pr.command !== 'close' && pr.command !== 'hide-popover') {
         const no = sheetBad(t, e, pr.opens)
         if (no) say(no, 'props.opens')
+        else if (pr.openOn === 'hover' && t.here.get(pr.opens)?.each)
+          say(
+            `"${pr.opens.slice(0, 40)}" is filled from the row when its button is pressed, so it does not open on hover: remove openOn, or put a popover of its own in the row.`,
+            'props.openOn',
+          )
       }
     }
   }
