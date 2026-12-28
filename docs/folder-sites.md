@@ -856,7 +856,7 @@ A page is more than its first view, so after each width and scheme the check cha
 - Only findings of class 1 and 2 that the opening page does not have are reported, each once, for the simplest state that shows it. With a layer open, only what is inside it counts. No design advice comes from another state. The states of the header and footer are looked at on the first page.
 - Nothing is sent: a live list gets its sample rows from memory, and a form only takes the look of its state.
 - At most 32 states a page. The line `Not looked at` names the rest, the islands, a live list with no sample rows (`live:ready on "orders": it has no sample rows. Give its repeat a source, a file in data/.`) and the blocks no state shows.
-- A state costs a look at each width and scheme, so a site with many of them takes about two to three times as long. `culm check --no-states` measures the pages only as they open.
+- A state costs a look at each width and scheme, so a site with many of them takes about three times as long. `culm check --no-states` measures the pages only as they open.
 
 A finding has no state in its `key`, so a block that accepts it accepts it in every state.
 
