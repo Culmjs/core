@@ -321,9 +321,10 @@ A style has a `base` and may have `tablet`, `md`, `sm` and `phone` layers. A lay
 - An open dialog or popover is left out too: a person who prints from inside a dialog gets the page without it. Put what must be printed, such as a receipt, on the page.
 - Every panel of a set of [tabs](states.md) prints, each under the name of its tab, and the bar of tabs does not. `"print": { "hidden": true }` on a panel leaves it out. A form in steps prints the step that is open and no other.
 - A closed `details` prints open, a block that scrolls prints whole (a row wraps), a sticky block stays in its place, and what a motion moves prints as the motion leaves it: a dim, moved or hidden block, a text split into letters and a drawn line are all there. A block that its motion takes away is not.
+- A scene that is pinned while it plays (`pinPx`) prints once, without the room its pin takes on the screen, and stays on one page where it fits.
 - No page ends right after a heading, or inside a picture or a table row.
 
-A scene that is pinned while it plays (`pinPx`) keeps its empty height on paper. `culm check` measures the screen and does not look at paper. A site without the key prints as it did.
+`culm check` measures the screen and does not look at paper. A site without the key prints as it did.
 
 ## A table whose head stays
 

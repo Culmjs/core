@@ -1255,6 +1255,13 @@ export function prepareStyles(
       // `!important`, as a state or a width written with more weight may be on when the page is printed
       if (floats || printed.some(d => d?.sticky || d?.position === 'sticky'))
         r.print.push('position:relative!important;inset:auto!important')
+      // the script holds the way of a pin as a least height, which only `!important` beats: the block's own is said again
+      if (w.motion && 'pinPx' in w.motion) {
+        const { minHeight } = Object.assign({}, ...printed, st.print) as Decl
+        r.print.push(
+          `${minHeight === undefined ? 'min-height:auto' : declCss({ minHeight }, declStyle)}!important`,
+        )
+      }
       if (declsOf(st).some(scrollsBy) && !st.print?.overflow)
         r.print.push(
           'overflow:visible!important;height:auto!important;max-height:none!important;flex-wrap:wrap!important',

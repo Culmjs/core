@@ -327,6 +327,66 @@ test('a printed page shows what a motion holds back as the motion leaves it, and
     },
   ))
 
+test('a pinned scene prints at the height of what it holds, also from the middle of the pin', async () => {
+  const scene = (id: string, own: Style['base']): Node =>
+    ({
+      ...node(id, 'box', [
+        styled(node(`${id}in`, 'box', [text(`${id}t`, `Held ${id}`)]), {
+          base: { height: px(300) },
+        }),
+      ]),
+      style: { base: own },
+      motion: {
+        trigger: 'scroll',
+        pinPx: 1500,
+        steps: [step({ id: `${id}t` }, { xPx: 200 }, { xPx: 0 })],
+      },
+    }) as Node
+  for (const [name, own, tall] of [
+    ['content', { padding: [10, 0, 20, 0] }, 330],
+    // the script holds the room of a block with a height of its own as a least height
+    ['height', { height: px(400) }, 400],
+    ['least', { minHeight: px(350) }, 350],
+  ] as [string, Style['base'], number][])
+    await openDoc(
+      browser,
+      [
+        styled(node('gap', 'box', []), { base: { height: px(900) } }),
+        scene('pinned', own),
+        text('after', 'After'),
+        styled(node('end', 'box', []), { base: { height: px(2000) } }),
+      ],
+      { site, width: 718 },
+      async p => {
+        const places = () =>
+          p.evaluate<number[]>(
+            `(() => { const t = ${at('Held pinned')}, stage = t.parentElement, o = stage.parentElement, top = o.getBoundingClientRect().top; return [o.offsetHeight, stage.getBoundingClientRect().top - top, ${at('After')}.getBoundingClientRect().top - top].map(Math.round) })()`,
+          )
+        await p.evaluate(`scrollTo(0, 1700)`)
+        await p.evaluate(
+          `new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`,
+        )
+        const [h, moved] = await places()
+        assert.equal(h, tall + 1500, name)
+        assert.ok(moved! > 500, `${name} ${moved}`)
+        await p.setPrint(true)
+        const [ph, pmoved, next] = await places()
+        assert.deepEqual(
+          [ph, pmoved],
+          [tall, name === 'content' ? 10 : 0],
+          name,
+        )
+        assert.ok(next! >= tall && next! < tall + 60, `${name} ${next}`)
+        // cut in two, a scene of one screen would print its lower part over what follows
+        assert.equal(
+          (await css(p, `${at('Held pinned')}.parentElement`, ['breakInside']))
+            .breakInside,
+          'avoid',
+        )
+      },
+    )
+})
+
 test('every panel of a set of tabs prints under the name of its tab, and a panel left out of print does not', () => {
   const tab = (id: string, label: string, to: string): Node => ({
     ...node(id, 'button'),

@@ -220,7 +220,7 @@ function timelines(
   site: HtmlNode,
   rendered: ReadonlyMap<Node, HtmlNode>,
   native: ReadonlySet<Node>,
-  style: InlineStyles,
+  style: InlineStyles & { print?: boolean },
   inlineClasses: Set<string>,
   appear: ReadonlyMap<HtmlNode, number>,
 ) {
@@ -243,6 +243,7 @@ function timelines(
   const geometry = new Map<HtmlNode, HtmlNode>()
   const layoutOwners = new Set<HtmlNode>()
   const splitRules = new Set<string>()
+  let pinned = ''
   let timeline = false
   let playbackOnly = true
   let alpha = false
@@ -348,6 +349,10 @@ function timelines(
       const visual = rendered.get(pinChild)!
       pin!(scene, owner, visual, m.pinPx)
       transformBox(pinChild, visual, scene.child!)
+      // shortcut: the margin the script gives a scaled block around the pin stays in print; clear it if a site pins inside one
+      // the script's animations read the pin's way from these two; print has no way to go (its least height is in `styles.ts`), and a scene made for one screen stays on one sheet
+      if (style.print)
+        pinned += `.cm-e${token(owner)}{--p${scene.child}:0px 0px!important;--p${scene.child}y:0px!important}.cm-e${scene.child}{break-inside:avoid}`
     }
     ;(owner.attrs ??= {})['data-culm-motion'] = JSON.stringify(scene)
     timeline = true
@@ -369,7 +374,8 @@ function timelines(
     (restores.size
       ? '@property --cm-inline{syntax:"*";inherits:false;initial-value:inline}' +
         `:where(${[...restores]}){--cm-inline:inline-block}`
-      : '')
+      : '') +
+    (pinned && `@media print{${pinned}}`)
   return {
     timeline,
     playbackOnly,
