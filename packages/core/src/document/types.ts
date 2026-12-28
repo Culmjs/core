@@ -1043,6 +1043,8 @@ export type Page = {
   icon: string
   /** The words of its menu entries, 1 to 60 characters; `title` when unset. The `<title>`, breadcrumbs and llms.txt keep `title`. */
   navLabel?: string
+  /** The heading it stands under in a menu of `groups`, 1 to 60 characters. */
+  group?: string
   /** How long a visitor's browser keeps this page: `false` never, `true` checked with the host before each use, a number of seconds without asking. The site's `cache` when unset. */
   cache?: boolean | number
   /** `true` names the outside hosts the page links to, so a browser looks them up before a click; `false` tells it to look none up. The site's `dnsPrefetch` when unset. */
@@ -1081,6 +1083,11 @@ export type Language = {
     menu?: string
     languages?: string
     breadcrumb?: string
+    /** The names of the menus of `groups` and of `page`, and the words before the two links of `next`. */
+    pages?: string
+    onThisPage?: string
+    previous?: string
+    next?: string
     skip?: string
     /** The hidden label of a form's trap field, which only a screen reader that ignores `aria-hidden` or a robot reads. */
     trap?: string

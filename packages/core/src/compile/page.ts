@@ -761,6 +761,7 @@ export function siteElement(
     // the editor shows the address as written; its page has no script to join it, and nor has a surface
     ...(mode === 'live' && !p.surface ? { mail } : {}),
     current: page.id,
+    pageTree: root,
     targets: pageTargets([header, root, footer], asked?.get(page.slug)),
     ...marks,
   }
@@ -1136,6 +1137,19 @@ export function build(
     mode === 'live' && !p.ids
       ? (page.dnsPrefetch ?? doc.dnsPrefetch)
       : undefined
+  // the links of a menu of `next`, said in the head too, so a browser or a reader knows the order
+  const near: HtmlNode[] = []
+  if (mode === 'live' && !p.ids)
+    anyElement(site, e => {
+      const { rel, href } = e.attrs ?? {}
+      if (
+        e.tag === 'a' &&
+        (rel === 'prev' || rel === 'next') &&
+        !near.some(l => l.attrs!.rel === rel)
+      )
+        near.push({ tag: 'link', attrs: { rel, href } })
+      return near.length === 2
+    })
   const dns: HtmlNode[] =
     prefetch === undefined
       ? []
@@ -1173,6 +1187,7 @@ export function build(
           8 +
             Number(!!favicon) +
             dns.length +
+            near.length +
             about.length +
             siteCount +
             exemptElements +
@@ -1429,6 +1444,7 @@ export function build(
           ...(favicon
             ? [{ tag: 'link', attrs: { rel: 'icon', href: favicon } }]
             : []),
+          ...near,
           ...dns,
           ...about,
           ...(options.head ?? []),

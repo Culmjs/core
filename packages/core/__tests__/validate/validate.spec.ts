@@ -213,7 +213,7 @@ test('INVALID_DOCUMENT: name, header, footer, components, fonts, look, styles an
 
 test("a language's labels are checked", () => {
   const msg =
-    "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, skip, trap, missing, wrong, consent, consentText, accept and decline are known."
+    "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, pages, onThisPage, previous, next, skip, trap, missing, wrong, consent, consentText, accept and decline are known."
   const run = (labels: unknown) =>
     validateSite(
       { ...base(), languages: [{ code: 'ar', dir: 'rtl', labels }] },

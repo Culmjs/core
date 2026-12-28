@@ -19,6 +19,7 @@ import type { checkApp, imageOriginProblems } from './app.ts'
 import type { checkAnchor } from './anchors.ts'
 import type { checkBarOff } from './disabled.ts'
 import type { checkHeadingAnchors } from './headingAnchors.ts'
+import type { checkPageMenus } from './pageMenus.ts'
 import type {
   checkComposedDialogs,
   checkClosedby,
@@ -97,6 +98,7 @@ export type SiteChecks = {
   linkedHover?: typeof linkedHover
   checkBarOff?: typeof checkBarOff
   checkHeadingAnchors?: typeof checkHeadingAnchors
+  checkPageMenus?: typeof checkPageMenus
 }
 export type Ctx = {
   reg: Registry

@@ -31,3 +31,24 @@ test('a code text takes its language in JSX', () => {
     )
   }
 })
+
+test('a menu takes its addresses and levels in JSX', () => {
+  const registry = createRegistry()
+  const doc = emptySite('Ada', LOOK)
+  doc.pages[0]!.group = 'Start'
+  const b = buildWrite(doc, registry, {
+    page: 'home',
+    jsx: `<Column id="k"><Menu id="g" which="groups" under={['/', '/docs']} /><Menu id="t" which="page" levels={[2]} /></Column>`,
+  })
+  assert.ok(b.ok, JSON.stringify(b))
+  const r = plan(doc, registry, {
+    site: 'x',
+    baseRevision: 0,
+    key: 'x',
+    ops: b.ops as never[],
+  })
+  assert.ok(r.ok, JSON.stringify(r))
+  const at = (id: string) => find(r.doc.pages[0]!.root, id)?.props
+  assert.deepEqual(at('g')?.under, ['/', '/docs'])
+  assert.deepEqual(at('t')?.levels, [2])
+})

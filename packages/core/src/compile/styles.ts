@@ -14,6 +14,7 @@ import {
   type SiteStyles,
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
+import { PAGE_MENU_BASE, pageMenuRules } from './pageMenus.ts'
 import { tabsOf } from '../document/tabs.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
@@ -1592,10 +1593,18 @@ export function prepareStyles(
           }
         : own3
     const own = own4
+    const which = w.kind === 'menu' ? String(props.which) : ''
+    const listed = Object.hasOwn(PAGE_MENU_BASE, which)
+    if (listed) r.base.unshift(PAGE_MENU_BASE[which])
     // More rules written for the class: a details marker or fold, a menu's dropdown and its links' hover, each keyed by what it depends on.
     const more: { key: string; rules: (cls: string) => string }[] = []
     let relined: ((cls: string) => string) | undefined
     let late: Late | undefined
+    if (listed)
+      more.push({
+        key: `menu|${which}|${rtl}`,
+        rules: pageMenuRules(which, rtl),
+      })
     if (placed && aligned(''))
       more.push({ key: `aligned|${aligned('')}`, rules: aligned })
     // the browser gives `code` a font of its own, so the block's would not reach the words

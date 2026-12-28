@@ -125,6 +125,7 @@ export type Op =
       inFooter?: boolean
       icon?: string
       navLabel?: string
+      group?: string
       cache?: boolean | number
       dnsPrefetch?: boolean
       description?: string
@@ -148,6 +149,7 @@ export type Op =
       icon?: string
       /** `null` takes this one and those below away. */
       navLabel?: string | null
+      group?: string | null
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
       description?: string | null

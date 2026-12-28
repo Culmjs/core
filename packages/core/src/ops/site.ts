@@ -76,6 +76,7 @@ const PAGE_FIELDS = {
   inFooter: isBool,
   icon: isStr,
   navLabel: isStr,
+  group: isStr,
   cache: isCache,
   dnsPrefetch: isBool,
   description: isStr,
@@ -90,6 +91,7 @@ const PAGE_FIELDS = {
 /** The page settings `null` takes away. */
 const CLEARED = [
   'navLabel',
+  'group',
   'cache',
   'dnsPrefetch',
   'description',

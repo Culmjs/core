@@ -9,6 +9,7 @@ import {
 } from './dialogs.ts'
 import type { SiteChecks } from './common.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
+import { checkPageMenus } from './pageMenus.ts'
 import { checkComposedMotions, checkMotion, linkedHover } from './motion.ts'
 import { checkComposedRows, own, ownerOf } from './rows.ts'
 import { postNameProblems, toolProblems } from './tools.ts'
@@ -32,4 +33,5 @@ export const SITE: SiteChecks = {
   linkedHover,
   checkBarOff,
   checkHeadingAnchors,
+  checkPageMenus,
 }

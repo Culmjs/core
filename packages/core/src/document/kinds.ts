@@ -1,5 +1,6 @@
 import { CODE_NAMES } from './codeLanguages.ts'
 import { EMBED_PROVIDERS } from './embed.ts'
+import { PAGE_MENUS } from './pageMenus.ts'
 import { isObj } from './rules.ts'
 import type { CoreKind, Decl, Kind, Node, StyleLayer } from './types.ts'
 
@@ -134,6 +135,8 @@ export type PropField = {
     | 'options'
     | 'bound'
     | 'scalar'
+    | 'addresses'
+    | 'levels'
   min?: number
   max?: number
   int?: boolean
@@ -778,7 +781,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     inner: ['a'],
     // `currentMark` draws the open page's entry: an arrow or a dot before it, or brackets round it; `rows: lines` sets each entry on its own ruled row
     props: {
-      which: sel(['menu', 'footer', 'languages']),
+      which: sel(['menu', 'footer', 'languages', ...PAGE_MENUS]),
+      // `groups` and `next` list the pages at or below it, and `page` the headings of these levels (2 and 3 when unset)
+      under: { type: 'addresses', max: 20, unlisted: true },
+      levels: { type: 'levels', unlisted: true },
       half: sel(['first', 'second']),
       currentMark: sel(['arrow', 'brackets', 'dot']),
       rows: sel(['lines']),

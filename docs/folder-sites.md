@@ -177,7 +177,7 @@ A site that reads from a web service adds these keys, each described in [app/liv
 
 `culm dev` answers an old address with 302, so a browser does not remember it. Old addresses are not in the sitemap or `llms.txt`. Refused, at the line of the key: an old address that is a page (`"/guide/setup" is a page: a redirect cannot start there.`), a new one that is not (`"/guide/instal" is no page of the site.`), one that leads to another redirect or to itself (`"/a" leads to "/b", which is a redirect too: point it at "/c".`), and an old address below a path the build writes, such as `/assets`. A section is not looked for in the page.
 
-A language may carry `labels`, the words a page in that language shows for its menus and links: `siteMenu` and `footerMenu` (the names of the menu `nav`s), `menu` (the word on a dropdown menu), `languages` (the languages menu's name), `breadcrumb`, `skip` (the skip link's text), `trap` (the name of a form's trap field, which no visitor sees), and `consent`, `consentText`, `accept` and `decline` (the cookie prompt's region name, sentence, and two buttons; see Consent above), and `missing` and `wrong` (what a form says of a required field left empty, and of any other answer it refuses; without them the browser says it in its own language). Each is plain text of at most 60 characters, except `consentText`, a sentence, which may be 200. Culm has no translation table: a word left out stays English, and a page in a language with no `labels` is written as before. For example, `{ "code": "ar", "dir": "rtl", "labels": { "siteMenu": "قائمة الموقع", "footerMenu": "قائمة التذييل" } }`. The skip link, the cookie prompt and a `breadcrumb` row take their labels the same way.
+A language may carry `labels`, the words a page in that language shows for its menus and links: `siteMenu` and `footerMenu` (the names of the menu `nav`s), `menu` (the word on a dropdown menu), `languages` (the languages menu's name), `breadcrumb`, `pages`, `onThisPage`, `previous` and `next` (see [Menus of a set of pages](#menus-of-a-set-of-pages)), `skip` (the skip link's text), `trap` (the name of a form's trap field, which no visitor sees), and `consent`, `consentText`, `accept` and `decline` (the cookie prompt's region name, sentence, and two buttons; see Consent above), and `missing` and `wrong` (what a form says of a required field left empty, and of any other answer it refuses; without them the browser says it in its own language). Each is plain text of at most 60 characters, except `consentText`, a sentence, which may be 200. Culm has no translation table: a word left out stays English, and a page in a language with no `labels` is written as before. For example, `{ "code": "ar", "dir": "rtl", "labels": { "siteMenu": "قائمة الموقع", "footerMenu": "قائمة التذييل" } }`. The skip link, the cookie prompt and a `breadcrumb` row take their labels the same way.
 
 One folder can hold pages in several languages:
 
@@ -277,6 +277,31 @@ What a page says of itself to a search engine, and to a service that shows a lin
 File names are free. When `addPage` creates a page file, it names it from the slug with each `/` after the first replaced by `-` (`/a/b` becomes `a-b.json`), and `home.json` for `/`. A name already taken gets `-2`.
 
 A page that is on and whose first slug segment is `assets`, `_fonts` or `culm-manifest.json` would collide with what a build writes, and is refused with the file and line of the slug.
+
+#### Menus of a set of pages
+
+A guide of many pages needs a list of them beside each, a way on at the foot of each, and a list of the parts of the page. `"group"` in a page's file (1 to 60 characters) says which heading the page stands under, and three values of a `menu`'s `which` draw the lists:
+
+| `which`  | Draws                                                                                                                                                   | Settings                      |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `groups` | Every page with a `group`, under its name. Groups stand in the order of their first page, and pages in page order. The open page is marked              | `under`                       |
+| `next`   | The page before and the page after in that same order, with an arrow; one of them at an end. The head of the page names them too (`rel="prev"`, `next`) | `under`                       |
+| `page`   | The headings of the open page that have an `anchor`, each deeper one inside the one above it                                                            | `levels`, `[2, 3]` when unset |
+
+```json fragment
+{
+  "kind": "column",
+  "children": [
+    { "kind": "menu", "props": { "which": "groups", "under": "/docs" } },
+    { "kind": "menu", "props": { "which": "page", "levels": [2, 3] } },
+    { "kind": "menu", "props": { "which": "next", "under": "/docs" } }
+  ]
+}
+```
+
+`under` is an address, or a list of up to 20: only pages at or below it are listed. So two versions of a guide are two folders of addresses, such as `/docs` and `/v1`, each with menus of its own, and a dropdown of links goes from one to the other. In a site of several languages a menu lists the pages in the language of the open one. `groups` and `page` fold as other menus do (`as`, `foldOn`). A menu with nothing to list is not in the page: a page with no `group` has no `next`. All of it is links in the page and works with scripts off. The words are `pages`, `onThisPage`, `previous` and `next` in a language's `labels`.
+
+Refused: a menu for which no page has a group (`No page under "/doc" has a group.`), and a setting that is for another menu, such as `limit` on `groups`. `culm check` reports a `page` menu whose page has no such heading.
 
 ### A node, a short form, a use
 

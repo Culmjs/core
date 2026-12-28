@@ -65,6 +65,8 @@ export type ElementCtx = {
   inActionForm?: boolean
   /** The id of the page being shown, so its menu link gets aria-current. */
   current?: string
+  /** The page being shown as it is drawn, whose headings a `page` menu lists. */
+  pageTree?: Node
   /** Nodes a trigger points at, across the page, header and footer; without it the tree's own are used. */
   targets?: ReadonlyMap<string, Node>
   /** This root's states are written on the site wrapper (the header's and the page's), not on the root itself. */
@@ -117,6 +119,10 @@ export const UI = {
   footerMenu: 'Footer menu',
   languages: 'Languages',
   breadcrumb: 'Breadcrumb',
+  pages: 'Pages',
+  onThisPage: 'On this page',
+  previous: 'Previous',
+  next: 'Next',
   skip: 'Skip to main content',
   trap: 'Leave this empty',
   name: 'Name',

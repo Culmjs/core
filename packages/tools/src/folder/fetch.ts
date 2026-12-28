@@ -940,9 +940,9 @@ export async function fetchFor(
     // and the tree as stored: expansion drops a block behind an empty `showIf`, which this batch may clear
     walk(r, n => said.push(textOf(n)))
   }
-  // a menu draws each page's label, or its title
+  // a menu draws each page's label, or its title, and its group
   for (const p of doc.pages) {
-    said.push(p.title ?? '', p.navLabel ?? '')
+    said.push(p.title ?? '', p.navLabel ?? '', p.group ?? '')
     // a page made from each row draws the words of every row
     if (p.each !== undefined) said.push(JSON.stringify(data.rows[p.each] ?? []))
   }

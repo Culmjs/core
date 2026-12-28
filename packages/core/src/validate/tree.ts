@@ -465,6 +465,7 @@ export function checkTrees(
   checkDisabled(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
   c.site?.checkHeadingAnchors?.(c, trees, composed)
+  c.site?.checkPageMenus?.(c, trees, doc)
   checkComposedQuery(c, trees, composed, components)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
     // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
@@ -1682,6 +1683,25 @@ export function propBad(
               : 'is empty: write its words.',
           )
         : null
+    case 'addresses':
+      return [v].flat().length > 0 &&
+        [v].flat().length <= (f.max ?? 1) &&
+        [v]
+          .flat()
+          .every(
+            x => typeof x === 'string' && /^\/(?!\/)[^\s?#]{0,199}$/.test(x),
+          )
+        ? null
+        : bad(
+            `is not an address of the site, such as "/docs", or a list of 1 to ${f.max ?? 1} of them.`,
+          )
+    case 'levels':
+      return Array.isArray(v) &&
+        v.length > 0 &&
+        new Set(v).size === v.length &&
+        v.every(x => isInt(x, 2, 6))
+        ? null
+        : bad('is not a list of heading levels from 2 to 6, each once.')
     case 'date':
       return typeof v === 'string' && !Number.isNaN(Date.parse(v))
         ? null

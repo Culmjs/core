@@ -196,6 +196,7 @@ const PAGE_FIELDS = [
   'inFooter',
   'icon',
   'navLabel',
+  'group',
   'cache',
   'dnsPrefetch',
   'description',

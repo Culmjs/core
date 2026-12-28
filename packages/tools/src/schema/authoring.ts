@@ -797,7 +797,11 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                   ? str
                   : f.type === 'link' || f.type === 'geometry'
                     ? ref(f.type)
-                    : {}
+                    : f.type === 'addresses'
+                      ? { anyOf: [str, { type: 'array', items: str }] }
+                      : f.type === 'levels'
+                        ? { type: 'array', items: whole(2, 6) }
+                        : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
@@ -1013,6 +1017,10 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
                   menu: label,
                   languages: label,
                   breadcrumb: label,
+                  pages: label,
+                  onThisPage: label,
+                  previous: label,
+                  next: label,
                   skip: label,
                   trap: label,
                   missing: label,
@@ -1368,7 +1376,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         inMenu: { type: 'boolean' },
         inFooter: { type: 'boolean' },
         icon: str,
-        navLabel: { type: 'string', minLength: 1, maxLength: 60 },
+        navLabel: label,
+        group: label,
         cache,
         dnsPrefetch: { type: 'boolean' },
         description: {

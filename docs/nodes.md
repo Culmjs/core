@@ -6,28 +6,28 @@ A node in a file is `{ "id", "kind", "props"?, "style"?, "children"? }`, and may
 
 ## The kinds
 
-| Kind                   | May hold                                                          | Main settings in `props`                                                                       |
-| ---------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `column`, `row`, `box` | Anything                                                          | `as`, `link`, `divide` (not on a `box`), `tabs`, `layer`, `labelledBy`                         |
-| `grid`                 | Anything                                                          | `cols`, `tabletCols`, `phoneCols`                                                              |
-| `free`                 | Anything but a `field`, each with a place of its own              | `cols`, `layer`                                                                                |
-| `list`                 | `box`, `row`, `column` or `grid`. Put a text or a button in one   | `marker`, `start`, `reversed`, `divide`, `chunk`                                               |
-| `table`                | `table-row`                                                       | `header`, `rowHeader`, `caption`                                                               |
-| `table-row`            | `table-cell`                                                      |                                                                                                |
-| `table-cell`           | Anything                                                          | `span`                                                                                         |
-| `text`                 |                                                                   | `level` (`h1` to `h6`, `p`, `span`, `code`), `language`, `runs`, `textStyle`, `anchor`, `lang` |
-| `image`                |                                                                   | `assetId` or `src`, `alt`, `fit`, `width`, `height`, `link`                                    |
-| `icon`                 |                                                                   | `name`, `label`, `link`                                                                        |
-| `button`               | Up to 4 `shape`                                                   | `label`, `link`, `icon`, `iconAfter`, `iconOnly`, `opens`, `command`, `type`, `tabs`           |
-| `divider`              |                                                                   |                                                                                                |
-| `video`                |                                                                   | `assetId`, `poster`, `controls`, `loop`, `muted`                                               |
-| `embed`                |                                                                   | `provider`, `id`                                                                               |
-| `menu`                 |                                                                   | `which` (`menu`, `footer`, `languages`), `as`, `foldOn`, `currentMark`, `links`                |
-| `form`                 | `field`, `button`, `text`, `row`, `column`, `grid`, `box`, `free` | `formId`, `validate`. See [forms.md](forms.md)                                                 |
-| `field`                |                                                                   | `input`, `label`, `name`, `post`, `key`, `required`. See [forms.md](forms.md)                  |
-| `details`              | Anything, shown when it is open                                   | `summary`, `name`, `open`, `marker`                                                            |
-| `shape`                | `shape`                                                           | `geometry`, `fill`, `stroke`, `label`. See [shapes.md](shapes.md)                              |
-| `island`               | What stands there until its script has loaded                     | `island`, `settings`. See [app/islands.md](app/islands.md)                                     |
+| Kind                   | May hold                                                          | Main settings in `props`                                                                                                     |
+| ---------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `column`, `row`, `box` | Anything                                                          | `as`, `link`, `divide` (not on a `box`), `tabs`, `layer`, `labelledBy`                                                       |
+| `grid`                 | Anything                                                          | `cols`, `tabletCols`, `phoneCols`                                                                                            |
+| `free`                 | Anything but a `field`, each with a place of its own              | `cols`, `layer`                                                                                                              |
+| `list`                 | `box`, `row`, `column` or `grid`. Put a text or a button in one   | `marker`, `start`, `reversed`, `divide`, `chunk`                                                                             |
+| `table`                | `table-row`                                                       | `header`, `rowHeader`, `caption`                                                                                             |
+| `table-row`            | `table-cell`                                                      |                                                                                                                              |
+| `table-cell`           | Anything                                                          | `span`                                                                                                                       |
+| `text`                 |                                                                   | `level` (`h1` to `h6`, `p`, `span`, `code`), `language`, `runs`, `textStyle`, `anchor`, `lang`                               |
+| `image`                |                                                                   | `assetId` or `src`, `alt`, `fit`, `width`, `height`, `link`                                                                  |
+| `icon`                 |                                                                   | `name`, `label`, `link`                                                                                                      |
+| `button`               | Up to 4 `shape`                                                   | `label`, `link`, `icon`, `iconAfter`, `iconOnly`, `opens`, `command`, `type`, `tabs`                                         |
+| `divider`              |                                                                   |                                                                                                                              |
+| `video`                |                                                                   | `assetId`, `poster`, `controls`, `loop`, `muted`                                                                             |
+| `embed`                |                                                                   | `provider`, `id`                                                                                                             |
+| `menu`                 |                                                                   | `which` (`menu`, `footer`, `languages`, `groups`, `next`, `page`), `under`, `levels`, `as`, `foldOn`, `currentMark`, `links` |
+| `form`                 | `field`, `button`, `text`, `row`, `column`, `grid`, `box`, `free` | `formId`, `validate`. See [forms.md](forms.md)                                                                               |
+| `field`                |                                                                   | `input`, `label`, `name`, `post`, `key`, `required`. See [forms.md](forms.md)                                                |
+| `details`              | Anything, shown when it is open                                   | `summary`, `name`, `open`, `marker`                                                                                          |
+| `shape`                | `shape`                                                           | `geometry`, `fill`, `stroke`, `label`. See [shapes.md](shapes.md)                                                            |
+| `island`               | What stands there until its script has loaded                     | `island`, `settings`. See [app/islands.md](app/islands.md)                                                                   |
 
 `culm schema` writes a schema that an editor completes from. `catalogue kinds` in the full MCP profile gives every setting of a kind.
 

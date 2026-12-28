@@ -77,6 +77,7 @@ export const PAGE_KEYS = fieldsOf<Page>({
   slug: true,
   icon: true,
   navLabel: true,
+  group: true,
   cache: true,
   dnsPrefetch: true,
   description: true,
@@ -161,6 +162,10 @@ export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
   menu: true,
   languages: true,
   breadcrumb: true,
+  pages: true,
+  onThisPage: true,
+  previous: true,
+  next: true,
   skip: true,
   trap: true,
   missing: true,
@@ -267,16 +272,14 @@ export function checkDocument(
           )
       for (const k of ['title', 'icon'] as const)
         if (!isStr(p[k])) bad(`A page ${k} must be text.`, `${at}.${k}`)
-      if (
-        p.navLabel !== undefined &&
-        (!isStr(p.navLabel, 60) ||
-          !p.navLabel ||
-          p.navLabel !== p.navLabel.trim())
-      )
-        bad(
-          'A page navLabel is 1 to 60 characters of text, with no space at either end.',
-          `${at}.navLabel`,
-        )
+      for (const k of ['navLabel', 'group'] as const) {
+        const v = p[k]
+        if (v !== undefined && (!isStr(v, 60) || !v || v !== v.trim()))
+          bad(
+            `A page ${k} is 1 to 60 characters of text, with no space at either end.`,
+            `${at}.${k}`,
+          )
+      }
       for (const k of ['on', 'inMenu', 'inFooter'] as const)
         if (typeof p[k] !== 'boolean')
           bad(`A page ${k} must be on or off.`, `${at}.${k}`)
@@ -496,7 +499,7 @@ export function checkDocument(
               ))
           )
             bad(
-              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, skip, trap, missing, wrong, consent, consentText, accept and decline are known.",
+              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, pages, onThisPage, previous, next, skip, trap, missing, wrong, consent, consentText, accept and decline are known.",
               `${at}.labels`,
             )
         }
