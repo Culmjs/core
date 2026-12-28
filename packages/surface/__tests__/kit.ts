@@ -101,6 +101,8 @@ export const TRIP: Plugin = {
         { key: 'places', label: 'Place ids, with commas', type: 'text' },
         { key: 'zoom', label: 'Zoom', type: 'number', min: 1, max: 18 },
         { key: 'more', label: 'More', type: 'link' },
+        { key: 'pin', label: 'Pin', type: 'asset' },
+        { key: 'line', label: 'Line', type: 'color' },
       ],
     },
   ],

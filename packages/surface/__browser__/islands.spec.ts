@@ -141,3 +141,126 @@ test('hostile settings reach the page as the text they are', async () => {
     places.replace(/[\ud800-\udfff]/g, '?'),
   )
 })
+
+test('what the page draws keeps its own links, forms, keys and drags: the surface neither cancels nor reports them', async () => {
+  const act = (name: string) => ({ name, description: name })
+  const s = trip()
+  // around it, a form of the surface and an open state that Escape closes
+  ok(
+    s.apply([
+      add({
+        id: 'fm',
+        kind: 'form',
+        action: act('send'),
+        children: [
+          {
+            id: 'panel',
+            kind: 'column',
+            state: [{ name: 'wide', values: 'on-off', initial: 'on' }],
+            children: [
+              {
+                id: 'tog',
+                kind: 'button',
+                props: { label: 'toggle' },
+                on: [{ on: 'click', do: { toggle: 'wide' } }],
+              },
+              mapNode(),
+            ],
+          },
+          { id: 'go', kind: 'button', props: { label: 'go' } },
+        ],
+      }),
+    ]),
+  )
+  await p.load()
+  await mount(`box => {
+    box.innerHTML = '<a href="#own">(c)</a><form data-a="pay"><input data-key="card" value="42"><button data-a="pay">go</button></form><button data-move data-a="order" style="width:40px;height:40px">drag</button>'
+  }`)
+  await p.send(s.snapshot())
+  // what the page itself hears, after the surface has had its turn
+  await p.page.evaluate(`{
+    window.heard = []
+    for (const t of ['click', 'submit', 'keydown', 'pointerdown', 'pointermove', 'pointerup', 'auxclick'])
+      document.querySelector('#host > div').addEventListener(t, e =>
+        setTimeout(() => heard.push([t, e.defaultPrevented])))
+    addEventListener('submit', e => setTimeout(() => heard.push(['form', e.defaultPrevented])))
+    document.querySelector('#host form').addEventListener('submit', e => setTimeout(() => heard.push(['own', e.defaultPrevented])))
+    document.querySelector('#host form').target = 'nowhere'
+    document.querySelector('#host form').method = 'dialog'
+  }`)
+  const heard = async () => {
+    await new Promise(r => setTimeout(r, 50))
+    return p.page.evaluate<[string, boolean][]>('window.heard.splice(0)')
+  }
+  const clean = async (what: string, must: string) => {
+    const all = await heard()
+    assert.ok(
+      all.some(([t]) => t === must),
+      `${what}: ${JSON.stringify(all)}`,
+    )
+    assert.deepEqual(
+      all.filter(([, off]) => off),
+      [],
+      what,
+    )
+    assert.deepEqual(await p.events(), [], what)
+  }
+  const press = async (key: 'Enter' | 'Escape' | 'ArrowDown') => {
+    await p.page.key(key, true)
+    await p.page.key(key, false)
+  }
+  await p.page.evaluate(`document.querySelector('#host a').click()`)
+  await clean('link', 'click')
+  assert.equal(await p.page.evaluate('location.hash'), '#own')
+  await p.page.evaluate(`document.querySelector('#host form button').click()`)
+  await clean('form', 'own')
+  await p.page.evaluate(`document.querySelector('#host input').focus()`)
+  await press('Enter')
+  await clean('Enter', 'own')
+  await press('Escape')
+  await clean('Escape', 'keydown')
+  assert.equal(
+    await p.page.evaluate(
+      `window.root.querySelector('[data-id=panel]').getAttribute('data-s-wide')`,
+    ),
+    'on',
+  )
+  await p.page.evaluate(`document.querySelector('#host [data-move]').focus()`)
+  await press('ArrowDown')
+  await clean('arrow', 'keydown')
+  const [x, y] = await p.page.evaluate<[number, number]>(
+    `(r => [r.left + 5, r.top + 5])(document.querySelector('#host [data-move]').getBoundingClientRect())`,
+  )
+  await p.page.pointer(x, y, 'down')
+  await p.page.pointer(x + 10, y + 60)
+  await p.page.pointer(x + 10, y + 60, 'up')
+  await clean('drag', 'pointermove')
+  // the surface's own still are
+  await p.page.evaluate(`window.root.querySelector('[data-id=go]').click()`)
+  assert.equal((await p.events()).length, 1)
+  await p.page.evaluate(`window.root.querySelector('[data-id=tog]').focus()`)
+  await press('Escape')
+  assert.equal(
+    await p.page.evaluate(
+      `window.root.querySelector('[data-id=panel]').getAttribute('data-s-wide')`,
+    ),
+    'off',
+  )
+})
+
+test('an island is drawn only by a function of its own name that the page gave', async () => {
+  const s = trip()
+  ok(s.apply([add(mapNode())]))
+  await p.load()
+  // what every object has under this name is no function of the page
+  await p.page.evaluate(`{
+    window.log = []
+    const el = document.querySelector('#host')
+    const islands = Object.create({ map: () => log.push('inherited') })
+    window.views.host = mountSurface(el, { onAction() {}, islands })
+    window.root = el.shadowRoot
+  }`)
+  await p.send(s.snapshot())
+  assert.deepEqual(await log(), [])
+  assert.equal(await fallback(), true)
+})

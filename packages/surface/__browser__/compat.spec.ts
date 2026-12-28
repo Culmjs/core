@@ -163,7 +163,7 @@ test('a page with the mount of beta.10 keeps drawing and reporting on patches of
 
 test('everything a surface draws but the new controls is drawn by the mount of beta.10', async () => {
   const { doc, options } = everything()
-  const drop = new Set(['f7', 'f8', 'f9', 'f10', 'f11'])
+  const drop = new Set('f7 f8 f9 f10 f11 g202 g204 g205'.split(' '))
   const strip = (w: Node) => {
     // a handle is a control that mount could not work
     if (w.action?.moves) delete w.action.moves
@@ -211,6 +211,7 @@ test('a control beta.10 would report a wrong value of is refused, and the page t
       }),
     ),
   })
+  const before = p.requests.length
   // the page is served with the old mount once; its own code is the README's, without the question
   await p.load({
     mount: 'beta.10 once',
@@ -228,8 +229,8 @@ try { view.patch(${JSON.stringify(s.snapshot())}); window.drew = true } catch (e
     'checkbox',
   )
   assert.equal(
-    p.requests.filter(u => u.endsWith('/mount.js')).length >= 2,
-    true,
+    p.requests.slice(before).filter(u => u.endsWith('/mount.js')).length,
+    2,
   )
 })
 
@@ -258,4 +259,105 @@ test('the mount of beta.10 refuses style edits and keeps what it shows, and a sn
     ),
     ['rgb(255, 0, 0)', '3'],
   )
+})
+
+test('the mount of beta.10 keeps the last form it could draw, whole and working, when a patch brings a control it lacks', async () => {
+  const s = make({ look: undefined, document: before10() })
+  await p.load({ mount: 'beta.10' })
+  await p.mount()
+  await p.send(s.snapshot())
+  await p.page.evaluate(
+    `window.root.querySelector('[data-key=qty]').value = '3'`,
+  )
+  const was = await p.dom()
+  // one batch changes a word the mount knows, and adds a box it would report wrong
+  const made = ok(
+    s.apply([
+      { op: 'setText', id: 'txr', text: 'new' },
+      {
+        op: 'add',
+        parent: 'fm',
+        index: 0,
+        node: {
+          id: 'yes',
+          kind: 'field',
+          props: { input: 'checkbox', label: 'Yes', key: 'yes' },
+        } as never,
+      },
+    ]),
+  )
+  assert.match(
+    (await p.throws(made.patch)) ?? '',
+    /^The patch (holds |is malformed)/,
+  )
+  assert.deepEqual(await p.dom(), was)
+  // the next patch is a missed one, and the full state it asks for is refused whole too
+  const next = ok(s.apply([{ op: 'setText', id: 'txr', text: 'newer' }]))
+  assert.equal(await p.send(next.patch), false)
+  assert.match((await p.throws(s.snapshot())) ?? '', /^The patch holds /)
+  assert.deepEqual(await p.dom(), was)
+  // what the person typed is still there, and is reported as the form they see has it: nothing about the box
+  await click('[data-id=send]')
+  assert.deepEqual(await p.events(true), [
+    {
+      host: 'host',
+      kind: 'submit',
+      node: 'fm',
+      action: 'order',
+      input: { qty: 3 },
+    },
+  ] as never)
+})
+
+test('every control the mount of beta.10 cannot report is refused by it, and drawn by this one from the same patch', async () => {
+  const field = (props: object, more: object = {}) =>
+    n('x', 'field', { props: { label: 'X', key: 'x', ...props }, ...more })
+  const options = [
+    { value: 'a', label: 'A' },
+    { value: 'b', label: 'B' },
+  ]
+  const inForm = (w: Node) =>
+    n('fm', 'form', {
+      action: act('order'),
+      children: [w, n('send', 'button', { props: { label: 'Send' } })],
+    })
+  const state = { name: 'size', values: ['s', 'l'], initial: 's' }
+  const cases: [string, Node][] = [
+    ['checkbox', inForm(field({ input: 'checkbox' }))],
+    ['switch', inForm(field({ input: 'switch' }))],
+    ['radio', inForm(field({ input: 'radio', options }))],
+    ['select', inForm(field({ input: 'select', options }))],
+    ['range', inForm(field({ input: 'range' }))],
+    ['field action', field({ input: 'number' }, { action: act('qty') })],
+    [
+      'button value',
+      n('x', 'button', {
+        props: { label: 'X' },
+        action: { ...act('go'), value: 'a' },
+      }),
+    ],
+    [
+      'state action',
+      n('x', 'row', {
+        state: [state],
+        action: act('chose'),
+        children: ['s', 'l'].map(v =>
+          n(`x${v}`, 'button', {
+            props: { label: v },
+            on: [{ on: 'click', do: { set: 'size', to: v } }],
+          }),
+        ),
+      }),
+    ],
+  ]
+  for (const [name, w] of cases) {
+    const patch = make({ look: undefined, document: surfaceDoc(w) }).snapshot()
+    await p.load({ mount: 'beta.10' })
+    await p.mount()
+    assert.match((await p.throws(patch)) ?? 'drawn', /^The patch holds /, name)
+    assert.deepEqual(await p.dom(), [], name)
+    await p.load()
+    await p.mount()
+    assert.equal(await p.send(patch), true, name)
+  }
 })

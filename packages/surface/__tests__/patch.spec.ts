@@ -274,16 +274,17 @@ test('nodes hold what the mount of beta.10 draws, and newer the full entry only 
   ])
   const tick = e('label', {}, [e('input', { type: 'checkbox', checked: '' })])
   const quote = e('blockquote', {}, [{ id: 'p' }])
+  const refused = e('needs-newer-mount')
   assert.deepEqual(forMounts({ plain }), { nodes: { plain } })
   assert.deepEqual(forMounts({ plain, cell, inner, tick, quote }), {
     nodes: {
       plain,
       cell: e('th', { class: 'b' }, ['h', { id: 'p' }]),
       inner: e('label', {}, ['L', e('input', { type: 'number' })]),
-      tick,
+      tick: refused,
       quote: e('div', {}, [{ id: 'p' }]),
     },
-    newer: { cell, inner, quote },
+    newer: { cell, inner, tick, quote },
   })
   const odd = forMounts(
     JSON.parse(
@@ -294,7 +295,7 @@ test('nodes hold what the mount of beta.10 draws, and newer the full entry only 
   assert.ok(Object.hasOwn(odd.newer!, '__proto__'))
 })
 
-test('what an older mount would never report stays a node it refuses, so the page can load again', () => {
+test('what an older mount would report wrong or never is a node it refuses, so the page can load again', () => {
   const s = make()
   const add = (node: object) =>
     ({ op: 'add', parent: 'homeroot', index: 0, node }) as never
@@ -316,17 +317,19 @@ test('what an older mount would never report stays a node it refuses, so the pag
       add({ id: 'd', kind: 'details', props: { summary: 'd' }, action: act }),
     ]).ok,
   )
-  const { nodes } = s.snapshot()
-  assert.equal(nodes.q!.attrs['data-a'], 'a')
-  assert.equal(nodes.b!.attrs.value, 'v')
-  assert.equal(nodes.d!.attrs['data-a'], 'a')
-  // the mark of a handle goes with the mark of its state
+  const { nodes, newer } = s.snapshot()
+  for (const id of ['q', 'b', 'd'])
+    assert.equal(nodes[id]!.tag, 'needs-newer-mount')
+  assert.equal(newer!.q!.attrs['data-a'], 'a')
+  assert.equal(newer!.b!.attrs.value, 'v')
+  assert.equal(newer!.d!.attrs['data-a'], 'a')
   const e = {
     tag: 'button',
     attrs: { 'data-move': '', 'aria-pressed': 'false' },
     content: [],
   }
-  assert.deepEqual(forMounts({ e }), { nodes: { e } })
+  assert.equal(forMounts({ e }).nodes.e!.tag, 'needs-newer-mount')
+  assert.deepEqual(forMounts({ e }).newer, { e })
 })
 
 const put = (was: string, css: ReturnType<typeof cssEdits>) =>

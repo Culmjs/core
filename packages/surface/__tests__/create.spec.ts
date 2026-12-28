@@ -1363,7 +1363,7 @@ test('an action sits on what a person can use, and every other place or shape is
     accepted(surface, [
       { op: 'setAction', id: 'b', action: act('got', { value }) },
     ])
-    assert.equal(surface.snapshot().nodes.b!.attrs.value, value)
+    assert.equal(surface.snapshot().newer!.b!.attrs.value, value)
   }
 })
 
@@ -1747,7 +1747,7 @@ test('a button moves its row only where a row has a key', () => {
     })
   const surface = make({ data: rows(['1', 'A'], ['2', 'B']) })
   accepted(surface, [list(grip())])
-  const { attrs } = surface.snapshot().nodes['grip~k31']!
+  const { attrs } = surface.snapshot().newer!['grip~k31']!
   assert.deepEqual(
     [attrs['data-move'], attrs['aria-pressed'], attrs['data-a']],
     ['', 'false', 'order'],
@@ -2114,4 +2114,95 @@ test('five rows have five descriptions from their data, and a new title changes 
     [...JSON.stringify(nodes).matchAll(/"data-tip":"(.)"/g)].map(m => m[1])
   assert.deepEqual(tips(first.patch.nodes).sort(), ['A', 'B', 'D', 'E'])
   assert.deepEqual(tips(set(surface, five('C')).patch.nodes), ['C'])
+})
+
+test('no address reaches the page through the settings of an island it draws, whichever way they come', () => {
+  const addresses = [
+    'https://evil.test/x.png',
+    'javascript:alert(1)',
+    '//evil.test/x',
+    'data:image/svg+xml,<svg/>',
+    '/x.png',
+    '../x',
+    '',
+  ]
+  const bad: [key: string, value: unknown][] = [
+    ...addresses.map((v): [string, unknown] => ['pin', v]),
+    ['pin', { file: 'photo' }],
+    ...addresses.map((v): [string, unknown] => ['more', v]),
+    ...addresses.map((v): [string, unknown] => ['more', { file: v }]),
+    ...addresses.map((v): [string, unknown] => ['line', v]),
+    ['line', 'var(--x)'],
+    ['line', '__proto__'],
+    ['line', 'url(x)'],
+    ['line', 'u\\72l(//evil.test)'],
+    ['line', 'image-set("x" 1x)'],
+  ]
+  const good = {
+    pin: 'photo_1',
+    more: { file: 'photo_1' },
+    line: '#00000080',
+  }
+  const holding = trip()
+  accepted(holding, [put('m', 'island', { props: mapNode(good).props })])
+  const stored = holding.state().document
+  for (const [key, value] of bad) {
+    const settings = { ...good, [key]: value }
+    const props = { island: 'map', settings }
+    for (const [how, surface, op] of [
+      ['add', trip(), put('m', 'island', { props })],
+      ['setProps', holding, { op: 'setProps', id: 'm', props: { settings } }],
+      [
+        'replace',
+        holding,
+        { op: 'replace', id: 'm', node: { kind: 'island', props } },
+      ],
+    ] as const) {
+      const p = refusal(surface, [op])
+      assert.deepEqual(
+        [p.rule, p.path, p.nodeId],
+        ['surface.src', `props.settings.${key}`, 'm'],
+        `${how} ${key} ${JSON.stringify(value)}`,
+      )
+    }
+    const document = structuredClone(stored)
+    document.pages[0]!.root.children![0]!.props = props as never
+    const r = registry()
+    r.use(TRIP)
+    const kept = createSurface({
+      registry: r,
+      profile: { ...P, islands: ['map'] },
+      document,
+    })
+    assert.equal(kept.ok || kept.problems[0]!.rule, 'surface.src')
+  }
+  // a link takes what every link of a surface takes
+  for (const url of ['javascript:alert(1)', '//evil.test', 'data:text/html,x'])
+    assert.equal(
+      refusal(holding, [
+        {
+          op: 'setProps',
+          id: 'm',
+          props: { settings: { more: { url } } },
+        },
+      ]).path,
+      'props.settings.more',
+    )
+  // and nothing of it is bound to the rows
+  refusal(holding, [
+    {
+      op: 'bindData',
+      id: 'm',
+      bind: { settings: { from: 'item', field: 'title' } },
+    },
+  ])
+  accepted(holding, [
+    {
+      op: 'setProps',
+      id: 'm',
+      props: {
+        settings: { more: { url: 'https://ok.test/' }, line: 'brand' },
+      },
+    },
+  ] as never)
 })

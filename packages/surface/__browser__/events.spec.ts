@@ -234,7 +234,7 @@ test('nothing is told of a word that is still composed, nor of what a patch chan
   )
 })
 
-test('what waits is told before a press and a submit, and a destroyed view tells nothing', async () => {
+test('what waits is told before a press and a submit, and as the view is destroyed, and nothing after that', async () => {
   const s = make()
   await p.load()
   await p.mount()
@@ -265,6 +265,14 @@ test('what waits is told before a press and a submit, and a destroyed view tells
   ])
   await type('q', 'c')
   await p.page.evaluate('window.views.host.destroy()')
+  const last = {
+    kind: 'change',
+    node: 'q',
+    action: 'q',
+    key: 'q',
+    value: 'abc',
+  }
+  assert.deepEqual(await told(), [last])
   await wait(450)
   assert.deepEqual(await told(), [])
 })
@@ -780,4 +788,138 @@ test('a row stays where the person put it until the rows change, the handle is r
   await p.send(ok(s.setData(keyed(['e', 'a']))).patch)
   assert.deepEqual(await order(), ['e', 'a'])
   assert.equal((await told()).length, 4)
+})
+
+test('what waits is told of the state it was typed in, also when a patch takes the field away', async () => {
+  const s = make()
+  await p.load()
+  await p.mount()
+  ok(s.apply([add(field('q'))]))
+  await p.send(s.snapshot())
+  await type('q', 'a')
+  // a patch that has nothing to do with it does not make it newer than it is
+  await p.send(ok(s.apply([add(button('b'))])).patch)
+  assert.deepEqual(await told(), [], 'it still rests')
+  await wait(450)
+  const state = async () => {
+    const e = await p.events(true)
+    await p.page.evaluate('window.events.length = 0')
+    return e.map(x => [
+      'value' in x && x.value,
+      'node' in x && x.node,
+      x.v,
+      x.revision,
+    ])
+  }
+  assert.deepEqual(await state(), [['a', 'q', 2, 1]])
+  await type('q', 'b')
+  await p.send(ok(s.apply([{ op: 'remove', id: 'q' }])).patch)
+  assert.deepEqual(await state(), [['ab', 'q', 3, 2]])
+  await wait(450)
+  assert.deepEqual(await state(), [])
+})
+
+test('a quick second move stays when the answer to the first comes, and so does a row in the hand', async () => {
+  const { s, keyed } = movable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const answer = async (...rows: string[]) =>
+    p.send(ok(s.setData(keyed(rows))).patch)
+  await focusGrip(0)
+  await press('ArrowDown')
+  await press('ArrowDown')
+  await answer('<b>', 'a', 'c', '__proto__', 'e')
+  assert.deepEqual(await order(), ['<b>', 'c', 'a', '__proto__', 'e'])
+  await press('ArrowDown')
+  // the server does the next, and puts in a row of its own
+  await answer('new', '<b>', 'c', 'a', '__proto__', 'e')
+  assert.deepEqual(await order(), ['new', '<b>', 'c', '__proto__', 'a', 'e'])
+  await answer('new', '<b>', 'c', '__proto__', 'a', 'e')
+  assert.deepEqual(await order(), ['new', '<b>', 'c', '__proto__', 'a', 'e'])
+  assert.equal(await focused(), 'a')
+  assert.deepEqual(await told(), [
+    move('a', { after: '<b>', before: 'c' }),
+    move('a', { after: 'c', before: '__proto__' }),
+    move('a', { after: '__proto__', before: 'e' }),
+  ])
+  // an order that is none of these is the server's word
+  await press('ArrowUp')
+  await answer('e', 'a', 'c', '<b>')
+  assert.deepEqual(await order(), ['e', 'a', 'c', '<b>'])
+  await told()
+
+  const [x, y] = await spot(0)
+  const [, to] = await spot(2)
+  await p.page.pointer(x, y, 'down')
+  for (let i = 1; i <= 8; i++)
+    await p.page.pointer(x, y + ((to - y + 4) * i) / 8)
+  assert.deepEqual(await order(), ['a', 'c', 'e', '<b>'])
+  await answer('new', 'e', 'a', 'c', '<b>')
+  assert.deepEqual(await order(), ['new', 'a', 'c', 'e', '<b>'])
+  await p.page.pointer(...(await spot(3)), 'up')
+  assert.deepEqual(await told(), [move('e', { after: 'c', before: '<b>' })])
+  // and back to where the server has it, when it is let go of
+  const [x3, y3] = await spot(3)
+  const [, y1] = await spot(1)
+  await p.page.pointer(x3, y3, 'down')
+  for (let i = 1; i <= 8; i++)
+    await p.page.pointer(x3, y3 + ((y1 - y3 - 4) * i) / 8)
+  await answer('a', 'c', 'e', '<b>')
+  await press('Escape')
+  await p.page.pointer(x3, y1, 'up')
+  assert.deepEqual(await order(), ['a', 'c', 'e', '<b>'])
+})
+
+test('each event has an id of its own, also over two mounts', async () => {
+  const s = make()
+  ok(s.apply([add(button('go'))]))
+  await p.load()
+  const ids: string[] = []
+  for (let i = 0; i < 2; i++) {
+    await p.mount()
+    await p.send(s.snapshot())
+    await click('[data-id=go]')
+    await click('[data-id=go]')
+  }
+  ids.push(...(await p.page.evaluate<string[]>('window.events.map(e => e.id)')))
+  assert.equal(new Set(ids).size, 4)
+  for (const id of ids) assert.match(id, /^[a-z0-9-]{8,64}$/)
+})
+
+test('the first state of another surface with a reset leaves nothing that was typed in the one before', async () => {
+  await p.load()
+  await p.mount()
+  const one = make({ id: 'one' })
+  const two = make({ id: 'two' })
+  for (const s of [one, two]) ok(s.apply([add(field('q'))]))
+  await p.send(one.snapshot())
+  await type('q', 'mine')
+  await wait(350)
+  const value = () =>
+    p.page.evaluate(`window.root.querySelector('[data-id=q] input').value`)
+  assert.equal(await value(), 'mine')
+  const full = two.snapshot()
+  await p.send({ ...full, reset: { q: full.v } })
+  assert.equal(await value(), '')
+})
+
+test('a drag the browser takes over (a scroll, a call) puts the row back and tells nothing', async () => {
+  const { s } = movable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const [x, y] = await spot(0)
+  const [, to] = await spot(2)
+  await p.page.pointer(x, y, 'down')
+  for (let i = 1; i <= 8; i++)
+    await p.page.pointer(x, y + ((to - y + 4) * i) / 8)
+  assert.notDeepEqual(await order(), KEYS)
+  await p.page.evaluate(
+    `window.root.querySelector('[data-id^="grip~"]').dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))`,
+  )
+  assert.deepEqual(await order(), KEYS)
+  await p.page.pointer(x, to + 4, 'up')
+  assert.deepEqual(await order(), KEYS)
+  assert.deepEqual(await told(), [])
 })

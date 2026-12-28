@@ -131,20 +131,41 @@ export const practice = async (request: Request) =>
 ```
 
 - `open` makes the surface of a visitor who has none yet. `onEvent` changes it with `apply`, `setData` or a stream; the page gets every patch that was made while it ran, in order.
-- **The body comes from a visitor.** `answerPage` refuses one of another shape with a `TypeError`. `settings` may still hold anything, not only what the page says, and an event may name an action that is not on show: check both. Decide who may open a surface before you call `answer`. Leave `id` out of `createSurface`: whoever has the id of a surface can use it, and a second surface with the same id is refused.
-- It holds the surfaces in the memory of one process, the `keep` last used (500). Requests about one surface wait for each other.
+- **The body comes from a visitor.** `answerPage` refuses one of another shape with a `TypeError`. `settings` may still hold anything, not only what the page says, and an event may name an action that is not on show: check both. Decide who may open a surface before you call `answer`. Leave `id` out of `createSurface`: a second surface with the same id is refused.
+- It holds the surfaces in the memory of one process, the `keep` last used (500). Requests about one surface wait for each other, for at most a minute: an `onEvent` that never ends does not hold up the ones after it for good.
 - After a restart, or when a surface was dropped, the page gets a new one from `open`, and the event it sent is dropped with the old one. Keep what must last in your own store, in `onEvent` or [`onChange`](surfaces.md#operations), and read it in `open`.
+- Each event is given to `onEvent` once. The page sends one again when the answer was lost, with the same `event.id`, and gets the state as it is. One whose `onEvent` threw runs again, so change your own store last, or by that id.
 - An `onEvent` that throws rejects: answer with an error status. The page then says so, and its next request gets the whole state as it is.
 
 The page sends `{ settings, layout, surface?, v?, event? }`, and the answer is a JSON list of [patches](surfaces.md#the-patch), for a server that is not Node.
 
+## Who a surface belongs to
+
+A surface belongs to the person it was made for. Tell `answerPage` who is signed in, from your session or the key of the request and never from its body:
+
+```ts
+declare const answer: ReturnType<typeof import('@culmjs/surface').answerPage>
+declare function personOf(request: Request): Promise<string | undefined>
+
+export const practice = async (request: Request) =>
+  Response.json(await answer(await request.json(), await personOf(request)))
+```
+
+`open` gets it as `person`. A request about a surface of another person gets a new one from `open`, its event is dropped, and what the first person typed is cleared. **Without it, whoever has the id of a surface can use it**, which is right only where nobody signs in.
+
+With a sign-in key the page ends the surface itself when the key changes ([below](#in-the-page)). **With a cookie alone it cannot see that somebody signed out**, so what the first person saw stays on the screen until the next request. Then:
+
+- Load the page again after a sign-in and a sign-out, as a form that posts to your server and is sent back does. Do not sign out with a request of a script and leave the page as it is, above all with `persistent`.
+- Send the page with `Cache-Control: no-store`, so Back asks for it again and does not show it as it was left.
+
 ## In the page
 
-- One request at a time. Events wait, each with the state it was made on.
+- One request at a time. Events wait, each with the state it was made on. What waits when the island leaves the page is still sent.
 - The surface follows the light and dark of the page and its scheme button.
 - `layout` is `phone` under 600 pixels of the island's width, `tablet` under 900, and `desktop` above. A new one is asked for when that changes.
 - A link of the surface is followed as a click on a link of the page.
-- When the server does not answer, a status line under the surface says the text of the setting `failed`, or an English sentence without it.
+- When the server refuses, or does not answer in 30 seconds, a status line under the surface says the text of the setting `failed`, or an English sentence without it. An answer that comes later is not drawn. The presses, submits and moves that waited are dropped, and the visitor does them again; what they wrote or chose is still in its field, and is sent before the next one. The same press made again has the `id` of the first, so `answerPage` does not do it twice when only the answer was lost.
+- **A surface belongs to the person it was made for.** When the sign-in key for the server changes or goes, the surface is taken away with all that was typed in it, what waits is dropped, and the children of the island show again. Then the page asks for a new surface with the key of now, or with none, and `open` decides. A page the browser shows again on Back, with a key that is no longer the one of the tab, loads again. With `persistent` the surface stays over a change of page, with the settings of the first, but not over a change of key. With a cookie the page cannot see who is signed in: see [below](#who-a-surface-belongs-to).
 - When an answer holds something the page's module does not know, since the server is newer than the page, the page loads again, once in a tab. A page kept open over an update so gets the new module; what was typed in it is lost.
 
 ## Size

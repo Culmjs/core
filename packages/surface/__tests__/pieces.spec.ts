@@ -5,7 +5,8 @@ import type { Component, Node, SurfaceOp } from '@culmjs/core'
 import { createSurface } from '../src/index.ts'
 import type { SurfaceOptions } from '../src/index.ts'
 import { LOOK } from '../../core/__tests__/kit.ts'
-import { home, P, registry } from './kit.ts'
+import { n } from '../../core/__tests__/surfaceKit.ts'
+import { home, mapNode, P, registry, TRIP } from './kit.ts'
 
 // The committed card, as the loader would hand it over (it keeps `settings` to itself and adds each node's `slot`).
 const piece = (file: string, id: string): Component => {
@@ -134,4 +135,70 @@ test('a stream line adding the instance applies', () => {
   const s = made({ pieces: [card()] })
   const step = s.stream().write(JSON.stringify(addInstance('card')) + '\n')
   assert.ok(step.lines[0]!.ok, JSON.stringify(step.lines[0]))
+})
+
+test('no address reaches an island the page draws through the settings of a block (a piece holds no island)', () => {
+  const r = registry()
+  r.use(TRIP)
+  const { props, children } = mapNode() as unknown as Node
+  const map = n('m', 'island', {
+    props,
+    children: children!.map(c => n(c.id, c.kind, c)),
+  })
+  r.use({
+    name: 'maps',
+    version: 1,
+    api: TRIP.api,
+    runs: ['build'],
+    trust: 'declarative',
+    blocks: [
+      {
+        id: 'mapped',
+        version: 1,
+        name: 'Mapped',
+        category: 'utility',
+        looks: [
+          {
+            id: 'default',
+            name: 'Default',
+            tree: n('root', 'column', { children: [structuredClone(map)] }),
+          },
+        ],
+        settings: [
+          {
+            key: 'pin',
+            label: 'Pin',
+            type: 'text',
+            actions: [{ do: 'set', path: 'm.props.settings.pin' }],
+          },
+        ],
+      },
+    ],
+  } as never)
+  const s = made({
+    registry: r,
+    profile: { ...P, islands: ['map'], blocks: ['mapped'] },
+  })
+  const block = (pin: string) =>
+    [
+      {
+        op: 'insertBlock',
+        tree: home,
+        parent: 'homeroot',
+        index: 0,
+        block: 'mapped',
+        look: 'default',
+        id: 'b',
+      },
+      { op: 'setBlockSetting', tree: home, id: 'b', key: 'pin', value: pin },
+    ] as unknown as SurfaceOp[]
+  for (const pin of ['//evil.test/x', 'https://evil.test/x', 'javascript:x']) {
+    const got = s.apply(block(pin))
+    assert.ok(!got.ok, pin)
+    assert.equal(got.problems[0]!.rule, 'surface.src')
+    assert.equal(got.problems[0]!.path, 'props.settings.pin')
+  }
+  const got = s.apply(block('photo_1'))
+  assert.ok(got.ok, JSON.stringify(got))
+  assert.match(JSON.stringify(got.patch), /photo_1/)
 })

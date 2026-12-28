@@ -39,7 +39,7 @@ export type Product = {
   send(patch: Patch, host?: string): Promise<boolean>
   /** The message `views[host].patch` threw, or undefined. */
   throws(patch: unknown, host?: string): Promise<string | undefined>
-  /** What was reported, without the state each was made on (`raw` keeps it: events.spec.ts). */
+  /** What was reported, without the id of each and the state it was made on (`raw` keeps the state: events.spec.ts). */
   events(raw?: boolean): Promise<(SurfaceEvent & { host: string })[]>
   /** The shadow root of `host` as data: elements as `[namespace, localName, sorted [name, value][], children]`, text as itself; `ignore` names attributes left out. */
   /** What the shadow root holds, without the line that says changes aloud (a11y.spec.ts). */
@@ -145,8 +145,8 @@ ${more.script ?? ''}
     events: raw =>
       page.evaluate(
         raw
-          ? 'window.events'
-          : 'window.events.map(({ v, revision, ...e }) => e)',
+          ? 'window.events.map(({ id, ...e }) => e)'
+          : 'window.events.map(({ id, v, revision, ...e }) => e)',
       ),
     dom: (host = 'host', ignore = []) =>
       page.evaluate(`(() => { ${WALK}

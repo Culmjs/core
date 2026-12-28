@@ -10,13 +10,40 @@ import type {
   SurfaceEvent,
 } from './types.ts'
 
-/** An event before the state it was made on is put to it. */
+/** An event before its id and the state it was made on are put to it. */
 type Told = SurfaceEvent extends infer E
   ? E extends unknown
-    ? Omit<E, 'v' | 'revision'>
+    ? Omit<E, 'id' | 'v' | 'revision'>
     : never
   : never
+/** A row and the ones it was put between. */
+type Move = { row: string; after?: string; before?: string }
+type State = Pick<SurfaceEvent, 'v' | 'revision'>
 export { nodeOf }
+const redo = (order: string[], { row, after, before }: Move): string[] => {
+  const rest = order.filter(k => k !== row)
+  const i =
+    after !== undefined && rest.includes(after)
+      ? rest.indexOf(after) + 1
+      : before !== undefined
+        ? rest.indexOf(before)
+        : -1
+  return i < 0 || !order.includes(row) ? order : rest.toSpliced(i, 0, row)
+}
+/** The content with its rows in this order, each in a place a row has now. */
+const arrange = (content: Content[], order: string[]): Content[] => {
+  const by = new Map<string, Content>()
+  const each = (c: Content[], f: (x: Content, row: string) => Content) =>
+    c.map((x): Content => {
+      if (typeof x === 'string') return x
+      if ('tag' in x) return { ...x, content: each(x.content, f) }
+      const { row } = nodeOf(x.id)
+      return row === undefined ? x : f(x, row)
+    })
+  each(content, (x, row) => (by.set(row, x), x))
+  let i = 0
+  return each(content, () => by.get(order[i++]!)!)
+}
 const own = Object.hasOwn
 const attr = (x: Element, n: string) => x.getAttribute(n)
 const isEl = (x: unknown): x is Element => x instanceof Element
@@ -71,9 +98,9 @@ const setValue = (x: Element, v: string | boolean) => {
 const offers = (x: Element, v: string | boolean) =>
   [...x.querySelectorAll('option,input')].some(o => attr(o, 'value') === v)
 const HOST_STYLE = [['contain', 'layout paint']] as const
-/** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`. */
+/** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`, and in an older WebKit it does not cut off there without `overflow`. */
 const HOST_CSS =
-  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important}[data-move]{touch-action:none}'
+  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important;overflow:clip!important}[data-move]{touch-action:none}'
 /** With `fill`: the root is as high as the host, and its top block as the root. */
 const FILL_CSS =
   ':host(:not([hidden])),.s-site>:first-child{display:grid;grid-template-columns:minmax(0,1fr)}.s-site>:first-child{flex:1 0 auto}'
@@ -284,7 +311,11 @@ export function mountSurface(
           // what waited to be told of the old one is told of this one
           if (told.has(old)) told.set(c, told.get(old)!)
           const f = to.closest(FIELD)
-          if (f && due.has(old.closest(FIELD)!)) wait(f)
+          const was = old.closest(FIELD)!
+          if (f && due.has(was)) {
+            wait(f, due.get(was)!.at)
+            drop(was)
+          }
         }
         return
       }
@@ -404,8 +435,40 @@ export function mountSurface(
     }
   }
 
-  // blocks whose rows a person moved: they stay there until a patch changes that block's rows
-  const moved = new Set<string>()
+  // by block, the moves of a person that no patch has drawn yet: `held` has the rows in the server's order
+  const moved = new Map<string, Move[]>()
+  const rowsOf = (content: Content[]) =>
+    refs(content, false).flatMap(([id]) => nodeOf(id).row ?? [])
+  /**
+   * What to draw of a block a patch wrote: the server answers one move after the other, so the moves after the one it has got to are done
+   * again, and a row in the hand stays there. An order that no move of the person leads to is the server's word.
+   */
+  const settle = (id: string, now: Content[], all: boolean): Content[] => {
+    const h = drag?.list === id ? drag : undefined
+    let left = moved.get(id) ?? []
+    moved.delete(id)
+    if (!left.length && !h) return now
+    const there = rowsOf(now)
+    // rows of more than one block each have no order of their own to keep
+    if (new Set(there).size < there.length) return now
+    let order = rowsOf(held.get(id)?.content ?? [])
+    const done = () =>
+      JSON.stringify(order.filter(k => there.includes(k))) ===
+      JSON.stringify(there.filter(k => order.includes(k)))
+    while (left.length && !done()) {
+      order = redo(order, left[0]!)
+      left = left.slice(1)
+    }
+    if (all || !done()) left = []
+    if (left.length) moved.set(id, left)
+    order = left.reduce(redo, there)
+    if (h) {
+      const at = near(h)
+      h.from = order.indexOf(at.row)
+      if (dragged) order = redo(order, at)
+    }
+    return arrange(now, order)
+  }
   const putBack = (id: string, now: ReadonlyMap<string, PatchElement>) => {
     const e = now.get(id)
     if (moved.delete(id) && e) fill(els.get(id)!, false, e.content)
@@ -449,9 +512,9 @@ export function mountSurface(
         JSON.stringify(held.get(id)?.content) !== JSON.stringify(e.content) ||
         refs(e.content, false).some(([c]) => fresh.has(c))
       ) {
-        moved.delete(id)
-        fill(els.get(id)!, svgOf.get(id)!, e.content)
-      } else if (all) putBack(id, next)
+        fill(els.get(id)!, svgOf.get(id)!, settle(id, e.content, all))
+      } else if (all && moved.has(id))
+        fill(els.get(id)!, false, settle(id, e.content, all))
     parents = parent
     const top = els.get('')!
     const whole = status ? [top, status] : [top]
@@ -484,34 +547,39 @@ export function mountSurface(
   }
   // fields with an action: what was last told of each control, and the ones whose change waits for a rest
   const told = new WeakMap<Element, ReturnType<typeof typed>>()
-  const due = new Map<Element, ReturnType<typeof setTimeout>>()
+  const due = new Map<
+    Element,
+    { rest: ReturnType<typeof setTimeout>; at: State }
+  >()
   const drop = (f: Element) => {
-    clearTimeout(due.get(f))
+    clearTimeout(due.get(f)?.rest)
     due.delete(f)
   }
-  const wait = (f: Element) => {
+  const wait = (f: Element, at = state()) => {
     drop(f)
-    due.set(
-      f,
-      setTimeout(() => tell(f), REST),
-    )
+    due.set(f, { rest: setTimeout(() => tell(f), REST), at })
   }
   const tell = (f: Element) => {
+    // the state the person was looking at, whatever came while it rested
+    const at = due.get(f)?.at
     drop(f)
-    const c = f.isConnected && controls(f)[0]
+    const c = controls(f)[0]
     if (!c) return
     const value = typed(c)
     if (value === (told.has(c) ? told.get(c) : typed(c, true))) return
     told.set(c, value)
     taken.add(c)
     const key = f.querySelector('[data-key]')?.getAttribute('data-key')
-    report({
-      kind: 'change',
-      ...node(f),
-      action: attr(f, 'data-a')!,
-      ...(key && { key }),
-      value,
-    })
+    report(
+      {
+        kind: 'change',
+        ...node(f),
+        action: attr(f, 'data-a')!,
+        ...(key && { key }),
+        value,
+      },
+      at,
+    )
   }
   // the states of each block and details with an action, as they last were: a difference that no patch made is the person's
   const seen = new WeakMap<Element, Record<string, string>>()
@@ -555,6 +623,7 @@ export function mountSurface(
     end(): void
   }
   const islands = new Map<string, Island>()
+  const boxes = new WeakSet<EventTarget>()
   const drawIslands = () => {
     for (const [id, i] of islands)
       if (attr(els.get(id) ?? root.host, 'data-i') !== i.name) {
@@ -580,6 +649,7 @@ export function mountSurface(
       const at = els.get(id) as HTMLElement
       const box = doc.createElement('div')
       box.slot = `i-${id}`
+      boxes.add(box)
       let stop: unknown
       const i: Island = {
         name: name!,
@@ -668,24 +738,33 @@ export function mountSurface(
       held = next
       acts = p.actions ?? (p.from === 0 ? [] : acts)
       refocus()
-      // nothing was drawn of another surface, so nothing of it was changed
-      const before = later ? shown!.v : p.v
+      // of another surface each reset is new, as what was typed in the one before is in its fields; on an empty view nothing was
+      const before = !shown ? p.v : shown.surface === p.surface ? shown.v : 0
       shown = { surface: p.surface, v: p.v, revision: p.revision }
       states?.abort()
       const ac = (states = new AbortController())
       const hooked: Element[] = []
+      const hook = (e: Element | null) => {
+        if (!e || own(e, 'closest')) return e
+        hooked.push(e)
+        // the script asks `closest` for `[data-s-<arg>]` and a tab's `[role=tablist]`, no selector for a goTo's address: only those are let through
+        e.closest = (c: string) =>
+          /^\[(data-s-[a-z0-9-]+|role=tablist)\]$/.test(c)
+            ? hook(Element.prototype.closest.call(e, c))
+            : null
+        e.addEventListener = (
+          t: string,
+          f: (e: Event) => void,
+          o?: AddEventListenerOptions,
+        ) =>
+          Element.prototype.addEventListener.call(e, t, x => ours(x) && f(x), o)
+        return e
+      }
       // ids are found only inside the shadow root; a goTo is reported, never followed
       const page: Parameters<typeof hostStates>[0] = {
         querySelectorAll: q => {
           const l = root.querySelectorAll(q)
-          hooked.push(...l)
-          // the script asks `closest` for `[data-s-<arg>]` and a tab's `[role=tablist]`, no selector for a goTo's address: only those are let through
-          l.forEach(e => {
-            e.closest = (c: string) =>
-              /^\[(data-s-[a-z0-9-]+|role=tablist)\]$/.test(c)
-                ? Element.prototype.closest.call(e, c)
-                : null
-          })
+          l.forEach(hook)
           return l
         },
         getElementById: id => root.getElementById(id),
@@ -708,8 +787,11 @@ export function mountSurface(
           ac.signal,
         ),
       )
-      // the script asks `closest` only while it sets up; no override stays on an element the page can see
-      for (const e of hooked) delete (e as { closest?: unknown }).closest
+      // the script asks for these only while it sets up; no override stays on an element the page can see
+      for (const e of hooked as Partial<Element>[]) {
+        delete e.closest
+        delete e.addEventListener
+      }
       for (const [id, at] of Object.entries(p.reset ?? {})) {
         const x = els.get(id)
         if (!x || at <= before) continue
@@ -746,6 +828,8 @@ export function mountSurface(
             ],
             { duration: 400, easing: 'ease-out' },
           )
+      // the last words of a field that this patch took away
+      for (const f of [...due.keys()]) if (!root.contains(f)) tell(f)
       return true
     },
     setScheme(to) {
@@ -765,11 +849,13 @@ export function mountSurface(
       }),
     destroy() {
       if (!live) return
+      ;[...due.keys()].forEach(tell)
+      // `onAction` may have destroyed it
+      if (!live) return
       watch.disconnect()
       islands.forEach(i => i.end())
       live = false
       clearTimeout(timer)
-      due.forEach(clearTimeout)
       views.delete(el)
       for (const [n, v, pr] of saved) style.setProperty(n, v, pr) // an empty value removes it
       setFontSheet(false)
@@ -780,25 +866,28 @@ export function mountSurface(
     },
   }
   // each listener cancels first; an `onAction` that throws is rethrown on a microtask, so the product sees it and the mount goes on
-  const report = (e: Told) => {
-    // in the order they were made: what waits is told first
-    if (e.kind !== 'change') [...due.keys()].forEach(tell)
+  // not `randomUUID`, which a page without https has not
+  const seed = crypto.getRandomValues(new Uint32Array(3)).join('-')
+  let count = 0
+  const state = (): State => {
     // nothing is drawn yet for an element the page put in itself; a server before 0.0.1-beta.11 names no revision
     const { v, revision } = shown ?? { v: 0 }
-    run(() =>
-      options.onAction({
-        ...e,
-        v,
-        ...(revision !== undefined && { revision }),
-      }),
-    )
+    return { v, ...(revision !== undefined && { revision }) }
   }
+  const report = (e: Told, at = state()) => {
+    // in the order they were made: what waits is told first
+    if (e.kind !== 'change') [...due.keys()].forEach(tell)
+    run(() => options.onAction({ ...e, ...at, id: `${seed}-${++count}` }))
+  }
+  /** Not an event of what the page draws in an island, which passes through the root on its way: that is the page's own. By the path, as a listener may have removed the target. */
+  const ours = (e: Event) =>
+    isEl(e.target) && !e.composedPath().some(x => boxes.has(x))
   const on = (
     type: string,
     fn: (e: Event, t: Element) => void,
     capture = false,
   ) =>
-    root.addEventListener(type, e => isEl(e.target) && fn(e, e.target), {
+    root.addEventListener(type, e => ours(e) && fn(e, e.target as Element), {
       signal: abort.signal,
       capture,
     })
@@ -889,7 +978,9 @@ export function mountSurface(
   type Held = { b: HTMLElement; row: Element; list: string; from: number }
   const rowOf = (x: Element) => node(x).row
   const rowsBy = (h: Held) =>
-    [...h.row.parentElement!.children].filter(x => rowOf(x) !== undefined)
+    [...(h.row.parentElement?.children ?? [])].filter(
+      x => rowOf(x) !== undefined,
+    )
   function grab(t: Element): Held | undefined {
     const b = t.closest<HTMLElement>('button[data-move]')
     let row: Element | undefined
@@ -909,7 +1000,6 @@ export function mountSurface(
     if (to < 0 || to >= all.length || to === i) return
     if (to > i) h.row.before(...all.slice(i + 1, to + 1))
     else h.row.after(...all.slice(to, i))
-    moved.add(h.list)
     if (status) {
       // its name and its place, with no word to translate
       const text = `${attr(h.b, 'aria-label') ?? h.b.textContent} ${to + 1}/${all.length}`
@@ -919,18 +1009,26 @@ export function mountSurface(
       }, SPOKEN)
     }
   }
-  const place = (h: Held) => {
+  /** A row and its neighbours, as they are now. */
+  const near = (h: Held): Move => {
     const all = rowsBy(h)
     const i = all.indexOf(h.row)
-    if (i === h.from) return
     const [after, before] = [all[i - 1], all[i + 1]].map(x => x && rowOf(x))
+    return {
+      row: rowOf(h.row)!,
+      ...(after !== undefined && { after }),
+      ...(before !== undefined && { before }),
+    }
+  }
+  const place = (h: Held) => {
+    if (rowsBy(h).indexOf(h.row) === h.from) return
+    const at = near(h)
+    moved.set(h.list, [...(moved.get(h.list) ?? []), at])
     report({
       kind: 'move',
       node: node(h.b).node,
-      row: rowOf(h.row)!,
       action: attr(h.b, 'data-a')!,
-      ...(after !== undefined && { after }),
-      ...(before !== undefined && { before }),
+      ...at,
     })
   }
   let drag: Held | undefined
@@ -950,6 +1048,13 @@ export function mountSurface(
     dragged = false
     drag = button ? undefined : grab(t)
     drag?.b.setPointerCapture(pointerId)
+  })
+  // a browser that gives a pressed button no focus (Safari) would send Escape past the surface
+  on('mousedown', (e, t) => {
+    const h = grab(t)
+    if (!h) return
+    e.preventDefault()
+    h.b.focus({ preventScroll: true })
   })
   on('pointermove', e => {
     if (!drag?.row.isConnected) return
