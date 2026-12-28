@@ -335,7 +335,10 @@ test('native fallback membership is per rendered owner, including when a scrollp
   const p = prepare(doc, [home.root, doc.header, doc.footer], { registry })
   const rendered = new Map<Node, HtmlNode>()
   const site = siteElement(doc, home, p, { used: false }, rendered)
-  const result = motionCss(p.trees, site, rendered, registry, p)
+  const result = motionCss(p.trees, site, rendered, registry, {
+    ...p,
+    texts: undefined,
+  })
   assert.deepEqual(result.problems, [])
   assert.deepEqual(
     [...result.nativeScroll].map(n => n.id),

@@ -805,7 +805,7 @@ function isCover(
 export function startsUnseen(
   tree: Node,
   read: (w: Node) => Read,
-  texts: SiteStyles['text'] = [],
+  texts: SiteStyles['text'],
 ): Held[] {
   type Seen = Held & { owner: Node; start: Frame; loops?: boolean }
   const out = new Map<string, Seen>()
@@ -976,7 +976,7 @@ export function motionCss(
     /** The site's `print`. */
     print?: boolean
     /** The site's text styles, which may hold the size of a text. */
-    texts?: SiteStyles['text']
+    texts: SiteStyles['text'] | undefined
   },
 ) {
   const ends = new Map<string, string>()
@@ -1029,7 +1029,7 @@ export function motionCss(
                 }
               : { steps: [] }
           },
-          style.texts,
+          style.texts ?? [],
         ),
         rendered,
         ends,

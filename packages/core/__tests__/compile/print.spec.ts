@@ -225,9 +225,11 @@ test('a target that goes prints as it starts, unless another one comes in its pl
   const ends = (style: Style, steps: Step[]) => {
     const kids = ['a', 'b'].map(id => ({ ...text(id, id), style }))
     const root = node('set', 'box', kids)
-    return startsUnseen(root, w => ({ steps: w === root ? steps : [] })).map(
-      h => h.end,
-    )
+    return startsUnseen(
+      root,
+      w => ({ steps: w === root ? steps : [] }),
+      [],
+    ).map(h => h.end)
   }
   const over: Style = { base: { position: 'absolute' } }
   const fades = [
@@ -293,13 +295,18 @@ test('the drawing of a shader is not printed', () => {
 test('a pinned row is laid out again only where its scene moves it sideways', () => {
   const root = node('pin', 'box', [node('strip', 'row', [text('t', 'One')])])
   const strip = (to: Frame) =>
-    startsUnseen(root, w =>
-      w === root
-        ? {
-            pinned: true,
-            steps: [{ target: { id: 'strip' }, from: {}, to, durationMs: 300 }],
-          }
-        : { steps: [] },
+    startsUnseen(
+      root,
+      w =>
+        w === root
+          ? {
+              pinned: true,
+              steps: [
+                { target: { id: 'strip' }, from: {}, to, durationMs: 300 },
+              ],
+            }
+          : { steps: [] },
+      [],
     )[0]!.strip?.map(w => w.id)
   assert.deepEqual(strip({ xPx: -900 }), ['pin'])
   assert.deepEqual(strip({ xPercent: -50 }), ['pin'])
@@ -324,15 +331,18 @@ test('a cover prints opened, and words that leave print', () => {
     o: { loops?: boolean; target?: Step['target']; round?: Style } = {},
   ) => {
     const root = styled(node('root', 'box', kids), o.round ?? {})
-    const [held] = startsUnseen(root, w =>
-      w === root
-        ? {
-            steps: [
-              { target: o.target ?? { id: 'c' }, from, to, durationMs: 300 },
-            ],
-            loops: o.loops,
-          }
-        : { steps: [] },
+    const [held] = startsUnseen(
+      root,
+      w =>
+        w === root
+          ? {
+              steps: [
+                { target: o.target ?? { id: 'c' }, from, to, durationMs: 300 },
+              ],
+              loops: o.loops,
+            }
+          : { steps: [] },
+      [],
     )
     return Object.entries(to).every(
       ([k, v]) => held!.end[k as keyof Frame] === v,
