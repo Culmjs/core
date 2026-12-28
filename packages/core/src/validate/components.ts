@@ -15,6 +15,7 @@ import {
   slotOf,
 } from '../document/components.ts'
 import { resolvePart } from '../document/tree.ts'
+import { canRepeat } from '../document/kinds.ts'
 import { type ControlField } from '../document/types.ts'
 import { isObj } from '../document/rules.ts'
 import { tabsOf } from '../document/tabs.ts'
@@ -89,8 +90,7 @@ export function controlApplies(c: Ctx, w: Node, field: unknown): boolean {
   const spec = specOf(c, w.kind)
   if (!spec) return false
   const path = CONTROL_FIELDS[field as ControlField].path
-  if (path[0] === 'repeat')
-    return !!w.repeat && (w.kind === 'list' || w.kind === 'table')
+  if (path[0] === 'repeat') return !!w.repeat && canRepeat(spec, w.kind)
   if (path[0] === 'props') return Object.hasOwn(spec.props, path[1])
   return (spec.styles as string[]).includes(path[2])
 }

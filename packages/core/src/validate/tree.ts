@@ -19,7 +19,7 @@ import {
   type SiteStyles,
   type Style,
 } from '../document/index.ts'
-import { holdsSignIn } from '../document/app.ts'
+import { holdsSignIn, itemStateOk, usedAlone } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
@@ -31,7 +31,7 @@ import {
   isOff,
 } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS, tooNarrow } from '../document/scene.ts'
-import { templateIndex, walk } from '../document/tree.ts'
+import { drawsItems, templateIndex, walk } from '../document/tree.ts'
 import { intoOf, landed } from '../document/components.ts'
 import { unrollInstances } from './unroll.ts'
 import {
@@ -79,6 +79,10 @@ import {
   isStr,
   oneOf,
   only,
+  OTHER_LIST,
+  OTHER_ROW,
+  otherRow,
+  sheetBad,
   placeOf,
   specOf,
   toldBefore,
@@ -132,7 +136,10 @@ import {
   slotPart,
 } from './components.ts'
 
-export const NODE_KEYS = fieldsOf<Node>({
+// `rowLayers`, `rowSets`, `repeated` and `rowOf` are `expand`'s own, so a stored node may not hold them
+export const NODE_KEYS = fieldsOf<
+  Omit<Node, 'rowLayers' | 'rowSets' | 'repeated' | 'rowOf'>
+>({
   id: true,
   kind: true,
   name: true,
@@ -141,6 +148,7 @@ export const NODE_KEYS = fieldsOf<Node>({
   style: true,
   children: true,
   repeat: true,
+  each: true,
   bind: true,
   showIf: true,
   showIfAny: true,
@@ -246,6 +254,12 @@ export const CODE_CHARS = 100_000
 export const isHex6 = (v: unknown) =>
   typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 
+/** The shape of a count: how many rows of a list show, or how many it has. Which list is judged with the tree. */
+const countOk = (r: Obj) =>
+  only(r, ['from', 'list', 'field']) &&
+  isStr(r.list) &&
+  oneOf(r.field, ['shown', 'total'])
+
 /** Walks one tree without recursing, stopping at the node limit and the registry's depth limit; null if the tree is not made of nodes. */
 export function collect(
   c: Ctx,
@@ -286,6 +300,9 @@ export function collect(
       )
       return null
     }
+    // a sheet and what is in it read the row that opened it
+    const sheet = isStr(e.w.each) ? c.reg.source(e.w.each)?.fields : undefined
+    if (sheet) e.items = [sheet, ...e.items]
     entries.push(e)
     const ch = (e.w as { children?: unknown }).children
     if (ch === undefined) continue
@@ -951,7 +968,7 @@ export function checkTree(c: Ctx, t0: Tree, seen: Map<string, Tree>) {
   for (const e of t.entries) checkNode(c, t, e)
   checkTabs(c, t)
   checkCurrentButton(c, t)
-  if (t.comp) checkVariantWhen(c, t.root, t.comp.variants)
+  if (t.comp) checkVariantWhen(c, t.root, t.comp.variants, t.comp.id)
   if (t.comp)
     for (const b of componentBad(c, t))
       c.out.push({
@@ -1917,6 +1934,18 @@ export function propBad(
       return marksBad(c, v)
     case 'track':
       return v === true || v === 'page' ? null : bad('is not true or "page".')
+    case 'order':
+      return v === 'asc' ||
+        v === 'desc' ||
+        (isObj(v) &&
+          only(v, ['value', 'asc', 'desc']) &&
+          isStr(v.value) &&
+          (v.asc !== undefined || v.desc !== undefined) &&
+          [v.asc, v.desc].every(x => x === undefined || isStr(x)))
+        ? null
+        : bad(
+            'is "asc", "desc", or { "value", "asc", "desc" }: a site value, and the text it has when this column is sorted that way, at least one of the two.',
+          )
     case 'record':
       return isObj(v) &&
         Object.keys(v).length <= 32 &&
@@ -2453,6 +2482,13 @@ export function listBad(
     }
     for (const ref of [r.bind, r.bindHref]) {
       if (ref === undefined) continue
+      if (isObj(ref) && ref.from === 'list') {
+        if (ref === r.bindHref || code || !countOk(ref))
+          return bad(
+            'has a count that is not allowed. A run of a text counts rows with {"text":"","bind":{"from":"list","list":"<id>","field":"shown"}}, or "total".',
+          )
+        continue
+      }
       const k = refs(ref)
       if (k === 'shape')
         return bad(
@@ -2573,6 +2609,8 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   const pspec = parent && specOf(c, parent.kind)
   // An instance sits where its master's top block would (following nested root instances, with a cycle guard).
   let as: Kind | undefined
+  /** The node a use stands for. */
+  let drawn = w
   if (w.kind === 'instance') {
     const visited = new Set<string>()
     let cur: Node | undefined = w
@@ -2582,6 +2620,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       cur = c.comps.get(cur.component)?.root
     }
     as = cur && cur !== w ? cur.kind : undefined
+    if (cur) drawn = cur
   }
   const aspec = (as && specOf(c, as)) || spec
   const akind = as && specOf(c, as) ? as : w.kind
@@ -2601,13 +2640,20 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     if (akind === 'field' && parent.kind !== 'form') {
       let x: Entry | null = e.parent
       while (x && x.w.kind !== 'form') x = x.parent
-      // a part of a component is named by its use: `<use>.<part>`
-      if (!x && !c.searched?.has(w.id))
-        say(
-          c.searched?.size
-            ? `A field has to be inside a form, or be the one a search names: ${choices([...c.searched])}.`
-            : 'A field has to be inside a form.',
-        )
+      if (!x) {
+        // a part of a component is named by its use: `<use>.<part>`
+        if (!c.searched?.has(w.id) && !usedAlone(w) && !usedAlone(drawn))
+          say(
+            c.site
+              ? 'Nothing uses this field: put it in a form, name it in a search list, or give it a change trigger.'
+              : 'Nothing uses this field: put it in a form, or give it an action.',
+          )
+        if (isObj(drawn.props) && drawn.props.post !== undefined)
+          say(
+            'Nothing posts this field: remove post, or put it in a form.',
+            'props.post',
+          )
+      }
     }
     if (pspec.children?.kinds && !pspec.children.kinds.includes(akind)) {
       let form = akind === 'form' ? e.parent : null
@@ -2699,8 +2745,70 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   }
   if (searchOf(w) && count !== 1)
     say('A search list has one child, the row.', 'children')
+  if (w.kind === 'text' && isObj(w.props) && Array.isArray(w.props.runs))
+    for (const r of w.props.runs) {
+      const b: unknown = isObj(r) ? (r as Obj).bind : undefined
+      if (!isObj(b) || b.from !== 'list') continue
+      const list = t.targets.get(b.list as string)
+      if (
+        !list ||
+        !['list', 'table', 'grid'].includes(list.kind) ||
+        list.repeat === undefined ||
+        list.live !== undefined
+      )
+        say(
+          'A count reads a list, a table or a grid of this page that repeats its rows, not a live one.',
+          'props.runs',
+        )
+      else if (otherRow(t, e, list.id)) say(OTHER_LIST, 'props.runs')
+    }
+  const sorted: unknown = isObj(w.props) ? w.props.sorted : undefined
+  if (w.kind === 'table-cell' && sorted !== undefined) {
+    const row = parent
+    const table = e.parent?.parent?.w
+    if (t.which !== 'component' || table)
+      if (table?.props?.header !== true || table.children?.[0] !== row)
+        say(
+          'Only a cell of the header row of a table says how the table is sorted: remove sorted, or give the table header.',
+          'props.sorted',
+        )
+    walk(w, k => {
+      if (Array.isArray(k.on) && k.on.some(x => isObj(x?.do) && 'sort' in x.do))
+        say(
+          "This cell's own sort button already says the order: remove sorted.",
+          'props.sorted',
+        )
+    })
+    if (isObj(sorted) && typeof sorted.value === 'string') {
+      const v = c.app.values.get(sorted.value)
+      if (v?.type !== 'text' || v.secret)
+        say(
+          `Its sorted follows "${sorted.value.slice(0, 40)}", which is not a text value of the site that a page may show.`,
+          'props.sorted',
+        )
+    }
+  }
   if (w.kind === 'list' && w.repeat !== undefined && count > 1)
     say('A repeating list must hold exactly 1 node.', 'children')
+  if (w.kind === 'grid' && w.repeat !== undefined) {
+    const item = KINDS.list.children!.kinds!
+    const kid = w.children?.[0]
+    // a use is judged by what its component draws
+    const drawn =
+      kid?.kind === 'instance'
+        ? c.comps.get(kid.component as string)?.root.kind
+        : kid?.kind
+    if (count !== 1 || (drawn !== 'instance' && !item.includes(drawn!)))
+      say(
+        `A repeating grid holds exactly 1 node, ${choices(item)}: put what it repeats in one.`,
+        'children',
+      )
+    if (parent && drawsItems(parent))
+      say(
+        'A grid that repeats is a list of its own, so it cannot be the item of another: put it in a box.',
+        'repeat',
+      )
+  }
   if (spec.children && (count < spec.children.min || count > spec.children.max))
     say(
       spec.children.min === spec.children.max
@@ -3022,17 +3130,17 @@ export function checkSettings(
       say('Open on load needs a manual popover.', 'props.open')
     else if (!t.closers.has(w.id)) say(OPEN_BAR, 'props.open')
   }
-  if (pr.layer !== undefined)
+  if (pr.layer !== undefined && pr.open === true)
     for (let a: Entry | null = e; a; a = a.parent)
       if (a.w.repeat !== undefined) {
-        say("A layer can't sit inside a repeating list.", 'props.layer')
+        say("A layer inside a list can't start open.", 'props.open')
         break
       }
   if (pr.layer === 'dialog') c.site?.checkRawDialog?.(c, t, w, say)
   // a part of a component may be given its layer by an instance; the composed pass judges it there
   const spec = t.which === 'component' ? undefined : specOf(c, w.kind)
   if (spec) checkLayerOnly(w, spec, say)
-  if (pr.layer === 'dialog' && parent?.kind === 'list')
+  if (pr.layer === 'dialog' && parent && drawsItems(parent))
     say(
       'Nest the dialog inside the list item; a direct list child must render as li.',
       'props.layer',
@@ -3087,6 +3195,16 @@ export function checkSettings(
           'It points at a node that cannot take that command.',
           'props.command',
         )
+      else if (otherRow(t, e, pr.opens)) say(OTHER_ROW, 'props.opens')
+      else if (pr.command !== 'close' && pr.command !== 'hide-popover') {
+        const no = sheetBad(t, e, pr.opens)
+        if (no) say(no, 'props.opens')
+        else if (pr.openOn === 'hover' && t.here.get(pr.opens)?.each)
+          say(
+            `"${pr.opens.slice(0, 40)}" is filled from the row when its button is pressed, so it does not open on hover: remove openOn, or put a popover of its own in the row.`,
+            'props.openOn',
+          )
+      }
     }
   }
 }
@@ -3186,7 +3304,12 @@ function checkWhenProps(
     for (const [k, v] of Object.entries(x.props ?? {})) {
       const at = `style.when[${i}].props.${k}`
       const kinds = Object.hasOwn(WHEN_PROPS, k) ? WHEN_PROPS[k] : undefined
-      if (!kinds)
+      if (itemStateOk(x.state))
+        say(
+          `A when entry on a field of the row changes the style only: bind ${k.slice(0, 40)} to the field, or show one of two blocks with hidden.`,
+          at,
+        )
+      else if (!kinds)
         say(
           `A when entry can change ${all.slice(0, -1).join(', ')} and ${all.at(-1)}, not "${k.slice(0, 40)}".`,
           at,

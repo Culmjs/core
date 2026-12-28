@@ -1,4 +1,4 @@
-import { siteStateOk, type SiteValue } from './app.ts'
+import { itemStateOk, siteStateOk, type SiteValue } from './app.ts'
 import { isObj } from './rules.ts'
 import { walk } from './tree.ts'
 import type { Node, StateDecl } from './types.ts'
@@ -160,19 +160,22 @@ export function followIn(
       const [name, start] = read(x.state)
       follow.acts.set(w.id, [
         ...(follow.acts.get(w.id) ?? []),
-        [name, x.is, {}, act],
+        [name, String(x.is), {}, act],
       ])
       if (start !== x.is) follow.held.add(act)
     }
     const now: Record<string, 0 | 1> = { ...rows[0]?.[2] }
     // `disabled` that waits for a field to be right is the script's alone to write, or with scripts off nothing would ever be sent
     let late = false
-    for (const x of when) {
+    for (const [i, x] of when.entries()) {
+      // a layer on a field of the row was decided as the row was built
+      const ofRow = itemStateOk(x.state)
+      if (ofRow && !w.rowLayers?.includes(i)) continue
       const held = heldBy(x.state)
       if (held?.field && followedAs(held.field) !== 'right')
         at.set(
           `${x.state}=${x.is}`,
-          holderAt(held as Held & { field: Node }, x.is),
+          holderAt(held as Held & { field: Node }, String(x.is)),
         )
       const to: Record<string, 0 | 1> = {
         ...(x.props?.disabled !== undefined && { d: x.props.disabled ? 1 : 0 }),
@@ -180,10 +183,12 @@ export function followIn(
         ...(o && x.decl?.hidden !== undefined && { o: x.decl.hidden ? 1 : 0 }),
       }
       if (!Object.keys(to).length) continue
-      const [name, start] = read(x.state)
-      rows.push([name, x.is, to])
+      const is = ofRow ? '' : String(x.is)
+      // no name: it holds always
+      const [name, start] = ofRow ? ['', ''] : read(x.state)
+      rows.push([name, is, to])
       late ||= 'd' in to && !!held?.field && followedAs(held.field) === 'right'
-      if (start === x.is) Object.assign(now, to)
+      if (start === is) Object.assign(now, to)
     }
     if (at.size) follow.at.set(w.id, at)
     if (rows.length) follow.tables.set(w.id, rows)

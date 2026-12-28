@@ -18,8 +18,8 @@ import {
   type StyleLayer,
   type When,
 } from '../document/index.ts'
-import { siteStateOk } from '../document/app.ts'
-import { choices, isObj, shown } from '../document/rules.ts'
+import { itemStateOk, siteStateOk } from '../document/app.ts'
+import { choices, isObj, shown, wellFormed } from '../document/rules.ts'
 import {
   STATES,
   WHEN_PARTS,
@@ -672,8 +672,7 @@ export const PROPS = {
     css: (v: string, ctx: StyleCtx) => {
       const u = ctx.fileUrl(v)
       if (!u) return ''
-      const safe = typeof u.toWellFormed === 'function' ? u.toWellFormed() : u
-      return `background-image:url("${encodeURI(safe).replace(/"/g, '%22')}");background-size:cover`
+      return `background-image:url("${encodeURI(wellFormed(u)).replace(/"/g, '%22')}");background-size:cover`
     },
   },
   // After bg and bgImage: it clips what they paint. A later layer cannot undo it, since the one value is the only one.
@@ -2121,6 +2120,11 @@ export const lastsOk = (v: unknown): v is number =>
 /** A state's name: the grammar, and not a reserved word. */
 export const stateNameOk = (v: unknown): v is string =>
   typeof v === 'string' && STATE_NAME.test(v) && !RESERVED.has(v)
+/** What a `when` layer compares a field of the row with: a text of 1 to 100 characters, a number or a boolean. */
+export const rowIsOk = (v: unknown): v is When['is'] =>
+  typeof v === 'boolean' ||
+  (typeof v === 'number' && Number.isFinite(v)) ||
+  (typeof v === 'string' && v.length > 0 && v.length <= 100)
 /** CSS names of styles that have another name here. */
 const CSS_NAMES: Record<string, string> = {
   background: 'bg',
@@ -2327,17 +2331,20 @@ export function checkStyle(
         for (const k of [...WHEN_PARTS, 'props'])
           if (w[k] !== undefined && !isObj(w[k]))
             return void problems.push(`${label}.${k} must be an object`)
+        const row = itemStateOk(w.state)
         if (
-          !(stateNameOk(w.state) || siteStateOk(w.state)) ||
-          typeof w.is !== 'string' ||
-          !STATE_NAME.test(w.is)
+          row
+            ? !rowIsOk(w.is)
+            : !(stateNameOk(w.state) || siteStateOk(w.state)) ||
+              typeof w.is !== 'string' ||
+              !STATE_NAME.test(w.is)
         )
           return void problems.push(
             `${label} has a state name or value that is not allowed`,
           )
         when.push({
-          state: w.state,
-          is: w.is,
+          state: w.state as string,
+          is: w.is as When['is'],
           decl: {},
           ...Object.fromEntries(
             whenDecls(w).map(([k, d]) => [

@@ -10,6 +10,7 @@ import {
 import { compilePage, compileSite } from '../../src/compile/index.ts'
 import { lowerLive } from '../../src/compile/live.ts'
 import { KINDS } from '../../src/document/index.ts'
+import { API_VERSION } from '../../src/registry/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import type { HtmlNode } from '../../src/compile/html.ts'
 import type {
@@ -38,6 +39,16 @@ import {
 } from '../kit.ts'
 
 const registry = sampleRegistry()
+registry.use({
+  name: 'flags',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  sources: [
+    { name: 'flags', fields: { title: 'text', on: 'boolean' }, sample: [] },
+  ],
+})
 const API = { name: 'api', url: 'https://api.example.com' }
 const ITEMS: LiveSource = { name: 'items', backend: 'api', path: '/items' }
 const LOGIN: LiveSource = {
@@ -299,6 +310,7 @@ test('every row binding is marked in the template or refused by validation', () 
     for (const key of spec.bindable) {
       // a field stands in a form: `boundFields.spec.ts` holds its refusal
       if (!Object.hasOwn(spec.props, key) || kind === 'field') continue
+      const flag = ['pressed', 'current', 'disabled'].includes(key)
       const bound: Node = {
         ...node('b', kind as Node['kind']),
         props: Object.fromEntries(
@@ -309,10 +321,11 @@ test('every row binding is marked in the template or refused by validation', () 
               : [],
           ),
         ),
-        bind: { [key]: { from: 'item', field: 'title' } },
+        bind: { [key]: { from: 'item', field: flag ? 'on' : 'title' } },
       } as Node
       const list: Node = {
         ...liveList(),
+        repeat: { source: 'flags' },
         children: [node('row', 'column', [bound])],
       }
       const doc = withApp([list])
@@ -320,16 +333,19 @@ test('every row binding is marked in the template or refused by validation', () 
         p =>
           p.nodeId === 'b' &&
           p.path === `bind.${key}` &&
-          // `pressed` takes no text field, which is told first
-          (p.code === 'UNSUPPORTED_CAPABILITY' || key === 'pressed'),
+          p.code === 'UNSUPPORTED_CAPABILITY',
       )
       if (refused) continue
       const tpl = /<template>(.*)<\/template>/s.exec(compile(doc).html)![1]!
-      assert.match(tpl, /data-l-(text|href|src)="title"/, `${kind}.${key}`)
+      assert.match(
+        tpl,
+        flag ? /data-r-prop=/ : /data-l-(text|href|src)="title"/,
+        `${kind}.${key}`,
+      )
       marked++
     }
-  // an image's source and link, a button's label and link, and the link of a row, a column and a box
-  assert.equal(marked, 7)
+  // an image's source and link, a button's label, link and three settings, and the link of a row, a column and a box
+  assert.equal(marked, 10)
 })
 
 test('row_budget', () => {

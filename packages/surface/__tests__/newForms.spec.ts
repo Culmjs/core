@@ -683,3 +683,95 @@ test('a container with no width fills its parent on a surface too', () => {
   const fills = (s: string) => s.split('width:stretch').length - 1
   assert.equal(fills(css({})) > fills(css({ width: 'fill' })), true)
 })
+
+test('what needs the rows script is refused on a surface, and a fixed order of a table is drawn', () => {
+  const list = n('ls', 'list', {
+    repeat: { source: 'tasks' },
+    children: [n('row', 'box')],
+  })
+  const rules = (...nodes: Node[]) =>
+    validateSite(surfaceDoc(...nodes, list), reg, profile('desktop')).map(p => [
+      p.rule,
+      p.path,
+    ])
+  const field = (d: object) =>
+    n('f', 'field', {
+      props: { name: 'f', label: 'F', input: 'search', key: 'f' },
+      on: [{ on: 'change', do: d as never }],
+    })
+  const press = n('b', 'button', {
+    props: { label: 'B' },
+    on: [{ on: 'click', do: { sort: 'ls', field: 'title' } }],
+  })
+  const count = n('n', 'text', {
+    props: {
+      level: 'p',
+      runs: [{ text: '', bind: { from: 'list', list: 'ls', field: 'shown' } }],
+    },
+  })
+  const has = (rule: string, path: string, node: Node) =>
+    assert.ok(
+      rules(node).some(([r, at]) => r === rule && at?.startsWith(path)),
+      JSON.stringify([rule, rules(node)]),
+    )
+  has('surface.trigger', 'on', press)
+  has('surface.trigger', 'on', field({ filter: 'ls' }))
+  has('surface.backend', 'props.runs', count)
+  const table = (sorted: unknown) =>
+    surfaceDoc(
+      n('t', 'table', {
+        props: { header: true },
+        children: [
+          n('r', 'table-row', {
+            children: [n('c', 'table-cell', { props: { sorted } as never })],
+          }),
+        ],
+      }),
+    )
+  assert.match(
+    JSON.stringify(drawn(table('desc'), 'desktop').tree),
+    /"aria-sort":"descending"/,
+  )
+  assert.deepEqual(
+    validateSite(table({ value: 'v', asc: 'x' }), reg, profile('desktop')).map(
+      p => p.path,
+    ),
+    ['props.sorted'],
+  )
+})
+
+test('a surface whose row or address holds half a character is drawn', () => {
+  const doc = surfaceDoc(
+    n('ls', 'list', {
+      repeat: { source: 'tasks' },
+      children: [
+        n('row', 'box', {
+          children: [
+            n('b', 'button', {
+              props: { label: 'x' },
+              bind: { label: { from: 'item', field: 'title' } },
+              on: [
+                {
+                  on: 'click',
+                  do: { goTo: { url: 'https://a.example/\ud800' } },
+                },
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  )
+  const r = compileSurface(doc, {
+    registry: reg,
+    profile: profile('desktop'),
+    links: links as never,
+    data: { rows: { tasks: [{ id: 'a\ud800', title: 'b\udc00' }] } } as never,
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.match(
+    JSON.stringify(r.tree),
+    /goTo:https%3A%2F%2Fa\.example%2F%EF%BF%BD/,
+  )
+  assert.deepEqual(unknown(r.tree), [])
+})

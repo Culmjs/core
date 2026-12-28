@@ -1,6 +1,12 @@
 import type { Code, Node, SiteDocument, StateDecl } from '../document/index.ts'
-import { MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
-import { UNSAFE_FIELDS, choices, isNum, isObj } from '../document/rules.ts'
+import { itemStateOk, MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
+import {
+  UNSAFE_FIELDS,
+  choices,
+  isNum,
+  isObj,
+  VALUE_WORD_MAX,
+} from '../document/rules.ts'
 import { templateIndex } from '../document/tree.ts'
 import { isListTool } from '../document/listTools.ts'
 import {
@@ -15,6 +21,7 @@ import {
   type TCtx,
   type Tree,
 } from './common.ts'
+import { lookup, rowWhenBad } from './data.ts'
 import { followsField, stateIn } from './states.ts'
 
 const LIVE_KEYS = ['source', 'load', 'send', 'rows', 'then', 'else']
@@ -93,11 +100,16 @@ export function whenBad(
   c: Ctx,
   t: TCtx,
   e: Entry,
-  x: { state: string; is: string },
+  x: { state: string; is: string | number | boolean },
   what: 'style' | 'act' = 'style',
 ): { message: string; allowed?: string[] } | null {
+  if (what === 'style' && itemStateOk(x.state)) {
+    const m = rowWhenBad(e.items, x.state, x.is)
+    return m === undefined ? null : { message: m }
+  }
+  const is = String(x.is)
   if (siteStateOk(x.state)) {
-    const m = siteWhenBad(c, x.state, x.is)
+    const m = siteWhenBad(c, x.state, is)
     return m && { ...m, message: m.message.replace('Its style', `Its ${what}`) }
   }
   const st = stateIn(c, t, e, x.state) ?? liveStateIn(e, x.state)
@@ -105,17 +117,28 @@ export function whenBad(
     return {
       message: `Its ${what} reacts to "${x.state}", a state that this node and the nodes around it do not hold.`,
     }
-  return st.values.includes(x.is)
+  return st.values.includes(is)
     ? null
     : {
-        message: `Its ${what} reacts to "${x.state}" being "${x.is}", which is not a value of that state.`,
+        message: `Its ${what} reacts to "${x.state}" being "${is}", which is not a value of that state.`,
       }
 }
 
-/** The `when` layers of a style that read a site value wrongly (a secret by anything but set or unset, a value never declared), each as a problem on `w` at `at`. */
-export function siteWhenProblems(c: Ctx, w: Node, style: unknown, at: string) {
+/** The `when` layers of a style that read a site value wrongly (a secret by anything but set or unset, a value never declared), or a field of the row (`items`, the rows around the part), each as a problem on `w` at `at`. */
+export function siteWhenProblems(
+  c: Ctx,
+  w: Node,
+  style: unknown,
+  at: string,
+  items: Entry['items'] = [],
+) {
   if (!isObj(style) || !Array.isArray(style.when)) return
   for (const x of style.when as unknown[]) {
+    if (isObj(x) && itemStateOk(x.state)) {
+      const m = rowWhenBad(items, x.state, x.is)
+      if (m) add(c, w, m, at)
+      continue
+    }
     if (!isObj(x) || !siteStateOk(x.state) || typeof x.is !== 'string') continue
     const m = siteWhenBad(c, x.state, x.is)
     if (m)
@@ -129,8 +152,18 @@ export function siteWhenProblems(c: Ctx, w: Node, style: unknown, at: string) {
   }
 }
 
+/** The rows around a part of a component, by the part's id: none but those the component repeats itself. */
+const itemsOf = (c: Ctx, comp: unknown, part: string): Entry['items'] =>
+  c.compTrees.get(comp as string)?.entries.find(e => e.w.id === part)?.items ??
+  []
+
 /** The same check on the layers a component's looks (`variants`) carry in their patches. */
-export function checkVariantWhen(c: Ctx, w: Node, variants: unknown) {
+export function checkVariantWhen(
+  c: Ctx,
+  w: Node,
+  variants: unknown,
+  comp?: string,
+) {
   if (!Array.isArray(variants)) return
   variants.forEach((v: unknown, i) => {
     if (!isObj(v) || !isObj(v.patch)) return
@@ -141,6 +174,7 @@ export function checkVariantWhen(c: Ctx, w: Node, variants: unknown) {
           w,
           o.style,
           `variants.${i}.patch.${id.slice(0, 40)}.style.when`,
+          itemsOf(c, comp, id),
         )
   })
 }
@@ -168,6 +202,8 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
           w,
           o.style,
           `overrides.${id.slice(0, 40)}.style.when`,
+          // the part's own list first, as `expand` reads the nearest row
+          [...itemsOf(c, w.component, id), ...e.items],
         )
   if (w.live === undefined) return
   const live = w.live as unknown
@@ -470,9 +506,22 @@ export function valueTriggerBad(
         message: 'A secret value is never written into a page.',
         code: 'POLICY_VIOLATION',
       }
+    if (isObj(d.to)) {
+      const type = d.to.from === 'item' ? lookup(d.to, e.items) : 'shape'
+      const field = String(d.to.field).slice(0, 40)
+      if (type === 'shape')
+        return 'A trigger takes a value from a field of the row: write "to": { "from": "item", "field": "…" }.'
+      if (!e.items.length)
+        return 'A trigger sets a value from a field of a row, and this block is in no row: put it inside a list that repeats a source.'
+      return !type
+        ? `A trigger sets a value from "${field}", a field the row does not have. The row has ${choices(Object.keys(e.items[(d.to.outer as number) ?? 0] ?? {}))}.`
+        : type === v.type
+          ? null
+          : `The value "${v.name}" is a ${v.type} and the field "${field}" is a ${typeof type === 'string' ? type : 'list of rows'}.`
+    }
     return (v.type === 'text' &&
       typeof d.to === 'string' &&
-      d.to.length <= 200) ||
+      d.to.length <= VALUE_WORD_MAX) ||
       (v.type === 'number' && isNum(d.to, -1e12, 1e12)) ||
       (v.type === 'boolean' && typeof d.to === 'boolean')
       ? null
@@ -485,7 +534,9 @@ export function valueTriggerBad(
   if (!nameOk(d.from)) return 'A trigger copies from the key of a field.'
   for (let a: Entry | null = e; a; a = a.parent)
     if (a.w.kind === 'form') return null
-  return 'A trigger copies a field only inside a form.'
+  return e.w.kind === 'field' && e.w.props?.key === d.from
+    ? null
+    : 'A trigger copies a field only inside a form; a field outside one copies itself, by its own key.'
 }
 
 // ---- after expansion
@@ -623,14 +674,9 @@ export function checkComposedLive(
       if (Array.isArray(w.on))
         w.on.forEach((x, i) => {
           const d = isObj(x) ? x.do : undefined
-          if (
-            isObj(d) &&
-            'value' in d &&
-            'from' in d &&
-            nameOk(d.from) &&
-            form
-          ) {
-            const f = form.get(d.from)
+          if (isObj(d) && 'value' in d && 'from' in d && nameOk(d.from)) {
+            // outside a form a field copies itself
+            const f = form ? form.get(d.from) : w
             if (!f)
               say(
                 w,

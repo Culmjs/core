@@ -159,7 +159,7 @@ test('a tab, a filter button and a scheme button refuse current: true at props.c
     assert.equal(msgs.length, 1, JSON.stringify(d))
     assert.match(
       msgs[0]!.message,
-      /^A filter or scheme button is marked while it is pressed, not as the current page: remove current\.$/,
+      /^A filter, sort or scheme button is marked while it is pressed, not as the current page: remove current\.$/,
     )
   }
   // the same buttons without current, and current: false, are not refused for it
@@ -196,7 +196,7 @@ test('a surface refuses current on a scheme button, a filter button and a tab as
 })
 
 const SCHEME_SAY =
-  'A filter or scheme button is marked while it is pressed, not as the current page: remove current.'
+  'A filter, sort or scheme button is marked while it is pressed, not as the current page: remove current.'
 const TAB_SAY =
   'A tab is marked by its panel being open, not as the current page: remove current.'
 const look = { key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] }

@@ -1,7 +1,7 @@
 import { postedName, walk, type Link } from '../document/index.ts'
 import { WEEKDAYS } from '../document/kinds.ts'
 import { fieldRole, isTextarea } from '../document/tools.ts'
-import { nameOk } from '../document/app.ts'
+import { nameOk, usedAlone } from '../document/app.ts'
 import { langOf } from '../document/languages.ts'
 import { PAGE_MENUS } from '../document/pageMenus.ts'
 import { DETAILS_NAME, isObj, oneOf, urlOk } from '../document/rules.ts'
@@ -349,7 +349,28 @@ const NO_TEXT = ['checkbox', 'radio', 'switch', 'range']
 function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
   // a link or a trigger that points at the field lands on its control, which takes the focus (the first choice of a radio group)
   const { id: target, ...attrs } = all
-  const name = postedName(p)
+  // outside a form nothing is posted; a radio group still needs one name of its own, and in a repeated row its id carries the row
+  const name =
+    ctx.inForm || !usedAlone(w)
+      ? postedName(p)
+      : p.input === 'radio'
+        ? `r-${w.id}`
+        : undefined
+  // a value kept for the view starts again when the visitor comes back, and so does the field that sets it: a browser would give it its text again
+  const starts =
+    !ctx.inForm &&
+    !ctx.surface &&
+    (Array.isArray(w.on) ? w.on : []).some(
+      t =>
+        isObj(t?.do) &&
+        'value' in t.do &&
+        ctx.doc.values?.some(
+          v =>
+            v.name === (t.do as { value: string }).value && v.keep === 'view',
+        ),
+    )
+      ? 'off'
+      : undefined
   const role = fieldRole(p)
   const bare = !str(p.label) && !!str(p.placeholder)
   const choice =
@@ -413,6 +434,7 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
     'data-off': ctx.mode === 'edit' && p.disabled === true ? '' : undefined,
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
+    ...(starts && { autocomplete: starts }),
   }
   // A question that waits for an answer holds no choice made in advance: with scripts off it would be sent though nobody was asked. The script sets it when the question
   // first shows. A range keeps its own, since a browser sends some number for it in any case, and a field that follows a site value takes that.
@@ -421,7 +443,7 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
     later && v && attrs['data-vf'] === undefined ? v : undefined
   // what a browser may fill a select or a message with; an input writes its own, below
   const fill = {
-    autocomplete: ctx.surface ? undefined : str(p.autocomplete) || undefined,
+    autocomplete: ctx.surface ? undefined : str(p.autocomplete) || starts,
   }
   const said = bare ? '' : str(p.label, UI[role])
   const label =
@@ -578,6 +600,7 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
             autocomplete: ctx.surface
               ? undefined
               : str(p.autocomplete) ||
+                starts ||
                 (kind
                   ? kind.autocomplete
                   : p.name === 'name' || p.name === 'email'

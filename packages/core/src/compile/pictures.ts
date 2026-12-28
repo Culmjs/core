@@ -80,8 +80,8 @@ function showsAtOnce(
       hidden = true
   }
   if (dark && st?.dark?.hidden) hidden = true
-  for (const x of st?.when ?? [])
-    if (opening.has(`${x.state}=${x.is}`))
+  for (const [i, x] of (st?.when ?? []).entries())
+    if (opening.has(`${x.state}=${x.is}`) || w.rowLayers?.includes(i))
       hidden = (dark ? x.dark?.hidden : undefined) ?? x.decl?.hidden ?? hidden
   // how wide its block is, is not known here, so an entry that shows or hides counts both ways
   if (st?.atWidth?.some(x => x.decl.hidden !== undefined)) hidden = !at

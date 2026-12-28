@@ -471,6 +471,23 @@ export function surfaceProblems(
               { path: `style.when.${i}.props.${k}` },
             )
       })
+    if (w.each !== undefined)
+      no(
+        'backend',
+        'a layer filled by the page script',
+        'each',
+        'Send the row to show as values, and open the layer from an action.',
+      )
+    if (
+      isObj(w.props) &&
+      objects(w.props.runs).some(r => isObj(r.bind) && r.bind.from === 'list')
+    )
+      no(
+        'backend',
+        'a count kept by the page script',
+        'props.runs',
+        'Send the number as a value.',
+      )
     // the children are visited on their own
     const vh = vhPath({ ...w, children: undefined })
     if (vh !== undefined) refuse('height', noHeight, id, { path: vh })

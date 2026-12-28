@@ -548,7 +548,8 @@ export type TriggerDo =
   | { close: string }
   | { play: string }
   | { pause: string }
-  | { value: string; to: string | number | boolean }
+  // `to` may be a field of the row the button is in
+  | { value: string; to: string | number | boolean | Ref }
   | { value: string; from: string }
   | { value: string; by: 1 | -1 }
   | { clear: string }
@@ -560,6 +561,16 @@ export type TriggerDo =
   | { copy: string }
   | { progress: string }
   | { filter: string }
+  // or, by the data of the row: a button that keeps the rows whose `field` is `is` (none: all of them), or a field whose value they are compared
+  // with (its `change`): a search reads up to 8 fields, or all the words of the row; `bound` holds a number, a range or a date to be the least or the most
+  | {
+      filter: string
+      field?: string | string[]
+      is?: string | number | boolean
+      bound?: 'min' | 'max'
+    }
+  // puts the rows in the order of a field: one way (`dir`), or up and then down with each press; a select (its `change`) names the field in its options
+  | { sort: string; field?: string; dir?: 'asc' | 'desc' }
   | { more: string }
   | { turn: string; by: 1 | -1 }
   // `scheme` makes the site light, dark or automatic (the visitor's own setting), or flips it, and remembers the choice.
@@ -567,12 +578,13 @@ export type TriggerDo =
 /** "When this, do that": compiles to `data-s-on` entries and, for click on open/close, the browser's own command attributes. */
 export type Trigger = { on: TriggerEvent; do: TriggerDo }
 /**
- * A layer that applies while a state held by this block or an ancestor has the value `is`. `hover`, `dark` and `darkHover` hold on top of `decl` (which may
+ * A layer that applies while a state held by this block or an ancestor has the value `is`, or a site value (`site.<name>`), or a field of
+ * the row the block is in (`item.<field>`, where `is` may also be a number or a boolean). `hover`, `dark` and `darkHover` hold on top of `decl` (which may
  * be empty) while the block is hovered, in the dark scheme, or both: each takes what the layer of its name takes.
  */
 export type When = {
   state: string
-  is: string
+  is: string | number | boolean
   /** May be left out beside `props`. */
   decl?: Decl
   hover?: Decl
@@ -650,6 +662,8 @@ export type IntoSlot = (FlowSlot | GridSlot | Record<never, never>) & {
   into: string
 }
 
+/** How many rows of a list, a table or a grid of the page show, or how many it has: only a text run reads it. */
+export type CountRef = { from: 'list'; list: string; field: 'shown' | 'total' }
 /** `outer: 0` (or omitted) is the current item; 1 is its enclosing item. `site` reads from the values the caller supplies, by dotted field name. */
 /** `value` reads a site value by name. */
 export type Ref = {
@@ -694,7 +708,7 @@ export type Run = {
   fromData?: true
   /** Set by `expand` on a link that leads off the site (an external post), so the page marks it `rel="noopener nofollow ugc"`. Never stored. */
   external?: true
-  bind?: Ref
+  bind?: Ref | CountRef
   link?: Link
   /** resolves to a URL for the run's link */
   bindHref?: Ref
@@ -1011,6 +1025,8 @@ export type Node = {
   style?: Style
   children?: Node[]
   repeat?: Repeat
+  /** On a popover or a dialog outside every list: the source whose rows open it. The blocks inside read the row whose button did (`from: "item"`). */
+  each?: string
   bind?: Record<string, Ref>
   /** The block shows when this field has a value. A missing value, null, '', false, 0 and [] are not a value; any other, `{}` and '0' included, is. Item, site and value references follow the same rule. */
   showIf?: Ref
@@ -1042,6 +1058,14 @@ export type Node = {
   accept?: Partial<Record<CheckId, string>>
   /** Runtime surfaces only. */
   action?: SurfaceAction
+  /** Set by `expand` on a block of a row: the places in `style.when` of the layers that hold for that row. Never stored. */
+  rowLayers?: number[]
+  /** Set by `expand` on a published copy of a row's button: the site values its click sets from the row. Never stored. */
+  rowSets?: string[]
+  /** Set by `expand` on a block that repeats: how many rows it has. Never stored. */
+  repeated?: { count: number; sort?: Repeat['sort'] }
+  /** Set by `expand` on a published copy of a row: the row, and the name of its source. Never stored. */
+  rowOf?: { row: Record<string, unknown>; source?: string }
 }
 
 /** A change to one part of a component: used by looks, and by an instance for its own overrides. */

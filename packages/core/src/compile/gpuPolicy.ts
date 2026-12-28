@@ -35,6 +35,7 @@ export type PageScript =
     }
   | {
       name:
+        | 'rows'
         | 'live'
         | 'nav'
         | 'pointer'

@@ -59,7 +59,7 @@ Add a stdio MCP server to your agent host with these settings:
 
 [The MCP reference](docs/mcp.md) has the tools, the `write` operations with an example, and the full editing API behind `culm mcp --full`.
 
-To write the files yourself, start with [folder sites](docs/folder-sites.md) and [nodes at a glance](docs/nodes.md), then [states and tabs](docs/states.md), [motion](docs/motion.md), [charts and shapes](docs/shapes.md), [forms](docs/forms.md) and [plug-ins](docs/plug-ins.md).
+To write the files yourself, start with [folder sites](docs/folder-sites.md) and [nodes at a glance](docs/nodes.md), then [states and tabs](docs/states.md), [lists and rows](docs/lists.md), [motion](docs/motion.md), [charts and shapes](docs/shapes.md), [forms](docs/forms.md) and [plug-ins](docs/plug-ins.md).
 
 ## How it compares
 

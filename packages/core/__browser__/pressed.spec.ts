@@ -214,3 +214,26 @@ test('pressed buttons that set a site value follow it: a click, a clear, and a v
     },
   )
 })
+
+test('buttons side by side that set a site value say which is chosen with nothing written, and follow it', async () => {
+  const to = (id: string, word: string): Node => ({
+    ...node(id, 'button'),
+    props: { label: id },
+    on: [{ on: 'click', do: { value: 'show', to: word } }],
+  })
+  await openDoc(
+    browser,
+    [node('r', 'row', [to('all', ''), to('late', 'late')])],
+    {
+      site: {
+        values: [{ name: 'show', type: 'text', initial: '', keep: 'view' }],
+      },
+    },
+    async p => {
+      assert.deepEqual(await p.evaluate(read), { all: 'true', late: 'false' })
+      await p.evaluate(`document.querySelectorAll('main button')[1].click()`)
+      await p.evaluate(`new Promise(ok => setTimeout(ok, 50))`)
+      assert.deepEqual(await p.evaluate(read), { all: 'false', late: 'true' })
+    },
+  )
+})

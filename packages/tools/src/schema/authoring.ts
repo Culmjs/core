@@ -195,7 +195,17 @@ const run: Schema = {
       properties: {
         text: str,
         link: shortLink,
-        bind: ref('ref'),
+        bind: {
+          anyOf: [
+            ref('ref'),
+            // how many rows of a list show, or how many it has
+            declaration({
+              from: { const: 'list' },
+              list: str,
+              field: { enum: ['shown', 'total'] },
+            }),
+          ],
+        },
         bindHref: ref('ref'),
         style: {
           type: 'object',
@@ -472,13 +482,28 @@ const actions: Schema[] = [
     'load',
     'copy',
     'progress',
-    'filter',
     'more',
   ].map(verb => declaration({ [verb]: str })),
-  declaration({ value: str, to: scalar }),
+  declaration({
+    value: str,
+    to: { anyOf: [scalar, refTo({ const: 'item' })] },
+  }),
   declaration({ value: str, from: str }),
   declaration({ value: str, by: step }),
   declaration({ turn: str, by: step }),
+  {
+    ...declaration({
+      filter: str,
+      field: { anyOf: [str, { type: 'array', items: str }] },
+      is: scalar,
+      bound: { enum: ['min', 'max'] },
+    }),
+    required: ['filter'],
+  },
+  {
+    ...declaration({ sort: str, field: str, dir: { enum: ['asc', 'desc'] } }),
+    required: ['sort'],
+  },
   declaration({ scheme: { enum: ['light', 'dark', 'auto', 'toggle'] } }),
 ]
 // a live node's reply; one in `else` may name the one status it runs for
@@ -696,6 +721,7 @@ const NODE_KEYS: Record<string, Schema> = {
   slot,
   children: { type: 'array', items: ref('node') },
   repeat,
+  each: str,
   bind: { type: 'object', additionalProperties: ref('ref') },
   showIf: ref('ref'),
   showIfAny: { type: 'array', minItems: 1, maxItems: 8, items: ref('ref') },
@@ -866,48 +892,63 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                     required: ['value', 'label'],
                   },
                 }
-              : f.type === 'days'
+              : f.type === 'order'
                 ? {
-                    type: 'array',
-                    minItems: 1,
-                    maxItems: 6,
-                    items: { enum: [...f.options!] },
+                    anyOf: [
+                      { enum: ['asc', 'desc'] },
+                      {
+                        ...declaration({ value: str, asc: str, desc: str }),
+                        required: ['value'],
+                      },
+                    ],
                   }
-                : f.type === 'bound' || f.type === 'scalar'
-                  ? { anyOf: [num, str] }
-                  : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
-                        f.type,
-                      )
-                    ? str
-                    : f.type === 'link'
-                      ? shortLink
-                      : f.type === 'geometry'
-                        ? ref(f.type)
-                        : f.type === 'addresses'
-                          ? { anyOf: [str, { type: 'array', items: str }] }
-                          : f.type === 'levels'
-                            ? { type: 'array', items: whole(2, 6) }
-                            : f.type === 'search'
-                              ? {
-                                  type: 'object',
-                                  properties: {
-                                    field: str,
-                                    max: whole(1, 50),
-                                    under: {
-                                      anyOf: [
-                                        str,
-                                        { type: 'array', items: str },
-                                      ],
+                : f.type === 'days'
+                  ? {
+                      type: 'array',
+                      minItems: 1,
+                      maxItems: 6,
+                      items: { enum: [...f.options!] },
+                    }
+                  : f.type === 'bound' || f.type === 'scalar'
+                    ? { anyOf: [num, str] }
+                    : [
+                          'text',
+                          'textarea',
+                          'url',
+                          'date',
+                          'id',
+                          'asset',
+                        ].includes(f.type)
+                      ? str
+                      : f.type === 'link'
+                        ? shortLink
+                        : f.type === 'geometry'
+                          ? ref(f.type)
+                          : f.type === 'addresses'
+                            ? { anyOf: [str, { type: 'array', items: str }] }
+                            : f.type === 'levels'
+                              ? { type: 'array', items: whole(2, 6) }
+                              : f.type === 'search'
+                                ? {
+                                    type: 'object',
+                                    properties: {
+                                      field: str,
+                                      max: whole(1, 50),
+                                      under: {
+                                        anyOf: [
+                                          str,
+                                          { type: 'array', items: str },
+                                        ],
+                                      },
+                                      keys: {
+                                        type: 'array',
+                                        items: { enum: ['/', 'mod+k'] },
+                                      },
                                     },
-                                    keys: {
-                                      type: 'array',
-                                      items: { enum: ['/', 'mod+k'] },
-                                    },
-                                  },
-                                  required: ['field'],
-                                  additionalProperties: false,
-                                }
-                              : {}
+                                    required: ['field'],
+                                    additionalProperties: false,
+                                  }
+                                : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
@@ -974,6 +1015,8 @@ function kindDef(kind: string, spec: KindSpec): Schema {
         type: 'object',
         // an entry's own layers take what the layers of their names take
         properties: {
+          state: str,
+          is: scalar,
           decl,
           hover: decl,
           dark: decl,

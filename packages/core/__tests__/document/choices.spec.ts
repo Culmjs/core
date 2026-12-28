@@ -1,7 +1,7 @@
 // Which buttons are the choices of a state. The cases are those of real sites; where it cannot be told, nothing is said.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choiceInfo } from '../../src/document/choices.ts'
+import { choiceInfo, valueChoices } from '../../src/document/choices.ts'
 import type { Node } from '../../src/document/types.ts'
 
 const n = (id: string, kind: string, more: object = {}): Node =>
@@ -119,4 +119,107 @@ test('a panel for each choice, the first one open, is a choice', () => {
     }),
   )
   assert.deepEqual(said(root), { road: true, rail: false })
+})
+
+const puts = (id: string, to: unknown, more: object = {}, value = 'show') =>
+  n(id, 'button', {
+    props: { label: id },
+    on: [{ on: 'click', do: { value, to } }],
+    ...more,
+  })
+const also = (id: string, to: string, d: object) =>
+  puts(id, to, {
+    on: [
+      { on: 'click', do: { value: 'show', to } },
+      { on: 'click', do: d },
+    ],
+  })
+const values = [
+  { name: 'show', type: 'text' as const, initial: '', keep: 'view' as const },
+]
+const chosen = (...children: Node[]) => [
+  ...valueChoices(n('r', 'row', { children }), values),
+]
+
+test('buttons side by side that set one site value to different words are its choices', () => {
+  assert.deepEqual(chosen(puts('a', 'late'), puts('b', 'due')), ['a', 'b'])
+  assert.deepEqual(chosen(puts('a', true), puts('b', false)), ['a', 'b'])
+  // what is chosen may be asked for in the same click
+  assert.deepEqual(
+    chosen(also('a', 'late', { load: 'l' }), also('b', 'due', { load: 'l' })),
+    ['a', 'b'],
+  )
+})
+
+test('nothing is said of value buttons that are no choice', () => {
+  for (const [why, ...kids] of [
+    ['one alone', puts('a', 'late')],
+    ['one word twice', puts('a', 'late'), puts('b', 'late')],
+    ['two values', puts('a', 'late'), puts('b', 'due', {}, 'other')],
+    ['numbers, as Back and Next', puts('a', 1), puts('b', 2)],
+    [
+      'not side by side',
+      puts('a', 'late'),
+      n('x', 'box', { children: [puts('b', 'due')] }),
+    ],
+    [
+      'they lead away',
+      also('a', 'late', { goTo: { page: 'p' } }),
+      also('b', 'due', { goTo: { page: 'p' } }),
+    ],
+    [
+      'they open a dialog',
+      also('a', 'late', { open: 'd' }),
+      also('b', 'due', { open: 'd' }),
+    ],
+    [
+      'a state says it',
+      also('a', 'late', { set: 's', to: 'x' }),
+      also('b', 'due', { set: 's', to: 'y' }),
+    ],
+    [
+      'the value hides one',
+      puts('a', 'late', hidden('site.show', 'late', true)),
+      puts('b', 'due'),
+    ],
+    [
+      'each opens a panel and none is open at first',
+      puts('a', 'late'),
+      puts('b', 'due'),
+      n('p', 'column', hidden('site.show', 'late', false)),
+    ],
+    [
+      'the row of a live list',
+      n('l', 'list', {
+        live: { source: 's', load: 'view' },
+        repeat: { source: 's' },
+        children: [
+          n('x', 'row', { children: [puts('a', 'late'), puts('b', 'due')] }),
+        ],
+      }),
+    ],
+  ] as [string, ...Node[]][])
+    assert.deepEqual(chosen(...kids), [], why)
+})
+
+test('a value button that says something of itself keeps its own answer', () => {
+  const b = puts('b', 'due')
+  for (const more of [
+    { props: { label: 'a', pressed: false } },
+    {
+      style: {
+        when: [{ state: 'site.show', is: 'late', props: { current: true } }],
+      },
+    },
+  ])
+    assert.deepEqual(
+      chosen(puts('a', 'late', more), b),
+      ['b'],
+      JSON.stringify(more),
+    )
+  // the open page is marked for good, so nothing beside it is said to be chosen
+  assert.deepEqual(
+    chosen(puts('a', 'late', { props: { label: 'a', current: true } }), b),
+    [],
+  )
 })

@@ -25,6 +25,7 @@ import {
   isObj,
   originOk,
   urlOk,
+  VALUE_WORD_MAX,
 } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
 import {
@@ -90,6 +91,9 @@ import {
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
+  ROWS_INTEGRITY,
+  ROWS_PATH,
+  ROWS_SCRIPT,
   NAV_INTEGRITY,
   NAV_PATH,
   NAV_SCRIPT,
@@ -137,6 +141,8 @@ import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
 import { SEARCH_CSS, TOOLS_CSS } from './stylesRules.ts'
+import { valueChoices } from '../document/choices.ts'
+import { lowerRows, rowMarks, writeCounts } from './rows.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
@@ -668,6 +674,8 @@ export function prepare(
   const shell = following?.tree ?? worded
   const follow = following?.follow
   parts?.colourCode(shell, doc.look, styles)
+  writeCounts(shell)
+  const apart = r.mode === 'live' && !surface ? toolsApart(shell) : []
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,
@@ -693,12 +701,43 @@ export function prepare(
     parts,
     shell,
     ...(follow && { follow }),
+    ...(r.mode === 'live' && !surface
+      ? {
+          rows: rowMarks(shell, r.links.file),
+          valueChoices: valueChoices(shell, doc.values),
+        }
+      : {}),
     trees: shell.children!,
     ...stylesForPage,
     depth: Math.max(...done.map(d => d.depth)),
     over: done.some(d => d.over),
     lostTags: done.flatMap(d => d.lostTags),
+    unset: done.flatMap(d => d.unset),
+    apart,
   }
+}
+
+/** The buttons whose `filter`, `more` or `turn` names a list inside a row they are not in: each row has a copy under a name of its own, so the button finds none. */
+function toolsApart(shell: Node): { id: string; path: string; list: string }[] {
+  const ids = new Set<string>()
+  const rows = new Set<string>()
+  walk(shell, w => {
+    ids.add(w.id)
+    // the names a copy had before it was in this row, and in the row around that one
+    for (let i = w.id.indexOf('~'); i > 0; i = w.id.indexOf('~', i + 1))
+      rows.add(w.id.slice(0, i))
+  })
+  const out = new Map<string, { id: string; path: string; list: string }>()
+  walk(shell, w => {
+    ;(Array.isArray(w.on) ? w.on : []).forEach((t, i) => {
+      const d = isObj(t?.do) ? (t.do as Record<string, unknown>) : {}
+      const list = d.filter ?? d.more ?? d.turn
+      if (typeof list !== 'string' || ids.has(list) || !rows.has(list)) return
+      const id = w.id.split('~')[0]!
+      out.set(`${id} ${i}`, { id, path: `on.${i}`, list: list.split('~')[0]! })
+    })
+  })
+  return [...out.values()]
 }
 
 /** Every font the look, the styles and the runs of the trees name, once each. */
@@ -814,6 +853,7 @@ export function siteElement(
     ...(mode === 'live' && !p.surface ? { mail } : {}),
     current: page.id,
     pageTree: root,
+    ...(p.rows ? { rows: p.rows, valueChoices: p.valueChoices } : {}),
     targets: pageTargets([header, root, footer], others?.asked),
     ...marks,
   }
@@ -1335,6 +1375,8 @@ export function build(
       path: 'image',
     })
   const about = pageTags(doc, page, p.links, options.head, p.availableMedia)
+  // before the live script's own reading: its template is marked here
+  const rows = mode === 'live' && !p.ids && lowerRows(site)
   const live =
     mode === 'live' && !p.ids
       ? lowerLive(
@@ -1357,6 +1399,7 @@ export function build(
             Number(vendors) +
             Number(!!toolFile) +
             Number(search) +
+            Number(rows) +
             Number(scheme) +
             // the tool table and the tool script tag
             (tools ? 2 : 0) +
@@ -1394,6 +1437,12 @@ export function build(
       (hasIslands ? byteLength(ISLANDS_SCRIPT) : 0) +
       frames.length * byteLength(FRAME_SCRIPT) <=
       options.registry.limits.appScripts
+  if (rows)
+    scripts.push({
+      name: 'rows',
+      src: `/${ROWS_PATH}`,
+      integrity: ROWS_INTEGRITY,
+    })
   if (live?.used)
     scripts.push({
       name: 'live',
@@ -1495,6 +1544,13 @@ export function build(
   const written = joinScripts(inline)
   if (inline.length)
     body.push({ tag: 'script', raw: { kind: 'script', content: written } })
+  // before the live script: a row it draws must find this one at work
+  if (rows)
+    body.push({
+      tag: 'script',
+      attrs: { defer: true, src: `/${ROWS_PATH}`, integrity: ROWS_INTEGRITY },
+      raw: { kind: 'script', content: '' },
+    })
   if (live?.used)
     body.push(
       {
@@ -1710,6 +1766,7 @@ export function build(
         gpuHost: byteLength(GPU_HOST_SCRIPT),
       }),
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
+      ...(rows && { rows: byteLength(ROWS_SCRIPT) }),
       ...(swaps && { nav: byteLength(NAV_SCRIPT) }),
       ...(pointer && { pointer: byteLength(POINTER_SCRIPT) }),
       ...(beacon && { beacon: byteLength(BEACON_SCRIPT) }),
@@ -1766,6 +1823,7 @@ export function build(
       }),
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
     ...((gpu ||
+      rows ||
       live?.used ||
       swaps ||
       pointer ||
@@ -1777,6 +1835,7 @@ export function build(
       hasIslands) && {
       assets: [
         ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
+        ...(rows ? [{ path: ROWS_PATH, content: ROWS_SCRIPT }] : []),
         ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
         ...(swaps ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
         ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
@@ -1791,14 +1850,47 @@ export function build(
       ],
     }),
     stats,
-    ...(live?.short.length && {
-      notices: live.short.map(({ source, asked, shown }) => ({
-        code: 'RESOURCE_LIMIT_EXCEEDED' as const,
-        path: 'elements',
-        measured: asked,
-        limit: shown,
-        message: `The live list of "${source}" asks for ${asked} rows and shows at most ${shown}: that is the room the page has left of its ${BUDGETS.elements} elements. Set repeat.max to ${shown} or less and ask the server for pages of that size, or draw fewer elements in a row.`,
-      })),
+    ...((live?.short.length ||
+      (rows && swaps) ||
+      p.unset.length ||
+      p.apart.length) && {
+      notices: [
+        ...p.apart.map(({ id, path, list }) => ({
+          code: 'INVALID_NODE' as const,
+          nodeId: id,
+          path,
+          message: `This button works on "${list}", a list inside a row, and there is one of those for each row, so it does nothing: put the button in the same row, or take the list out of the row.`,
+        })),
+        ...p.unset.map(({ id, field, rows, type }) => ({
+          code: type
+            ? ('INVALID_NODE' as const)
+            : ('RESOURCE_LIMIT_EXCEEDED' as const),
+          nodeId: id,
+          path: 'on',
+          message: `In ${rows} ${rows === 1 ? 'row' : 'rows'} the field "${field}" ${
+            type
+              ? `holds no ${type} that can be sent exactly, and the click sets a site value to it, so the actions of that click are left out there and a button is switched off. Give each row that field, or bind another. A number past 9007199254740991 loses its last digits: write a long id as text.`
+              : `has more than ${VALUE_WORD_MAX} characters, the most a click sets a site value to, so the actions of that click are left out there and a button is switched off. Bind a shorter field, such as an id.`
+          }`,
+        })),
+        ...(rows && swaps
+          ? [
+              {
+                code: 'UNSUPPORTED_CAPABILITY' as const,
+                path: 'navigation',
+                message:
+                  'This page dresses, filters, sorts or counts rows by their data, which takes the script rows.js. A page change in place cannot add that script, so the first step to such a page loads it in full; after it, pages change in place again.',
+              },
+            ]
+          : []),
+        ...(live?.short ?? []).map(({ source, asked, shown }) => ({
+          code: 'RESOURCE_LIMIT_EXCEEDED' as const,
+          path: 'elements',
+          measured: asked,
+          limit: shown,
+          message: `The live list of "${source}" asks for ${asked} rows and shows at most ${shown}: that is the room the page has left of its ${BUDGETS.elements} elements. Set repeat.max to ${shown} or less and ask the server for pages of that size, or draw fewer elements in a row.`,
+        })),
+      ],
     }),
     problems: [
       ...cutProblems(p.over, options.registry.limits.depth),

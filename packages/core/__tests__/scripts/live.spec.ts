@@ -86,6 +86,7 @@ class El {
   }
   matches(sel: string): boolean {
     return sel.split(',').some(one => {
+      if (one === '*') return true
       const m = /^\s*([a-z]*)((?:\[[^\]]+\])*)\s*$/.exec(
         one.replace(/#([\w-]+)/, '[id=$1]'),
       )
@@ -218,6 +219,8 @@ function rig(
             reject(new Error('abort')),
           )
       }),
+    // the guard on a second press, which the browser specs drive (tools `rows`)
+    addEventListener: () => {},
     setTimeout: (f: () => void, ms: number) => {
       timers.push({ at: now + ms, f, id: ++id })
       return id
@@ -612,6 +615,10 @@ test('value_change_reloads_once_after_300ms', async () => {
   assert.equal(r.calls.length, 2)
   // setting the same value again is no change
   r.culm().set('q', 'abc')
+  await r.tick(1000)
+  assert.equal(r.calls.length, 2)
+  // nor is a change of a value it does not send
+  r.culm().set('n', 7)
   await r.tick(1000)
   assert.equal(r.calls.length, 2)
   // a form that sends on submit is not sent by a value change

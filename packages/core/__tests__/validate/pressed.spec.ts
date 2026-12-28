@@ -144,7 +144,7 @@ test('a row decides it from a field that is true or false, and any other field i
   )
 })
 
-test('a live list fills no pressed and wires no copy, so its row takes neither', () => {
+test('a live row takes pressed from its data, and none that follows a site value: its copy is not wired', () => {
   const doc = (l: Node) =>
     siteWith(
       [
@@ -160,9 +160,7 @@ test('a live list fills no pressed and wires no copy, so its row takes neither',
       } as object,
     )
   const at = (l: Node) => validateSite(doc(l), reg).map(p => [p.path, p.code])
-  assert.deepEqual(at(row({ from: 'item', field: 'got' })), [
-    ['bind.pressed', 'UNSUPPORTED_CAPABILITY'],
-  ])
+  assert.deepEqual(at(row({ from: 'item', field: 'got' })), [])
   const sets = b('late', {}, click({ value: 'status', to: 'late' }))
   assert.deepEqual(
     at({

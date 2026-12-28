@@ -56,7 +56,7 @@ export function addressValues(doc: SiteDocument): string | undefined {
 }
 
 /** The attributes that make a page need the live script. */
-const LIVE_ATTRS = ['data-l', 'data-l-on', 'data-v-text']
+const LIVE_ATTRS = ['data-l', 'data-l-on', 'data-v-text', 'data-r-set']
 /** The live source an element asks. */
 export const sourceOf = (e: HtmlNode): string | undefined => {
   const l = e.attrs?.['data-l']

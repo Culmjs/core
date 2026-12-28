@@ -830,7 +830,7 @@ test("a layer whose opener a state hides while the layer is open is drawn in the
   })
 })
 
-test('a layer in a row of a repeated list is refused by core before an anchor is asked, so there is no row to place one in', async () => {
+test('an anchored layer in a row of a repeated list is taken: its row has the one button that opens it', async () => {
   const row: Node = {
     ...node('row', 'column', [
       opener('rb', 'rl', {}),
@@ -846,10 +846,7 @@ test('a layer in a row of a repeated list is refused by core before an anchor is
     x.path,
     x.message,
   ])
-  // measured: core refuses a layer inside a repeating list, with or without an anchor, so a row holds none
-  assert.deepEqual(problems, [
-    ['props.layer', "A layer can't sit inside a repeating list."],
-  ])
+  assert.deepEqual(problems, [])
 })
 
 // wave 4 seam 2: md and sm take an anchor as tablet and phone do

@@ -1,5 +1,5 @@
 import { searchOf } from './search.ts'
-import type { Component, FreeSlot, Kind, Node, Slot } from './types.ts'
+import type { Component, FreeSlot, Kind, Node, Run, Slot } from './types.ts'
 import { isObj } from './rules.ts'
 import { TOOL_TARGETS, toolWord } from './listTools.ts'
 import { runLists } from './whenProps.ts'
@@ -183,6 +183,11 @@ export function slotFor(parentKind: Kind, w: Node, at?: At): Slot {
 export const templateIndex = (w: Node): number =>
   w.kind === 'table' ? (w.children?.length ?? 0) - 1 : 0
 
+/** Whether a block's children are drawn as list items: a list's, and those of a grid that repeats. */
+export const drawsItems = (w: Node): boolean =>
+  w.kind === 'list' ||
+  (w.kind === 'grid' && (w.repeat !== undefined || w.repeated !== undefined))
+
 /** Names every descendant `<rootId>.<localId>`, gives the root `rootId`, and rewrites internal references. */
 export function blockIds(rootId: string, w: Node): Node {
   // A JSON copy, not structuredClone: structuredClone keeps a style object that several nodes share as one object,
@@ -260,7 +265,14 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
         : s,
     )
   for (const [, runs] of runLists(w))
-    for (const r of runs) if (isObj(r) && 'link' in r) swapHash(r.link)
+    for (const r of runs)
+      if (isObj(r)) {
+        if ('link' in r) swapHash(r.link)
+        // the list a count reads
+        const b: unknown = (r as Run).bind
+        if (isObj(b) && typeof b.list === 'string' && ids.has(b.list))
+          (r as Run).bind = { ...b, list: ids.get(b.list) } as never
+      }
   for (const t of Array.isArray(w.on) ? w.on : []) {
     const d = t?.do as Record<string, unknown> | undefined
     for (const k of TARGET_KEYS)

@@ -97,7 +97,7 @@ test('the five list replies guide, kinds, operations, recipes and blocks on the 
     total += (await call('catalogue', { what })).length
   assert.ok(total <= 11500, `${total}`)
   // 98 more than before beta.11: setSite takes `redirects`, a page `group` and `search`, and a menu lists pages in three more ways; 23 for the settings of forms, won back by shorter type names; 66 fewer, with the layers of a style written without quotes
-  assert.equal(total, 10491)
+  assert.equal(total, 10529)
 })
 
 test('the tools README states the real tool counts', async () => {

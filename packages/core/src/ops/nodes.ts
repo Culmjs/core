@@ -577,7 +577,7 @@ export const setStyle: OpFn<'setStyle'> = (doc, _registry, op) =>
       isObj(l) &&
       isObj(l.when) &&
       typeof l.when.state === 'string' &&
-      typeof l.when.is === 'string'
+      ['string', 'number', 'boolean'].includes(typeof l.when.is)
         ? { state: l.when.state, is: l.when.is }
         : undefined
     const name =
@@ -735,12 +735,19 @@ const setFields =
   }
 
 const list = (v: unknown) => Array.isArray(v)
+const isText = (v: unknown) => typeof v === 'string'
 
 export const bindData: OpFn<'bindData'> = (doc, _registry, op) =>
   edit(
     doc,
     op,
-    setFields({ repeat: isObj, bind: isObj, showIf: isObj, showIfAny: list }),
+    setFields({
+      repeat: isObj,
+      each: isText,
+      bind: isObj,
+      showIf: isObj,
+      showIfAny: list,
+    }),
   )
 
 export const setStates: OpFn<'setStates'> = (doc, _registry, op) =>
