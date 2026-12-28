@@ -625,6 +625,8 @@ export type Style = {
   focusWithin?: Decl
   /** While `disabled` is on (a field's control, a button, a text, a row, column, box or grid): paint and `opacity` only (`DISABLED_STYLES`), written after every state layer and both dark ones, so it wins for what it sets in either scheme. */
   disabled?: Decl
+  /** On paper (`@media print`), written after every other layer. What paper has no use for (a transition, a pin) is refused. */
+  print?: Decl
 }
 
 /** The named layers of a style: everything but the lists (`when`, `atWidth` and `has`). */
@@ -1159,6 +1161,8 @@ export type SiteDocument = {
   dnsPrefetch?: boolean
   /** `false` writes each mail address as it is, in the links and the words. Absent or true: a page holds it in two parts, which its script joins, so a program that reads the file does not collect it. */
   hideEmails?: boolean
+  /** The page prints well: a white ground, light colours, no buttons, menus, videos or embeds, folds open. A block says otherwise in its `print` layer. */
+  print?: boolean
   /** Where the site is published, as `https://example.org`: with it each page names its full address and the build writes `sitemap.xml`. */
   url?: string
   agents?: Agents

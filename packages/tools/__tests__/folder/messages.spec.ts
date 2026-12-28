@@ -330,7 +330,8 @@ test('a dialog that fades in is refused when any other layer, entry, override or
     reasonOf({ kind: 'column', props, style: { ...fade, ...style } } as never)
       ?.how
   const each = (decl: Obj): [string, Obj][] => [
-    ...STATES.filter(l => l !== 'base' && l !== 'open').map(
+    // paper says nothing of what a visitor sees on the screen
+    ...STATES.filter(l => l !== 'base' && l !== 'open' && l !== 'print').map(
       (l): [string, Obj] => [l, { [l]: decl }],
     ),
     ...WHEN_PARTS.map((k): [string, Obj] => [

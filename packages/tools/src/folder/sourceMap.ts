@@ -57,6 +57,7 @@ const SITE_KEYS = [
   'cache',
   'dnsPrefetch',
   'hideEmails',
+  'print',
   'url',
 ]
 

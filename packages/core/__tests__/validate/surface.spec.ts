@@ -286,6 +286,7 @@ const rows: Row[] = [
     'surface.document',
     undefined,
   ],
+  ['print', withDoc({ print: true }), 'surface.document', undefined],
   [
     'dnsPrefetch',
     withDoc({ dnsPrefetch: false }),

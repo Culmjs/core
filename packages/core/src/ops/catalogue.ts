@@ -1003,6 +1003,7 @@ export const OPERATIONS: readonly Entry[] = [
       cache: ['boolean|number|null', true],
       dnsPrefetch: ['boolean|null', true],
       hideEmails: ['boolean|null', true],
+      print: ['boolean|null', true],
       url: ['string|null', true],
     },
     { op: 'setSite', name: 'My site' },

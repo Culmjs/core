@@ -558,7 +558,7 @@ export const ANCHOR_LAYERS = [
   'style.phone',
 ]
 /** The layers that may dress the start of a text: a pointer or a state does not lay its lines out again. */
-const START_LAYERS = [...ANCHOR_LAYERS, 'style.dark']
+const START_LAYERS = [...ANCHOR_LAYERS, 'style.dark', 'style.print']
 
 /** The largest text, in px: a word across a wide window. A control's own text (`input.size`) keeps 240. */
 export const MAX_TEXT = 600
@@ -2177,6 +2177,17 @@ const UNIVERSAL: readonly StyleLayer[] = [
   'hover',
   'dark',
   'darkHover',
+  'print',
+]
+/** What paper has no use for: nothing moves on it and nobody points at it. */
+const NOT_ON_PAPER: readonly string[] = [
+  'transition',
+  'animate',
+  'cursor',
+  'sticky',
+  'pin',
+  'follow',
+  'anchor',
 ]
 
 /** What each decl `md` and `sm` refuse would do (`BAND_REFUSED`). */
@@ -2315,6 +2326,8 @@ export function checkStyle(
         )
       else if (label !== 'style.base' && BASE_ONLY.has(k))
         problems.push(`${label}.${k} applies on the base layer only`)
+      else if (label === 'style.print' && NOT_ON_PAPER.includes(k))
+        problems.push(`${label}.${k} has no use on paper: remove it`)
       else if (k === 'anchor' && !ANCHOR_LAYERS.includes(label))
         problems.push(
           `${label}.anchor applies in the base, tablet, md, sm and phone layers only: move it to one of them`,
@@ -2325,7 +2338,7 @@ export function checkStyle(
         !START_LAYERS.includes(label)
       )
         problems.push(
-          `${label}.${k} applies in the base, tablet, md, sm, phone and dark layers only: move it to one of them`,
+          `${label}.${k} applies in the base, tablet, md, sm, phone, dark and print layers only: move it to one of them`,
         )
       else if (!allowed.has(k))
         problems.push(

@@ -295,6 +295,7 @@ export function diffAll(
     'cache',
     'dnsPrefetch',
     'hideEmails',
+    'print',
     'url',
     'agents',
   ])
@@ -419,6 +420,7 @@ export function diffAll(
     !same(da.cache, db.cache) ||
     !same(da.dnsPrefetch, db.dnsPrefetch) ||
     !same(da.hideEmails, db.hideEmails) ||
+    !same(da.print, db.print) ||
     !same(da.url, db.url)
   const pages = [...B.pages.values()]
     .filter(

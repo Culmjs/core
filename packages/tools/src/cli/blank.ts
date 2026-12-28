@@ -218,6 +218,7 @@ ${json({
   schemaVersion: SCHEMA_VERSION,
   name: 'My site',
   centreMaxWidth: true,
+  print: true,
   look: LOOK,
   styles: STYLES,
   fonts: ['sys:sans'],

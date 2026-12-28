@@ -21,6 +21,7 @@ export const STATES: readonly StyleLayer[] = Object.freeze([
   'darkFocus',
   'focusWithin',
   'disabled',
+  'print',
 ] as const)
 
 /** The declarations of a `when` entry, in the order the compiler writes them. */
@@ -78,7 +79,7 @@ export const LIGHT_STATES = [
   'invalid',
 ] as const
 
-/** Every layer in the order the compiler writes its rules; at one weight a later layer wins, so this is the cascade. `when` is every `when` entry, each with its own `hover`, `dark` and `darkHover` right after its decl, and `tablet`, `md`, `sm` and `phone` are the width layers (written last, widest first, so the narrower wins). */
+/** Every layer of the screen in the order the compiler writes its rules (`print` follows them all, and no check of the screen reads it); at one weight a later layer wins, so this is the cascade. `when` is every `when` entry, each with its own `hover`, `dark` and `darkHover` right after its decl, and `tablet`, `md`, `sm` and `phone` are the width layers (written last, widest first, so the narrower wins). */
 export const WRITE_ORDER = [
   'base',
   ...LIGHT_STATES,

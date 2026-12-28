@@ -1,0 +1,200 @@
+// Paper: the `print` layer of a block, and `print` in site.json.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { compilePage, validateSite } from '../../src/index.ts'
+import type { Motion, Node, SiteDocument, Style } from '../../src/index.ts'
+import { darkOnScreen } from '../../src/compile/shareRules.ts'
+import { PRINT_CSS } from '../../src/style/baseCss.ts'
+import { byteLength } from '../../src/compile/budgets.ts'
+import { LOOK, node, sampleRegistry, siteWith, text } from '../kit.ts'
+
+const registry = sampleRegistry()
+const styled = (n: Node, style: Style): Node => ({ ...n, style })
+const page = (doc: SiteDocument, mode: 'live' | 'edit' = 'live') => {
+  assert.deepEqual(validateSite(doc, registry), [])
+  const r = compilePage(doc, 'home', { registry, mode })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return r
+}
+const said = (doc: SiteDocument) =>
+  validateSite(doc, registry).map(p => p.message)
+/** What the page writes for paper in the class of its block, without the site's own sheet. */
+const paper = (nodes: Node[], more: Partial<SiteDocument> = {}) =>
+  [
+    ...page(siteWith(nodes, more)).css.matchAll(
+      /@media print\{(\.c[\s\S]*?\})\}/g,
+    ),
+  ]
+    .map(m => m[1])
+    .join('')
+const button = (style: Style = {}): Node => ({
+  ...node('b', 'button'),
+  props: { label: 'Go', link: { url: 'https://example.org' } },
+  style,
+})
+const auto = { look: { ...LOOK, dark: 'auto' as const } }
+
+test('a site without print, or with print false, writes nothing for paper', () => {
+  const nodes = [text('t', 'Words'), button(), node('v', 'video')]
+  const without = page(siteWith(nodes, auto))
+  assert.ok(!without.css.includes('@media print'))
+  assert.ok(!without.css.includes('@media screen'))
+  assert.equal(
+    page(siteWith(nodes, { ...auto, print: false })).html,
+    without.html,
+  )
+})
+
+test('the print layer is written after every other layer, and its hiding wins over any of them', () => {
+  const t = styled(text('t', 'Words'), {
+    base: { size: 20 },
+    phone: { size: 16 },
+    dark: { color: '#ffffff' },
+    print: { size: 12, color: '#000000' },
+  })
+  const css = page(siteWith([t], auto)).css
+  const at = css.indexOf('@media print{.c')
+  assert.ok(at > css.lastIndexOf('@media (max-width'))
+  assert.ok(at > css.lastIndexOf('s-scheme-dark'))
+  assert.match(paper([t]), /font-size:12px/)
+  assert.match(
+    paper([styled(text('t', 'x'), { print: { hidden: true } })]),
+    /display:none!important/,
+  )
+  // a block only paper shows
+  assert.match(
+    paper([
+      styled(text('t', 'x'), {
+        base: { hidden: true },
+        print: { hidden: false },
+      }),
+    ]),
+    /display:block!important/,
+  )
+  assert.ok(!page(siteWith([t]), 'edit').css.includes('@media print'))
+})
+
+test('a key with no use on paper is refused in the print layer', () => {
+  for (const [k, v] of Object.entries({
+    transition: { what: 'opacity', ms: 200, ease: 'out' },
+    cursor: 'pointer',
+    sticky: 'top',
+    pin: 'top',
+  }))
+    assert.ok(
+      said(
+        siteWith([styled(node('x', 'box'), { print: { [k]: v } } as Style)]),
+      ).some(m =>
+        m.includes(`style.print.${k} has no use on paper: remove it`),
+      ),
+      k,
+    )
+  assert.deepEqual(said(siteWith([], { print: 'yes' as never })), [
+    'print must be true or false, or left out.',
+  ])
+})
+
+test('what must stay on the page may be left out of paper', () => {
+  const must = { ...text('t', 'Terms'), required: true }
+  assert.deepEqual(
+    said(siteWith([styled(must, { print: { hidden: true } })])),
+    [],
+  )
+  assert.notDeepEqual(
+    said(siteWith([styled(must, { phone: { hidden: true } })])),
+    [],
+  )
+})
+
+test('print leaves out what paper cannot use, unless the block says otherwise', () => {
+  const on = { print: true }
+  const gone = /display:none!important/
+  assert.match(paper([button()], on), gone)
+  assert.doesNotMatch(paper([button({ print: { hidden: false } })], on), gone)
+  const bar = (print?: Style['print']) =>
+    styled(node('x', 'box', [text('t', 'Bar')]), {
+      base: { pin: 'bottom' },
+      ...(print ? { print } : {}),
+    })
+  assert.match(paper([bar()], on), gone)
+  const back = paper([bar({ hidden: false })], on)
+  assert.doesNotMatch(back, gone)
+  assert.match(back, /position:relative!important;inset:auto!important/)
+  // pinned on phones only: paper is wider
+  assert.doesNotMatch(
+    paper(
+      [
+        styled(node('x', 'box', [text('t', 'Bar')]), {
+          phone: { pin: 'bottom' },
+        }),
+      ],
+      on,
+    ),
+    gone,
+  )
+  assert.match(
+    paper(
+      [
+        styled(node('x', 'row', [text('t', 'Wide')]), {
+          base: { overflow: 'scroll-x' },
+        }),
+      ],
+      on,
+    ),
+    /overflow:visible!important/,
+  )
+})
+
+test('a site with a light scheme keeps its dark rules to the screen, and a dark-only site keeps its ground', () => {
+  const t = styled(text('t', 'x'), { dark: { color: '#ffffff' } })
+  const css = page(siteWith([t], { ...auto, print: true })).css
+  // every dark rule left stands inside a rule for the screen
+  const bare = css.replace(
+    /@media screen and \([^{]*\{(?:[^{}]*\{[^{}]*\})*\}/g,
+    '',
+  )
+  assert.ok(!bare.includes('prefers-color-scheme'), bare)
+  assert.ok(
+    !bare
+      .replace(/@media screen\{(?:[^{}]*\{[^{}]*\})*\}/g, '')
+      .includes('s-scheme-dark'),
+  )
+  assert.match(css, /main\)\{background:none\}/)
+  const dark = page(
+    siteWith([t], { look: { ...LOOK, dark: 'dark' }, print: true }),
+  ).css
+  assert.ok(dark.includes(PRINT_CSS))
+  assert.ok(!dark.includes('@media screen'))
+  assert.doesNotMatch(dark, /main\)\{background:none\}/)
+})
+
+test('dark rules are kept to the screen inside a condition as well, and no other rule changes', () => {
+  assert.equal(
+    darkOnScreen(
+      '.a{color:red}.s-scheme-dark .a{color:blue}.s-scheme-dark .b{color:blue}@media (prefers-color-scheme: dark){.a{color:blue}}@supports (x:y){.s-scheme-dark .a{x:y}}@keyframes k{to{x:y}}',
+    ),
+    '.a{color:red}@media screen{.s-scheme-dark .a{color:blue}.s-scheme-dark .b{color:blue}}@media screen and (prefers-color-scheme: dark){.a{color:blue}}@supports (x:y){@media screen{.s-scheme-dark .a{x:y}}}@keyframes k{to{x:y}}',
+  )
+})
+
+test('a block the script starts unseen is shown on paper', () => {
+  const m = (from: object, to: object) =>
+    ({
+      trigger: 'enter-view',
+      steps: [{ target: 'self', from, to, durationMs: 300 }],
+    }) as Motion
+  const css = (motion: Motion, print = true) =>
+    page(siteWith([{ ...text('t', 'x'), motion }], { print })).css
+  assert.match(
+    css(m({ opacity: 0 }, { opacity: 1 })),
+    /\.cm-p[^}]*opacity:1!important/,
+  )
+  assert.ok(!css(m({ yPx: 20 }, { yPx: 0 })).includes('.cm-p'))
+  assert.ok(!css(m({ opacity: 0 }, { opacity: 1 }), false).includes('.cm-p'))
+})
+
+test('the sheet does not count against the css limit', () => {
+  const doc = siteWith([text('t', 'x')], { print: true })
+  const r = page(doc)
+  assert.ok((r.stats.styleExempt ?? 0) >= byteLength(PRINT_CSS))
+})

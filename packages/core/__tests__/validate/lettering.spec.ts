@@ -67,7 +67,7 @@ test('dropCap goes on a paragraph or heading that is not cut, split or fitted, i
   )
   assert.match(
     said(t('a', { hover: CAP })).join(),
-    /style\.hover\.dropCap applies in the base, tablet, md, sm, phone and dark layers only/,
+    /style\.hover\.dropCap applies in the base, tablet, md, sm, phone, dark and print layers only/,
   )
   for (const bad of [
     { lines: 1 },

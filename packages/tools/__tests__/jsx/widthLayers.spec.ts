@@ -48,6 +48,20 @@ test('states={{ focusWithin }} is the style.focusWithin of a container, and emit
   )
 })
 
+test('print={{ }} and states={{ print }} are both the style.print of the node', () => {
+  const registry = createRegistry()
+  for (const jsx of [
+    '<Text id="t" print={{ hidden: true }}>Hi</Text>',
+    '<Text id="t" states={{ print: { hidden: true } }}>Hi</Text>',
+  ]) {
+    const b = buildWrite(emptySite('S', LOOK), registry, { page: 'home', jsx })
+    assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+    const node = b.ops.find(o => o.op === 'add')!.node as Node
+    assert.deepEqual(node.style!.print, { hidden: true })
+    assert.match(emit(node, '', registry), /print: \{ hidden: true \}/)
+  }
+})
+
 test('a when entry keeps its hover, dark and darkHover: written, emitted, and changed or cleared on a block that is on the page', () => {
   const registry = createRegistry()
   const doc = emptySite('S', LOOK)

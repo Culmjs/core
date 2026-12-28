@@ -34,7 +34,14 @@ import {
   type Row,
 } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
-import { BASE_GROUPS, SKIP_CSS, baseCss } from '../style/baseCss.ts'
+import {
+  BASE_GROUPS,
+  PAPER_CSS,
+  PRINT_CSS,
+  SKIP_CSS,
+  baseCss,
+} from '../style/baseCss.ts'
+import { darkOnScreen } from './shareRules.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
@@ -613,6 +620,7 @@ export function prepare(
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth,
+    print: doc.print,
     mode: r.mode,
     still: r.ids && !surface,
     styles: doc.styles,
@@ -691,7 +699,8 @@ function linkedHosts(site: HtmlNode, own: unknown[]): string[] {
 
 /** A published header or footer with nothing in it, or hidden, draws no strip. The editor always keeps both, so there is somewhere to drop blocks. */
 const shows = (w: Node, mode: 'edit' | 'live') =>
-  mode === 'edit' || (!!w.children?.length && nodeCanShow(w))
+  mode === 'edit' ||
+  (!!w.children?.length && (nodeCanShow(w) || w.style?.print?.hidden === false))
 
 type Prepared = ReturnType<typeof prepare>
 
@@ -924,7 +933,10 @@ export function build(
   }
   const motion =
     hasSteps && rendered
-      ? motionCss(p.trees, site, rendered, options.registry, p)
+      ? motionCss(p.trees, site, rendered, options.registry, {
+          ...p,
+          print: doc.print,
+        })
       : undefined
   if (motion?.problems.length) return { ok: false, problems: motion.problems }
   // Pin meters, their table/list wrappers and compound path geometry are now
@@ -1239,7 +1251,8 @@ export function build(
       ]),
     )
   const every = !!(hasIslands || hostScripts.length || (tools && agent))
-  const css =
+  const light = doc.print && doc.look.dark !== 'dark'
+  const screen =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
     base(every) +
     // the cookie prompt's rule, on a page that has the prompt (not in the base rules, so the surface client carries none of it)
@@ -1252,6 +1265,10 @@ export function build(
     (listTools ? TOOLS_CSS : '') +
     (motion?.css ?? '') +
     (gpu?.css ?? '')
+  const css =
+    (light ? darkOnScreen(screen) : screen) +
+    (doc.print ? PRINT_CSS : '') +
+    (light ? PAPER_CSS : '')
   const body: HtmlNode[] = [site]
   if (scheme)
     body.push({
@@ -1436,7 +1453,7 @@ export function build(
   // the live build failed where the measured one did not: its problems (the live page's) are what culm build would refuse
   if (twin && !twin.ok) return twin
   // what Culm adds for the visitor (the skip link, the cookie prompt) and the page's `css` limit does not count
-  const exempt = [SKIP_CSS, CONSENT_CSS].reduce(
+  const exempt = [SKIP_CSS, CONSENT_CSS, PRINT_CSS, PAPER_CSS].reduce(
     (n, r) => n + (css.includes(r) ? byteLength(r) : 0),
     0,
   )

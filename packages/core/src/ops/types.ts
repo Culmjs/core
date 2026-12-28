@@ -169,6 +169,7 @@ export type Op =
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
       hideEmails?: boolean | null
+      print?: boolean | null
       url?: string | null
     }
   | { op: 'setLook'; look: Look }

@@ -711,6 +711,7 @@ export function fileEdits(
       | 'cache'
       | 'dnsPrefetch'
       | 'hideEmails'
+      | 'print'
       | 'url',
   ) => {
     if (eq(before[k], after[k])) return
@@ -736,6 +737,7 @@ export function fileEdits(
     'cache',
     'dnsPrefetch',
     'hideEmails',
+    'print',
     'url',
   ] as const)
     siteKey(k)

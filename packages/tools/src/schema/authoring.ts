@@ -47,6 +47,7 @@ const STYLE_LAYERS = [
   'hover',
   'dark',
   'darkHover',
+  'print',
 ]
 const ID = '^[a-z0-9]{1,20}$'
 
@@ -1093,6 +1094,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         cache,
         dnsPrefetch: { type: 'boolean' },
         hideEmails: { type: 'boolean' },
+        print: { type: 'boolean' },
         url: {
           type: 'string',
           pattern: '^https://[^/?#@\\s]+$',

@@ -1093,6 +1093,9 @@ async function build(
     ...(site.hideEmails !== undefined
       ? { hideEmails: site.hideEmails as SiteDocument['hideEmails'] }
       : {}),
+    ...(site.print !== undefined
+      ? { print: site.print as SiteDocument['print'] }
+      : {}),
     ...(site.url !== undefined ? { url: site.url as SiteDocument['url'] } : {}),
   }
   const treeOf = new Map<Node, TreeRef>([

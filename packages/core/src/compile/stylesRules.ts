@@ -199,6 +199,7 @@ export const VARIANTS = [
   'focusWithin',
   'disabled',
   'phone',
+  'print',
 ] as const
 export type Variant = (typeof VARIANTS)[number]
 export type Rules = Record<Variant, string[]>
@@ -239,6 +240,7 @@ export const OWN = (spec: KindSpec, v: Variant) =>
   v === 'md' ||
   v === 'sm' ||
   v === 'phone' ||
+  v === 'print' ||
   v === 'hover' ||
   v === 'dark' ||
   v === 'darkHover' ||

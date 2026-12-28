@@ -195,6 +195,9 @@ const contentWide = (
   return said
 }
 
+/** The kinds a printed page has no use for. */
+const NOT_PRINTED = new Set(['button', 'menu', 'video', 'embed'])
+
 const displayOf = (spec: KindSpec, w: Node) => {
   const d = spec.display(w)
   return typeof d === 'string' && DISPLAY.test(d) ? d : 'block'
@@ -353,6 +356,8 @@ export function prepareStyles(
     look: Look
     /** The site's `centreMaxWidth`: a block with a max width and no slot align of its own centres in its parent. */
     centre?: Centre
+    /** The site's `print`: what paper cannot use is left out of it, unless the block's own `print` layer says so. */
+    print?: boolean
     mode: 'edit' | 'live'
     /** Live output that holds still: a measured site page (a surface plays its own). */
     still?: boolean
@@ -564,6 +569,8 @@ export function prepareStyles(
     }
     // a first letter cut from a word whose letters join would break the word (measure/silent.ts says so)
     if (joinsFirst(wordsOf(w))) for (const d of declsOf(st)) delete d.dropCap
+    // the canvas is a screen
+    if (ctx.mode === 'edit') delete st.print
     // the layer a button opens; its `expanded` layer has nothing to follow without one
     const opens = openedBy(w).find(id => SAFE_ID.test(id))
     if (opens && opensOnHover(w)) hoverLinks.add(opens)
@@ -1014,10 +1021,12 @@ export function prepareStyles(
       if (v === 'base' || (WIDTH_LAYERS as readonly string[]).includes(v))
         delete d.z
       // Dark's hiding is written late (see `Extra.dark`), after the tablet and phone display restores that would otherwise show it again.
-      if (v === 'dark') delete d.hidden
+      if (v === 'dark' || v === 'print') delete d.hidden
       // A transform is one declaration, so a layer that sets any part restates the parts it inherits (state layers and dark take base; a width layer takes base then each wider width layer).
       if (v !== 'base' && TF.some(k => d[k] !== undefined)) {
-        const wide = (WIDTH_LAYERS as readonly string[]).indexOf(v)
+        // paper is as wide as a tablet, and narrower than `md` ends
+        const wide =
+          v === 'print' ? 2 : (WIDTH_LAYERS as readonly string[]).indexOf(v)
         const from = [
           st.base,
           ...(wide < 0 ? [] : WIDTH_LAYERS.slice(0, wide).map(l => st[l])),
@@ -1191,6 +1200,35 @@ export function prepareStyles(
         prev = total
       }
     }
+    // Paper shows or hides whatever another layer, a state or the kind says, so its display is `!important`.
+    const onPaper = [st.base, st.tablet, st.md]
+    const floats = onPaper.some(d => d?.pin || d?.position === 'fixed')
+    if (ctx.print && ctx.mode === 'live') {
+      // `!important`, as a state or a width written with more weight may be on when the page is printed
+      if (floats || onPaper.some(d => d?.sticky || d?.position === 'sticky'))
+        r.print.push('position:relative!important;inset:auto!important')
+      if (declsOf(st).some(scrollsBy) && !st.print?.overflow)
+        r.print.push(
+          'overflow:visible!important;height:auto!important;max-height:none!important;flex-wrap:wrap!important',
+        )
+    }
+    if (
+      st.print?.hidden ??
+      (ctx.print && ctx.mode === 'live' && (floats || NOT_PRINTED.has(w.kind)))
+    )
+      r.print.push('display:none!important')
+    else if (
+      st.print?.hidden === false &&
+      (w.hide || declsOf(st).some(d => d.hidden))
+    )
+      r.print.push(
+        `display:${
+          r.base
+            .findLast(x => x.startsWith('display:') && x !== 'display:none')
+            ?.slice(8)
+            .split(';')[0] ?? displayOf(spec, w)
+        }!important`,
+      )
     // Visibility wins over wrapping's display changes, including inherited phone visibility.
     if (st.base?.hidden) r.base.push('display:none')
     // Hidden in the base and shown in dark (the dark half of a light/dark pair): the dark layer restates the display.
@@ -2820,6 +2858,12 @@ export function prepareStyles(
       }),
       nodes,
     )
+    const paper = rules(
+      'print',
+      c => `.${c}`,
+      c => summaryOf('base', c),
+    )
+    if (paper) css += `@media print{${paper}}`
     // textFill: the gradient (--s-tf, set by the block's layers) is painted into the letters only where the browser can clip a background to text and forced colours are off; elsewhere the plain colour shows. Last, so a colour set by any layer, state or width does not undo the transparent fill. Only a fill set on the base layer paints (a layer alone would leave the letters with nothing to show).
     if (filled.length)
       css += `@supports ((-webkit-background-clip:text) or (background-clip:text)){@media (forced-colors:none){${clsOf(

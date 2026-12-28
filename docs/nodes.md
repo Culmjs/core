@@ -309,6 +309,19 @@ A style has a `base` and may have `tablet`, `md`, `sm` and `phone` layers. A lay
 - **A picture made by `culm render` follows the same layers.** `--size 600x800` is a phone. Give the rows a `phone` direction, or draw larger.
 - **A side header folds at 900 pixels**, which is none of the layers. Name the layer it folds on instead: with `"side": { "width": 240, "foldOn": "tablet" }` it is a column from 1,025 pixels up, and the `tablet` layer is the look of the folded header. `foldOn` takes `phone`, `sm`, `md` or `tablet`, as it does on a `menu` and a `details`.
 
+## Paper
+
+`print` is a style layer for the printed page, on every kind. It is written after every other layer: `"print": { "hidden": true }` leaves a block out of paper, and `"print": { "hidden": false }` shows one that another layer hides, such as an address only paper carries. On A4 with narrow margins the page is about 718 pixels wide, so `tablet` and `md` hold on it too. `transition`, `animate`, `cursor`, `sticky`, `pin`, `follow` and `anchor` have no use on paper and are refused there. A block that is `required` may be left out of paper.
+
+`"print": true` in `site.json`, which `culm init` writes, makes the whole page print well:
+
+- The ground is white, and each block keeps its own colours. A site with a light scheme prints light, also for a visitor in dark; a site that is only dark prints dark.
+- A `button`, a `menu`, a `video`, an `embed`, a block with `pin` or `position: "fixed"`, the skip link and the cookie prompt are left out. `"print": { "hidden": false }` on the block brings it back.
+- A closed `details` prints open, a block that scrolls prints whole (a row wraps), a sticky block stays in its place, and a block that waits for a motion shows.
+- No page ends right after a heading, or inside a picture or a table row.
+
+A scene that is pinned while it plays (`pinPx`) keeps its empty height on paper. `culm check` measures the screen and does not look at paper. A site without the key prints as it did.
+
 ## A table whose head stays
 
 For a long table, let a box around it scroll. The browser then scrolls it both ways, and the head stays at the top of the box:

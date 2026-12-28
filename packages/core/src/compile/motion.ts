@@ -635,6 +635,13 @@ function aside(steps: Step[], w: Node): Step[] {
 
 /** Emit only after the real builders have chosen their elements. A table's tbody, a
  * button's glyph, or a group's mask are not authored children and never match by accident. */
+/** Whether a step that waits for the script's clock leaves its target unseen until it plays. A printed page shows such a target (`UNSEEN_CSS`): a way of hiding added to a step's `from` is added in both. */
+const startsUnseen = (s: Step): boolean =>
+  !!s.mask || (s.from.opacity === 0 && s.to.opacity !== 0)
+/** `!important` is what a running animation cannot win over. */
+const UNSEEN_CSS =
+  '@media print{.cm-p,.cm-p .cm-frag{opacity:1!important;translate:none!important;scale:none!important;rotate:none!important}}'
+
 export function motionCss(
   trees: Node[],
   site: HtmlNode,
@@ -650,8 +657,11 @@ export function motionCss(
     scheme: Look['dark']
     /** A right-to-left page turns the sideways part of a motion around, as it does a `move`. */
     rtl?: boolean
+    /** The site's `print`. */
+    print?: boolean
   },
 ) {
+  let unseen = false
   const tracks: Track[] = [],
     problems: Problem[] = []
   const pending: Pending[] = []
@@ -737,6 +747,16 @@ export function motionCss(
           if (!pinChild) return
         }
         pending.push({ w, motion: m, owner, steps, state, pinChild })
+        if (style.print)
+          for (const { target: t } of steps.filter(startsUnseen))
+            for (const n of t === 'children'
+              ? (w.children ?? [])
+              : [typeof t === 'object' ? find(w, t.id) : w]) {
+              const el = n && rendered.get(n)
+              if (!el) continue
+              classOn(el, 'cm-p')
+              unseen = true
+            }
       }
       if (hostOnly) return
       const t = steps[0].target
@@ -866,7 +886,9 @@ export function motionCss(
     css:
       (tracks.length || host.alpha
         ? writeTracks(tracks, appear, pulse, host.alpha)
-        : '') + host.css,
+        : '') +
+      host.css +
+      (unseen ? UNSEEN_CSS : ''),
     hostAlpha: host.alpha,
     timeline: host.timeline,
     playbackOnly: host.playbackOnly,

@@ -49,7 +49,10 @@ const fadesIn = ({ kind, props, style: s }: Judged) =>
   // a later layer (`phone`, `dark`, a `when` entry) is written over `open`, so none may dim it again
   declPaths(s).every(
     ([path, d]) =>
-      path === 'style.base' || d.opacity === undefined || d.opacity === 1,
+      path === 'style.base' ||
+      path === 'style.print' ||
+      d.opacity === undefined ||
+      d.opacity === 1,
   )
 
 const hiddenIn = (
@@ -62,6 +65,8 @@ const hiddenIn = (
     if (field === 'opacity' && x.motion) continue
     // every layer, `when`, `atWidth` and `has` entry, in the order `declPaths` lists them: `style.hover` or `style.when[2].decl`
     for (const [path, d] of declPaths(x.style)) {
+      // what must stay is about the screen: paper may leave it out
+      if (path === 'style.print') continue
       if (!off(d, field)) continue
       if (field === 'opacity' && path === 'style.base' && fadesIn(x)) continue
       const m = /^style\.(\w+)(?:\[(\d+)\]\.(\w+))?$/.exec(path)!

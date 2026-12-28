@@ -449,6 +449,20 @@ test('dnsPrefetch round-trips through setPage and setSite, false included, and n
   assert.ok(!('dnsPrefetch' in (await fileOf(gone.dir, 'site.json'))))
 })
 
+test('print round-trips through setSite, and null removes the key', async () => {
+  const site = async (dir: string) =>
+    parseFile(await read(dir, 'site.json')).value as { print?: unknown }
+  const set = await run([{ op: 'setSite', print: true }])
+  assert.equal((await site(set.dir)).print, true)
+  assert.equal(set.again.doc!.print, true)
+  const gone = await run([{ op: 'setSite', print: null }], async dir => {
+    const f = join(dir, 'site.json')
+    const was = await readFile(f, 'utf8')
+    await writeFile(f, was.replace('"name"', '"print": true,\n  "name"'))
+  })
+  assert.ok(!('print' in (await site(gone.dir))))
+})
+
 test('a page made from each row round-trips through setPage and the files, and null makes it one page again', async () => {
   const set = await run([
     {

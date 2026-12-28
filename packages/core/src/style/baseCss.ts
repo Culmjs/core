@@ -31,6 +31,13 @@ export type BaseGroup = (typeof BASE_GROUPS)[number]
 export const SKIP_CSS =
   ':where(.s-skip){position:absolute;inset-inline-start:8px;top:8px;z-index:50;padding:8px 12px;background:var(--s-bg);color:var(--s-ink);transform:translateY(-200%)}:where(.s-skip):focus{transform:none}'
 
+/** What `print` in site.json writes: the page's own part of a printed page. Not counted against the page's `css` limit. */
+export const PRINT_CSS =
+  '@media print{body{min-height:0}.s-site{-webkit-print-color-adjust:exact;print-color-adjust:exact;min-height:0}.s-site>:is(.s-header,.s-footer){position:static!important;height:auto!important}.s-site :is(.s-skip,.s-ck){display:none!important}.s-site,.s-site *,.s-site ::before,.s-site ::after{animation:none!important;transition:none!important}.s-site details::details-content{content-visibility:visible!important;height:auto!important}.s-site pre{white-space:pre-wrap!important;overflow:visible!important}.s-site :is(h1,h2,h3,h4,h5,h6){break-after:avoid}.s-site :is(img,svg,figure,tr){break-inside:avoid}}'
+/** The page's ground on paper is the paper, where the site has a light scheme; a dark-only site keeps its own, or its light words would not show. */
+export const PAPER_CSS =
+  '@media print{.s-site,.s-site>.s-header{background:none}:where(.s-site) :where(main){background:none}}'
+
 const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   [':where(*,*::before,*::after){box-sizing:border-box}'],
   [':where(html,body){margin:0}'],

@@ -350,7 +350,7 @@ export function surfaceProblems(
   for (const k of ['cache', 'dnsPrefetch'] as const)
     if ((page?.[k] ?? doc[k]) !== undefined)
       refuse('document', `A surface cannot set ${k}.`)
-  for (const k of ['hideEmails', 'url'] as const)
+  for (const k of ['hideEmails', 'print', 'url'] as const)
     if (doc[k] !== undefined) refuse('document', `A surface cannot set ${k}.`)
   for (const k of [
     'description',

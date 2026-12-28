@@ -109,6 +109,30 @@ export function ruleList(css: string): { head: string; body: string }[] {
   return out
 }
 
+/** The css with every dark rule kept to the screen, so that a page prints light: those of the visitor's own setting and those of a scheme button. */
+export function darkOnScreen(css: string): string {
+  let out = ''
+  let held = ''
+  const flush = () => {
+    if (held) out += `@media screen{${held}}`
+    held = ''
+  }
+  for (const { head, body } of ruleList(css)) {
+    if (!head.startsWith('@') && head.includes('.s-scheme-dark')) {
+      held += `${head}{${body}}`
+      continue
+    }
+    flush()
+    out += /^@media.*prefers-color-scheme: ?dark/.test(head)
+      ? `${head.replace('@media', '@media screen and')}{${body}}`
+      : /^@(media|supports|container|starting-style)\b/.test(head)
+        ? `${head}{${darkOnScreen(body)}}`
+        : `${head}{${body}}`
+  }
+  flush()
+  return out
+}
+
 /** One rule on its way out. */
 type Rule = {
   /** The at-rules round it, outermost first, a line each. */
