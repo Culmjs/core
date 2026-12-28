@@ -35,6 +35,17 @@ const LEFT_OUT: Record<string, (source: string) => string> = {
     const ok = () => ({ ok: true, cost: { passes: 0, reads: 0, ops: 0, bytes: 0 } })
     export { ok as checkEffectShader, ok as checkShader }
     export const refusal = () => ''`,
+  // a surface draws no embed: its checks read the names and the patterns of the ids, not the addresses
+  'document/embed.ts': source =>
+    replaced(
+      replaced(
+        source,
+        /^    (?:name|src|page|allow|poster): '.*',\n/gm,
+        () => '',
+      ),
+      'new Set(Object.values(EMBEDS).map(s => new URL(s.src).origin))',
+      () => '[]',
+    ),
   // the hash of a plug-in's tool script is for the tag of a built page: SHA-256 stays out, and a registry of the client says so to a build
   'registry/registry.ts': source =>
     replaced(
@@ -70,6 +81,7 @@ const SURFACE_CTX: Record<string, string> = {
       'picturePlans',
       'rendered',
       'fits',
+      'prefix',
     ].map(k => [k, 'undefined']),
   ),
 }

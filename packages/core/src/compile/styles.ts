@@ -82,8 +82,6 @@ import { shapeRefs } from './elementsShape.ts'
 import { ANCHORED } from './anchor.ts'
 import {
   OPEN,
-  backdropFade,
-  backdropFill,
   held,
   holdRules,
   lateRules,
@@ -568,8 +566,8 @@ export function prepareStyles(
     // the canvas is a screen
     if (ctx.mode === 'edit') delete st.print
     // the layer a button opens; its `expanded` layer has nothing to follow without one
-    const opens = openedBy(w).find(id => SAFE_ID.test(id))
-    if (opens && opensOnHover(w)) hoverLinks.add(opens)
+    const opens = ctx.parts && openedBy(w).find(id => SAFE_ID.test(id))
+    if (ctx.parts && opens && opensOnHover(w)) hoverLinks.add(opens)
     if (opens === undefined) delete st.expanded
     if (w.kind === 'free') {
       r.base.push(cols(n(props.cols, 24)))
@@ -631,7 +629,7 @@ export function prepareStyles(
         ? EMBEDS[props.provider]
         : undefined
     // A form has no frame until a host's script adds one, so it is a compact link until then (the frame's height is the `more` rule below).
-    if (embed?.h)
+    if (ctx.parts && embed?.h)
       r.base.push(
         `aspect-ratio:auto;${embed.form ? 'min-height:120px' : `height:${embed.h}px`}`,
       )
@@ -1079,7 +1077,7 @@ export function prepareStyles(
         ),
       )
       fitted.push(w.id)
-      if (exact) {
+      if (ctx.parts && exact) {
         fits.set(w.id, exact.element)
         for (const [v, css] of exact.track) r[v].push(css)
       }
@@ -1538,7 +1536,7 @@ export function prepareStyles(
               x.part,
               'button',
               // a site value's selector weighs more than a layer's, so it gives its weight up here
-              x.site
+              ctx.parts && x.site
                 ? [`:where(${x.at}) .${cls}`]
                 : whenSels(x.at, false, cls, x.part),
               '',
@@ -1678,12 +1676,12 @@ export function prepareStyles(
       ctx.parts && Object.hasOwn(ctx.parts.PAGE_MENU_BASE, which)
         ? ctx.parts
         : undefined
-    if (listed) r.base.unshift(listed.PAGE_MENU_BASE[which])
+    if (ctx.parts && listed) r.base.unshift(listed.PAGE_MENU_BASE[which])
     // More rules written for the class: a details marker or fold, a menu's dropdown and its links' hover, each keyed by what it depends on.
     const more: { key: string; rules: (cls: string) => string }[] = []
     let relined: ((cls: string) => string) | undefined
     let late: Late | undefined
-    if (listed)
+    if (ctx.parts && listed)
       more.push({
         key: `menu|${which}|${rtl}`,
         rules: listed.pageMenuRules(which, rtl),
@@ -1865,7 +1863,7 @@ export function prepareStyles(
         key: 'icon-fill',
         rules: cls => `.${cls}>svg{width:100%;height:100%}`,
       })
-    if (embed?.form && embed.h)
+    if (ctx.parts && embed?.form && embed.h)
       more.push({
         key: `embed-form|${embed.h}`,
         // zero specificity, so a height the author set on the embed still wins
@@ -1895,7 +1893,10 @@ export function prepareStyles(
     // the transition's hold goes right after the base rule, so a layer that sets its own `transition` wins over it; the starting rules go with the `when` layers
     const hold =
       plays && opening
-        ? (cls: string) => holdRules(cls, opening, isLayer, ownTransition)
+        ? (cls: string) =>
+            ctx.parts && isLayer
+              ? ctx.parts.holdLayer(cls, opening, ownTransition)
+              : holdRules(cls, opening)
         : undefined
     // a dialog's `::backdrop`: its `backdrop` fill, and a fade that follows the plan above (the one judge of whether `opening` plays); the editor draws a layer in place, which has none
     const dialog = ctx.parts && ctx.mode === 'live' && props.layer === 'dialog'
@@ -1906,10 +1907,10 @@ export function prepareStyles(
       return v && SITE_HEX.test(v) ? v : undefined
     }
     const backdrop =
-      dim !== undefined
-        ? (cls: string) => backdropFill(cls, dim, light)
+      ctx.parts && dim !== undefined
+        ? (cls: string) => ctx.parts!.backdropFill(cls, dim, light)
         : undefined
-    if (fade) late = backdropFade
+    if (ctx.parts && fade) late = ctx.parts.backdropFade
     // the editor draws a layer in place, so it writes no anchor
     const anchored =
       ctx.mode === 'live'
@@ -2109,7 +2110,7 @@ export function prepareStyles(
     if (decls.some(d => d.dropCap)) capped.push(w.id)
     hung ||= decls.some(d => d.hangQuotes !== undefined)
     if (st.base?.textFill) (hasBox ? boxed : filled).push(w.id)
-    if (ctx.mode === 'live') {
+    if (ctx.parts && ctx.mode === 'live') {
       if (st.base?.appearAfter !== undefined)
         appearing.set(st.base.appearAfter, [
           ...(appearing.get(st.base.appearAfter) ?? []),
@@ -2760,7 +2761,7 @@ export function prepareStyles(
       css += rules(
         v,
         // `expanded` reads the layer the button opens, wherever it sits in the page, with no weight beside the class; where buttons of one class open several, each is told by its own
-        v === 'expanded'
+        ctx.parts && v === 'expanded'
           ? (c, _k, _p, opens) =>
               [...(opens ?? [])]
                 .map(

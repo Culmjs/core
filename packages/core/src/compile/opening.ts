@@ -40,17 +40,13 @@ const HELD_LAYER = ',display,overlay'
 
 /**
  * The hold of a layer's or a state-shown block's own transition, written right after its base rule so that every later layer that sets its own `transition` wins over it (and carries the hold itself, see `held`).
- * `layer`: a dialog or a popover. `own`: some layer sets its own `transition`, which reads the held names from `--s-hold`.
  */
-export const holdRules = (
-  cls: string,
-  t: Opening,
-  layer: boolean,
-  own: boolean,
-) =>
-  layer
-    ? `@supports (overlay:auto){.${cls}{transition-property:${TRANSITIONS[t.what]}${HELD_LAYER};transition-behavior:allow-discrete${own ? `;--s-hold:${HELD_LAYER}` : ''}}}`
-    : `.${cls}{transition-property:${TRANSITIONS[t.what]}${HELD};transition-behavior:allow-discrete}`
+export const holdRules = (cls: string, t: Opening) =>
+  `.${cls}{transition-property:${TRANSITIONS[t.what]}${HELD};transition-behavior:allow-discrete}`
+
+/** `holdRules` of a dialog or a popover. `own`: some layer of its style sets its own `transition`, which reads the held names from `--s-hold`. */
+export const holdLayer = (cls: string, t: Opening, own: boolean) =>
+  `@supports (overlay:auto){.${cls}{transition-property:${TRANSITIONS[t.what]}${HELD_LAYER};transition-behavior:allow-discrete${own ? `;--s-hold:${HELD_LAYER}` : ''}}}`
 
 /** A layer's own transition, with the held names added to its property list: the last `transition-property`, since a `follow` with a `lag` writes one of its own before it. */
 export const held = (css: string, layer: boolean) => {
