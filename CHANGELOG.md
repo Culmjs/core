@@ -72,7 +72,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Changed
 
 - **One run tells every problem of a site.** `culm check`, `culm build`, `culm dev` and a refused `plan` or write over MCP stopped at the first stage that found one, so a site with faults of three kinds took three runs. They now come together, by file and line, without what is wrong only because of another. A syntax error in a page, a piece or a data file no longer hides the problems of the other files.
-- **A block written as another kind keeps its id when blocks in it are kept.** A page write that turned a column into a row stored the row under a new id, and every link, trigger and button that named the old one broke.
+- **A block written as another kind keeps its id when blocks in it are kept.** A page write that turned a column into a row stored the row under a new id, and every link, trigger and button that named the old one broke. So did a column written as an image or a text while a block that was in it moved elsewhere on the page.
 - **On a surface, removing a marked block is refused with rule `surface.required`**, was `required`, and says what to keep. The old sentence named an operation a surface does not have.
 - **A write that would lose something is refused.** A setting or a style a block does not take, or a value Culm cannot read, was left out with a warning that was often cut off. The refusal names every one. Pasted `html` still takes what it can, with warnings.
 - **A CSS value read only in part is refused.** `border: "1px solid var(--brand)"` became the line colour, `flex: "1 1 300px"` lost its basis, `row-reverse` became `row`, and a fifth shadow was dropped, each with a note or none. `thin`, `medium`, `thick`, `oblique` and `line-through` are now carried over, and `border: "none"` or `shadow: "none"` in a layer or a patch takes the border or shadow away.
@@ -140,7 +140,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A live block that is no list says `empty` when its `rows` are.** It said `ready`, so the words for an empty list never showed.
 - **`focus`, `pressed`, `darkHover`, `when` and every other style layer written beside `style` go into their layer.** They were left out of the block.
 - **New `marks` on a Shape keep the view it is drawn in.** The view went back to the default and the picture changed size.
-- **A block written again as another kind keeps the id it is given.** When it cannot, because a block inside it stays, the reply names the new id.
+- **A block written again as another kind keeps the id it is given.**
 - **A page write that moves a block to another parent keeps its `slot`.** A block written with the slot it had took the default of its new parent, and nothing said so.
 - **A menu with `icons: "on"` draws an icon the site holds**, such as `lucide:zap`. Only Culm's own icons were drawn.
 - **The refusal to remove a form or a field says how to release it.**

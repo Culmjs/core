@@ -188,13 +188,24 @@ test('a block written as another kind keeps its id, and so do the blocks in it',
       ['in', { cols: 2 }],
     ],
   )
-  // a leaf holds nothing, so a block moved out of it needs a new block in its place: the reply says so
-  const leaf = pageOf(
-    '<Image id="abc" src="/a.png" alt="" /><Text id="in" level="h1">One</Text>',
-    kept.doc,
+  // a leaf holds nothing: what the write keeps moves out first, whatever it was in
+  const boxed = pageOf(
+    '<Column id="abc"><Row id="gone"><Text id="in" level="h1" slot={{ grow: 1 }}>One</Text></Row><Text id="old" level="p">Old</Text></Column><Button label="Go" href="#abc" />',
   )
-  assert.notEqual(leaf.root.children[0].id, 'abc')
-  assert.match(leaf.warnings.map(w => w.message).join(), /"abc" is stored as "/)
+  const leaf = pageOf(
+    '<Row id="new"><Text id="in" level="h1" slot={{ grow: 1 }}>One</Text></Row><Image id="abc" src="/a.png" alt="" /><Button label="Go" href="#abc" />',
+    boxed.doc,
+  )
+  assert.deepEqual(
+    leaf.root.children.map((c: Obj) => [c.id, c.kind]).slice(0, 2),
+    [
+      ['new', 'row'],
+      ['abc', 'image'],
+    ],
+  )
+  const [inside, ...more] = leaf.root.children[0].children
+  assert.deepEqual([inside.id, inside.slot.grow, more], ['in', 1, []])
+  assert.doesNotMatch(leaf.warnings.map(w => w.message).join(), /is stored as/)
 })
 
 test('a block moved to another parent keeps the slot the write gives it', () => {

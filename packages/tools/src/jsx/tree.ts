@@ -849,19 +849,6 @@ export function reconcile(
     }
   }
   swaps(wants)
-  // a leaf cannot hold, even for a moment, what the write moves out of the block it replaces: it is a new block
-  for (let again = true; again;) {
-    again = false
-    const holds = (n: Node): boolean =>
-      (n.children ?? []).some(c => taken.has(c.id) || holds(c))
-    for (const w of swapped)
-      if (KINDS[w.kind as 'text']?.role === 'leaf' && holds(claimed.get(w)!)) {
-        taken.delete(w.id!)
-        claimed.delete(w)
-        swapped.delete(w)
-        again = true
-      }
-  }
   const hasClaimed = (w: Want): boolean =>
     w.children.some(c => claimed.has(c) || hasClaimed(c))
   const kept = new Set(taken)
@@ -871,13 +858,19 @@ export function reconcile(
   const entries: Entry[] = []
   const tail: Entry[] = []
   // 1. removals that lose nothing kept; 3. (at the end) the containers whose kept nodes were moved out
-  const sweep = (n: Node) => {
+  // a leaf cannot hold, even for a moment, what the write moves out of the block it replaces: that waits at the end of the tree
+  const emptied: Node[] = []
+  for (const w of swapped)
+    if (KINDS[w.kind as 'text']?.role === 'leaf' && below(claimed.get(w)!))
+      emptied.push(claimed.get(w)!)
+  const sweep = (n: Node, whole = emptied.includes(n)) => {
     for (const c of n.children ?? []) {
       if (kept.has(c.id)) sweep(c)
       else if (!below(c)) entries.push({ op: { op: 'remove', tree, id: c.id } })
       else {
-        sweep(c)
-        tail.push({ op: { op: 'remove', tree, id: c.id } })
+        sweep(c, whole)
+        // what is left in a leaf-to-be goes before it changes, with all that is in it
+        if (!whole) tail.push({ op: { op: 'remove', tree, id: c.id } })
       }
     }
   }
@@ -962,6 +955,27 @@ export function reconcile(
   // the blocks whose kind changes, and those a move brings to another parent: their children, and they, are given another slot
   const reslotted = new Set<string>()
   const moved = new Set<string>()
+  for (const n of emptied) {
+    const wait = listOf(root.id)
+    const out = (c: Node): void => {
+      if (!kept.has(c.id)) return c.children?.forEach(out)
+      const from = at.get(c.id)!
+      if (from === root.id) return
+      const list = listOf(from)
+      list.splice(list.indexOf(c.id), 1)
+      const op = { op: 'move', tree, id: c.id, parent: root.id }
+      entries.push({ op: { ...op, index: wait.length } })
+      wait.push(c.id)
+      moved.add(c.id)
+      at.set(c.id, root.id)
+    }
+    for (const c of n.children ?? []) {
+      out(c)
+      if (kept.has(c.id) || gone.has(c.id)) continue
+      entries.push({ op: { op: 'remove', tree, id: c.id } })
+      gone.add(c.id)
+    }
+  }
   const place = (parent: string, ws: Want[]) => {
     const list = listOf(parent)
     const stay = new Set(ws.flatMap(w => (claimed.has(w) ? [w.id!] : [])))
