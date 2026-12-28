@@ -163,7 +163,7 @@ The button sits in a row of a list or table that repeats the same source, in the
 
 - **What follows the row:** the words and link of a text run, a button's `label` and `link`, an image's `src`, `alt` and `link`, the `link` of a row, column or box, `when` layers on `item.<field>`, and a button's `disabled`, `current` and `pressed`. A button in the sheet may set a site value from the row too.
 - **What a row carries:** each row of the page holds the fields the sheet reads, and no others, in a `data-r` attribute. Anyone can read them there, as they can in the sheet.
-- **A list in the sheet:** the sheet cannot repeat a list of its row. Let the row's button set a site value and `load` a live list inside the sheet that sends it.
+- **A list in the sheet:** the sheet cannot repeat a list of its row. Let the row's button set a site value and `load` a live list inside the sheet that sends it. When that value changes, the list is empty and `loading` until the answer for the new row comes, and stays empty if it fails, so give it words for `loading` and `error` ([states of a live node](app/live-data.md)).
 - **With scripts off** the button does nothing. A page that must work without scripts puts a layer in each row.
 - An `anchor` needs one button, so a sheet that every row opens has none.
 

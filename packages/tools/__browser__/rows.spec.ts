@@ -1113,3 +1113,114 @@ for (const live of [false, true])
     assert.deepEqual(sent(), ['N1', 'N2', 'N3'])
     assert.deepEqual(p.errors, [])
   })
+
+for (const live of [false, true])
+  for (const by of ['load', 'value'] as const)
+    test(`a live list in a sheet empties when another row opens it, and never shows the rows of the one before: ${live ? 'a live' : 'a static'} list, loaded by its ${by}`, async t => {
+      const stop = (n: number) => `/stops?seats=${n}`
+      const rows = [
+        { ...TRAINS[0]!, seats: 1 },
+        { ...TRAINS[1]!, seats: 2 },
+        // the same question as the first row
+        { ...TRAINS[2]!, seats: 1 },
+      ]
+      const wait: Record<string, number> = {}
+      const { p, calls } = await open(
+        t,
+        [
+          trains(
+            [
+              {
+                ...details(),
+                on: [
+                  { on: 'click', do: { value: 'seats', to: item('seats') } },
+                  ...(by === 'load'
+                    ? [{ on: 'click', do: { load: 'inner' } } as const]
+                    : []),
+                ],
+              },
+            ],
+            {},
+            live ? LIVE : {},
+          ),
+          sheet([
+            SHEET[0]!,
+            trains(
+              [said('p', 'code')],
+              { id: 'inrow' },
+              {
+                id: 'inner',
+                live: {
+                  source: 'stops',
+                  load: by === 'load' ? 'trigger' : 'view',
+                  send: { seats: { value: 'seats' } },
+                },
+              },
+            ),
+          ]),
+        ],
+        {
+          rows,
+          wait,
+          answers: {
+            '/trains': rows,
+            [stop(0)]: [{ code: 'none' }],
+            [stop(1)]: [{ code: 'S1' }],
+            [stop(2)]: [{ code: 'S2' }],
+          },
+          site: {
+            liveSources: [
+              ...LIVE_SITE.liveSources,
+              { name: 'stops', backend: 'api', path: '/stops' },
+            ],
+            values: [
+              { name: 'seats', type: 'number', initial: 0, keep: 'view' },
+            ],
+          },
+        },
+      )
+      await until(
+        p,
+        `document.querySelectorAll('main ul:not(dialog ul) > li > button').length == 3`,
+      )
+      const now = `[document.querySelector('dialog h2').textContent, document.querySelector('dialog ul').dataset.sLive, ...[...document.querySelectorAll('dialog li')].map(e => e.textContent)]`
+      const press = (row: number) =>
+        p.evaluate(
+          `(() => { document.querySelector('dialog').close(); document.querySelectorAll('main ul:not(dialog ul) > li > button')[${row}].click(); return ${now} })()`,
+        )
+      const settled = (state: string) =>
+        until(
+          p,
+          `document.querySelector('dialog ul').dataset.sLive == '${state}'`,
+        )
+      if (by === 'value') await settled('ready')
+      assert.deepEqual(await press(0), ['To Wien page', 'loading'])
+      await settled('ready')
+      assert.deepEqual(await p.evaluate(now), ['To Wien page', 'ready', 'S1'])
+      // the answer of the row before, still on its way, is not taken either
+      wait[stop(1)] = 500
+      wait[stop(2)] = 700
+      assert.deepEqual(await press(1), ['To Århus page', 'loading'])
+      await settled('ready')
+      assert.deepEqual(await p.evaluate(now), ['To Århus page', 'ready', 'S2'])
+      calls.length = 0
+      await press(0)
+      for (let i = 0; i < 100 && !calls.length; i++)
+        await new Promise(ok => setTimeout(ok, 20))
+      wait[stop(2)] = -1
+      assert.deepEqual(await press(1), ['To Århus page', 'loading'])
+      await settled('error')
+      await new Promise(ok => setTimeout(ok, 600))
+      assert.deepEqual(await p.evaluate(now), ['To Århus page', 'error'])
+      // another row with the same question keeps the answer it has
+      wait[stop(1)] = 0
+      await press(0)
+      await settled('ready')
+      wait[stop(1)] = 300
+      const [head, , ...left] = (await press(2)) as string[]
+      assert.deepEqual([head, ...left], ['To Berlin page', 'S1'])
+      assert.deepEqual(
+        p.errors.filter(e => !/status of 500/.test(e)),
+        [],
+      )
+    })

@@ -295,10 +295,40 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     e => {
       const b = (e.target as Element).closest('button')
       if (!b) return
-      const s = js(b, 'data-r-open')
-      for (const [n, f] of js(b, 'data-r-set') || [])
-        (w as J).__culm?.set(n, txt(own(row(b), f)))
-      if (s) fill(d.getElementById(s.commandfor), row(b))
+      const s = js(b, 'data-r-open'),
+        sheet = s && d.getElementById(s.commandfor),
+        live = (w as J).__culm,
+        to = new Map<string, J>()
+      for (const [n, f, type] of js(b, 'data-r-set') || []) {
+        const v = txt(own(row(b), f))
+        to.set(n, type == 'number' ? +v : v)
+      }
+      // a row in the page has its own words, which the live script sets after this
+      for (const m of (ga(b, 'data-l-on') || '').matchAll(
+        /click:value:([^:]+):to:(\S*)/g,
+      ))
+        to.set(m[1]!, decodeURIComponent(m[2]!))
+      if (sheet && live)
+        // What a live node in the sheet has, or still waits for, is of the row before when what it sends changes: it is as built until its own answer.
+        each(sheet, '[data-l]', e => {
+          if (
+            !e._L &&
+            Object.values(e._c?.send || {}).some(
+              (x: J) =>
+                to.has(x.value) &&
+                '' + to.get(x.value) != '' + live.get(x.value),
+            )
+          ) {
+            e._d?.forEach((x: Element) => x.remove())
+            e._d = []
+            e._a?.abort()
+            // only a node that asked before asks again when a value changes
+            if (e._a) e._a = new AbortController()
+            e.setAttribute('data-s-live', 'loading')
+          }
+        })
+      for (const [n] of js(b, 'data-r-set') || []) live?.set(n, to.get(n))
+      if (sheet) fill(sheet, row(b))
     },
     true,
   )

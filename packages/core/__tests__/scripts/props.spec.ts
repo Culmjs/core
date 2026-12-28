@@ -20,6 +20,8 @@ const hosts = [
  * - `_N` on a row: the rows script's filters leave it out; `_V` on the document: the list tools' draw, which that script calls for a list they
  *   work on (`_b`), with the tag it is filtered by (`_D`)
  * - `_R`: the data of a row, which `liveHost` puts on the row it draws and `rowsHost` reads
+ * - `_a`, `_c`, `_d`, `_L` on a live node: its request, its setting, the rows drawn and whether a write is on its way, by which `rowsHost` empties
+ *   a live node of a sheet that another row opens
  * - `__culm`: `window` live runtime handle `liveHost` exposes for `navHost`, `islandsHost` and `rowsHost`
  * - `__culmBeaconLocal`: `window` localhost test seam read by `beaconHost` and `vendorsHost`
  * - `culmGpu`: `document` handle written by the mutually exclusive `gpuHost` / `gpuTrustedHost` builds
@@ -28,6 +30,10 @@ const shared: Record<string, string[]> = {
   _r: ['statesHost.ts', 'navHost.ts'],
   _P: ['statesHost.ts', 'liveHost.ts', 'base.ts'],
   _R: ['liveHost.ts', 'rowsHost.ts'],
+  _a: ['liveHost.ts', 'rowsHost.ts'],
+  _c: ['liveHost.ts', 'rowsHost.ts'],
+  _d: ['liveHost.ts', 'rowsHost.ts'],
+  _L: ['liveHost.ts', 'rowsHost.ts'],
   _N: ['toolsHost.ts', 'rowsHost.ts'],
   _V: ['toolsHost.ts', 'rowsHost.ts'],
   _b: ['toolsHost.ts', 'rowsHost.ts'],
