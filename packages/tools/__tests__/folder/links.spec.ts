@@ -210,7 +210,10 @@ test('a commit under way is undone only from blobs that are plain files with the
     const said = await acts.mcp(dir)
     assert.ok(!existsSync(join(dir, 'pages/notes.md')))
     assert.match(said, says)
-    assert.match(said, /delete \.culm to start a new history/)
+    assert.match(
+      said,
+      /delete \.culm to start a new history: every earlier revision and the copies of replaced files go with it/,
+    )
     assert.equal(
       readFileSync(join(dir, '.culm/journal.json'), 'utf8'),
       journal,

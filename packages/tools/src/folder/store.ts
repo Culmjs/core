@@ -581,7 +581,7 @@ export async function fileStore(
   const bad = (
     file: string,
     what: string,
-    advice = 'delete .culm to start a new history',
+    advice = 'delete .culm to start a new history: every earlier revision and the copies of replaced files go with it',
   ): State => ({
     kind: 'bad',
     problem: {
