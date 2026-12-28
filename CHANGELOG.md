@@ -118,6 +118,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **A refusal of `plan` or `apply` with more than 20 problems says how many it leaves out**, in `more`, as `write` does.
+- **A child that stays when `replace` changes the block around it is no longer said to be gone**, with the findings it accepts. An agent that obeyed wrote it twice.
 - **A write fetches the icons of a use of a piece it writes**, named in its `set`, its `overrides` or the piece itself. The write was accepted, and the build then refused the icon it did not have.
 - **A copy of a block opens its own dialog, also through a use of a piece.** An id that a use inside the block names in `set`, in a setting that ends at what a button `opens` or as a `#id` link, or in `overrides` now follows the copy; a text that equals an id stays a text. An id outside the copied part stays as it is.
 - **A compact `insert` with a `parent` keeps the `slot` it was given.** The move that follows it put the usual one in its place, without a word.

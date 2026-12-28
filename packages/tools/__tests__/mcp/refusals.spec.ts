@@ -1317,3 +1317,31 @@ test('a write reply says what the page leaves out, once, and a site colour writt
   )
   assert.match(messages(c).join(), /write \{ style: "canvas" \}/)
 })
+
+test('a refusal of plan or apply that is cut says how many problems it leaves out', async () => {
+  const site = emptySite('Ada', LOOK)
+  const ids = Array.from({ length: 40 }, (_, i) => `c${i}`)
+  site.pages[0]!.root.children = ids.map(id => ({
+    id,
+    kind: 'column',
+    name: id,
+    slot: { grow: 0, align: 'stretch' },
+  }))
+  const { call } = await connect(site, false)
+  const wrong = (ids: string[]) => ({
+    baseRevision: 0,
+    key: 'k',
+    ops: ids.map(id => ({
+      op: 'setProps',
+      tree: { page: site.pages[0]!.id },
+      id,
+      props: { wrong: 1 },
+    })),
+  })
+  for (const name of ['plan', 'apply']) {
+    const { json } = await call(name, wrong(ids))
+    assert.deepEqual([json.problems.length, json.more], [20, 20], name)
+    const few = await call(name, wrong(ids.slice(0, 20)))
+    assert.deepEqual([few.json.problems.length, few.json.more], [20, undefined])
+  }
+})

@@ -502,16 +502,20 @@ function reply(body: Obj): Result {
 }
 function refuse(problems: Problem[], locate?: McpOptions['locate']): Result {
   const ps = problems.slice(0, 20).map(p => (locate ? locate(p) : p))
-  return refuseMany(ps)
+  return refuseMany(ps, {}, problems.length)
 }
 
 /** A refusal with every problem that fits the cap, in the order given (by place in the JSX); `more` counts the ones left out. */
-function refuseMany(problems: Problem[], extra: Obj = {}): Result {
+function refuseMany(
+  problems: Problem[],
+  extra: Obj = {},
+  total = problems.length,
+): Result {
   for (let n = problems.length; ; n = Math.floor(n * 0.8)) {
     const body = {
       ...extra,
       problems: problems.slice(0, n),
-      ...(n < problems.length ? { more: problems.length - n } : {}),
+      ...(n < total ? { more: total - n } : {}),
     }
     let text = json(body)
     if (n <= 1 && text.length > READ_CAP) {
@@ -539,7 +543,7 @@ function refuseMany(problems: Problem[], extra: Obj = {}): Result {
                 },
               ]
             : [],
-          ...(problems.length > 1 ? { more: problems.length - 1 } : {}),
+          ...(total > 1 ? { more: total - 1 } : {}),
           cut: true,
         })
       return { content: [{ type: 'text', text }], isError: true }
