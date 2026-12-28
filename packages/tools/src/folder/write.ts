@@ -21,6 +21,7 @@ import type {
 import { derivedId } from './ids.ts'
 import { editFile, parseFile, removeAt, type JsonPath } from './jsonc.ts'
 import { INSTANCE_FIELDS, USE_TOOL, defaultSlot, type Loaded } from './load.ts'
+import { editFront, isMarkdown } from './markdown.ts'
 import type { Located } from './plugins.ts'
 import { isObj } from '../shared.ts'
 import { shaderPath } from './shaders.ts'
@@ -870,6 +871,27 @@ export function fileEdits(
     const file = map.pageFile(p.id)
     if (!file) {
       bad(SITE, ['pages'], `The file of the page ${p.id} is not known.`)
+      continue
+    }
+    if (isMarkdown(file)) {
+      const { root: bRoot, ...b } = was as Page & Raw
+      const { root: aRoot, ...a } = p as Page & Raw
+      if (!eq(bRoot, aRoot))
+        bad(
+          file,
+          [],
+          `This page is written in ${file}. Edit that file; its blocks cannot be changed here.`,
+        )
+      const changed = [
+        ...new Set([...Object.keys(b), ...Object.keys(a)]),
+      ].filter(k => !eq(b[k], a[k]))
+      texts.set(
+        file,
+        editFront(
+          texts.get(file)!,
+          Object.fromEntries(changed.map(k => [k, norm(a[k])])),
+        ),
+      )
       continue
     }
     const raw = rawAt(file, [])

@@ -19,6 +19,7 @@ import {
   PLACEMENT_MODES,
 } from '@culmjs/core/internal/projection'
 import { descriptorPattern } from '../shared.ts'
+import { MD_TEXT } from '../folder/markdown.ts'
 import { UMAMI_PATH, UMAMI_WEBSITE, VENDOR_IDS } from '../folder/trackers.ts'
 
 type Schema = Record<string, unknown>
@@ -1140,7 +1141,46 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           required: ['tools'],
           additionalProperties: false,
         },
-        pages: { type: 'array', items: str },
+        pages: {
+          type: 'array',
+          items: str,
+          description:
+            'The page files in pages/, in the order of the site: .json, or .md for a page written in Markdown.',
+        },
+        markdown: {
+          type: 'object',
+          description:
+            'How the Markdown pages are drawn. Every key is optional.',
+          properties: {
+            layout: {
+              type: 'string',
+              description:
+                'A piece with a slot for the words of the page: "pieces/doc.json".',
+            },
+            code: {
+              type: 'string',
+              description:
+                'A piece with a slot for the code; its text setting "title" takes the title of the fence.',
+            },
+            callout: {
+              type: 'string',
+              description:
+                'A piece with a slot for the words; its settings "type" (note, tip, important, warning, caution) and "title" are filled.',
+            },
+            tab: {
+              type: 'string',
+              description:
+                'A piece that is a button with a text setting "label".',
+            },
+            text: {
+              type: 'object',
+              description: 'The text style of each part, by its id.',
+              properties: Object.fromEntries(MD_TEXT.map(k => [k, str])),
+              additionalProperties: false,
+            },
+          },
+          additionalProperties: false,
+        },
         customEffects: {
           type: 'array',
           maxItems: 32,

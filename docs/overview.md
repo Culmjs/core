@@ -652,7 +652,7 @@ The `measure` layer of the core says what is wrong with a rendered page, in a fo
 
 ## Tools
 
-`@culmjs/tools` depends on `@culmjs/core` (a peer dependency), `@modelcontextprotocol/sdk`, `esbuild`, `jsonc-parser`, `htmlparser2` and `postcss`. It adds what needs files, a browser or a port.
+`@culmjs/tools` depends on `@culmjs/core` (a peer dependency), `@modelcontextprotocol/sdk`, `esbuild`, `jsonc-parser`, `htmlparser2`, `marked` and `postcss`. It adds what needs files, a browser or a port.
 
 | What           | Does                                                                                                                                                                                                      |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

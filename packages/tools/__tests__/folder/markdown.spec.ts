@@ -1,0 +1,984 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  compileSite,
+  walk,
+  type KeptPage,
+  type Node,
+  type PageReuse,
+} from '@culmjs/core'
+import { apply, restore } from '@culmjs/core/ops'
+import { loadFiles, loadFolder, readFolder } from '../../src/folder/load.ts'
+import { editFront, readFront } from '../../src/folder/markdown.ts'
+import { loadPlugins } from '../../src/folder/plugins.ts'
+import { fileStore } from '../../src/folder/store.ts'
+import { openProject } from '../../src/folder/project.ts'
+import { folderMcpOptions } from '../../src/cli/main.ts'
+import { createMcpServer } from '../../src/mcp/server.ts'
+import { connectClient } from '../mcp/serve.ts'
+
+const made: string[] = []
+after(async () => {
+  for (const d of made.splice(0)) await rm(d, { recursive: true, force: true })
+})
+
+const LOOK = {
+  id: 'plain',
+  name: 'Plain',
+  family: 'Minimal',
+  brand: '#1d4ed8',
+  ink: '#111111',
+  bg: '#ffffff',
+  headingFont: 'sys:sans',
+  bodyFont: 'sys:sans',
+  corners: 6,
+  dark: 'light',
+}
+const HOME = {
+  id: 'home',
+  title: 'Home',
+  slug: '/',
+  root: { id: 'top', kind: 'column', children: [] },
+}
+const words = (id: string, level = 'p') => ({
+  id,
+  kind: 'text',
+  props: { level, runs: [{ text: '' }] },
+})
+const setting = (key: string, part: string) => ({
+  key,
+  label: key,
+  type: 'text',
+  part,
+  field: 'text',
+})
+const DOC = {
+  id: 'doc',
+  name: 'Doc',
+  settings: [
+    setting('title', 'head'),
+    setting('lead', 'lead'),
+    { key: 'body', label: 'Body', type: 'slot', part: 'body' },
+  ],
+  root: {
+    id: 'doctop',
+    kind: 'column',
+    children: [
+      words('head', 'h1'),
+      words('lead'),
+      { id: 'body', kind: 'column', children: [] },
+    ],
+  },
+}
+type Site = {
+  pages?: Record<string, unknown>
+  site?: Record<string, unknown>
+  pieces?: Record<string, unknown>
+}
+const files = ({ pages = {}, site = {}, pieces = {} }: Site) =>
+  new Map<string, string>([
+    ['culm.json', '{ "plugins": [] }'],
+    [
+      'site.json',
+      JSON.stringify({
+        name: 'S',
+        look: LOOK,
+        pages: ['home.json', ...Object.keys(pages)],
+        ...site,
+      }),
+    ],
+    ['pages/home.json', JSON.stringify(HOME)],
+    ...Object.entries(pages).map(
+      ([k, v]) =>
+        [`pages/${k}`, typeof v === 'string' ? v : JSON.stringify(v)] as const,
+    ),
+    ...Object.entries(pieces).map(
+      ([k, v]) => [`pieces/${k}`, JSON.stringify(v)] as const,
+    ),
+  ])
+async function load(s: Site) {
+  const all = files(s)
+  const { registry } = await loadPlugins('.', all)
+  return { ...(await loadFiles(all, registry)), registry }
+}
+const T = '---\ntitle: T\n---\n' // the body starts at line 4
+/** The blocks of a page of one Markdown body, without what the look decides. */
+async function body(md: string, s: Site = {}) {
+  const l = await load({ ...s, pages: { 'a.md': T + md, ...s.pages } })
+  assert.deepEqual(l.problems, [])
+  assert.deepEqual(l.notices, [])
+  const page = l.doc!.pages.find(p => p.id === 'a')!
+  return (
+    page.root.kind === 'instance'
+      ? page.root.children!
+      : page.root.children![0]!.children!.slice(1)
+  ).map(bare)
+}
+const bare = (n: Node): object => ({
+  kind: n.kind,
+  ...(n.props ? { props: n.props } : {}),
+  ...(n.set ? { set: n.set } : {}),
+  ...(n.children?.length ? { children: n.children.map(bare) } : {}),
+})
+const p = (...runs: object[]) => ({ kind: 'text', props: { level: 'p', runs } })
+const refusals = async (s: Site) =>
+  (await load(s)).problems.map(x => `${x.file}:${x.line} ${x.message}`)
+test('each part of Markdown becomes the node a JSON page would hold', async () => {
+  const h = (level: string, text: string, anchor: string) => ({
+    kind: 'text',
+    props: { level, runs: [{ text }], anchor },
+  })
+  assert.deepEqual(await body('# One\n\n## Pick a winner\n\nTwo\n---\n'), [
+    h('h1', 'One', 'one'),
+    h('h2', 'Pick a winner', 'pick-a-winner'),
+    h('h2', 'Two', 'two'),
+  ])
+  assert.deepEqual(
+    await body(
+      'A **b *c*** ~~d~~ `e &lt; f` g\nh  \ni \\* &amp; [j **k**](https://x.org/?a=1&amp;b=2) <me@x.org>',
+    ),
+    [
+      p(
+        { text: 'A ' },
+        { text: 'b ', style: { weight: 700 } },
+        { text: 'c', style: { weight: 700, italic: true } },
+        { text: ' ' },
+        { text: 'd', style: { strike: true } },
+        { text: ' ' },
+        { text: 'e &lt; f', code: true },
+        { text: ' g h' },
+        { br: true },
+        { text: 'i * & ' },
+        { text: 'j ', link: { url: 'https://x.org/?a=1&b=2' } },
+        {
+          text: 'k',
+          link: { url: 'https://x.org/?a=1&b=2' },
+          style: { weight: 700 },
+        },
+        { text: ' ' },
+        { text: 'me@x.org', link: { url: 'mailto:me@x.org' } },
+      ),
+    ],
+  )
+  const item = (...children: object[]) => ({ kind: 'column', children })
+  assert.deepEqual(await body('- a\n  - b\n\n3. c\n\n   d\n4. e\n'), [
+    {
+      kind: 'list',
+      props: { marker: 'disc' },
+      children: [
+        item(p({ text: 'a' }), {
+          kind: 'list',
+          props: { marker: 'disc' },
+          children: [item(p({ text: 'b' }))],
+        }),
+      ],
+    },
+    {
+      kind: 'list',
+      props: { marker: 'decimal', start: 3 },
+      children: [
+        item(p({ text: 'c' }), p({ text: 'd' })),
+        item(p({ text: 'e' })),
+      ],
+    },
+  ])
+  assert.deepEqual(await body('- [ ] a\n- [x] b\n'), [
+    {
+      kind: 'list',
+      props: { marker: 'none' },
+      children: [
+        item(p({ text: '☐ ' }, { text: 'a' })),
+        item(p({ text: '☑ ' }, { text: 'b' })),
+      ],
+    },
+  ])
+  const cell = (...runs: object[]) => ({
+    kind: 'table-cell',
+    ...(runs.length ? { children: [p(...runs)] } : {}),
+  })
+  assert.deepEqual(await body('| a | b |\n|---|--:|\n| `c\\|d` | |\n'), [
+    {
+      kind: 'column',
+      children: [
+        {
+          kind: 'table',
+          props: { header: true },
+          children: [
+            {
+              kind: 'table-row',
+              children: [cell({ text: 'a' }), cell({ text: 'b' })],
+            },
+            {
+              kind: 'table-row',
+              children: [cell({ text: 'c|d', code: true }), cell()],
+            },
+          ],
+        },
+      ],
+    },
+  ])
+  assert.deepEqual(await body('> a\n> b\n\n***\n'), [
+    {
+      kind: 'column',
+      props: { as: 'blockquote' },
+      children: [p({ text: 'a b' })],
+    },
+    { kind: 'divider' },
+  ])
+  const code = (text: string, more = {}) => ({
+    kind: 'text',
+    props: { level: 'code', runs: [{ text }], ...more },
+  })
+  assert.deepEqual(
+    await body(
+      '```ts title="a &lt;b>.ts"\nlet a = "<b>&amp;"\n```\n\n```mermaid\nx\n```\n\n    y\n',
+    ),
+    [
+      {
+        kind: 'column',
+        children: [
+          p({ text: 'a <b>.ts' }),
+          code('let a = "<b>&amp;"', { language: 'ts' }),
+        ],
+      },
+      code('x'),
+      code('y'),
+    ],
+  )
+  assert.deepEqual(
+    await body(
+      '> [!NOTE] Order `does` not matter\n> Both.\n\n> [!TIP]\n> Go.\n',
+    ),
+    [
+      {
+        kind: 'column',
+        children: [p({ text: 'Order does not matter' }), p({ text: 'Both.' })],
+      },
+      { kind: 'column', children: [p({ text: 'Tip' }), p({ text: 'Go.' })] },
+    ],
+  )
+  assert.deepEqual(
+    await body(
+      '![A plan](../assets/a%20b.png)\n\n[![](../assets/c.png)](https://x.org)\n',
+    ),
+    [
+      { kind: 'image', props: { assetId: 'a b.png', alt: 'A plan' } },
+      {
+        kind: 'image',
+        props: { assetId: 'c.png', alt: '', link: { url: 'https://x.org' } },
+      },
+    ],
+  )
+  assert.deepEqual(
+    await body(
+      '```culm\n{ "id": "rule", "kind": "divider" } // mine\n```\n\n```culm\n{ "id": "u", "use": "../pieces/doc.json", "lead": "L" }\n```\n',
+      { pieces: { 'doc.json': DOC } },
+    ),
+    [{ kind: 'divider' }, { kind: 'instance', set: { lead: 'L' } }],
+  )
+})
+
+test('a set of tabs has the roles and the state of Culm, and adds no script of its own', async () => {
+  const md =
+    ':::tabs\n```bash npm\nnpm i\n```\n\n```bash title="x" pnpm\npnpm i\n```\n:::\n\nAfter\n'
+  const l = await load({ pages: { 'a.md': T + md + '\n' + md } })
+  assert.deepEqual(l.problems, [])
+  const r = compileSite(l.doc!, { registry: l.registry })
+  assert.deepEqual(r.problems, [])
+  const html = r.files.find(
+    f => f.path === 'a.html' || f.path === 'a/index.html',
+  )!.content as string
+  assert.equal(html.match(/role="tablist"/g)?.length, 2)
+  assert.equal(html.match(/role="tab"/g)?.length, 4)
+  assert.equal(html.match(/role="tabpanel"/g)?.length, 4)
+  assert.equal(html.match(/aria-controls=/g)?.length, 4)
+  // the state each set turns is its own
+  assert.deepEqual([...new Set(html.match(/tabs\d(?==|:|&|")/g))].sort(), [
+    'tabs1',
+    'tabs2',
+  ])
+})
+
+test('links go to the page of a .md file, a file, a part and an outside address', async () => {
+  const [node] = (await body(
+    '[a](guide/index.md) [b](./guide/index.md#limits) [c](/guide) [d](#x-y) [e](../assets/m%20n.pdf) [f](/guide#limits) [r][ref]\n\n[ref]: b.md\n\n## X y',
+    {
+      pages: {
+        'guide/index.md': '---\ntitle: G\n---\n## Limits\n',
+        'b.md': '---\ntitle: B\nslug: /elsewhere\n---\n',
+      },
+    },
+  )) as [{ props: { runs: { link?: object }[] } }]
+  assert.deepEqual(
+    node.props.runs.flatMap(r => r.link ?? []),
+    [
+      { page: '/guide' },
+      { url: '/guide#limits' },
+      { page: '/guide' },
+      { url: '#x-y' },
+      { file: 'm n.pdf' },
+      { url: '/guide#limits' },
+      { page: '/elsewhere' },
+    ],
+  )
+})
+
+test('an anchor is one Culm takes, whatever the words of the heading are', async () => {
+  const heads = [
+    'Top',
+    'Main',
+    'W-2 forms',
+    'Culm consent',
+    'شروع سریع',
+    'محدودیت‌ها',
+    "What's new?",
+    'Café crème',
+    'Limits',
+    'Limits',
+    'Limits 2',
+    'x'.repeat(90),
+  ]
+  const nodes = (await body(heads.map(h => `## ${h}`).join('\n\n'))) as {
+    props: { anchor: string }
+  }[]
+  assert.deepEqual(
+    nodes.map(n => n.props.anchor),
+    [
+      'section-top',
+      'section-main',
+      'section-w-2-forms',
+      'section-culm-consent',
+      'section',
+      'section-2',
+      'whats-new',
+      'cafe-creme',
+      'limits',
+      'limits-2',
+      'limits-2-2',
+      'x'.repeat(50),
+    ],
+  )
+})
+
+test('the pieces of "markdown" draw the page, and what the front matter says is a key of the page or a setting of the layout', async () => {
+  const slot = { key: 'body', label: 'Body', type: 'slot', part: 'body' }
+  const box = (id: string, ...parts: string[]) => ({
+    id,
+    settings: [...parts.map(k => setting(k, `${id}${k}`)), slot],
+    root: {
+      id: `${id}top`,
+      kind: 'column',
+      children: [
+        ...parts.map(k => words(`${id}${k}`)),
+        { id: 'body', kind: 'column', children: [] },
+      ],
+    },
+  })
+  const pieces = {
+    'doc.json': DOC,
+    'wide.json': box('wide', 'lead'),
+    'code.json': box('code', 'title'),
+    'callout.json': box('callout', 'type'),
+    'tab.json': {
+      id: 'tab',
+      settings: [setting('label', 'tabtop')].map(s => ({
+        ...s,
+        field: 'label',
+      })),
+      root: {
+        id: 'tabtop',
+        kind: 'button',
+        props: { label: 'Tab', icon: 'star' },
+        style: { base: { radius: 3 }, current: { bg: 'accentSoft' } },
+      },
+    },
+  }
+  const site = {
+    markdown: {
+      layout: 'pieces/doc.json',
+      code: 'pieces/code.json',
+      callout: 'pieces/callout.json',
+      tab: 'pieces/tab.json',
+      text: { h2: 'section', p: 'body' },
+    },
+    styles: {
+      text: [
+        { id: 'section', name: 'Section', decl: { size: 24 } },
+        { id: 'body', name: 'Body', decl: { size: 16 } },
+      ],
+    },
+  }
+  const l = await load({
+    site,
+    pieces,
+    pages: {
+      'guide/a.md':
+        '---\ntitle: T\nlead: "Most: merge"\ngroup: Guides\ninMenu: false\ncache: 60\njsonLd: {"@type": "Thing"}\n---\n## H\n\nW\n\n```js title="t.js"\nx\n```\n\n> [!WARNING] C\n> D\n\n:::tabs\n```js One\n1\n```\n```js Two\n2\n```\n:::\n',
+      'b.md': '---\ntitle: B\nlayout: pieces/wide.json\nlead: L\n---\n',
+    },
+  })
+  assert.deepEqual(l.problems, [])
+  const [, a, b] = l.doc!.pages
+  assert.deepEqual(
+    { ...a, root: undefined },
+    {
+      id: 'guidea',
+      slug: '/guide/a',
+      title: 'T',
+      group: 'Guides',
+      inMenu: false,
+      cache: 60,
+      jsonLd: { '@type': 'Thing' },
+      icon: '',
+      on: true,
+      inFooter: false,
+      root: undefined,
+    },
+  )
+  assert.equal(a!.root.component, 'doc')
+  assert.deepEqual(a!.root.set, { title: 'T', lead: 'Most: merge' })
+  const [h, w, code, callout, tabs] = a!.root.children!
+  assert.equal(h!.props!.textStyle, 'section')
+  assert.equal(w!.props!.textStyle, 'body')
+  assert.deepEqual([code!.component, code!.set], ['code', { title: 't.js' }])
+  // it has no setting for the title, so the title stands in its words
+  assert.deepEqual(
+    [callout!.component, callout!.set],
+    ['callout', { type: 'warning' }],
+  )
+  assert.deepEqual(
+    callout!.children!.map(x => x.props!.runs),
+    [[{ text: 'C' }], [{ text: 'D' }]],
+  )
+  const tab = tabs!.children![0]!.children![1]!
+  assert.deepEqual(tab.props, { label: 'Two', icon: 'star', tabs: 'tab' })
+  assert.deepEqual(tab.style, pieces['tab.json'].root.style)
+  assert.equal(b!.root.component, 'wide')
+  const r = compileSite(l.doc!, { registry: l.registry })
+  assert.deepEqual(r.problems, [])
+})
+
+test('what a Markdown page cannot hold is refused at its line', async () => {
+  for (const [md, line, message] of [
+    [
+      'a\n\n<details>\nx\n</details>\n',
+      6,
+      /^HTML is not read in a Markdown page: "<details>"\. Use a culm block for it\.$/,
+    ],
+    ['a\nb <b onclick="x()">c</b>\n', 5, /"<b onclick="x\(\)">"/],
+    ['## A <img src=x onerror=y>\n', 4, /HTML is not read/],
+    ['<!-- a secret -->\n', 4, /HTML is not read.*"<!-- a secret -->"/],
+    ['> a\n>\n> - b\n> - <i>c</i>\n', 7, /HTML is not read/],
+    ['| a |\n|---|\n| b |\n| <br> |\n', 7, /HTML is not read/],
+    ['> [!NOTE] <b>x</b>\n> y\n', 4, /HTML is not read/],
+    ['> [!NOTE] x\n> <b>y</b>\n', 5, /HTML is not read/],
+    [
+      'x\n\n[a](../api/store.md)\n',
+      6,
+      /^This link points at "\.\.\/api\/store\.md", which is no page of the site\.$/,
+    ],
+    [
+      '[a](javascript:alert(1))\n',
+      4,
+      /^A link goes to .* not to "javascript:alert\(1\)"\.$/,
+    ],
+    ['[a](JaVaScRiPt:alert(1))\n', 4, /not to "JaVaScRiPt/],
+    ['[a](javascript&#58;alert(1))\n', 4, /not to "javascript:alert\(1\)"/],
+    ['[a](<&#1;javascript:alert(1)>)\n', 4, /A link goes to/],
+    ['<javascript:alert(1)>\n', 4, /not to "javascript/],
+    ['[a][r]\n\n[r]: javascript:alert(1)\n', 4, /not to "javascript/],
+    ['[a](data:text/html,x)\n', 4, /not to "data:/],
+    ['[a](//evil.org)\n', 4, /not to "\/\/evil\.org"/],
+    ['[a](\\\\\\\\evil.org)\n', 4, /A link goes to/],
+    [
+      '![a](https://evil.org/x.png)\n',
+      4,
+      /^This picture is at "https:\/\/evil\.org\/x\.png"\./,
+    ],
+    ['![a](//evil.org/x.png)\n', 4, /^This picture is at/],
+    ['![a](../assets/../../x.png)\n', 4, /^This picture is at/],
+    ['![a](data:image/svg+xml,x)\n', 4, /^This picture is at/],
+    [
+      'a ![b](../assets/x.png)\n',
+      4,
+      /^A picture stands in a paragraph of its own/,
+    ],
+    ['a\n\n:::note\nb\n:::\n', 6, /^Only ":::tabs" is read here/],
+    [':::tabs\n```js A\n1\n```\n:::\n', 4, /two fences of code or more/],
+    ['[a](/\\evil.org)\n', 4, /web address that is not allowed/],
+    [':::tabs\n```js A\n1\n```\n', 4, /^Only ":::tabs"/],
+    [
+      ':::tabs\n```js A\n1\n```\n```\n2\n```\n:::\n',
+      8,
+      /ends its first line with the word/,
+    ],
+    ['a\n\n```culm\n{\n  "kind": oops\n}\n```\n', 8, /^Invalid JSON: /],
+    ['```culm\n{\n  "kind": "marquee"\n}\n```\n', 6, /"marquee"/],
+  ] as const) {
+    const l = await load({ pages: { 'a.md': T + md } })
+    const [first] = l.problems
+    assert.ok(first, md)
+    assert.match(first.message, message, md)
+    assert.deepEqual([first.file, first.line], ['pages/a.md', line], md)
+    assert.ok(!l.doc || first.nodeId, md)
+  }
+  // a CRLF file has the same lines
+  assert.deepEqual(
+    await refusals({
+      pages: { 'a.md': (T + 'a\n\n<hr>\n').replace(/\n/g, '\r\n') },
+    }),
+    [
+      'pages/a.md:6 HTML is not read in a Markdown page: "<hr>". Use a culm block for it.',
+    ],
+  )
+})
+
+test('front matter, the list of pages and the pieces are refused at their place', async () => {
+  const one = async (md: string, more: Site = {}) =>
+    refusals({ ...more, pages: { 'a.md': md } })
+  assert.deepEqual(await one('---\ntitle: T\n\n# x\n'), [
+    'pages/a.md:1 The front matter is not closed: add a line of three dashes.',
+  ])
+  assert.deepEqual(await one('# x\n'), [
+    'pages/a.md:1 A Markdown page starts with its title: "title: …" between two lines of three dashes.',
+  ])
+  assert.deepEqual(await one('---\ntitle: T\nlead: L\n---\n'), [
+    'pages/a.md:3 "lead" is no key of a page, and this page has no layout that could take it.',
+  ])
+  const pieces = {
+    'doc.json': DOC,
+    'bare.json': { root: { id: 'b', kind: 'column' } },
+  }
+  assert.deepEqual(
+    await one('---\ntitle: T\nled: L\n---\n', {
+      pieces,
+      site: { markdown: { layout: 'pieces/doc.json' } },
+    }),
+    [
+      'pages/a.md:3 "led" is no key of a page and no setting of pieces/doc.json.',
+    ],
+  )
+  assert.deepEqual(await one('---\ntitle: T\nroot: x\n- a\n---\n'), [
+    'pages/a.md:4 A line of the front matter is "key: value", with the value on the same line.',
+    'pages/a.md:3 "root" is no key of a page, and this page has no layout that could take it.',
+  ])
+  assert.deepEqual(await one('---\ntitle: T\ngroup: "a" b\ntitle: U\n---\n'), [
+    'pages/a.md:3 The value of "group" starts as JSON and is not JSON on one line. Put a text that starts with a quote or a bracket in double quotes.',
+    'pages/a.md:4 "title" is written twice.',
+  ])
+  // the checks of every page, at the line of the key
+  assert.deepEqual(await one('---\ntitle: 12\n---\n'), [
+    'pages/a.md:2 A page title must be text.',
+  ])
+  assert.deepEqual(
+    await one('---\ntitle: T\nlayout: pieces/bare.json\n---\n', { pieces }),
+    [
+      'pages/a.md:3 The layout pieces/bare.json has no slot for the words of the page.',
+    ],
+  )
+  assert.deepEqual(
+    await one(T, {
+      pieces,
+      site: {
+        markdown: {
+          layout: 'pieces/none.json',
+          tab: 'pieces/doc.json',
+          color: 1,
+          text: { h7: 'x' },
+        },
+      },
+    }),
+    [
+      'site.json:1 "markdown" has no key "color".',
+      'site.json:1 A key of "text" is one of these, and its value is the id of a text style of the site.',
+      'site.json:1 The piece file pieces/none.json is missing.',
+      'site.json:1 The tab pieces/doc.json must be a button with a text setting "label" of its own.',
+    ],
+  )
+  const all = files({})
+  all.set('pages/guide/old.md', T)
+  const { registry } = await loadPlugins('.', all)
+  assert.deepEqual(
+    (await loadFiles(all, registry)).problems.map(x => x.message),
+    ['pages/guide/old.md is not in the "pages" list of site.json.'],
+  )
+})
+
+test('two pages whose paths have the same letters have ids of their own', async () => {
+  const l = await load({
+    pages: {
+      'a-b.md': T,
+      'ab.md': T,
+      'home.md': T,
+      'index.md': '---\ntitle: I\nslug: /i\n---\n',
+    },
+  })
+  assert.deepEqual(l.problems, [])
+  const ids = l.doc!.pages.map(x => x.id)
+  assert.equal(new Set(ids).size, 5)
+  assert.ok(
+    ids.slice(1).every(id => /^x[a-z0-9]{12}$/.test(id)),
+    ids.join(),
+  )
+})
+
+test('a Persian page is right to left, with its words as they are', async () => {
+  const l = await load({
+    site: { languages: [{ code: 'en' }, { code: 'fa', dir: 'rtl' }] },
+    pages: {
+      'fa.md':
+        '---\ntitle: راهنما\nlang: fa\n---\n## شروع سریع\n\nسلام **دنیا**، `npm i`.\n\n- یک\n- دو\n',
+    },
+  })
+  assert.deepEqual(l.problems, [])
+  const r = compileSite(l.doc!, { registry: l.registry })
+  assert.deepEqual(r.problems, [])
+  const html = r.files.find(f => f.path.startsWith('fa'))!.content as string
+  assert.match(
+    html,
+    /<html[^>]* lang="fa"[^>]* dir="rtl"|<html[^>]* dir="rtl"[^>]* lang="fa"/,
+  )
+  assert.ok(!html.includes('<script'), 'Markdown adds no script')
+  assert.match(html, /<h2[^>]* id="section"[^>]*>شروع سریع/)
+})
+
+test('escaped HTML is words on the page, and the search index holds only what is drawn', async () => {
+  const l = await load({
+    pages: {
+      'a.md':
+        '---\ntitle: T\ndescription: undrawnwords\n---\n## H\n\n&lt;img src=x onerror=alert(1)&gt; \\<b> `<i>`\n\n[link](https://x.org/addresswords "titlewords")\n\n[d]: https://x.org/defwords "deftitle"\n\n> [!NOTE] Calloutwords\n> x\n\n```ts title="f.ts" infowords\ncodewords\n```\n\n```culm\n{ "id": "c", "kind": "divider", "name": "jsonwords" }\n```\n',
+      'b.md': '---\ntitle: Hiddenpage\nsearch: false\n---\nsecretwords\n',
+      'home2.json': {
+        id: 'home2',
+        title: 'H',
+        slug: '/find',
+        root: {
+          id: 'hr',
+          kind: 'column',
+          children: [
+            {
+              id: 'q',
+              kind: 'field',
+              props: { input: 'search', label: 'Find' },
+            },
+            {
+              id: 'hits',
+              kind: 'list',
+              props: { search: { field: 'q' } },
+              children: [
+                {
+                  id: 'hit',
+                  kind: 'column',
+                  children: [
+                    {
+                      id: 'hitt',
+                      kind: 'text',
+                      props: {
+                        level: 'p',
+                        runs: [
+                          { text: '', bind: { from: 'item', field: 'title' } },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  })
+  assert.deepEqual(l.problems, [])
+  const r = compileSite(l.doc!, { registry: l.registry })
+  assert.deepEqual(r.problems, [])
+  const page = r.files.find(
+    f => /^a(\.|\/)/.test(f.path) && f.path.endsWith('.html'),
+  )!.content as string
+  assert.ok(page.includes('&lt;img src=x onerror=alert(1)&gt;'), page)
+  assert.ok(
+    !/<img|<b>|<i>|onerror="|titlewords|deftitle|defwords|infowords/.test(page),
+  )
+  const index = r.files
+    .filter(f => /search/.test(f.path) && !f.path.endsWith('.js'))
+    .map(f => String(f.content))
+    .join('\n')
+  assert.match(index, /codewords/)
+  assert.match(index, /Calloutwords/)
+  assert.doesNotMatch(
+    index,
+    /undrawnwords|addresswords|titlewords|defwords|deftitle|infowords|jsonwords|NOTE|secretwords|Hiddenpage/,
+  )
+})
+
+const FIXTURES = fileURLToPath(
+  new URL('../fixtures/markdown/', import.meta.url),
+)
+async function lattice(): Promise<Record<string, string>> {
+  const names = (await readdir(FIXTURES, { recursive: true }))
+    .filter(n => n.endsWith('.md'))
+    .sort()
+  assert.equal(names.length, 14)
+  return Object.fromEntries(
+    await Promise.all(
+      names.map(async n => [n, await readFile(join(FIXTURES, n), 'utf8')]),
+    ),
+  )
+}
+
+test('the 14 pages of a real guide build, and every block names the line its words are on', async () => {
+  const pages = await lattice()
+  const layout = structuredClone(DOC)
+  layout.settings.unshift(setting('nav', 'nav'), setting('summary', 'lead'))
+  layout.root.children.unshift(words('nav'))
+  const l = await load({
+    pages,
+    pieces: { 'doc.json': layout },
+    site: { markdown: { layout: 'pieces/doc.json' } },
+  })
+  assert.deepEqual(l.problems, [])
+  assert.deepEqual(l.notices, [])
+  const r = compileSite(l.doc!, { registry: l.registry })
+  assert.deepEqual(r.problems, [])
+  let checked = 0
+  for (const page of l.doc!.pages.slice(1)) {
+    const file = l.map.pageFile(page.id)!
+    const lines = pages[file.slice('pages/'.length)]!.split('\n')
+    walk(page.root, n => {
+      const runs = n.props?.runs as { text?: string }[] | undefined
+      const word = runs?.[0]?.text && /[A-Za-z0-9]+/.exec(runs[0].text)?.[0]
+      if (n.kind !== 'text' || !word) return
+      const at = l.map.locate({ page: page.id }, n.id)!
+      assert.equal(at.file, file)
+      // a code text is placed at its fence, and its words start on the next line that has any
+      const here = lines.slice(
+        at.line - 1,
+        at.line + (n.props!.level === 'code' ? 3 : 0),
+      )
+      assert.ok(here.join('\n').includes(word), `${file}:${at.line} ${word}`)
+      checked++
+    })
+  }
+  assert.ok(checked > 400, String(checked))
+})
+
+test('an edit of the words of a Markdown page makes that page alone again, and each page is the one of a fresh build', async () => {
+  const pages = {
+    'a.md': T + 'One\n',
+    'b.md': '---\ntitle: B\n---\nSee [a](a.md).\n',
+    'c.md': '---\ntitle: C\n---\nAlone\n',
+  }
+  const kept = new Map<string, KeptPage>()
+  const build = async (s: Site, reuse?: PageReuse) => {
+    const l = await load(s)
+    assert.deepEqual(l.problems, [])
+    return compileSite(l.doc!, { registry: l.registry }, { reuse })
+  }
+  const reuse: PageReuse = {
+    salt: '',
+    get: k => kept.get(k),
+    set: (k, v) => void kept.set(k, v),
+  }
+  await build({ pages }, reuse)
+  // an address is known to every page, so a new one makes them all again
+  for (const [a, again] of [
+    [T + 'Two\n', 1],
+    ['---\ntitle: T\nslug: /moved\n---\nTwo\n', 4],
+  ] as const) {
+    const s = { pages: { ...pages, 'a.md': a } }
+    const r = await build(s, reuse)
+    assert.equal(r.reused, 4 - again)
+    assert.deepEqual(r.files, (await build(s)).files)
+  }
+})
+
+// ---------------------------------------------------------------- the writer
+
+test('a line of the front matter is edited in place, and reads back as what was set', () => {
+  const md = '---\r\ntitle: Old\r\n\r\ngroup: G\r\n---\r\n# x\r\n'
+  for (const title of [
+    'New',
+    'true',
+    '12',
+    '-3.5',
+    ' spaced ',
+    '"quoted" words',
+    '[a]',
+    '{',
+    'a: b # c',
+    'two\nlines',
+    '',
+    '---',
+  ]) {
+    const out = editFront(md, { title, group: undefined, on: false })
+    const f = readFront(out)
+    assert.deepEqual(f.problems, [], title)
+    assert.deepEqual(
+      Object.fromEntries([...f.fields].map(([k, v]) => [k, v.value])),
+      { title, on: false },
+    )
+    assert.ok(out.endsWith('---\r\n# x\r\n'))
+    assert.ok(!/[^\r]\n/.test(out))
+  }
+  assert.equal(editFront(md, { title: 'New' }), md.replace('Old', 'New'))
+})
+
+async function store(s: Site) {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-md-'))
+  made.push(dir)
+  for (const [f, t] of files(s)) {
+    await mkdir(dirname(join(dir, f)), { recursive: true })
+    await writeFile(join(dir, f), t)
+  }
+  const { files: read } = await readFolder(dir)
+  const { registry } = await loadPlugins(dir, read)
+  const st = await fileStore(dir, registry)
+  const run = async (op: object) => {
+    const h = (await st.head('s')) as { revision: number }
+    return apply(st, registry, {
+      site: 's',
+      baseRevision: h.revision,
+      key: Math.random().toString(36),
+      ops: [op],
+    } as never)
+  }
+  return {
+    dir,
+    run,
+    back: async (to: number) => {
+      const h = (await st.head('s')) as { revision: number }
+      return restore(st, registry, {
+        site: 's',
+        baseRevision: h.revision,
+        key: 'back',
+        to,
+      } as never)
+    },
+    head: async () => ((await st.head('s')) as { revision: number }).revision,
+    text: (f: string) => readFile(join(dir, f), 'utf8'),
+    load: () => loadFolder(dir, registry),
+  }
+}
+
+test('setPage writes the front matter, movePage and removePage the list, and a block operation is refused', async () => {
+  const s = await store({
+    pages: {
+      'a.md': '---\ntitle: A\ngroup: G\n---\n## H\n\nSee [b](b.md).\n',
+      'b.md': '---\ntitle: B\n---\nWords\n',
+      'c.md': '---\ntitle: C\n---\nWords\n',
+    },
+  })
+  const ok = async (op: object) => {
+    const r = await s.run(op)
+    assert.ok(r.ok, JSON.stringify(r))
+  }
+  const first = await s.head()
+  // the title is the heading of the page as well, and the address is in the link of another page
+  await ok({
+    op: 'setPage',
+    page: 'b',
+    title: 'true',
+    slug: '/moved',
+    group: 'G',
+  })
+  assert.equal(
+    await s.text('pages/b.md'),
+    '---\ntitle: "true"\nslug: /moved\ngroup: G\n---\nWords\n',
+  )
+  const now = await s.load()
+  assert.deepEqual(now.problems, [])
+  assert.ok(JSON.stringify(now.doc!.pages[1]).includes('{"page":"/moved"}'))
+  await ok({ op: 'setPage', page: 'a', group: null })
+  assert.match(await s.text('pages/a.md'), /^---\ntitle: A\n---\n/)
+  await ok({ op: 'movePage', page: 'c', index: 1 })
+  assert.deepEqual(JSON.parse(await s.text('site.json')).pages, [
+    'home.json',
+    'c.md',
+    'a.md',
+    'b.md',
+  ])
+  await ok({ op: 'removePage', page: 'c' })
+  await assert.rejects(s.text('pages/c.md'))
+  // a page another one links to stays
+  const gone = await s.run({ op: 'removePage', page: 'b' })
+  assert.ok(!gone.ok)
+  assert.match(
+    JSON.stringify(gone),
+    /pages\/a\.md.*no page of the site|no page of the site.*pages\/a\.md/,
+  )
+  const before = await s.text('pages/a.md')
+  const loaded = await s.load()
+  const words = loaded.doc!.pages[1]!.root.children![0]!.children![2]!
+  const r = await s.run({
+    op: 'setText',
+    tree: { page: 'a' },
+    id: words.id,
+    text: 'Other',
+  })
+  assert.ok(!r.ok)
+  assert.match(
+    JSON.stringify(r),
+    /This page is written in pages\/a\.md\. Edit that file; its blocks cannot be changed here\./,
+  )
+  assert.equal(await s.text('pages/a.md'), before)
+  // a revision comes back as its files were
+  const restored = await s.back(first)
+  assert.ok(restored.ok, JSON.stringify(restored))
+  assert.equal(await s.text('pages/b.md'), '---\ntitle: B\n---\nWords\n')
+  assert.equal(await s.text('pages/c.md'), '---\ntitle: C\n---\nWords\n')
+})
+
+test('an agent reads a Markdown page as any other, in both profiles, and is told where to change its words', async () => {
+  const s = await store({
+    pages: { 'a.md': '---\ntitle: A\n---\n## Pick\n\nOld words.\n' },
+  })
+  const project = await openProject(s.dir)
+  const own = (await s.load()).doc!.pages[1]!.root.children![0]!.children![2]!
+  for (const jsonOps of [true, false]) {
+    const call = await connectClient(
+      createMcpServer({
+        ...(await folderMcpOptions(s.dir, project, undefined, undefined, {
+          local: true,
+        })),
+        jsonOps,
+      }),
+    )
+    // the short profile reads by `find` and `describe` alone
+    if (!jsonOps) {
+      const page = await call('read', { what: 'page', page: 'a' })
+      assert.match(JSON.stringify(page.json), /Old words\./)
+    }
+    const found = await call('find', { text: 'Old words' })
+    assert.ok(JSON.stringify(found.json).includes(own.id))
+    const { revision } = (await call('describe')).json as { revision: number }
+    const r = await (jsonOps
+      ? call('write', {
+          page: 'a',
+          baseRevision: revision,
+          ops: [{ op: 'update', id: own.id, text: 'New' }],
+        })
+      : call('apply', {
+          baseRevision: revision,
+          key: 'k',
+          ops: [
+            { op: 'setText', tree: { page: 'a' }, id: own.id, text: 'New' },
+          ],
+        }))
+    assert.match(
+      JSON.stringify(r.json),
+      /This page is written in pages\/a\.md\. Edit that file; its blocks cannot be changed here\./,
+    )
+    assert.match(await s.text('pages/a.md'), /Old words/)
+  }
+})

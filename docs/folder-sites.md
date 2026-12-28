@@ -371,6 +371,67 @@ A `list` with `search` lists the pages that hold the words typed in a field. The
 
 A search list cannot repeat, be live, or stand in a list that does either. A surface has no pages, so it refuses `search`.
 
+### `pages/<name>.md`
+
+A page of words can be written in Markdown. List its file in `pages` of `site.json` beside the others: `"pages": ["home.json", "guide/install.md"]`. It becomes the same page as a JSON file with those blocks, and Markdown adds no script to it.
+
+```md fragment
+---
+title: Resolve conflicts
+description: What happens when two people edit one field.
+group: Guides
+---
+
+## Pick a winner
+
+Call `resolve` with **both** values. See [storage](../api/storage.md#limits).
+
+> [!NOTE] Order does not matter
+> Both sides get the same answer.
+```
+
+The lines between the two lines of dashes hold `key: value`, one each: the keys of a page, and `layout`. A value is text, `true`, `false`, a number, or JSON on one line. It is not YAML: there are no lists of dashes and no values of several lines. Put a text in double quotes when it reads as one of the others (`title: "404"`) or starts with a quote or a bracket. `title` must be there. Without `slug` the address is the path of the file without `.md`, and for `index.md` its folder; without `id` the id comes from the path.
+
+| Markdown                                                                           | Becomes                                                                                                                                           |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `## Heading`                                                                       | A heading with an `anchor` from its words: `Pick a winner` is `#pick-a-winner`. A second one gets `-2`. Words with no Latin letter give `section` |
+| Paragraph, `**bold**`, `*italic*`, `~~struck~~`, `` `code` ``                      | A `text` with runs                                                                                                                                |
+| `[words](../api/storage.md#limits)`                                                | A link to the page of that file. A file of `assets/`, an address such as `/about`, `#part`, `https:`, `http:` and `mailto:` work too              |
+| Lists, numbered lists, `- [x]` tasks, tables, `>` quotes, `---`                    | `list`, `table`, a `blockquote` and a `divider`                                                                                                   |
+| A fence with a language and `title="..."`                                          | A code text in the colours of its language, under its title                                                                                       |
+| `> [!NOTE] Title`, or `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`                     | A callout. With no title and no piece of your own its title is the English word                                                                   |
+| `:::tabs`, then fences whose first line ends with a label (` ```bash npm `), `:::` | A set of tabs. Leave an empty line after the last `:::`                                                                                           |
+| `![words](../assets/plan.png)` in a paragraph of its own                           | An `image` with those words as its `alt`                                                                                                          |
+| A fence with the language `culm`                                                   | The JSON node or piece use in it: an island, a chart, a picture from elsewhere                                                                    |
+
+`markdown` in `site.json` says how these pages look. Every key is optional, and a path starts at the project folder:
+
+```json fragment
+{
+  "markdown": {
+    "layout": "pieces/doc.json",
+    "code": "pieces/code.json",
+    "callout": "pieces/callout.json",
+    "tab": "pieces/tab.json",
+    "text": { "h2": "section", "p": "body" }
+  }
+}
+```
+
+| Key       | Takes                                                                                                          | Without it                                      |
+| --------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `layout`  | A piece with a slot, which the words of the page go into. `layout` in a page's own file names another          | A column 720 px wide with the title as its `h1` |
+| `code`    | A piece with a slot for the code. A text setting `title` gets the title of the fence                           | The code in a box, with the title above it      |
+| `callout` | A piece with a slot. Settings `type` (`note`, `tip`, `important`, `warning`, `caution`) and `title` are filled | A tinted box with the title in bold             |
+| `tab`     | A piece whose top block is a button, with a text setting `label` on it. Its `style.current` is the open tab    | A plain button                                  |
+| `text`    | For `h1` to `h6`, `p`, `list`, `table` and `quote`, the id of a text style                                     | The look's own                                  |
+
+A setting of the layout with the name of a page key, such as `title`, gets the page's value. Any other setting of it is a key of the page file too: with a setting `lead`, write `lead: Most edits merge.`
+
+Refused, with the file and the line: HTML, comments included (`HTML is not read in a Markdown page: "<details>". Use a culm block for it.`), a link to a `.md` file that is no page or to an address such as `javascript:`, a picture that is not in `assets/`, a key that neither the page nor its layout has, and front matter that is not closed. A `.md` file under `pages/` that `site.json` does not list is refused as a `.json` file is. The hover title of a link or picture is not read, nor are other words on the first line of a fence.
+
+An agent reads, searches and measures such a page as any other. `setPage` writes the lines at its top, and `movePage` and `removePage` work; an operation on its blocks is refused, because the words belong to the file: `This page is written in pages/guide/install.md. Edit that file; its blocks cannot be changed here.` Surfaces and JSX sites have no Markdown pages.
+
 ### A node, a short form, a use
 
 A page's `root`, and every child, is one of three things.
