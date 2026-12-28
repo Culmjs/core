@@ -840,6 +840,7 @@ for (const kind of ['table', 'grid'] as const)
         repeat: { source: 'trains' },
       },
       pressing('Next', { turn: 'trains', by: 1 }),
+      pressing('Back', { turn: 'trains', by: -1 }),
       pressing('More', { more: 'trains' }),
       counting,
     ])
@@ -852,12 +853,17 @@ for (const kind of ['table', 'grid'] as const)
     await press(p, 'Next')
     assert.equal(await placed(), 'N2,N3')
     await press(p, 'Next')
-    // the rows of a table keep the order of the page, since a row takes no `order`; a grid shows its own
-    assert.equal(await placed(), kind === 'table' ? 'N1,N3' : 'N3,N1')
-    await press(p, 'Next')
+    // a row of a table takes no `order`, so a table goes from its last full window to its first, and back
+    if (kind === 'grid') {
+      assert.equal(await placed(), 'N3,N1')
+      await press(p, 'Next')
+    }
     assert.equal(await placed(), 'N1,N2')
+    await press(p, 'Back')
+    assert.equal(await placed(), kind === 'table' ? 'N2,N3' : 'N3,N1')
+    // more rows than there are after this place: a table starts earlier
     await press(p, 'More')
-    assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+    assert.equal(await placed(), kind === 'table' ? 'N1,N2,N3' : 'N3,N1,N2')
   })
 
 test('a live row with half a character in its field is drawn, filled into a sheet and sent, and nothing throws', async t => {

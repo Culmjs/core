@@ -22,7 +22,7 @@ type E = HTMLElement & {
  *   button `aria-pressed`; the address keeps `#tag=<word>` so a filtered view can be shared, and opens on it (and follows it when it changes).
  * - more: the list shows `data-s-chunk` rows at first; a click shows the next ones (after a short beat of its `data-s-busy` words, when it has
  *   them and the visitor has not asked for less motion); at the end the button says its `data-s-done` words and rests (`aria-disabled`).
- * - turn: with a `data-s-chunk` the list shows that many rows from one place and the button moves the place one row, wrapping round; without,
+ * - turn: with a `data-s-chunk` the list shows that many rows from one place and the button moves the place one row, wrapping round (a table goes from its last full window to its first); without,
  *   the list is scrolled by one row and the arrow at an end of the strip is `aria-disabled`.
  * Filter, more and turn of one list share its state (`_D` the tag, `_k` the chunks shown, `_f` the place): `draw` is the only writer of which
  * rows show, so a filter keeps the chunk and the place of the rows it keeps, and a new filter starts again at the first chunk.
@@ -51,16 +51,16 @@ const rm = matchMedia('(prefers-reduced-motion: reduce)').matches,
       b = t._b!,
       k = b.some(x => x[1] != 'filter'),
       size = Math.min(m.length, n && k ? n * (t._k || 1) : m.length)
-    // how many rows the filter keeps, for a turn to wrap round
-    t._m = m.length
+    // how many places a turn goes round: one for each row the filter keeps; a row of a table takes no `order`, so there the last place is the last full window
+    t._m = m.length - (t.tagName == 'TBODY' ? size - 1 : 0)
     // the rows that show, in the order they show: from the place, round the end of the matches when the window wraps
-    const f = t._f || 0
+    const f = (t._f = Math.max(0, Math.min(t._f || 0, t._m - 1)))
     t._E = m.concat(m).slice(f, f + size)
     all.forEach(r => sh(r, true))
     t._E.forEach((r, i) => {
       sh(r, false)
       // the window that wraps round shows its rows in its own order
-      r.style.order = t._f ? '' + i : ''
+      r.style.order = f ? '' + i : ''
     })
     b.forEach(([e, v]) => {
       const l = label(e) as E & { _F?: string | null }
@@ -166,7 +166,7 @@ const run = () => {
             const k = t._m!
             // no row matches: there is no place to move
             if (!k) return
-            t._f = ((((t._f || 0) + by) % k) + k) % k
+            t._f = (t._f! + by + k) % k
             draw(t)
           } else {
             // by the first row that shows (a hidden row has no width) and the gap the strip has
