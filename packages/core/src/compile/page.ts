@@ -622,6 +622,7 @@ export function prepare(
     children: done.map(d => d.tree),
   })
   writeCounts(shell)
+  const apart = r.mode === 'live' && !surface ? toolsApart(shell) : []
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,
@@ -654,7 +655,31 @@ export function prepare(
     over: done.some(d => d.over),
     lostTags: done.flatMap(d => d.lostTags),
     unset: done.flatMap(d => d.unset),
+    apart,
   }
+}
+
+/** The buttons whose `filter`, `more` or `turn` names a list inside a row they are not in: each row has a copy under a name of its own, so the button finds none. */
+function toolsApart(shell: Node): { id: string; path: string; list: string }[] {
+  const ids = new Set<string>()
+  const rows = new Set<string>()
+  walk(shell, w => {
+    ids.add(w.id)
+    // the names a copy had before it was in this row, and in the row around that one
+    for (let i = w.id.indexOf('~'); i > 0; i = w.id.indexOf('~', i + 1))
+      rows.add(w.id.slice(0, i))
+  })
+  const out = new Map<string, { id: string; path: string; list: string }>()
+  walk(shell, w => {
+    ;(Array.isArray(w.on) ? w.on : []).forEach((t, i) => {
+      const d = isObj(t?.do) ? (t.do as Record<string, unknown>) : {}
+      const list = d.filter ?? d.more ?? d.turn
+      if (typeof list !== 'string' || ids.has(list) || !rows.has(list)) return
+      const id = w.id.split('~')[0]!
+      out.set(`${id} ${i}`, { id, path: `on.${i}`, list: list.split('~')[0]! })
+    })
+  })
+  return [...out.values()]
 }
 
 /** Every font the look, the styles and the runs of the trees name, once each. */
@@ -1590,8 +1615,17 @@ export function build(
       ],
     }),
     stats,
-    ...((live?.short.length || (rows && swaps) || p.unset.length) && {
+    ...((live?.short.length ||
+      (rows && swaps) ||
+      p.unset.length ||
+      p.apart.length) && {
       notices: [
+        ...p.apart.map(({ id, path, list }) => ({
+          code: 'INVALID_NODE' as const,
+          nodeId: id,
+          path,
+          message: `This button works on "${list}", a list inside a row, and there is one of those for each row, so it does nothing: put the button in the same row, or take the list out of the row.`,
+        })),
         ...p.unset.map(({ id, field, rows, type }) => ({
           code: type
             ? ('INVALID_NODE' as const)

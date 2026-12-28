@@ -326,3 +326,42 @@ test('a list with showFirst that a field filters is not read out whole when a te
   assert.equal(loud([few, count]), true)
   assert.equal(loud([few, find, count]), false)
 })
+
+test('a tag filter, a more or a turn on a list inside a row, from outside that row, is named by the build and refused by nothing', () => {
+  const stops: Node = {
+    ...node('stops', 'list', [
+      { ...node('stop', 'column', [said('sn', 'name')]) },
+    ]),
+    props: { chunk: 1 },
+    repeat: { source: item('stops') },
+  }
+  const rows = [{ code: 'N1', stops: [{ name: 'a' }, { name: 'b' }] }]
+  const no = 'does nothing: put the button in the same row'
+  for (const act of [
+    { filter: 'stops' },
+    { more: 'stops' },
+    { turn: 'stops', by: 1 },
+  ] as const) {
+    const b: Node = {
+      ...node('b', 'button'),
+      props: { label: 'A', ...('filter' in act && { tag: 'x' }) },
+      on: [{ on: 'click', do: act }],
+    }
+    const outside = page([b, trains([stops])], {}, rows).notices
+    assert.deepEqual(
+      outside?.map(n => [n.nodeId, n.path, n.message.includes(no)]),
+      [['b', 'on.0', true]],
+      JSON.stringify(act),
+    )
+    assert.equal(page([trains([b, stops])], {}, rows).notices, undefined)
+    // once, however many rows the button is in
+    const other: Node = {
+      ...node('other', 'list', [node('orow', 'column', [b])]),
+      repeat: { source: 'trains' },
+    }
+    assert.equal(
+      page([other, trains([stops])], {}, [...rows, ...rows]).notices?.length,
+      1,
+    )
+  }
+})
