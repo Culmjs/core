@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import {
   copyFile,
+  link,
   lstat,
   mkdir,
   readdir,
@@ -251,7 +252,7 @@ export async function writeFolderFile(
     const barred = old && !same && (await linkedFolder(dir, dirname(kept)))
     if (barred)
       return no(
-        `${path} is not written: its copy goes under ${barred}, which is a symbolic link or is not a folder. Delete it, then write again.`,
+        `${path} is not written: its copy goes under ${barred}, which is a symbolic link or is not a folder. Remove only the link: "rm ${barred}", with no slash at the end. Then write again.`,
       )
     if (!same) {
       const staged = `.culm/tmp/${randomUUID()}`
@@ -278,7 +279,11 @@ export async function writeFolderFile(
             return odd()
           }
           if (!moved?.equals(old!)) {
-            await copyFile(away, abs, constants.COPYFILE_EXCL)
+            // the same file again, not a copy: an editor that has it open goes on writing to it
+            await link(away, abs).catch((e: NodeJS.ErrnoException) => {
+              if (e.code === 'EEXIST') throw e
+              return copyFile(away, abs, constants.COPYFILE_EXCL)
+            })
             return changed(moved)
           }
         } else if (old) await rename(join(dir, staged), abs)

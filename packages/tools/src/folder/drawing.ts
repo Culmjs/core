@@ -56,31 +56,69 @@ const notXml = (text: string) => {
 }
 
 const MAX_DEPTH = 200
+/** How long a chain of parts that name each other may be; each link takes a few calls of the stack. */
+const MAX_CHAIN = 1000
 /** What a drawing may come to when each `use` and each pattern, mask, marker or filter is drawn where it is named. */
-const MAX_DRAWN = 50_000
+const MAX_DRAWN = 10_000
 /** What takes the paint of the elements around it, wherever it is named from. */
 const PAINTED = words('pattern marker mask')
 /** Filter steps that only move, mix or recolour pixels. */
-const LIGHT = words(`feBlend feColorMatrix feComponentTransfer feFuncR feFuncG
-  feFuncB feFuncA feComposite feDistantLight feFlood feMerge feMergeNode
-  feOffset fePointLight feSpotLight feTile`)
+const LIGHT = words(`feBlend feColorMatrix feComponentTransfer feComposite
+  feFlood feMerge feOffset feTile`)
+/** What belongs to another step. */
+const PARTS = words(`feFuncR feFuncG feFuncB feFuncA feDistantLight feMergeNode
+  fePointLight feSpotLight`)
+const BLURS = words('feGaussianBlur feDropShadow')
 const numbers = (s = '') => s.match(/\d*\.\d+|\d+/g)?.length ?? 0
-/** No fewer than there are: each point has a number of its own, but for the end of a closed shape. */
-const pointsOf = (s = '') => numbers(s) + (s.match(/z/gi)?.length ?? 0)
+/** No fewer than there are: a point has two numbers, but for one of `h` or `v`, and the end of a closed shape has none. */
+const pointsOf = (s = '') =>
+  numbers(s) / (/[hv]/i.test(s) ? 1 : 2) + (s.match(/z/gi)?.length ?? 0)
+
+/** The largest of the numbers of an attribute; one that is no number counts as the largest there is. */
+const most = (s: string | undefined, none: number) =>
+  s === undefined
+    ? none
+    : Math.max(
+        ...s
+          .trim()
+          .split(/[\s,]+/)
+          .map(n => (n === '' || isNaN(+n) ? Infinity : +n)),
+      )
+
+/** How much larger than written a length may be drawn, in a drawing shown 2,000 px wide. */
+const enlargedBy = (text: string) => {
+  if (/scale\w*\(|matrix\(|objectBoundingBox|viewBox[^]*viewBox/.test(text))
+    return Infinity
+  const box = /viewBox\s*=\s*["']\s*[^\s,]+[\s,]+[^\s,]+[\s,]+([\d.]+)/.exec(
+    text,
+  )
+  return box ? 2000 / Number(box[1]) : 1
+}
 
 /**
- * What an element counts as. A filter step goes over each pixel of its area: over 2,000 x 2,000 pixels Chrome takes about 0.5 s for a
- * blur, 1.5 s for a very wide one, 12 s for a wide `feMorphology` and 0.08 s for each number of a kernel. A radius is no bound for
- * `feMorphology`, since a transform makes it larger.
+ * What an element counts as. A filter step goes over each pixel of its area: over 2,000 x 2,000 pixels Chrome takes about 0.1 s for a
+ * blur of a few pixels, 0.5 s for a wider one or nine octaves of noise, 1.5 s for one over 100 px, 12 s for a wide `feMorphology` and 0.08 s for each number of a kernel. A
+ * radius is no bound for `feMorphology`, since a transform makes it larger. A long path counts by its length, and so do words.
  */
-const weight = (tag: string, at: Map<string, string>) => {
-  if (!tag.startsWith('fe')) return 1
+const weight = (
+  tag: string,
+  at: Map<string, string>,
+  points: number,
+  enlarged: number,
+) => {
+  if (!tag.startsWith('fe') || PARTS.has(tag)) return 1 + points / LONG
   if (LIGHT.has(tag)) return 50
-  if (tag === 'feMorphology') return 9000
+  if (tag === 'feMorphology') return 4500
   if (tag === 'feConvolveMatrix')
     return 500 + 100 * numbers(at.get('kernelMatrix'))
-  return parseFloat(at.get('stdDeviation') ?? '0') > 100 ? 1500 : 500
+  if (tag === 'feTurbulence')
+    return Math.max(500, 100 * most(at.get('numOctaves'), 1))
+  if (!BLURS.has(tag)) return 500
+  const wide = (most(at.get('stdDeviation'), 0) || 1) * enlarged
+  return wide > 100 ? 1500 : wide > 20 ? 500 : 150
 }
+/** So many points or letters take as long as one more element. */
+const LONG = 100
 
 type Shape = {
   tag: string
@@ -112,6 +150,8 @@ function tooMuch(root: Shape): string | undefined {
   const itself = (s: Shape) => {
     bad ??= `a part that draws itself${s.id === undefined ? '' : ` (#${s.id.slice(0, 40)})`}`
   }
+  // kept finite: without an end, times no points, is no number at all
+  const upTo = (n: number) => Math.min(n, MAX_DRAWN + 1)
   /** `n` with the markers and the paint each shape in it takes from `s`. */
   const taking = ({ n, points }: Cost, s: Shape, but?: Shape) => {
     const sum = (of: RegExp) => {
@@ -121,10 +161,9 @@ function tooMuch(root: Shape): string | undefined {
       return all
     }
     // markers first: one can be filled with the paint of the shape it is on
-    const marked = n * (1 + sum(/^marker-(?:start|end)$/))
-    return (
-      (marked + points * sum(/^marker-mid$/)) * (1 + sum(/^(?:fill|stroke)$/))
-    )
+    const marked = upTo(n * (1 + sum(/^marker-(?:start|end)$/)))
+    const all = upTo(marked + points * sum(/^marker-mid$/))
+    return upTo(all * (1 + sum(/^(?:fill|stroke)$/)))
   }
   const named = (id: string): number => {
     const s = byId.get(id)
@@ -137,7 +176,8 @@ function tooMuch(root: Shape): string | undefined {
     }
     asked.add(s)
     const { points, ...of } = drawn(s)
-    let { n } = of
+    // a gradient is a colour, however many stops it has
+    let n = /Gradient$/.test(s.tag) ? 1 : of.n
     if (PAINTED.has(s.tag))
       for (let up = s.up; up; up = up.up) n = taking({ n, points }, up, s)
     asked.delete(s)
@@ -152,6 +192,10 @@ function tooMuch(root: Shape): string | undefined {
       return { n: 0, points: 0 }
     }
     inside.add(s)
+    if (inside.size + asked.size > MAX_CHAIN) {
+      bad ??= `references over ${MAX_CHAIN.toLocaleString('en')} deep`
+      return { n: 0, points: 0 }
+    }
     let { weight: n, points } = s
     const used = s.use === undefined ? undefined : byId.get(s.use)
     for (const k of used ? [used, ...s.kids] : s.kids) {
@@ -162,11 +206,12 @@ function tooMuch(root: Shape): string | undefined {
     n = taking({ n, points }, s)
     // a mask, a clip path and a filter go over the whole of an element once
     for (const [attr, id] of s.paint)
-      if (!/^(?:marker-|fill$|stroke$)/.test(attr)) n += named(id)
+      if (!/^(?:marker-|fill$|stroke$)/.test(attr))
+        n += named(id) + (attr === 'mask' ? 50 : 0)
     inside.delete(s)
-    if (n > MAX_DRAWN)
+    if (!(n <= MAX_DRAWN))
       bad ??= `references and filters that draw as much as ${MAX_DRAWN.toLocaleString('en')} elements`
-    const cost = { n, points }
+    const cost = { n: upTo(n), points: Math.min(points, 1e9) }
     known.set(s, cost)
     return cost
   }
@@ -194,6 +239,7 @@ export function drawing(text: string): { svg: string } | { bad: string } {
   const stray = notXml(rest)
   if (stray) return { bad: stray }
   rest = rest.replace(/^<\?xml\s[^>]*\?>/, '')
+  const enlarged = enlargedBy(rest)
   const open: string[] = []
   let svg = ''
   let done = false
@@ -212,6 +258,7 @@ export function drawing(text: string): { svg: string } | { bad: string } {
       rest = end < 0 ? '' : rest.slice(end)
       if (words.trim() && !WORDY.has(open.at(-1) ?? ''))
         return { bad: 'words outside a <text>' }
+      shapes.at(-1)!.weight += words.trim().length / LONG
       if (open.length)
         svg += words.replace(STRAY, '&amp;').replaceAll('>', '&gt;')
       continue
@@ -250,14 +297,15 @@ export function drawing(text: string): { svg: string } | { bad: string } {
       if (seen.has(k!)) return { bad: `${k} twice` }
       seen.set(k!, v)
     }
+    const points =
+      tag === 'line'
+        ? 2
+        : pointsOf(seen.get('d')) + pointsOf(seen.get('points'))
     const shape: Shape = {
       tag: tag!,
       up: shapes.at(-1),
-      weight: weight(tag!, seen),
-      points:
-        tag === 'line'
-          ? 2
-          : pointsOf(seen.get('d')) + pointsOf(seen.get('points')),
+      weight: weight(tag!, seen, points, enlarged),
+      points,
       id: seen.get('id'),
       kids: [],
       use: (seen.get('href') ?? seen.get('xlink:href'))?.slice(1),

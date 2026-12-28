@@ -82,7 +82,7 @@ test('a file a browser would show as a broken picture is refused', () => {
   assert.match(d.svg, /<text>a \]\]&gt; b &#10; \u{1F414}<\/text>/u)
 })
 
-const OVER = 'references and filters that draw as much as 50,000 elements'
+const OVER = 'references and filters that draw as much as 10,000 elements'
 
 test('a drawing that grows with each level it names is refused', () => {
   const levels = (n: number, each: (i: number) => string) =>
@@ -92,7 +92,7 @@ test('a drawing that grows with each level it names is refused', () => {
   const filled = (i: number) =>
     `<pattern id="a${i}" width="1" height="1"><g fill="url(#a${i - 1})"><path/><path/></g></pattern>`
   const over = OVER
-  assert.equal(bad(levels(12, twice)), undefined)
+  assert.equal(bad(levels(10, twice)), undefined)
   for (const each of [twice, filled]) assert.equal(bad(levels(18, each)), over)
   assert.equal(
     bad(wrap('<g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g>')),
@@ -148,19 +148,26 @@ test('a marker counts at each point, and with the paint of the group it stands i
   )
 })
 
-test('a filter counts by what its steps cost: shadows on fifty shapes pass, big ones many times over do not', () => {
-  const on = (steps: string, shapes: number) =>
+test('a filter counts by what its steps cost: soft shadows on many shapes pass, big ones many times over do not', () => {
+  const on = (steps: string, shapes: number, more = '') =>
     bad(
-      wrap(
-        `<filter id="f">${steps}</filter>${'<rect filter="url(#f)"/>'.repeat(shapes)}`,
-      ),
+      `<svg viewBox="0 0 800 600"><filter id="f">${steps}</filter><g ${more}>${'<rect filter="url(#f)"/>'.repeat(shapes)}</g></svg>`,
     )
   const shadow =
     '<feGaussianBlur stdDeviation="4"/><feOffset dy="2"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>'
-  assert.equal(on(shadow, 50), undefined)
-  assert.equal(on('<feDropShadow stdDeviation="4"/>', 50), undefined)
-  assert.equal(on('<feMorphology radius="1"/>', 4), undefined)
-  assert.equal(on('<feMorphology radius="1"/>', 5), OVER)
+  assert.equal(on(shadow, 35), undefined)
+  const drop = (deviation: string) =>
+    `<feDropShadow stdDeviation="${deviation}"/>`
+  assert.equal(on(drop('4'), 60), undefined)
+  // the same shadow drawn much larger than it is written, and the larger of two numbers, and one nobody can read
+  assert.equal(on(drop('4'), 60, 'transform="scale(50)"'), OVER)
+  assert.equal(on(drop('4 100'), 60), OVER)
+  assert.equal(on(drop('4px'), 60), OVER)
+  assert.equal(on('<feTurbulence numOctaves="3"/>', 15), undefined)
+  assert.equal(on('<feTurbulence numOctaves="99"/>', 1), OVER)
+  assert.equal(on('<feTurbulence numOctaves="x"/>', 1), OVER)
+  assert.equal(on('<feMorphology radius="1"/>', 1), undefined)
+  assert.equal(on('<feMorphology radius="1"/>', 2), OVER)
   assert.equal(on('<feGaussianBlur stdDeviation="50"/>', 200), OVER)
   assert.equal(on('<feGaussianBlur stdDeviation="2000"/>', 50), OVER)
   const kernel = `<feConvolveMatrix order="15" kernelMatrix="${'1 '.repeat(225)}"/>`
@@ -174,6 +181,42 @@ test('a filter counts by what its steps cost: shadows on fifty shapes pass, big 
     ),
     undefined,
   )
+})
+
+test('a long path, many words and a mask count for what they take, and a count that has no end is over', () => {
+  const nest = (leaf: string, times: number[]) =>
+    wrap(
+      `<g id="a0">${leaf}</g>${times.map((n, i) => `<g id="a${i + 1}">${`<use href="#a${i}"/>`.repeat(n)}</g>`).join('')}`,
+    )
+  const long = `<path d="M0 0${'L1 1'.repeat(5000)}"/>`
+  assert.equal(bad(nest(long, [20])), undefined)
+  assert.equal(bad(nest(long, [20, 20])), OVER)
+  assert.equal(bad(nest('<text>a</text>', [20, 20])), undefined)
+  assert.equal(bad(nest(`<text>${'abc '.repeat(5000)}</text>`, [20, 20])), OVER)
+  const mask = '<mask id="m"><rect/></mask><g mask="url(#m)"><rect/></g>'
+  assert.equal(bad(nest(mask, [10])), undefined)
+  assert.equal(bad(nest(mask, [10, 20])), OVER)
+  // 400 levels of three: more than a number can say, on a path with no points
+  const deep = Array.from(
+    { length: 400 },
+    (_, i) =>
+      `<marker id="k${i + 1}"><g marker-start="url(#k${i})" marker-end="url(#k${i})"><path/></g></marker>`,
+  ).join('')
+  // the last one first, so each waits for the next
+  const chain = Array.from(
+    { length: 1800 },
+    (_, i) => `<g id="a${i + 1}"><use href="#a${i}"/></g>`,
+  ).reverse()
+  assert.equal(bad(wrap(chain.join(''))), 'references over 1,000 deep')
+  for (const at of ['marker-mid', 'marker-start'])
+    assert.equal(
+      bad(
+        wrap(
+          `<marker id="k0"><path/></marker>${deep}<path ${at}="url(#k400)"/>`,
+        ),
+      ),
+      OVER,
+    )
 })
 
 test('no text of the longest size takes long, whatever it holds', () => {
@@ -209,6 +252,10 @@ test('no text of the longest size takes long, whatever it holds', () => {
     `<?xml ${fill('?')}`,
     fill(' '),
     fill('a'),
+    `<svg viewBox="${fill(' ')}"/>`,
+    `<svg viewBox="${fill('1 ')}"/>`,
+    `<svg${fill(' viewBox=""')}/>`,
+    `<svg><feGaussianBlur stdDeviation="${fill('1 ')}"/></svg>`,
     wrap(`<text>${fill('&')}</text>`),
     wrap(`<text>${fill(']]>')}</text>`),
     wrap(fill('<use href="#a"/>')),
