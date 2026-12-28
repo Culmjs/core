@@ -24,6 +24,8 @@ const hosts = [
  * - `_R`: the data of a row, which `liveHost` puts on the row it draws and `rowsHost` reads
  * - `_a`, `_c`, `_d`, `_L` on a live node: its request, its setting, the rows drawn and whether a write is on its way, by which `rowsHost` empties
  *   a live node of a sheet that another row opens
+ * - `_L`, `_k`: on the document the run-once marks of the layer and keys parts of `base`, on an element a write on its way and the tools
+ *   script's own; they never meet. (`_K` is the same inside `base`: the days part's on the document, the keys part's on a popover.)
  * - `__culmBeaconLocal`: `window` localhost test seam read by `beaconHost` and `vendorsHost`
  * - `culmGpu`: `document` handle written by the mutually exclusive `gpuHost` / `gpuTrustedHost` builds
  */
@@ -42,7 +44,8 @@ const shared: Record<string, string[]> = {
     'base.ts',
   ],
   _R: ['liveHost.ts', 'rowsHost.ts'],
-  _L: ['liveHost.ts', 'rowsHost.ts'],
+  _L: ['liveHost.ts', 'rowsHost.ts', 'base.ts'],
+  _k: ['toolsHost.ts', 'base.ts'],
   _N: ['toolsHost.ts', 'rowsHost.ts'],
   _V: ['toolsHost.ts', 'rowsHost.ts'],
   _b: ['toolsHost.ts', 'rowsHost.ts'],
@@ -63,8 +66,7 @@ test('no two host scripts write the same custom DOM, document, or window propert
     const src = readFileSync(new URL(f, root), 'utf8')
     const file = f.split('/').pop()!
     const names = new Set<string>()
-    for (const m of src.matchAll(/\b[\w)\]]\.(__?[A-Za-z]\w*)/g))
-      names.add(m[1]!)
+    for (const m of src.matchAll(/[\w)\]]\.(__?[A-Za-z]\w*)/g)) names.add(m[1]!)
     for (const m of src.matchAll(/\b(__?[A-Za-z]\w*)\??:/g)) names.add(m[1]!)
     for (const m of src.matchAll(
       /(?:Document|Window|HTMLElement|Element|HTMLFormElement|Node)\s*&\s*\{([^{}]+)\}/g,

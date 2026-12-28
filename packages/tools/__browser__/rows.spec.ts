@@ -1760,7 +1760,7 @@ test('a header cell is as built until the live script says the value', async t =
       edit: h => h.replace(/<script[^>]*live\.js[^>]*><\/script>/, ''),
     },
   )
-  assert.equal(await p.evaluate('!!document._W && !window.__culm'), true)
+  assert.equal(await p.evaluate('!!document._U && !window.__culm'), true)
   assert.equal(
     await p.evaluate(`document.querySelector('th').getAttribute('aria-sort')`),
     'ascending',

@@ -21,8 +21,8 @@ type J = any
  */
 export function hostRows(d: Document, w: Window & typeof globalThis): void {
   // a second run leaves the first one in charge
-  if ((d as J)._W) return
-  ;(d as J)._W = 1
+  if ((d as J)._U) return
+  ;(d as J)._U = 1
   const ga = (e: Element, k: string) => e.getAttribute(k),
     js = (e: Element, k: string): J => JSON.parse(ga(e, k) || 'null'),
     // a field of a row: its own, never one of the prototype's
