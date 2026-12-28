@@ -261,7 +261,7 @@ A `change` has the field's value: text, a number, `true` or `false`, or `null` f
 
 In a keyed repeat, of a list, a grid or a table, this button moves the row it is in: by a drag with a mouse, a finger or a pen, by the arrow keys, and by two presses, one on the row's handle and one on the handle of the row whose place it takes (Escape lets go). It is `aria-pressed` while its row is picked up, which its `current` layer dresses. A screen reader hears its name and the place, `Move 2/5`, unless the surface is mounted with `announce: false`.
 
-A `move` has the row and the keys of the rows it is between now. Put the rows in that order and call `setData`. The row stays where the person put it until a patch changes the rows or a full state comes; to refuse the move, send `{ "op": "reset", "id": "grip", "row": "..." }`.
+A `move` has the row and the keys of the rows it is between now. Put the rows in that order and call `setData`. The row stays where the person put it until a patch changes the rows or a full state comes. When the person has moved on before your answer to an earlier move arrives, the later moves are done again on the rows of that answer, and a row in the hand stays there; an order that none of their moves leads to is taken as yours. So answer the moves in the order they come; to refuse the move, send `{ "op": "reset", "id": "grip", "row": "..." }`.
 
 ### The actions on show
 

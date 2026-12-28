@@ -10,8 +10,34 @@ type Told = SurfaceEvent extends infer E
     ? Omit<E, 'v' | 'revision'>
     : never
   : never
+/** A row and the ones it was put between. */
+type Move = { row: string; after?: string; before?: string }
 type State = Pick<SurfaceEvent, 'v' | 'revision'>
 export { nodeOf }
+const redo = (order: string[], { row, after, before }: Move): string[] => {
+  const rest = order.filter(k => k !== row)
+  const i =
+    after !== undefined && rest.includes(after)
+      ? rest.indexOf(after) + 1
+      : before !== undefined
+        ? rest.indexOf(before)
+        : -1
+  return i < 0 || !order.includes(row) ? order : rest.toSpliced(i, 0, row)
+}
+/** The content with its rows in this order, each in a place a row has now. */
+const arrange = (content: Content[], order: string[]): Content[] => {
+  const by = new Map<string, Content>()
+  const each = (c: Content[], f: (x: Content, row: string) => Content) =>
+    c.map((x): Content => {
+      if (typeof x === 'string') return x
+      if ('tag' in x) return { ...x, content: each(x.content, f) }
+      const { row } = nodeOf(x.id)
+      return row === undefined ? x : f(x, row)
+    })
+  each(content, (x, row) => (by.set(row, x), x))
+  let i = 0
+  return each(content, () => by.get(order[i++]!)!)
+}
 const own = Object.hasOwn
 const attr = (x: Element, n: string) => x.getAttribute(n)
 const isEl = (x: unknown): x is Element => x instanceof Element
@@ -398,8 +424,40 @@ export function mountSurface(
     }
   }
 
-  // blocks whose rows a person moved: they stay there until a patch changes that block's rows
-  const moved = new Set<string>()
+  // by block, the moves of a person that no patch has drawn yet: `held` has the rows in the server's order
+  const moved = new Map<string, Move[]>()
+  const rowsOf = (content: Content[]) =>
+    refs(content, false).flatMap(([id]) => nodeOf(id).row ?? [])
+  /**
+   * What to draw of a block a patch wrote: the server answers one move after the other, so the moves after the one it has got to are done
+   * again, and a row in the hand stays there. An order that no move of the person leads to is the server's word.
+   */
+  const settle = (id: string, now: Content[], all: boolean): Content[] => {
+    const h = drag?.list === id ? drag : undefined
+    let left = moved.get(id) ?? []
+    moved.delete(id)
+    if (!left.length && !h) return now
+    const there = rowsOf(now)
+    // rows of more than one block each have no order of their own to keep
+    if (new Set(there).size < there.length) return now
+    let order = rowsOf(held.get(id)?.content ?? [])
+    const done = () =>
+      JSON.stringify(order.filter(k => there.includes(k))) ===
+      JSON.stringify(there.filter(k => order.includes(k)))
+    while (left.length && !done()) {
+      order = redo(order, left[0]!)
+      left = left.slice(1)
+    }
+    if (all || !done()) left = []
+    if (left.length) moved.set(id, left)
+    order = left.reduce(redo, there)
+    if (h) {
+      const at = near(h)
+      h.from = order.indexOf(at.row)
+      if (dragged) order = redo(order, at)
+    }
+    return arrange(now, order)
+  }
   const putBack = (id: string, now: ReadonlyMap<string, PatchElement>) => {
     const e = now.get(id)
     if (moved.delete(id) && e) fill(els.get(id)!, false, e.content)
@@ -443,9 +501,9 @@ export function mountSurface(
         JSON.stringify(held.get(id)?.content) !== JSON.stringify(e.content) ||
         refs(e.content, false).some(([c]) => fresh.has(c))
       ) {
-        moved.delete(id)
-        fill(els.get(id)!, svgOf.get(id)!, e.content)
-      } else if (all) putBack(id, next)
+        fill(els.get(id)!, svgOf.get(id)!, settle(id, e.content, all))
+      } else if (all && moved.has(id))
+        fill(els.get(id)!, false, settle(id, e.content, all))
     parents = parent
     const top = els.get('')!
     const whole = status ? [top, status] : [top]
@@ -879,7 +937,9 @@ export function mountSurface(
   type Held = { b: HTMLElement; row: Element; list: string; from: number }
   const rowOf = (x: Element) => node(x).row
   const rowsBy = (h: Held) =>
-    [...h.row.parentElement!.children].filter(x => rowOf(x) !== undefined)
+    [...(h.row.parentElement?.children ?? [])].filter(
+      x => rowOf(x) !== undefined,
+    )
   function grab(t: Element): Held | undefined {
     const b = t.closest<HTMLElement>('button[data-move]')
     let row: Element | undefined
@@ -899,7 +959,6 @@ export function mountSurface(
     if (to < 0 || to >= all.length || to === i) return
     if (to > i) h.row.before(...all.slice(i + 1, to + 1))
     else h.row.after(...all.slice(to, i))
-    moved.add(h.list)
     if (status) {
       // its name and its place, with no word to translate
       const text = `${attr(h.b, 'aria-label') ?? h.b.textContent} ${to + 1}/${all.length}`
@@ -909,18 +968,26 @@ export function mountSurface(
       }, SPOKEN)
     }
   }
-  const place = (h: Held) => {
+  /** A row and its neighbours, as they are now. */
+  const near = (h: Held): Move => {
     const all = rowsBy(h)
     const i = all.indexOf(h.row)
-    if (i === h.from) return
     const [after, before] = [all[i - 1], all[i + 1]].map(x => x && rowOf(x))
+    return {
+      row: rowOf(h.row)!,
+      ...(after !== undefined && { after }),
+      ...(before !== undefined && { before }),
+    }
+  }
+  const place = (h: Held) => {
+    if (rowsBy(h).indexOf(h.row) === h.from) return
+    const at = near(h)
+    moved.set(h.list, [...(moved.get(h.list) ?? []), at])
     report({
       kind: 'move',
       node: node(h.b).node,
-      row: rowOf(h.row)!,
       action: attr(h.b, 'data-a')!,
-      ...(after !== undefined && { after }),
-      ...(before !== undefined && { before }),
+      ...at,
     })
   }
   let drag: Held | undefined

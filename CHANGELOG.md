@@ -145,6 +145,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Fixed
 
 - **What your page draws in an island of a surface keeps its own links, forms, keys and drags.** The surface cancelled them, and reported a link, or a form with `data-a`, as its own. An island in a form of the surface is drawn too: only its fallback showed.
+- **A second move of a row is not undone by the answer to the first**, nor is a row thrown back that is being dragged.
+- **What a person typed last is told** when a patch removes its field or the view is destroyed, and with the `v` and `revision` it was typed in.
 - **In Safari, Escape cancels the drag of a row**, as in other browsers.
 - **A surface stays in its box in Safari too**, when the page makes the host `inline` or `contents`: a block placed outside it could lie over the page's own buttons.
 - **No address reaches your page through the settings of an island it draws.** In such a setting an `asset` takes only the plain id of a file, a `link` what every link of a surface takes, and a `color` no address; else it is refused with `surface.src`. A `text` setting can hold anything: treat it as text, never as HTML or an address.

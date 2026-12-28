@@ -818,3 +818,55 @@ test('what waits is told of the state it was typed in, also when a patch takes t
   await wait(450)
   assert.deepEqual(await state(), [])
 })
+
+test('a quick second move stays when the answer to the first comes, and so does a row in the hand', async () => {
+  const { s, keyed } = movable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const answer = async (...rows: string[]) =>
+    p.send(ok(s.setData(keyed(rows))).patch)
+  await focusGrip(0)
+  await press('ArrowDown')
+  await press('ArrowDown')
+  await answer('<b>', 'a', 'c', '__proto__', 'e')
+  assert.deepEqual(await order(), ['<b>', 'c', 'a', '__proto__', 'e'])
+  await press('ArrowDown')
+  // the server does the next, and puts in a row of its own
+  await answer('new', '<b>', 'c', 'a', '__proto__', 'e')
+  assert.deepEqual(await order(), ['new', '<b>', 'c', '__proto__', 'a', 'e'])
+  await answer('new', '<b>', 'c', '__proto__', 'a', 'e')
+  assert.deepEqual(await order(), ['new', '<b>', 'c', '__proto__', 'a', 'e'])
+  assert.equal(await focused(), 'a')
+  assert.deepEqual(await told(), [
+    move('a', { after: '<b>', before: 'c' }),
+    move('a', { after: 'c', before: '__proto__' }),
+    move('a', { after: '__proto__', before: 'e' }),
+  ])
+  // an order that is none of these is the server's word
+  await press('ArrowUp')
+  await answer('e', 'a', 'c', '<b>')
+  assert.deepEqual(await order(), ['e', 'a', 'c', '<b>'])
+  await told()
+
+  const [x, y] = await spot(0)
+  const [, to] = await spot(2)
+  await p.page.pointer(x, y, 'down')
+  for (let i = 1; i <= 8; i++)
+    await p.page.pointer(x, y + ((to - y + 4) * i) / 8)
+  assert.deepEqual(await order(), ['a', 'c', 'e', '<b>'])
+  await answer('new', 'e', 'a', 'c', '<b>')
+  assert.deepEqual(await order(), ['new', 'a', 'c', 'e', '<b>'])
+  await p.page.pointer(...(await spot(3)), 'up')
+  assert.deepEqual(await told(), [move('e', { after: 'c', before: '<b>' })])
+  // and back to where the server has it, when it is let go of
+  const [x3, y3] = await spot(3)
+  const [, y1] = await spot(1)
+  await p.page.pointer(x3, y3, 'down')
+  for (let i = 1; i <= 8; i++)
+    await p.page.pointer(x3, y3 + ((y1 - y3 - 4) * i) / 8)
+  await answer('a', 'c', 'e', '<b>')
+  await press('Escape')
+  await p.page.pointer(x3, y1, 'up')
+  assert.deepEqual(await order(), ['a', 'c', 'e', '<b>'])
+})
