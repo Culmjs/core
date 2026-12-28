@@ -500,7 +500,7 @@ test('a row of a data file cannot say whether a box is required', async () => {
   const { write } = await open(await copyFixture('site-basic'))
   const box = {
     kind: 'field',
-    props: { label: 'I agree', name: 'ok', input: 'checkbox' },
+    props: { label: 'I agree', name: 'subject', input: 'checkbox' },
     bind: { required: { from: 'item', field: 'name' } },
   }
   const list = {

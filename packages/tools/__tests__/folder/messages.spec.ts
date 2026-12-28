@@ -735,7 +735,7 @@ test('check in a code plug-in folder says where a code plug-in is checked', asyn
     err: s => void (err += s),
   })
   assert.equal(code, 1)
-  assert.match(err, /culm-package\.json.*code plug-in.*plugins.*culm\.json/)
+  assert.match(err, /culm-package\.json.*code plug-in, culm check --plugin \. /)
 })
 
 const HIDDEN = /[\p{Cc}\p{Cf}]/u
