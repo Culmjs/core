@@ -93,6 +93,10 @@ export type Reason =
   | 'unfillable'
   /** The node, or its fire node, is on or inside a form that holds a password `field`. */
   | 'password'
+  /** The block a row's button loads does not wait for a trigger, or has a field in or around it. */
+  | 'rowSends'
+  /** Its form asks the visitor to confirm, but something else than their press sends it. */
+  | 'unconfirmed'
   | 'actsNotIsland'
   | 'actsAndTool'
   | 'actUndeclared'
@@ -573,6 +577,7 @@ function originOf(
     .filter(n => consents(n) || (startsEmpty(n) && !filled.includes(n)))
   const judged = { origin: { ...origin, left } }
   if (kind !== 'triggerLoaded' && node.tool?.confirm === 'visitor') {
+    if (goesAlone(node, spots)) return { reason: 'unconfirmed' }
     const field = left.find(n => consents(n) && !describe(n))
     return field ? { reason: 'undescribed', field } : judged
   }
@@ -584,6 +589,18 @@ function originOf(
   const radio = left.find(n => n.props?.input === 'radio')
   return radio ? { reason: 'unfillable', field: radio } : judged
 }
+
+/** Whether a trigger that is no press sends a form: a value a call wrote, or a part that a tool brought into view. Only the form itself sends its fields. */
+const goesAlone = (form: Node, spots: Spot[]) =>
+  spots.some(s =>
+    triggers(s.node).some(
+      t =>
+        t.on !== 'click' &&
+        isObj(t.do) &&
+        'load' in t.do &&
+        t.do.load === form.id,
+    ),
+  )
 
 /** Whether a live node asks with `GET`, and its replies keep, clear and open nothing. */
 const onlyReads = ({ live }: Node, doc: SiteDocument) => {
@@ -617,14 +634,13 @@ function rowButton(
   if (isOff(node)) return { reason: 'off' }
   const id = (more[0]?.do as { load: string } | undefined)?.load
   const block = spots.find(s => s.node.id === id)
-  if (block) {
-    const refused = refusedBy(block, spots)
-    if (refused) return refused
-    const tick = fieldsBy(block, spots).find(
-      s => s.node.props?.disabled !== true && consents(s.node),
-    )
-    if (tick) return { reason: 'consent', field: tick.node }
-  }
+  // the load checks no field and names none that the visitor filled
+  if (
+    block &&
+    (block.node.live?.load !== 'trigger' ||
+      fieldsBy(block, spots, chain(block).findLast(isFormSpot)).length)
+  )
+    return { reason: 'rowSends' }
   const type = doc.values?.find(v => v.name === value)?.type
   return {
     origin: {

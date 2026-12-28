@@ -71,6 +71,10 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
     'A required radio of its form has no starting value and is no parameter, so no call could choose it: add it to live.send, or on a form write tool.confirm: "visitor"',
   password:
     'A tool cannot be on, inside or run through a form that holds a password',
+  rowSends:
+    'Its click may load only a block with live.load: "trigger" and no field in its form: a call would send what the visitor typed, or a form that waits for them. Load a block outside the form, or remove the tool.',
+  unconfirmed:
+    'It asks the visitor to confirm, but it can be sent without their press: a trigger other than a click loads it. Remove that trigger, or tool.confirm.',
 }
 
 const RETURNS =
@@ -136,7 +140,7 @@ function placedBad(
     (tool.confirm !== undefined && tool.confirm !== 'visitor')
   )
     return [
-      'A tool is a name, a description and, on a form, confirm: "visitor".',
+      'A tool is a name, a description and, on a form, confirm: "visitor". A live form or a loaded block may have returns, and a tool that only reads fields.',
     ]
   if (!isToolName(tool.name)) return [TOOL_NAME_RULE, 'tool.name']
   if (textBad(tool.description))

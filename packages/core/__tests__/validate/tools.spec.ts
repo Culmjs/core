@@ -1067,6 +1067,14 @@ test('a link, or a click that goes to a page, is a tool when it leads to a page 
     assert.deepEqual(says(linked(link)), away, JSON.stringify(link))
     assert.deepEqual(says(goes(link)), away, JSON.stringify(link))
   }
+  assert.deepEqual(
+    says(
+      linked(undefined, {
+        props: { label: 'b', link: { page: '/' }, disabled: true } as never,
+      }),
+    ),
+    ['It is a disabled button, so a tool has nothing to press.'],
+  )
   // no address at all, refused before the tool is looked at
   assert.notDeepEqual(validateSite(linked({ url: '//x.org/' }), reg), [])
   assert.deepEqual(
@@ -1131,6 +1139,43 @@ test('a button whose command opens or closes a layer is a tool, also when it ope
       validateSite(broken, reg).some(p => p.nodeId === 'b'),
       JSON.stringify(broken.pages[0]!.root.children!.at(-1)),
     )
+})
+
+test('a form that asks the visitor to confirm is refused where anything but their press could send it', () => {
+  const pay = (kids: Node[] = [], x: Partial<Node> = {}) =>
+    form('pay', [field('a', { key: 'a', label: 'A' }), ...kids], {
+      tool: { ...tool('pay'), confirm: 'visitor' },
+      live: { source: 'save', load: 'submit', send: { a: { field: 'a' } } },
+      ...x,
+    })
+  const at = (...kids: Node[]) =>
+    validateSite(
+      site(kids, {
+        liveSources: [
+          { name: 'read', backend: 'api', path: '/r' },
+          { name: 'save', backend: 'api', path: '/s', method: 'POST' },
+        ],
+      }),
+      reg,
+    ).map(p => [p.nodeId, p.path, p.message.slice(0, 60)])
+  const alone = [
+    [
+      'pay',
+      'tool',
+      'It asks the visitor to confirm, but it can be sent without t',
+    ],
+  ]
+  const when = (on: 'enter-view' | 'click' | 'change', load: string): Node => ({
+    ...node('by', on === 'change' ? 'field' : 'column', []),
+    ...(on === 'change' && { props: { key: 'b', label: 'B' } }),
+    ...(on === 'click' && { kind: 'button', props: { label: 'B' } }),
+    on: [{ on, do: { load } }],
+  })
+  // the visitor's own press of another button is theirs
+  assert.deepEqual(at(pay(), when('click', 'pay')), [])
+  // what opening a layer brings into view, or a value the agent writes
+  assert.deepEqual(at(pay(), when('enter-view', 'pay')), alone)
+  assert.deepEqual(at(pay([when('change', 'pay')])), alone)
 })
 
 test('confirm on a tool that is not a form’s is refused', () => {
@@ -1864,21 +1909,34 @@ test('a tool on a button of a row takes the field the button sets a site value f
     said([rows([pick], { props: { label: 'Go', disabled: true } })]),
     [['tool', 'It is a disabled button, so a tool has nothing to press.']],
   )
-  assert.deepEqual(
-    said([
-      rows([pick, loads]),
-      form('around', [
-        field('ok', {
-          input: 'checkbox',
-          label: 'I agree',
-          required: true,
-          key: 'ok',
-        }),
-        out('GET'),
+  // a block with a field in its form would send what the visitor typed, unread; a form with a load of its own is not the row's to send
+  const typed = (props: Record<string, unknown>) =>
+    form('around', [
+      out('GET'),
+      field('f1', { key: 'f1', label: 'F', ...props }),
+    ])
+  for (const block of [
+    typed({}),
+    typed({ input: 'checkbox', required: true }),
+    typed({ input: 'password' }),
+    typed({ disabled: true }),
+    form('out', [], { live: { source: 'save', load: 'submit' } }),
+    form('out', [field('f1', { key: 'f1', label: 'F' })], {
+      live: { source: 'save', load: 'trigger' },
+    }),
+  ])
+    assert.deepEqual(
+      said([rows([pick, loads]), block]).map(([path, m]) => [
+        path,
+        m!.slice(0, 74),
       ]),
-    ]).map(p => p[1]!.replace(/^(.{50}).*/, '$1')),
-    ['A form it sends has a required checkbox or switch,'],
-  )
+      [
+        [
+          'tool',
+          'Its click may load only a block with live.load: "trigger" and no field in ',
+        ],
+      ],
+    )
   // any other tool in a row
   assert.deepEqual(said([x, rows([scroll])]), [
     [
