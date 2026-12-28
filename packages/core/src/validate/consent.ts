@@ -9,15 +9,18 @@ const isTick = (w: Node) =>
   w.kind === 'field' &&
   (w.props?.input === 'checkbox' || w.props?.input === 'switch')
 
+/** A box a visitor cannot send the form without: "I agree". */
+export const asksTick = (w: Node) => isTick(w) && w.props?.required === true
+
 /** Why a field, of a site or of a surface, may not start as it does: a required box is a consent, which only the visitor gives, and a password is typed. */
 export function startBad(w: Node): [string, string] | undefined {
-  if (isTick(w) && w.props?.required === true) {
+  if (asksTick(w)) {
     if (w.bind?.checked)
       return [
         'bind.checked',
         'Only the visitor ticks a required box: remove the binding.',
       ]
-    if (w.props.checked === true) return ['props.checked', TICKED]
+    if (w.props?.checked === true) return ['props.checked', TICKED]
   }
   if (w.kind === 'field' && w.props?.input === 'password' && w.bind?.value)
     return ['bind.value', 'A password field takes no value.']
