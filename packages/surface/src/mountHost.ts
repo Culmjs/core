@@ -10,6 +10,7 @@ type Told = SurfaceEvent extends infer E
     ? Omit<E, 'v' | 'revision'>
     : never
   : never
+type State = Pick<SurfaceEvent, 'v' | 'revision'>
 export { nodeOf }
 const own = Object.hasOwn
 const attr = (x: Element, n: string) => x.getAttribute(n)
@@ -273,7 +274,11 @@ export function mountSurface(
           // what waited to be told of the old one is told of this one
           if (told.has(old)) told.set(c, told.get(old)!)
           const f = to.closest(FIELD)
-          if (f && due.has(old.closest(FIELD)!)) wait(f)
+          const was = old.closest(FIELD)!
+          if (f && due.has(was)) {
+            wait(f, due.get(was)!.at)
+            drop(was)
+          }
         }
         return
       }
@@ -473,34 +478,39 @@ export function mountSurface(
   }
   // fields with an action: what was last told of each control, and the ones whose change waits for a rest
   const told = new WeakMap<Element, ReturnType<typeof typed>>()
-  const due = new Map<Element, ReturnType<typeof setTimeout>>()
+  const due = new Map<
+    Element,
+    { rest: ReturnType<typeof setTimeout>; at: State }
+  >()
   const drop = (f: Element) => {
-    clearTimeout(due.get(f))
+    clearTimeout(due.get(f)?.rest)
     due.delete(f)
   }
-  const wait = (f: Element) => {
+  const wait = (f: Element, at = state()) => {
     drop(f)
-    due.set(
-      f,
-      setTimeout(() => tell(f), REST),
-    )
+    due.set(f, { rest: setTimeout(() => tell(f), REST), at })
   }
   const tell = (f: Element) => {
+    // the state the person was looking at, whatever came while it rested
+    const at = due.get(f)?.at
     drop(f)
-    const c = f.isConnected && controls(f)[0]
+    const c = controls(f)[0]
     if (!c) return
     const value = typed(c)
     if (value === (told.has(c) ? told.get(c) : typed(c, true))) return
     told.set(c, value)
     taken.add(c)
     const key = f.querySelector('[data-key]')?.getAttribute('data-key')
-    report({
-      kind: 'change',
-      ...node(f),
-      action: attr(f, 'data-a')!,
-      ...(key && { key }),
-      value,
-    })
+    report(
+      {
+        kind: 'change',
+        ...node(f),
+        action: attr(f, 'data-a')!,
+        ...(key && { key }),
+        value,
+      },
+      at,
+    )
   }
   // the states of each block and details with an action, as they last were: a difference that no patch made is the person's
   const seen = new WeakMap<Element, Record<string, string>>()
@@ -722,6 +732,8 @@ export function mountSurface(
       }
       drawIslands()
       look(false)
+      // the last words of a field that this patch took away
+      for (const f of [...due.keys()]) if (!root.contains(f)) tell(f)
       return true
     },
     setScheme(to) {
@@ -741,11 +753,13 @@ export function mountSurface(
       }),
     destroy() {
       if (!live) return
+      ;[...due.keys()].forEach(tell)
+      // `onAction` may have destroyed it
+      if (!live) return
       watch.disconnect()
       islands.forEach(i => i.end())
       live = false
       clearTimeout(timer)
-      due.forEach(clearTimeout)
       views.delete(el)
       for (const [n, v, pr] of saved) style.setProperty(n, v, pr) // an empty value removes it
       setFontSheet(false)
@@ -756,18 +770,15 @@ export function mountSurface(
     },
   }
   // each listener cancels first; an `onAction` that throws is rethrown on a microtask, so the product sees it and the mount goes on
-  const report = (e: Told) => {
-    // in the order they were made: what waits is told first
-    if (e.kind !== 'change') [...due.keys()].forEach(tell)
+  const state = (): State => {
     // nothing is drawn yet for an element the page put in itself; a server before 0.0.1-beta.11 names no revision
     const { v, revision } = shown ?? { v: 0 }
-    run(() =>
-      options.onAction({
-        ...e,
-        v,
-        ...(revision !== undefined && { revision }),
-      }),
-    )
+    return { v, ...(revision !== undefined && { revision }) }
+  }
+  const report = (e: Told, at = state()) => {
+    // in the order they were made: what waits is told first
+    if (e.kind !== 'change') [...due.keys()].forEach(tell)
+    run(() => options.onAction({ ...e, ...at }))
   }
   /** Not an event of what the page draws in an island, which passes through the root on its way: that is the page's own. By the path, as a listener may have removed the target. */
   const ours = (e: Event) =>

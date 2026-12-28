@@ -234,7 +234,7 @@ test('nothing is told of a word that is still composed, nor of what a patch chan
   )
 })
 
-test('what waits is told before a press and a submit, and a destroyed view tells nothing', async () => {
+test('what waits is told before a press and a submit, and as the view is destroyed, and nothing after that', async () => {
   const s = make()
   await p.load()
   await p.mount()
@@ -265,6 +265,14 @@ test('what waits is told before a press and a submit, and a destroyed view tells
   ])
   await type('q', 'c')
   await p.page.evaluate('window.views.host.destroy()')
+  const last = {
+    kind: 'change',
+    node: 'q',
+    action: 'q',
+    key: 'q',
+    value: 'abc',
+  }
+  assert.deepEqual(await told(), [last])
   await wait(450)
   assert.deepEqual(await told(), [])
 })
@@ -780,4 +788,33 @@ test('a row stays where the person put it until the rows change, the handle is r
   await p.send(ok(s.setData(keyed(['e', 'a']))).patch)
   assert.deepEqual(await order(), ['e', 'a'])
   assert.equal((await told()).length, 4)
+})
+
+test('what waits is told of the state it was typed in, also when a patch takes the field away', async () => {
+  const s = make()
+  await p.load()
+  await p.mount()
+  ok(s.apply([add(field('q'))]))
+  await p.send(s.snapshot())
+  await type('q', 'a')
+  // a patch that has nothing to do with it does not make it newer than it is
+  await p.send(ok(s.apply([add(button('b'))])).patch)
+  assert.deepEqual(await told(), [], 'it still rests')
+  await wait(450)
+  const state = async () => {
+    const e = await p.events(true)
+    await p.page.evaluate('window.events.length = 0')
+    return e.map(x => [
+      'value' in x && x.value,
+      'node' in x && x.node,
+      x.v,
+      x.revision,
+    ])
+  }
+  assert.deepEqual(await state(), [['a', 'q', 2, 1]])
+  await type('q', 'b')
+  await p.send(ok(s.apply([{ op: 'remove', id: 'q' }])).patch)
+  assert.deepEqual(await state(), [['ab', 'q', 3, 2]])
+  await wait(450)
+  assert.deepEqual(await state(), [])
 })

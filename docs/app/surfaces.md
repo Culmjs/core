@@ -246,7 +246,7 @@ export type SurfaceEvent = {
 
 `node` is the stored node id, and `row` is the row key of the keyed row the node is in. `action` is the action's name. A `number` or `range` input gives a number, a checkbox or a switch `true` or `false`, and everything else text. An empty optional number, and a radio with no choice made, are left out. Only visible fields with a key are read. Check every value again on your server.
 
-A `change` has the field's value: text, a number, `true` or `false`, or `null` for an emptied number. A text, number, date or range tells it when it has rested for 300 ms, and at once when the person leaves it or presses Enter; the others tell it at once. Nothing is told while an input method composes a word, the same value is never told twice, and what waits is told before the next `press` or `submit`. A `state` has the name of the state (`open` for a details, `on` or `off`) and its new value. What a patch changes is reported by neither.
+A `change` has the field's value: text, a number, `true` or `false`, or `null` for an emptied number. A text, number, date or range tells it when it has rested for 300 ms, and at once when the person leaves it or presses Enter; the others tell it at once. Nothing is told while an input method composes a word, the same value is never told twice, and what waits is told before the next `press` or `submit`, and when a patch takes the field away or the view is destroyed. Its `v` and `revision` are those of the last key, not of a patch that came while it rested. A `state` has the name of the state (`open` for a details, `on` or `off`) and its new value. What a patch changes is reported by neither.
 
 ### Rows a person moves
 
