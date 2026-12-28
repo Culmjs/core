@@ -4,10 +4,10 @@ import { nodeOf } from './nodeOf.ts'
 import type { SurfaceActionInfo } from '@culmjs/core'
 import type { Content, Patch, PatchElement, SurfaceEvent } from './types.ts'
 
-/** An event before the state it was made on is put to it. */
+/** An event before its id and the state it was made on are put to it. */
 type Told = SurfaceEvent extends infer E
   ? E extends unknown
-    ? Omit<E, 'v' | 'revision'>
+    ? Omit<E, 'id' | 'v' | 'revision'>
     : never
   : never
 /** A row and the ones it was put between. */
@@ -828,6 +828,9 @@ export function mountSurface(
     },
   }
   // each listener cancels first; an `onAction` that throws is rethrown on a microtask, so the product sees it and the mount goes on
+  // not `randomUUID`, which a page without https has not
+  const seed = crypto.getRandomValues(new Uint32Array(3)).join('-')
+  let count = 0
   const state = (): State => {
     // nothing is drawn yet for an element the page put in itself; a server before 0.0.1-beta.11 names no revision
     const { v, revision } = shown ?? { v: 0 }
@@ -836,7 +839,7 @@ export function mountSurface(
   const report = (e: Told, at = state()) => {
     // in the order they were made: what waits is told first
     if (e.kind !== 'change') [...due.keys()].forEach(tell)
-    run(() => options.onAction({ ...e, ...at }))
+    run(() => options.onAction({ ...e, ...at, id: `${seed}-${++count}` }))
   }
   /** Not an event of what the page draws in an island, which passes through the root on its way: that is the page's own. By the path, as a listener may have removed the target. */
   const ours = (e: Event) =>

@@ -9,7 +9,7 @@ export type AnswerPageOptions = {
     settings: Record<string, unknown>
     layout: Layout
   }): Surface | Promise<Surface>
-  /** Does what the visitor asked for, by changing the surface. The event has the shape of its kind and is otherwise the visitor's word: check it. */
+  /** Does what the visitor asked for, by changing the surface, once for each event: one the page sends again after a lost answer (`event.id`) is not given to it again. The event has the shape of its kind and is otherwise the visitor's word: check it. */
   onEvent(surface: Surface, event: SurfaceEvent): void | Promise<void>
   /** How many surfaces stay in memory, the last used. 500 when left out. */
   keep?: number
@@ -37,6 +37,7 @@ const isEvent = (v: unknown): v is SurfaceEvent =>
     k => v[k] === undefined || isText(v[k]),
   ) &&
   Number.isInteger(v.v) &&
+  (v.id === undefined || (isText(v.id) && (v.id as string).length <= 64)) &&
   (v.revision === undefined || Number.isInteger(v.revision)) &&
   (v.kind !== 'press' || v.value === undefined || isText(v.value)) &&
   (v.kind !== 'change' || v.value === null || isValue(v.value)) &&
@@ -54,7 +55,13 @@ export function answerPage({
 }: AnswerPageOptions): (body: unknown) => Promise<Patch[]> {
   if (!Number.isInteger(keep) || keep < 1)
     throw new TypeError('keep is a whole number, 1 or more.')
-  type Held = { surface: Surface; layout: Layout; queue: Promise<unknown> }
+  type Held = {
+    surface: Surface
+    layout: Layout
+    queue: Promise<unknown>
+    /** The ids of the last events that were done. */
+    done: Set<string>
+  }
   // the last used is last
   const held = new Map<string, Held>()
 
@@ -79,14 +86,19 @@ export function answerPage({
         throw new Error(
           "Two surfaces have one id, so one visitor would see the other's. Leave id out of createSurface.",
         )
-      held.set(surface.id, { surface, layout, queue: Promise.resolve() })
+      held.set(surface.id, {
+        surface,
+        layout,
+        queue: Promise.resolve(),
+        done: new Set(),
+      })
       if (held.size > keep) held.delete(held.keys().next().value!)
       return [surface.snapshot()]
     }
     held.delete(id!)
     held.set(id!, known)
     const work = known.queue.then(async () => {
-      const { surface } = known
+      const { surface, done } = known
       const patches: Patch[] = []
       const current = body.v === surface.v
       const stop = listen(surface, p => patches.push(p))
@@ -95,7 +107,11 @@ export function answerPage({
           surface.setLayout(layout)
           known.layout = layout
         }
-        if (event) await onEvent(surface, event)
+        if (event && !(event.id && done.has(event.id))) {
+          await onEvent(surface, event)
+          if (event.id) done.add(event.id)
+          if (done.size > 100) done.delete(done.values().next().value!)
+        }
       } finally {
         stop()
       }

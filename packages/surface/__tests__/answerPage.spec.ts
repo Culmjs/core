@@ -146,6 +146,8 @@ test('a body of another shape is refused before the product sees it', async () =
     { ...at, event: { ...press(1), node: { id: 'b' } } },
     { ...at, event: { ...press(1), v: undefined } },
     { ...at, event: { ...press(1), row: 5 } },
+    { ...at, event: { ...press(1), id: 5 } },
+    { ...at, event: { ...press(1), id: 'x'.repeat(65) } },
     { ...at, event: { ...press(1), value: {} } },
     { ...at, event: { ...press(1), kind: 'change', value: [] } },
     { ...at, event: { ...press(1), kind: 'submit', input: { a: {} } } },
@@ -171,4 +173,46 @@ test('a body of another shape is refused before the product sees it', async () =
     () => answerPage({ keep: 0 } as never),
     /keep is a whole number/,
   )
+})
+
+test('an event that is sent again is done once, and answered with the state as it is', async () => {
+  const { answer, made, seen } = page()
+  const [s] = await answer(first)
+  const at = { ...first, surface: s!.surface }
+  const event = press(s!.v, { id: 'e-1' })
+  await answer({ ...at, v: s!.v, event })
+  // the answer was lost, so the page asks for the whole state
+  assert.deepEqual(await answer({ ...at, v: 0, event }), [made[0]!.snapshot()])
+  // both at once: the second waits, and finds it done
+  const twice = { ...at, v: 0, event: press(1, { id: 'e-2' }) }
+  await Promise.all([answer(twice), answer(twice)])
+  assert.equal(seen.length, 2)
+  // the same id on another surface is another event, and one with no id is always new
+  const [other] = await answer(first)
+  await answer({ ...first, surface: other!.surface, v: 0, event })
+  await answer({ ...at, v: 0, event: press(1) })
+  await answer({ ...at, v: 0, event: press(1) })
+  assert.equal(seen.length, 5)
+})
+
+test('an event whose onEvent threw is not done: sent again, it runs again', async () => {
+  let n = 0
+  const surface = make()
+  const answer = answerPage({
+    open: () => surface,
+    onEvent() {
+      if (!n++) throw new Error('no')
+    },
+  })
+  const [s] = await answer(first)
+  const body = {
+    ...first,
+    surface: s!.surface,
+    v: s!.v,
+    event: press(1, { id: 'e' }),
+  }
+  await assert.rejects(answer(body), /^Error: no$/)
+  await answer(body)
+  await answer(body)
+  assert.equal(n, 2)
 })

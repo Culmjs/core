@@ -199,6 +199,7 @@ The mount reports six events:
 
 ```ts
 export type SurfaceEvent = {
+  id?: string
   v: number
   revision?: number
 } & (
@@ -267,7 +268,9 @@ A `move` has the row and the keys of the rows it is between now. Put the rows in
 
 `surface.actions()` gives `{ node, name, description, input? }` for each node with an action, in tree order, whatever it repeats. `input` is a JSON Schema of what its event will carry: the fields of a form under their keys, the `value` of a field or a button, the `state` and `value` of a block, `after` and `before` for a moved row. A box that must be ticked is left out, and the schema's description names it. `patch.actions` holds the list whenever it changed, and a full state always has it. `view.actions()` in the browser gives the ones a person can use at that moment, one for each row, with its `row`.
 
-`v` and `revision` say which state the person was looking at. Pass `revision` on, and a batch that answers an event made on an older document is refused: `apply(ops, { baseRevision: event.revision })`. `v` also changes when only the rows, the layout or the scheme did. `surface.revision`, `surface.v` and `surface.id` read the present ones. A mount before 0.0.1-beta.11 sends neither.
+`id` is one event's own. When your transport sends an event again because the answer was lost, send the same event, and let your server do each `id` once: keep the last ones of a surface, or pass it on as `key`, `apply(ops, { key: event.id })`, when the event is one batch and nothing else is changed in between. Without it a lost answer makes one press run twice.
+
+`v` and `revision` say which state the person was looking at. Pass `revision` on, and a batch that answers an event made on an older document is refused: `apply(ops, { baseRevision: event.revision })`. `v` also changes when only the rows, the layout or the scheme did. `surface.revision`, `surface.v` and `surface.id` read the present ones. A mount before 0.0.1-beta.11 sends none of the three.
 
 ## What the page draws itself
 

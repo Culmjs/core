@@ -376,6 +376,7 @@ test('a press and a link leave as the one action tool, never as their own name o
   assert.deepEqual(calls[1]!.arguments.event, {
     kind: 'goTo',
     href: 'https://example.com/',
+    id: calls[1]!.arguments.event.id,
     v: calls[1]!.arguments.event.v,
     revision: 1,
   })
@@ -495,11 +496,12 @@ test('with allow-forms on the proxy and view frames, a submit leaves as the one 
   await fillAndSend()
   await until(`calls.length === 1`, 'one tools/call expected')
   const calls =
-    await page.evaluate<{ name: string; arguments: { event: unknown } }[]>(
-      'calls',
-    )
+    await page.evaluate<
+      { name: string; arguments: { event: { id: string } } }[]
+    >('calls')
   assert.equal(calls[0]!.name, MCP_APPS_ACTION_TOOL)
   assert.deepEqual(calls[0]!.arguments.event, {
+    id: calls[0]!.arguments.event.id,
     kind: 'submit',
     node: 'f',
     action: 'contact',

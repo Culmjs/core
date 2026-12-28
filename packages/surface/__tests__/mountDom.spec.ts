@@ -739,6 +739,7 @@ test('compileSurface with image.link produces a valid patch accepted by checkPat
     assert.equal(click.defaultPrevented, true)
     assert.deepEqual(events, [
       {
+        id: events[0]!.id,
         kind: 'goTo',
         href: 'https://example.com/banner',
         v: 2,

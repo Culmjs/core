@@ -870,3 +870,19 @@ test('a quick second move stays when the answer to the first comes, and so does 
   await p.page.pointer(x3, y1, 'up')
   assert.deepEqual(await order(), ['a', 'c', 'e', '<b>'])
 })
+
+test('each event has an id of its own, also over two mounts', async () => {
+  const s = make()
+  ok(s.apply([add(button('go'))]))
+  await p.load()
+  const ids: string[] = []
+  for (let i = 0; i < 2; i++) {
+    await p.mount()
+    await p.send(s.snapshot())
+    await click('[data-id=go]')
+    await click('[data-id=go]')
+  }
+  ids.push(...(await p.page.evaluate<string[]>('window.events.map(e => e.id)')))
+  assert.equal(new Set(ids).size, 4)
+  for (const id of ids) assert.match(id, /^[a-z0-9-]{8,64}$/)
+})

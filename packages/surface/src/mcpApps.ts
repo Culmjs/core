@@ -5,8 +5,9 @@ import { FRAME_SOURCE } from './frameSource.ts'
 export const MCP_APPS_ACTION_TOOL = 'culm_surface_event'
 
 const text = { type: 'string' }
-/** The state an event was made on. */
+/** Which event it is, and the state it was made on. */
 const state = {
+  id: text,
   v: { type: 'integer', minimum: 0 },
   revision: { type: 'integer', minimum: 0 },
 }

@@ -26,6 +26,8 @@ export type Patch = {
 
 /** What the mounted surface reports: a form submit, a button press, a field that changed, a state or a details that a person changed, a row they moved, or a navigation; with the state it was made on. */
 export type SurfaceEvent = {
+  /** Of this one event: sent again after a lost answer, it is the same, so a server can do it once. A mount before 0.0.1-beta.11 sends none. */
+  id?: string
   /** The drawn state the person was looking at. A mount before 0.0.1-beta.11 sends none. */
   v: number
   /** The document's revision then: `apply(ops, { baseRevision: event.revision })`. Left out when the patches had none. */
