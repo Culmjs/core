@@ -58,6 +58,9 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
     let drawn = false
     let over = false
     let ended = false
+    // the visitor typed or pressed something on this surface
+    let did = false
+    host.oninput = () => void (did = true)
     let busy = true
     let waiting: (SurfaceEvent | undefined)[] = []
     // sent, with no answer: the same press again is the same event, which the server may have done
@@ -88,12 +91,16 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
       const again =
         (settings.restarted as string) ||
         'This part of the page had to start again. Nothing was sent. Please type it again.'
-      if (was && was !== at.surface) line.textContent = again
+      if (did && was !== at.surface) {
+        line.textContent = again
+        did = false
+      }
       // an answer to a new width is none to what the visitor did
       else if (event || line.textContent !== again) line.textContent = ''
     }
     /** One request at a time, so each says what the answer before it drew. */
     const send = async (event?: SurfaceEvent) => {
+      did ||= !!event
       if (event && lost && deed(event) === deed(lost)) event.id = lost.id
       waiting.push(event)
       await run()

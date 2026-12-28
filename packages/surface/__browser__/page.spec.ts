@@ -851,3 +851,31 @@ test('a form sent after a restart says that it was not sent, until something is'
   await until(p, `${line} === ''`)
   assert.deepEqual(got, [['submit', { m: 'ten minutes' }]])
 })
+
+test('after a restart the page asks for nothing again when nothing was typed or pressed', async t => {
+  const { api, p, go } = await start(t)
+  const M = `${ROOT}.querySelector('[data-id=m] input')`
+  api.answer = writing([])
+  await go()
+  await until(p, words('Lesson fractions'))
+  let width = 400
+  /** A new width is asked for, and a server that started again answers. */
+  const restarted = async () => {
+    const sent = api.bodies.length
+    api.answer = writing([])
+    await p.setViewport(width, 900)
+    width = width === 400 ? 1000 : 400
+    await asked(api, sent + 1)
+    await rest()
+    assert.equal(api.bodies.at(-1)!.event, undefined)
+  }
+  await restarted()
+  assert.equal(await p.evaluate(line), '')
+  // a form that was not sent yet is typed again
+  await p.evaluate(
+    `{ ${M}.focus(); document.execCommand('insertText', false, 'ten') }`,
+  )
+  await restarted()
+  assert.equal(await p.evaluate(`${M}.value`), '')
+  assert.equal(await p.evaluate(line), 'Not sent, write it again')
+})

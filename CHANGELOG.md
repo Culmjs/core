@@ -155,7 +155,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
-- **A surface in a page that had to start again says so.** After a restart of the server a form that was sent was emptied with no word, as if it had arrived. A status line now says that nothing was sent; the island's setting `restarted` gives its words.
+- **A surface in a page that had to start again says so.** After a restart of the server a form that was sent was emptied with no word, as if it had arrived. A status line now says that nothing was sent, when the visitor had typed or pressed something; the island's setting `restarted` gives its words.
 - **A row held by a drag or a press is let go of when another surface is drawn in the place of its own.** It moved on the list of the next one, when that had a row with the same key.
 - **A 401 takes the surface off the page**, with what was typed in it, as a changed sign-in key does. It stayed on the screen of a person who had signed out in another tab.
 - **A text that could not be sent is sent when the surface leaves the page.** It waited for the next event, which never came.
@@ -265,6 +265,7 @@ const made = createSurface({
 })
 ```
 
+- **A surface in a page has a new sentence of its own, `restarted`, beside `failed`.** Both are English unless the site gives them, so a site in another language adds `restarted` to the settings of its island: in the `settings` list of the plug-in, and in each block. It says "This part of the page had to start again. Nothing was sent. Please type it again."
 - **A page left open over the update needs a reload, or `surface.snapshot()`.** The mount of 0.0.1-beta.10 throws on a change of style of a surface, and on a control it cannot report, and keeps what it shows. Catch what `view.patch` throws and draw the whole state, and answer an event that has no `v` with it: the [README of `@culmjs/surface`](packages/surface/README.md#when-a-patch-is-missed-or-refused) has both in a few lines. `answerPage` does its half itself. A surface that holds a new control needs the reload.
 
 ## [0.0.1-beta.10] - 2026-12-20
