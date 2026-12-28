@@ -1,7 +1,7 @@
 // Paper: the `print` layer of a block, and `print` in site.json.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compilePage, validateSite } from '../../src/index.ts'
+import { compilePage, createRegistry, validateSite } from '../../src/index.ts'
 import type {
   Frame,
   Motion,
@@ -268,4 +268,23 @@ test('a pinned block says its own padding again, which WebKit does not work out 
     )
   assert.match(pinned(), /min-height:auto!important;padding-bottom:0!important/)
   assert.match(pinned(12), /min-height:auto!important;padding:12px!important/)
+})
+
+test('the drawing of a shader is not printed', () => {
+  const doc = siteWith(
+    [
+      {
+        ...node('sh', 'box', [text('t', 'Words')]),
+        style: { base: { height: { n: 100, unit: 'px' } } },
+        motion: { trigger: 'enter-view', gpu: 'contours' },
+      } as Node,
+    ],
+    { print: true },
+  )
+  const r = compilePage(doc, 'home', {
+    registry: createRegistry({ gpu: { enabled: true } }),
+    mode: 'live',
+  })
+  assert.ok(r.ok)
+  assert.match(r.css, /@media print\{\.culm-plane\{display:none\}\}/)
 })

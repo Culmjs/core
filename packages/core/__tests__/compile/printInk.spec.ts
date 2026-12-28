@@ -135,3 +135,69 @@ test('a site that is only dark is read with the dark part of an entry', () => {
   assert.notEqual(inks(tree, dark).t, undefined)
   assert.equal(inks(tree).t, undefined)
 })
+
+test('a first letter, an edge, clear words, a veil, a gradient and a fixed bar are read for what they are', () => {
+  const lost = (n: Node) => inks(styled(node('l', 'box', [n]), LOST))
+  const words = (base: Decl) => styled(text('t', 'Plan'), { base })
+  assert.deepEqual(
+    lost(words({ color: NAVY, dropCap: { lines: 3, color: '#ffffff' } })),
+    { t: [['::first-letter', 'color:var(--s-ink)!important']] },
+  )
+  assert.match(
+    lost(words({ color: NAVY, textStroke: { width: 1, color: '#ffffff' } }))
+      .t![0]![1],
+    /text-stroke-color:currentcolor/,
+  )
+  const over = (children: Node[]) =>
+    inks(
+      node('hero', 'box', [
+        { ...node('v', 'video'), placement: { mode: 'behind', x: 0, y: 0 } },
+        ...children,
+      ]),
+    )
+  assert.deepEqual(over([words({ color: NAVY })]), {})
+  assert.deepEqual(over([words({ color: '#11223355' })]), { t: INK })
+  // a veil that is dark enough prints, and white words read on it without the film
+  const veil = (alpha: number): Node =>
+    styled(
+      node('veil', 'box'),
+      {
+        base: {
+          gradient: {
+            angle: 0,
+            stops: [
+              { color: NAVY, alpha, at: 0 },
+              { color: NAVY, alpha, at: 100 },
+            ],
+          },
+        },
+      },
+      { placement: { mode: 'behind', x: 0, y: 0 } },
+    )
+  assert.deepEqual(over([veil(0.9), words({ color: '#ffffff' })]), {})
+  assert.deepEqual(over([veil(0.2), words({ color: '#ffffff' })]), { t: INK })
+  const half: Style = {
+    base: { bg: NAVY },
+    print: {
+      gradient: {
+        angle: 0,
+        stops: [
+          { color: NAVY, at: 0 },
+          { color: '#99aabb', at: 100 },
+        ],
+      },
+    },
+  }
+  assert.notDeepEqual(
+    inks(styled(node('l', 'box', [words({ color: '#ffffff' })]), half)),
+    {},
+  )
+  // a bar that is not printed is no ground of the words beside it, whose pale colour their author chose
+  const bar = styled(node('bar', 'box', [text('b', 'Bar')]), {
+    base: { position: 'fixed', z: 5, bg: NAVY },
+  })
+  assert.deepEqual(
+    inks(node('l', 'box', [bar, words({ color: '#cccccc' })])),
+    {},
+  )
+})
