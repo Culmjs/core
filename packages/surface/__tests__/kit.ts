@@ -386,7 +386,9 @@ function byHand(): Node[] {
       props: { header: true, rowHeader: true, caption: 'Plans' },
       children: [
         n('tr1', 'table-row', {
-          children: [n('tc1', 'table-cell', { children: [] })],
+          children: [
+            n('tc1', 'table-cell', { props: { sorted: 'asc' }, children: [] }),
+          ],
         }),
         n('tr2', 'table-row', {
           children: [n('tc2', 'table-cell', { props: { span: 2 } })],
@@ -666,6 +668,7 @@ export const HOSTILE_PATCHES: {
       ['max', '1;2'],
       ['step', 'javascript:1'],
       ['aria-pressed', 'mixed'],
+      ['aria-sort', 'other'],
     ] as const
   ).map(([name, v]) => ({
     name: `${name} ${v}`,
