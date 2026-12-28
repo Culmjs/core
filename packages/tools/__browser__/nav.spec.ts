@@ -1224,3 +1224,107 @@ test('tabs: a page where the name is another value is left alone, and a secret i
     [],
   )
 })
+
+/** A page that lists what `/api/track` answers for the shared value `q`, on a site whose links load in full. */
+const asking = () => {
+  const reg = createRegistry({ gpu: { enabled: true } })
+  reg.use({
+    name: 'feed',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    sources: [{ name: 'feed', fields: { title: 'text' }, sample: [] }],
+  } as never)
+  const doc = kept({
+    backends: [{ name: 'api', url: '/api' }],
+    liveSources: [{ name: 'track', backend: 'api', path: '/track' }],
+  })
+  delete doc.navigation
+  doc.pages[0]!.root.children!.push({
+    ...node('steps', 'list', [node('step', 'box', [text('steptext', 'x')])]),
+    repeat: { source: 'feed' },
+    live: {
+      source: 'track',
+      load: 'view',
+      send: { n: { value: 'q' } },
+      rows: 'rows',
+    },
+  } as Node)
+  return { doc, reg }
+}
+const asked = (p: Page) =>
+  p.evaluate<string[]>(
+    `performance.getEntriesByType('resource').map(e => new URL(e.name)).filter(u => u.pathname === '/api/track').map(u => u.search)`,
+  )
+
+test('tabs: a live block that sends a shared value asks again in every open tab, once for each change', async t => {
+  const { doc, reg } = asking()
+  const { p, tab } = await open(t, doc, '/', reg)
+  const all = [p, await tab('/'), await tab('/')]
+  /** Every tab has asked for these and, after the time in which one more would come, for no more. */
+  const each = async (want: string[]) => {
+    for (const x of all)
+      await until(
+        x,
+        `performance.getEntriesByType('resource').filter(e => new URL(e.name).pathname === '/api/track').length >= ${want.length}`,
+      )
+    await sleep(1200)
+    for (const x of all) assert.deepEqual(await asked(x), want)
+  }
+  await each(['?n='])
+  await p.evaluate(`__culm.set('q','ada')`)
+  await each(['?n=', '?n=ada'])
+  // signed out in another tab than the one that signed in
+  await all[1]!.evaluate(`__culm.set('q','')`)
+  await each(['?n=', '?n=ada', '?n='])
+})
+
+test('tabs: a page that is shown again reads what was stored while it heard nothing', async t => {
+  const { p } = await open(t, kept())
+  await p.evaluate(`__culm.set('q','ada'), __culm.set('n',4)`)
+  // a page hears no event of its own writes, as one in the cache hears none of any tab's
+  const back = (persisted: boolean) =>
+    p.evaluate(
+      `(localStorage.removeItem('culm-v-q'), localStorage.setItem('culm-v-n', '7'), dispatchEvent(new PageTransitionEvent('pageshow', { persisted: ${persisted} })))`,
+    )
+  await back(false)
+  assert.deepEqual(await values(p), ['ada', 4, false, ''], 'a first load')
+  await back(true)
+  assert.deepEqual(await values(p), ['', 7, false, ''])
+  assert.deepEqual(p.errors, [])
+})
+
+test('tabs: a page that Back brings from the cache of the browser reads the values again before it is seen', async t => {
+  const { doc, reg } = asking()
+  const { p, tab } = await open(t, doc, '/', reg)
+  const other = await tab('/')
+  await p.evaluate(
+    `__culm.set('q','ada'), __culm.set('on',true), __culm.set('n',4), __culm.set('mine','own')`,
+  )
+  await until(other, `__culm.get('on') === true`)
+  await sleep(600)
+  await mark(p)
+  await p.evaluate(
+    `void addEventListener('pageshow', e => { window.__back = [e.persisted, __culm.get('q'), document.querySelector('[data-v-text=q]').textContent, document.documentElement.getAttribute('data-v-on')] })`,
+  )
+  await leave(p, `document.querySelector('a[href="/about/"]').click()`)
+  await until(p, `document.title.startsWith('About') && window.__culm`)
+  await other.evaluate(
+    `__culm.set('q',''), __culm.set('on',false), __culm.set('n',7)`,
+  )
+  await quiet()
+  await leave(p, `history.back()`)
+  await until(p, `document.title.startsWith('Home') && window.__culm`)
+  // the headless shell keeps no page: the test below stands in for it there
+  if (!(await same(p))) return t.skip('this browser keeps no page for Back')
+  await until(p, `window.__back`)
+  // what a listener that runs in the same event sees: nothing was drawn before
+  assert.deepEqual(await p.evaluate(`window.__back`), [true, '', '', 'false'])
+  assert.deepEqual(await values(p), ['', 7, false, 'own'])
+  // the live block asks again, as nobody
+  await sleep(1200)
+  assert.equal((await asked(p)).at(-1), '?n=')
+  // and the page did not write what it had over what the other tab stored
+  assert.deepEqual(await values(other), ['', 7, false, ''])
+})
