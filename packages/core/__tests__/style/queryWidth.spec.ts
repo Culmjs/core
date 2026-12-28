@@ -1189,11 +1189,11 @@ test('a document that uses none of the new forms compiles byte for byte as it di
   // taken at the base this task started from (885a89b7); the live page moved in beta.11 with the states script and its policy hash, and both pages with the exact `fitWidth` of `t1`: without it they are as they were
   assert.equal(
     sha('live'),
-    '8c5deacf688b11c955f05135bbd46f0787ce58174072b6edcf03fa740c7d5eb9',
+    '7030270a042cabf432314f565402b308048b539a24b46f5e1315beb1449b41dd',
   )
   assert.equal(
     sha('edit'),
-    'ac49f3b4af3c64246fde7a06e9e3f18e805b3277b9061f6179ca882faf8882a3',
+    '7525d6e40d4983ab4ed5bafb1e5a0d52ef2f535d6cb0abfd4ebd98dd4882869e',
   )
 })
 

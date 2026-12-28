@@ -75,6 +75,34 @@ for (const width of [320, 768, 1440])
       },
     ))
 
+test('a width, a hidden layer and the tracking of a container still count', () =>
+  openDoc(
+    browser,
+    [
+      {
+        ...node('c', 'column', [
+          fit('h', 'Half', { width: { n: 50, unit: '%' } }),
+          {
+            ...fit('g', 'Gone', {}),
+            style: { base: { fitWidth: true }, phone: { hidden: true } },
+          } as Node,
+        ]),
+        style: { base: { letterSpacing: 0.2 } },
+      } as Node,
+    ],
+    { width: 320 },
+    async p =>
+      assert.deepEqual(
+        await p.evaluate(
+          `[...document.querySelectorAll('[data-fit]')].map(h => [h.offsetWidth / h.parentElement.clientWidth, getComputedStyle(h).display, getComputedStyle(h.querySelector('span span')).letterSpacing])`,
+        ),
+        [
+          [0.5, 'flex', '3px'],
+          [0, 'none', '3px'],
+        ],
+      ),
+  ))
+
 test('letters that rise one by one still fill the line', () =>
   openDoc(
     browser,

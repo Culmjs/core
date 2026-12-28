@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { createRegistry, type Node } from '../../src/index.ts'
+import { defaultSiteStyles } from '../../src/style/index.ts'
 import { LOOK, node, sampleRegistry, siteWith, text } from '../kit.ts'
 import { PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
@@ -34,11 +35,27 @@ test('a line of fitWidth is measured by a hidden copy of its words', () => {
 test('the copy has the tracking the line has', () => {
   const html = page([line([{ text: 'Undertow' }], { letterSpacing: 0.045 })])
   assert.match(html, /--s-ls:0?\.045em/)
+  // tracking a container gives reaches the line as it did
+  assert.doesNotMatch(page([line([{ text: 'Undertow' }])]), /--s-ls:/)
   const look = { ...LOOK, headingTracking: -0.03 }
   assert.match(
     page([line([{ text: 'Undertow' }])], { look }),
     /--s-ls:var\(--s-head-track\)/,
   )
+})
+
+test('tracking of a named text style is followed, and that of a query keeps the estimate', () => {
+  const styles = defaultSiteStyles(LOOK)
+  styles.text[0]!.decl.letterSpacing = 0.07
+  const t = line([{ text: 'Undertow' }])
+  t.props = { ...t.props, textStyle: styles.text[0]!.id }
+  assert.match(page([t], { styles }), /--s-ls:0?\.07em/)
+  const asked = line([{ text: 'Undertow' }])
+  asked.style!.atWidth = [{ min: 400, decl: { letterSpacing: 0.2 } }]
+  const html = page([
+    { ...node('q', 'box', [asked]), style: { base: { queryWidth: true } } },
+  ])
+  assert.doesNotMatch(html, /data-fit/)
 })
 
 test('a line whose copy could have another width keeps the estimate', () => {

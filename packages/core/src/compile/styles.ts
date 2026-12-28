@@ -1092,17 +1092,15 @@ export function prepareStyles(
             ? undefined
             : { h1: '-.035em', h2: '-.025em' }[level]
         // what the look's rules give the block, said again: an em is worked out where it is declared
-        r.base.push(
-          `--s-ls:${
-            w.kind === 'button'
-              ? 'var(--s-label-track,normal)'
-              : !/^h[1-6]$/.test(level)
-                ? 'normal'
-                : ctx.look.headingTracking !== undefined
-                  ? 'var(--s-head-track)'
-                  : (loose ?? 'normal')
-          }`,
-        )
+        const track =
+          w.kind === 'button'
+            ? 'var(--s-label-track,normal)'
+            : !/^h[1-6]$/.test(level)
+              ? undefined
+              : ctx.look.headingTracking !== undefined
+                ? 'var(--s-head-track)'
+                : loose
+        if (track) r.base.push(`--s-ls:${track}`)
         for (const v of VARIANTS)
           if (st[v]?.letterSpacing !== undefined)
             r[v].push(`--s-ls:${st[v].letterSpacing}em`)
