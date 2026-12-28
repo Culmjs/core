@@ -1711,6 +1711,7 @@ test('the authoring schema types options and bound fields, and has an islands/*.
     persistent: true,
     keep: true,
     fetch: 'self',
+    creates: ['form'],
     guide: 'A chart.',
     acts: [{ name: 'read', description: 'Reads it.', class: 'read' }],
   }
@@ -1721,6 +1722,7 @@ test('the authoring schema types options and bound fields, and has an islands/*.
     [{ ...island, budget: 'big' }, '/budget'],
     [{ ...island, size: { h: 'tall' } }, '/size/h'],
     [{ ...island, load: 'soon' }, '/load'],
+    [{ ...island, creates: ['embed'] }, '/creates/0'],
     [{ ...island, acts: 'read' }, '/acts'],
     [{ ...island, settings: 5 }, '/settings'],
   ] as const) {

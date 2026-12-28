@@ -77,10 +77,10 @@ test('GPU references are per site, gated by the registry, and preserve the stati
       assert.equal(
         result.html
           .split('<body>')[1]
-          .split('<script')[0]
+          .split(/<script|<\/body>/)[0]
           .replace(' data-culm-gpu="0" data-gpu-run="custom"', '')
           .replace(' data-gpu-content="t"', ''),
-        fallback.html.split('<body>')[1].split('<script')[0],
+        fallback.html.split('<body>')[1].split(/<script|<\/body>/)[0],
       )
     }
   }

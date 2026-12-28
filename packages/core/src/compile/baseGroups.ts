@@ -19,6 +19,17 @@ const CLASS_GROUPS: Record<string, BaseGroup> = {
   's-pic-w': 'picture',
 }
 
+// what a script's text shows of the elements it makes; Culm's own classes are written by Culm only, so no script needs those groups
+const MADE: readonly (readonly [BaseGroup, RegExp])[] = [
+  ['layer', /<dialog\b|["'`]dialog["'`]|showModal|popover/i],
+  ['form', /<form\b|["'`]form["'`]/i],
+  ['table', /<(th|caption)\b|["'`](th|caption)["'`]/i],
+  ['quote', /<blockquote\b|["'`]blockquote["'`]/i],
+]
+/** The base rule groups of the elements a script makes, as far as its text shows. */
+export const scriptGroups = (text: string): BaseGroup[] =>
+  MADE.flatMap(([group, made]) => (made.test(text) ? [group] : []))
+
 /** The base rule groups the markup uses: a page writes the rules of these and no others. A `template` is walked as the elements it holds, since a script copies them into the page. */
 export function baseGroups(tree: HtmlNode | HtmlNode[]): Set<BaseGroup> {
   const used = new Set<BaseGroup>()

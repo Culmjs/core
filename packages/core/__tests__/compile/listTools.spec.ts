@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -13,7 +14,6 @@ import {
 } from '../../src/index.ts'
 import { itemsRegistry, node, siteWith, text } from '../kit.ts'
 import {
-  BASE_SCRIPT,
   LIST_SCRIPT,
   NAV_SCRIPT,
   PAGE_SCRIPT,
@@ -70,7 +70,7 @@ test('a page with no new action loads no tools script, and its HTML equals beta.
     'utf8',
   )
   const r = compile(siteWith(plain.children))
-  assert.equal(r.html, before)
+  assert.equal(withPattern(r.html), before)
   assert.ok(!/_culm\/(page|(list-)?tools)\.js/.test(r.html))
   assert.equal(r.stats.scriptBytes.tools, undefined)
   assert.deepEqual(
@@ -91,11 +91,11 @@ test('a state named like a tool setting is still a state: its attribute and the 
       'utf8',
     )
     const r = compile(siteWith(f.children))
-    assert.equal(r.html, before, name)
+    assert.equal(withPattern(r.html), before, name)
     assert.ok(r.html.includes(`data-s-${name}="on"`), name)
     assert.deepEqual(
       r.scripts.map(s => s.name),
-      ['base', 'states'],
+      ['states'],
       name,
     )
   }
@@ -148,7 +148,7 @@ test('a page with a tool action loads the one file that holds what it uses, by h
     // the states script ignores the list tools, so a page with only those does not load it
     assert.deepEqual(
       r.scripts.map(s => s.name),
-      ['base', name],
+      [name],
       what,
     )
   }
@@ -244,7 +244,7 @@ test('tool settings alone load neither the states nor the tools script', () => {
   )
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
 })
 
@@ -418,10 +418,9 @@ test('a scheme action puts its restore script right after .s-site, listed in the
   assert.ok(at > 6)
   assert.equal(r.html.slice(at - 6, at), '</div>')
   assert.ok(r.html.lastIndexOf('s-site', at) > 0)
-  // the policy lists its hash together with the base script's, unchanged
+  // the policy lists its hash
   assert.ok(r.html.includes(`&#39;${SCHEME_INTEGRITY}&#39;`))
-  assert.ok(r.html.includes(`&#39;${sha(BASE_SCRIPT)}&#39;`))
-  assert.equal(r.stats.scriptBytes.base, 304)
+  assert.equal(r.stats.scriptBytes.base, 0)
   assert.equal(
     r.stats.scriptBytes.tools,
     Buffer.byteLength(PAGE_SCRIPT) + Buffer.byteLength(SCHEME_SCRIPT),

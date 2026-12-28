@@ -60,8 +60,9 @@ export const inlineScripts = (scripts: PageScript[]): InlineScript[] =>
 export const joinScripts = (inline: InlineScript[]) =>
   inline.map(s => s.code).join(';')
 
-/** The optional parts of the base script, in the order `build` writes them. No part starts with the whole text of another. */
+/** The parts of the base script, each on a page that uses it, in the order `build` writes them. No part starts with the whole text of another. */
 export const BASE_PARTS: readonly string[] = [
+  BASE_SCRIPT,
   OPEN_SCRIPT,
   EMAIL_SCRIPT,
   KEYS_SCRIPT,
@@ -69,13 +70,12 @@ export const BASE_PARTS: readonly string[] = [
   FORM_SCRIPT,
   LAYER_SCRIPT,
 ]
-/** Whether a text is the base script and then any of its parts, each at most once and in order, and not a character more. */
+/** Whether a text is parts of the base script, one or more, each at most once and in order, and not a character more. */
 const baseKnown = (code: string) => {
-  if (!code.startsWith(BASE_SCRIPT)) return false
-  let at = BASE_SCRIPT.length
+  let at = 0
   for (const part of BASE_PARTS)
     if (code.startsWith(part, at)) at += part.length
-  return at === code.length
+  return at > 0 && at === code.length
 }
 /** Whether an inline script's text is one Culm ships. */
 const KNOWN: Record<InlineScript['name'], (code: string) => boolean> = {
@@ -93,7 +93,7 @@ export function executableHashes(scripts: PageScript[]): string[] {
   const files = scripts.flatMap(s => (s.integrity ? [s.integrity] : []))
   const inline = inlineScripts(scripts)
   if (!inline.length) return files
-  if (inline[0]!.name !== 'base' || !KNOWN.base(inline[0]!.code))
+  if (inline.some(s => s.name === 'base' && !KNOWN.base(s.code)))
     throw new Error('Unknown base script.')
   if (!inline.every(s => KNOWN[s.name]?.(s.code)))
     throw new Error('Unknown script.')

@@ -191,6 +191,13 @@ async function open(
   return { p, origin, hits, built }
 }
 
+/** Waits for the picture of the page that a swap shows while it animates: the pointer is on that, not on the page. */
+const transitionEnd = (p: Page) =>
+  until(
+    p,
+    `!document.getAnimations().some(a=>(a.effect.pseudoElement||'').startsWith('::view-transition'))`,
+    'the transition to end',
+  )
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 /** Polls the page. A poll that lands while a full load replaces the document is refused by Chrome, and is only a poll that has not seen it yet. */
 /** Runs `expression`, which starts a full load: the load may close the document before its reply comes. */
@@ -480,11 +487,7 @@ test('hover_after_swap: a page swapped in with a button that opens its layer on 
       `(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('main [data-hover]').getBoundingClientRect())`,
     )
     // while a swap still animates, the pointer is on the picture of the page; Chrome 159's headless shell sends no event when that ends, so the pointer moves after it
-    await until(
-      p,
-      `!document.getAnimations().some(a=>(a.effect.pseudoElement||'').startsWith('::view-transition'))`,
-      'the transition to end',
-    )
+    await transitionEnd(p)
     await p.pointer(1270, 890)
     await p.pointer(x, y)
     await until(p, shown)
@@ -733,6 +736,41 @@ test('tools_way_back: the scheme stays from page to page, and going back finds t
   assert.equal(await p.evaluate(schemeNow), 'dark')
   await p.evaluate(`location.hash='#tag='`)
   await until(p, `${button('fall3')}.getAttribute('aria-pressed')==='true'`)
+  assert.ok(await same(p))
+  assert.deepEqual(p.errors, [])
+})
+
+test('pattern_after_swap: a page with no script swaps to one with a pattern that follows the pointer, and back', async t => {
+  const dots: Node = {
+    ...node('dots', 'box', [
+      text('about', 'About page'),
+      go('tohome', 'Home', '/'),
+    ]),
+    props: {
+      pattern: { tile: 'dots', color: 'ink', strength: 10, cursor: 'glow' },
+    },
+  }
+  const plain = siteWith(
+    [text('home', 'Home page'), go('toabout', 'About', '/about')],
+    { navigation: 'swap' },
+  )
+  const { p, built } = await open(t, {
+    ...plain,
+    pages: [...plain.pages, page('about', '/about', 'About', [dots])],
+  })
+  const html = (path: string) => built.files.find(f => f.path === path)!.content
+  assert.ok(!html('index.html').includes('<script>'))
+  assert.ok(html('about/index.html').includes('<script>'))
+  await mark(p)
+  await visit(p, '/about/', 'About page')
+  await transitionEnd(p)
+  await p.pointer(200, 60)
+  await until(
+    p,
+    `document.querySelector('[data-s-pattern]').style.getPropertyValue('--mx')!==''`,
+    'the pattern to follow the pointer',
+  )
+  await visit(p, '/', 'Home page')
   assert.ok(await same(p))
   assert.deepEqual(p.errors, [])
 })

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import {
@@ -58,7 +59,7 @@ test('a plain page of a swap site still loads nav.js, and its HTML is the parent
   assert.match(r.html, /<html[^>]* data-n="1"/)
   assert.ok(r.html.includes(NAV))
   assert.equal(r.stats.scriptBytes.nav, 2478)
-  assert.equal(sha(r.html), PLAIN_SWAP_SHA)
+  assert.equal(sha(withPattern(r.html)), PLAIN_SWAP_SHA)
 })
 
 test('one page can swap: nav.js, its hash and connect-src stay, on that page only', () => {

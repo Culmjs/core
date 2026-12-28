@@ -34,7 +34,7 @@ import {
   type Row,
 } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
-import { BASE_GROUPS, SKIP_CSS, baseCss } from '../style/baseCss.ts'
+import { SKIP_CSS, baseCss } from '../style/baseCss.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
@@ -105,7 +105,7 @@ import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
 import { CONSENT_CSS, consentPrompt, vendorsOf } from './vendors.ts'
 import { nameAnchors } from './anchor.ts'
-import { baseGroups } from './baseGroups.ts'
+import { baseGroups, scriptGroups } from './baseGroups.ts'
 import { el, labelOf, refusable } from './elementsBase.ts'
 import {
   stateAttrs,
@@ -1026,17 +1026,19 @@ export function build(
             anyElement(e, x => x.attrs?.command === 'show-modal')) ||
           e.attrs?.class === 's-dd',
       ) || swaps
-    scripts.push({
-      name: 'base',
-      code:
-        BASE_SCRIPT +
-        (open ? OPEN_SCRIPT : '') +
-        (mail.used ? EMAIL_SCRIPT : '') +
-        (keys ? KEYS_SCRIPT : '') +
-        (hover ? HOVER_SCRIPT : '') +
-        (forms ? FORM_SCRIPT : '') +
-        (layers ? LAYER_SCRIPT : ''),
-    })
+    const pattern = anyElement(
+      site,
+      e => e.attrs?.['data-s-pattern'] !== undefined,
+    )
+    const code =
+      (pattern ? BASE_SCRIPT : '') +
+      (open ? OPEN_SCRIPT : '') +
+      (mail.used ? EMAIL_SCRIPT : '') +
+      (keys ? KEYS_SCRIPT : '') +
+      (hover ? HOVER_SCRIPT : '') +
+      (forms ? FORM_SCRIPT : '') +
+      (layers ? LAYER_SCRIPT : '')
+    if (code) scripts.push({ name: 'base', code })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })
     if (gpu)
@@ -1259,27 +1261,19 @@ export function build(
     })
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
-  // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
-  // (not `skip`, `code`, `label` or `picture`: only what the page itself writes carries their classes)
-  const base = (every: boolean) =>
-    baseCss(
-      new Set([
-        ...(every
-          ? BASE_GROUPS.filter(
-              g =>
-                g !== 'skip' &&
-                g !== 'code' &&
-                g !== 'label' &&
-                g !== 'picture',
-            )
-          : []),
-        ...baseGroups(site),
-      ]),
-    )
-  const every = !!(hasIslands || hostScripts.length || (tools && agent))
+  // an island in the page, a host script or a plug-in's tool script may add elements the page does not hold; a frame is a document of its own
+  const groups = new Set([
+    ...baseGroups(site),
+    ...[
+      ...islands.map(u => u.def.module),
+      ...hostScripts,
+      ...(tools && agent ? [agent.code] : []),
+    ].flatMap(scriptGroups),
+    ...islands.flatMap(u => u.def.creates ?? []),
+  ])
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
-    base(every) +
+    baseCss(groups) +
     // the cookie prompt's rule, on a page that has the prompt (not in the base rules, so the surface client carries none of it)
     (asks ? CONSENT_CSS : '') +
     // the live header is sticky, so a focused field or an anchor scrolls in below it; its height is the content's, known only at run time, so 6em covers a usual header (57 to 84 px in the examples)
@@ -1489,12 +1483,15 @@ export function build(
     // Preserve the original base joins. The GPU loader pays for its own separator.
     scriptBytes: {
       base: inline.length
-        ? byteLength(inline[0].code) + inline.length - 1 - Number(!!gpu)
+        ? byteLength(inline.find(s => s.name === 'base')?.code ?? '') +
+          inline.length -
+          1 -
+          Number(!!gpu && inline.length > 1)
         : 0,
       states: byteLength(scripts.find(s => s.name === 'states')?.code ?? ''),
       ...(motion?.timeline && { timeline: byteLength(timeline) }),
       ...(gpu && {
-        gpuLoader: byteLength(GPU_LOADER_SCRIPT) + 1,
+        gpuLoader: byteLength(GPU_LOADER_SCRIPT) + Number(inline.length > 1),
         gpuHost: byteLength(GPU_HOST_SCRIPT),
       }),
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),

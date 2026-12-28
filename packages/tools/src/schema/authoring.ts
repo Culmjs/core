@@ -1478,6 +1478,10 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         persistent: bool,
         keep: bool,
         fetch: str,
+        creates: {
+          type: 'array',
+          items: { enum: ['layer', 'form', 'table', 'quote'] },
+        },
         guide: str,
         acts: { type: 'array', items: { type: 'object' } },
       },

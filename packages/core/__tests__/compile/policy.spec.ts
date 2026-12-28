@@ -182,7 +182,7 @@ test('a site with no stage 5 key has the plain defaults, and a form address from
   const doc = siteWith([text('a', 'Home')])
   assert.equal(
     compileSite(doc, { registry }).policy,
-    sitePolicy({ scriptHashes: compileSiteHashes(doc) }),
+    sitePolicy({ scriptHashes: [] }),
   )
   const own = compileSite(doc, {
     registry,
@@ -199,12 +199,6 @@ test('a site with no stage 5 key has the plain defaults, and a form address from
   })
   assert.match(far.policy, /form-action https:\/\/forms\.example\.com;/)
 })
-
-function compileSiteHashes(doc: ReturnType<typeof siteWith>) {
-  return metaOf(compileSite(doc, { registry }).files[0].content).match(
-    /sha256-[A-Za-z0-9+/]+=*/g,
-  )!
-}
 
 test('assetOrigins that are not origins are refused', () => {
   const r = compilePage(siteWith([]), 'home', {

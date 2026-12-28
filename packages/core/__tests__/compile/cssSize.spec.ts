@@ -3,18 +3,18 @@ import test from 'node:test'
 import { compilePage } from '../../src/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
 import type { Look, Node } from '../../src/document/index.ts'
+import type { IslandDef } from '../../src/registry/island.ts'
 import { baseCss, BASE_GROUPS } from '../../src/style/baseCss.ts'
 import { SYSTEM_STACKS } from '../../src/style/fonts.ts'
 import {
   agentRegistry,
   LOOK,
-  node,
   pressTool,
   siteWith,
   text,
   twoPages,
 } from '../kit.ts'
-import { counter, island, registryWith } from '../islandKit.ts'
+import { counter, island, packageRegistry, registryWith } from '../islandKit.ts'
 import {
   beta3,
   BETA5,
@@ -126,24 +126,80 @@ test('edit mode writes the placeholder rule for a sample image, and the live pag
   assert.ok(!styleOf(pageOf(doc, 'live')).includes('.s-placeholder'))
 })
 
-test('a page that draws an island, or carries a host script, keeps every base group', () => {
-  const grouped = [':where(.s-trap)', 'dialog:not([open])', 's-embed-go']
-  const page = (doc: ReturnType<typeof siteWith>, hostScripts?: string[]) => {
-    const r = compilePage(doc, 'home', {
-      registry: registryWith(counter()),
+const GROUPED = {
+  layer: 'dialog:not([open])',
+  form: ':where(.s-trap)',
+  table: ':where(th,caption)',
+  quote: ':where(blockquote)',
+}
+const NEVER = ['s-embed-go', 'data-s-pattern', 's-placeholder', 's-mk-', 's-to']
+/** The groups of elements a page's CSS has rules for; a group of Culm's own classes fails. */
+const has = (css: string) => {
+  for (const g of NEVER) assert.ok(!css.includes(g), g)
+  return Object.entries(GROUPED).flatMap(([k, v]) =>
+    css.includes(v) ? [k] : [],
+  )
+}
+
+test('an island, a host script or a tool script brings the base rules of the elements its text makes, and no others', () => {
+  const page = (module: string, creates?: IslandDef['creates']) => {
+    const def = counter({ module, budget: 20000, ...(creates && { creates }) })
+    const r = compilePage(siteWith([island('a')]), 'home', {
+      registry: registryWith(def),
       mode: 'live',
-      ...(hostScripts && { hostScripts }),
     })
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
-    return styleOf(r.html)
+    assert.deepEqual(r.problems, [])
+    return has(styleOf(r.html))
   }
-  const bare = page(siteWith([text('t', 'x')]))
-  for (const g of grouped) assert.ok(!bare.includes(g), g)
-  for (const css of [
-    page(siteWith([island('a')])),
-    page(siteWith([text('t', 'x')]), ['window.a=1']),
+  const m = (body: string) => `export default (el)=>{${body}}`
+  assert.deepEqual(page(m('el.textContent=1')), [])
+  for (const [body, groups] of [
+    ['el.innerHTML="<dialog>"', ['layer']],
+    ['document.createElement("dialog")', ['layer']],
+    ['el.firstChild.showModal()', ['layer']],
+    ['el.setAttribute("popover","")', ['layer']],
+    ['document.createElement("form")', ['form']],
+    ['el.innerHTML=`<FORM action=x>`', ['form']],
+    ['h("th",{})', ['table']],
+    ["el.innerHTML='<caption>a</caption>'", ['table']],
+    ['h("blockquote")', ['quote']],
+    // names that only begin alike
+    ['el.innerHTML="<thead></thead>";const formal=1,dialogue=2', []],
+  ] as const)
+    assert.deepEqual(page(m(body)), groups, body)
+  // what the text does not show, the descriptor says
+  assert.deepEqual(page(m('el.innerHTML=x'), ['form', 'quote']), [
+    'form',
+    'quote',
   ])
-    for (const g of grouped) assert.ok(css.includes(g), g)
+
+  const host = (hostScripts: string[]) => {
+    const r = compilePage(siteWith([text('t', 'x')]), 'home', {
+      registry: registryWith(counter()),
+      mode: 'live',
+      hostScripts,
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return has(styleOf(r.html))
+  }
+  assert.deepEqual(host(['window.a=1']), [])
+  assert.deepEqual(host(['window.a=1', 'x("form")']), ['form'])
+})
+
+test('a frame brings no base rule: its document is its own', () => {
+  const def = counter({
+    module: 'export default el=>{el.innerHTML="<form>"}',
+    budget: 20000,
+    creates: ['quote'],
+  })
+  const r = compilePage(siteWith([island('a')]), 'home', {
+    registry: packageRegistry(def),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.ok(r.html.includes('data-f="counter"'))
+  assert.deepEqual(has(styleOf(r.html)), [])
 })
 
 test('the skip rule is in the CSS only when the link is', () => {
@@ -152,27 +208,6 @@ test('the skip rule is in the CSS only when the link is', () => {
   const withLink = baseCss(new Set(['skip'] as const))
   assert.equal(withLink, baseCss(new Set()) + SKIP.replace(/^/, ''))
   assert.equal(Buffer.byteLength(SKIP), 200)
-})
-
-test('a page that writes every group because of an island or a host script pays for the skip rule only with a skip link', () => {
-  const page = (doc: ReturnType<typeof siteWith>) => {
-    const r = compilePage(doc, 'home', {
-      registry: registryWith(counter()),
-      mode: 'live',
-      hostScripts: ['window.a=1'],
-    })
-    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
-    return styleOf(r.html)
-  }
-  const plain = siteWith([text('t', 'x')])
-  assert.ok(page(plain).includes(':where(.s-trap)'), 'every other group')
-  assert.ok(!page(plain).includes('s-skip'))
-  const doc = siteWith([text('t', 'x')])
-  doc.header = {
-    ...doc.header,
-    children: [{ ...node('mn', 'menu'), props: { which: 'menu' } }],
-  }
-  assert.ok(page(doc).includes(SKIP))
 })
 
 test('a page with no group writes the core only', () => {
@@ -196,24 +231,23 @@ test('a page with no group writes the core only', () => {
   assert.ok(core.includes('.s-vh') && core.includes('.s-sent'))
 })
 
-test("a page that loads a plug-in's tool script keeps every base group", () => {
-  const grouped = [':where(.s-trap)', 'dialog:not([open])', 's-embed-go']
+test("a page that loads a plug-in's tool script has the base rules of what that script makes", () => {
   const page = (tools: boolean, nodes = [pressTool('go')]) => {
     const r = compilePage(
       twoPages(nodes, [text('t', 'Hi')], tools ? { agents: { tools } } : {}),
       'home',
-      { registry: agentRegistry('void 0'), mode: 'live' },
+      { registry: agentRegistry('x("dialog")'), mode: 'live' },
     )
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
     return { css: styleOf(r.html), loads: r.html.includes('_culm/agent.js') }
   }
   const on = page(true)
   assert.ok(on.loads)
-  for (const g of grouped) assert.ok(on.css.includes(g), g)
+  assert.deepEqual(has(on.css), ['layer'])
   // tools off, or a page with no tool: the script is not loaded, and the groups follow the markup
   for (const off of [page(false), page(true, [text('x', 'Hi')])]) {
     assert.ok(!off.loads)
-    for (const g of grouped) assert.ok(!off.css.includes(g), g)
+    assert.deepEqual(has(off.css), [])
   }
 })
 

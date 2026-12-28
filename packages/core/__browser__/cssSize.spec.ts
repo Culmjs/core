@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { withPattern } from '../__tests__/withPattern.ts'
 import test, { after, before } from 'node:test'
 import {
   beta3,
@@ -83,7 +84,7 @@ test('every page draws as in beta.3', async () => {
         )
         const was = await computedAll(old, width, scheme, open)
         const now = await computedAll(
-          pageOf(page.doc(), page.mode),
+          withPattern(pageOf(page.doc(), page.mode)),
           width,
           scheme,
           open,

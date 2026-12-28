@@ -35,6 +35,7 @@ const KEYS = [
   'persistent',
   'keep',
   'fetch',
+  'creates',
   'guide',
   'acts',
 ]
@@ -127,7 +128,7 @@ export function bareImports(text: string): { fails?: string; may: string[] } {
 
 /**
  * The islands of a folder: `islands/<name>.js` is the module and `islands/<name>.json` what the page needs to know of it
- * (`budget`, `size`, `load`, and `settings`, `sources`, `persistent`, `keep`, `fetch`, `guide`, `acts` when it has them). A file of a pair that is missing, a
+ * (`budget`, `size`, `load`, and `settings`, `sources`, `persistent`, `keep`, `fetch`, `creates`, `guide`, `acts` when it has them). A file of a pair that is missing, a
  * descriptor that is wrong and a module over its budget are each a problem located at the file. The module is held minified, and its budget counts
  * the minified bytes. Of its own text only an import by a bare name is judged: a syntax error leaves it as it is, shows when the page mounts it, and the page keeps its fallback.
  */

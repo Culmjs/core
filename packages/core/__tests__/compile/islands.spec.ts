@@ -50,7 +50,7 @@ test('a page with an island has the islands script and its module; a page withou
   const a = compile(siteWith([island('a')]))
   assert.deepEqual(
     a.scripts.map(s => s.name),
-    ['base', 'islands', 'importmap', 'islands/counter'],
+    ['islands', 'importmap', 'islands/counter'],
   )
   // the import map gives the module's import() its integrity, and its own hash is in the policy
   const map = /<script type="importmap">(.*?)<\/script>/.exec(a.html)![1]!
@@ -67,13 +67,13 @@ test('a page with an island has the islands script and its module; a page withou
   )
   assert.deepEqual(
     compile(siteWith([text('t', 'Hello')])).scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.ok(!/data-i|_culm/.test(compile(siteWith([text('t', 'Hello')])).html))
   // twice on a page is one module, once
   assert.deepEqual(
     compile(siteWith([island('a'), island('b')])).scripts.map(s => s.name),
-    ['base', 'islands', 'importmap', 'islands/counter'],
+    ['islands', 'importmap', 'islands/counter'],
   )
 })
 
@@ -186,7 +186,7 @@ test('an island that loads from a source brings the live script and the source; 
   )
   assert.deepEqual(
     needs.scripts.map(s => s.name),
-    ['base', 'live', 'islands', 'importmap', 'islands/counter'],
+    ['live', 'islands', 'importmap', 'islands/counter'],
   )
   const cfg = /id="culm-live">(.*?)<\/script>/.exec(needs.html)![1]!
   assert.deepEqual(JSON.parse(cfg).s.items.slice(0, 3), [
@@ -220,7 +220,7 @@ test('an island that is hidden on every layout adds no script', () => {
   const r = compile(siteWith([hidden]))
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.ok(!/data-i|_culm/.test(r.html))
 })
@@ -512,6 +512,9 @@ test('keep and fetch take one value each: keep: false and fetch: "any" are refus
   assert.deepEqual(paths({ keep: 'yes' }), [['INVALID_NODE', 'keep']])
   assert.deepEqual(paths({ fetch: 'any' }), [['INVALID_NODE', 'fetch']])
   assert.deepEqual(paths({ fetch: true }), [['INVALID_NODE', 'fetch']])
+  assert.deepEqual(paths({ creates: ['layer', 'form', 'table', 'quote'] }), [])
+  for (const creates of ['form', ['embed'], [1]])
+    assert.deepEqual(paths({ creates }), [['INVALID_NODE', 'creates']])
   // and a page that draws such an island is refused
   const r = compilePage(siteWith([island('a')]), 'home', {
     registry: registryWith(counter({ fetch: 'any' as never })),

@@ -454,6 +454,9 @@ function islandView(i: RegisteredIsland): Entryview {
         ...(arr(i.sources).length
           ? { sources: listed(i.sources, LISTED, x => str(x)).items }
           : {}),
+        ...(arr(i.creates).length
+          ? { creates: listed(i.creates, LISTED, x => str(x)).items }
+          : {}),
       }
       const acts = listed(i.acts, LISTED, a =>
         isObj(a)
