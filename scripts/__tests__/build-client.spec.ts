@@ -19,8 +19,11 @@ import {
 import { test } from 'node:test'
 import { brotliCompressSync } from 'node:zlib'
 import { LOOK } from '../../packages/core/__tests__/kit.ts'
-import { P } from '../../packages/surface/__tests__/kit.ts'
-import { createSurface } from '../../packages/surface/src/index.ts'
+import { everything, P } from '../../packages/surface/__tests__/kit.ts'
+import {
+  createSurface,
+  type Surface,
+} from '../../packages/surface/src/index.ts'
 import { renderClient, renderClientIcons } from '../build-client.ts'
 
 test('client.js is self-contained and deterministic', async t => {
@@ -30,7 +33,7 @@ test('client.js is self-contained and deterministic', async t => {
   t.diagnostic(
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
-  // provisional: 170,958 with this lane's cuts, set again when the lanes of beta.11 are together
+  // provisional: 170,802 with this lane's cuts, set again when the lanes of beta.11 are together
   assert.ok(brotli <= 175_000, `client.js is ${brotli} B Brotli`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
@@ -128,6 +131,7 @@ test('the checks only a site needs stay out of the client', async () => {
     assert.ok(!text.includes(words), what)
 })
 
+type Applied = ReturnType<Surface['apply']>
 type ClientModule = {
   createSurface: typeof createSurface
   createRegistry: typeof createRegistry
@@ -174,6 +178,74 @@ test('client.js answers every line of the recorded streams, and draws them, as t
   })
 })
 
+test('client.js draws every icon it is passed, and every kind, as the source does', async () => {
+  const { doc, options } = everything()
+  const names = Object.keys(ICONS)
+  const run = (m: ClientModule) => {
+    const made = m.createSurface({
+      registry: m.createRegistry(),
+      look: LOOK,
+      profile: { ...P, blocks: [], kinds, elements: 1500 },
+      icons: ICONS,
+      id: 's',
+    })
+    assert.ok(made.ok)
+    // in parts, as a surface has at most 1,500 elements
+    const drawn = []
+    for (let i = 0; i < names.length; i += 100) {
+      const r: Applied = made.surface.apply([
+        ...(i ? [{ op: 'remove', id: 'icons' }] : []),
+        {
+          op: 'add',
+          parent: 'homeroot',
+          index: 0,
+          node: {
+            id: 'icons',
+            kind: 'row',
+            children: names.slice(i, i + 100).map((name, n) => ({
+              id: `i${n}`,
+              kind: 'icon',
+              props: { name },
+            })),
+          },
+        },
+      ] as never)
+      assert.ok(r.ok, JSON.stringify(r))
+      assert.equal(r.notices, undefined)
+      drawn.push(made.surface.snapshot())
+    }
+    // each block in a surface of its own: together they pass its ceilings
+    const [page] = doc.pages
+    const each = page!.root.children!.map(child => {
+      const one = m.createSurface({
+        ...options,
+        profile: { ...options.profile, elements: 1500, depth: 8 },
+        document: {
+          ...doc,
+          pages: [{ ...page!, root: { ...page!.root, children: [child] } }],
+        },
+        icons: { ...ICONS, ...options.icons },
+        id: 'one',
+      } as never)
+      return one.ok
+        ? { kind: child.kind, notices: one.notices, ...one.surface.snapshot() }
+        : one
+    })
+    return { drawn, each }
+  }
+  await withClient(m => {
+    const here = run({ createSurface, createRegistry })
+    assert.equal(
+      JSON.stringify(here.drawn).split('"svg"').length - 1,
+      names.length,
+    )
+    const refused = here.each.filter(e => 'ok' in e)
+    // only the buttons that play a video of another block
+    assert.equal(refused.length, 1, JSON.stringify(refused))
+    assert.deepEqual(run(m), here)
+  })
+})
+
 test('an app that passes two icons draws two, and a third is a notice', async () => {
   await withClient(m => {
     const made = m.createSurface({
@@ -199,6 +271,17 @@ test('an app that passes two icons draws two, and a third is a notice', async ()
     const drawn = JSON.stringify(r.patch.nodes)
     assert.equal(drawn.split('"svg"').length - 1, 2)
     assert.ok(drawn.includes('m22 7-8.991 5.727'))
+    // what is no drawing is not drawn
+    for (const mail of ['<script/>', '<path onload="x"/>', '<path', '', null]) {
+      const bad = m.createSurface({
+        registry: m.createRegistry(),
+        document: made.surface.state().document,
+        profile: { ...P, blocks: [], kinds },
+        icons: { mail, github: ICONS.github },
+      } as never)
+      assert.ok(bad.ok)
+      assert.deepEqual(bad.notices?.map(n => n.nodeId).sort(), ['copy', 'mail'])
+    }
   })
 })
 

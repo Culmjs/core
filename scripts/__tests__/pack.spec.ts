@@ -300,6 +300,23 @@ test('pack:all installs core, tools, webmcp, surface and culmjs; packed CLI and 
       [
         '--input-type=module',
         '-e',
+        "const m = await import('@culmjs/surface/client-icons'); if (!m.ICONS.mail) process.exit(1)",
+      ],
+      app,
+    )
+    assert.doesNotMatch(
+      readFileSync(
+        join(app, 'node_modules/@culmjs/surface/dist/clientIcons.js'),
+        'utf8',
+      ),
+      /\bfrom\s*["']/,
+      'clientIcons.js is not bundled',
+    )
+    run(
+      'node',
+      [
+        '--input-type=module',
+        '-e',
         "const m = await import('@culmjs/surface/client'); if (typeof m.createSurface !== 'function' || typeof m.createRegistry !== 'function' || typeof m.API_VERSION !== 'number') process.exit(1)",
       ],
       app,

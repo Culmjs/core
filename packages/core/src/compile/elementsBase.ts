@@ -13,7 +13,12 @@ import { type TabAttrs } from '../document/tabs.ts'
 import { STATE_NAME, stateNameOk } from '../style/decl.ts'
 import { type HtmlNode } from './html.ts'
 import { ICONS } from './icons.ts'
-import { ICON_NAME_RE, siteIcon, type SiteIcons } from './siteIcon.ts'
+import {
+  ICON_NAME_RE,
+  iconElements,
+  siteIcon,
+  type SiteIcons,
+} from './siteIcon.ts'
 import { type Alternate, type Links } from './links.ts'
 import { type Picture, type PicturePlan } from './pictures.ts'
 import { type SiteFonts } from '../style/fonts.ts'
@@ -174,6 +179,16 @@ export const el = (
   children: children.filter((c): c is HtmlNode | string => !!c || c === ''),
 })
 
+/** The body of one of Culm's own icons that an app passed, if it is one. Not `siteIcon`: that refuses the `x1` some of them write. */
+function passed(body: string): string | undefined {
+  try {
+    iconElements(body)
+    return body
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * An inline icon glyph from the table, or from a held `set:name` file, or null for a name outside both. A held file is read again here
  * and drawn only if `siteIcon` accepts it; it carries its own `currentColor` fill and stroke, so the svg sets none.
@@ -202,14 +217,10 @@ export function glyph(
     }
   }
   if (typeof name !== 'string' || !Object.hasOwn(ICONS, name)) return null
-  // the browser bundle of a surface has the names alone: the app passes the drawings it needs, checked as those of a file are
+  // the browser bundle of a surface has the names alone: the app passes the drawings it needs
   const content =
     ICONS[name as keyof typeof ICONS] ||
-    (icons && Object.hasOwn(icons, name)
-      ? siteIcon(
-          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${icons[name]}</svg>`,
-        )?.body
-      : undefined)
+    (icons && Object.hasOwn(icons, name) ? passed(icons[name]!) : undefined)
   if (!content) return null
   return {
     tag: 'svg',
