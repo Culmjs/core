@@ -1907,6 +1907,13 @@ test('a tool on the button of a live row presses the row the answer brought, and
     state: 'ready',
   })
   assert.deepEqual(site.backend.calls.at(-1)!.body, { code: 'item /0/1' })
+  // a live row sets its value as it is, so a long one can be chosen too
+  const long = 'x'.repeat(201)
+  await p.evaluate(
+    `document.querySelectorAll('[data-r-tool=take]')[2].closest('[data-r]')._R.title = '${long}'`,
+  )
+  assert.deepEqual(await call(p, 'take', { title: long }), { state: 'ready' })
+  assert.deepEqual(site.backend.calls.at(-1)!.body, { code: long })
   assert.deepEqual(await call(p, 'take', { title: 'item /0/9' }), {
     ok: false,
     reason: 'invalid',

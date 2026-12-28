@@ -166,8 +166,10 @@ export function hostAgent(d: Document, w: Window) {
           // a checkbox (a switch is one) or a radio
           tick = (f: any) => /kb|di/.test(f.type)
         // an answer may open the question of another, whatever their order: each is written once, when its question is there, until no more open
-        let left = Object.keys(input).filter(k => e.p?.[k]),
+        let left = Object.keys(input),
           n
+        // no other call may fill it meanwhile
+        ;(x as any)._s = 1
         do {
           n = left.length
           left = left.filter(k => {
@@ -185,6 +187,7 @@ export function hostAgent(d: Document, w: Window) {
           // the page may answer a change a moment later (a mutation observer)
           await 0
         } while (left.length < n)
+        ;(x as any)._s = 0
         for (const k in e.p) {
           const got = has(input, k),
             f = at(k)

@@ -1628,6 +1628,36 @@ test('every value for a question that is switched off is named at once, nothing 
   assert.equal(hours.value, '3')
 })
 
+test('a second call while the first is still filling the form is busy, and mixes nothing into it', async () => {
+  const field = (key: string) => h('input', { 'data-key': key })
+  const [who, note] = [field('who'), field('note')]
+  const form = h('form', { 'data-t': 'save' }, who, note)
+  const settle = live(form)
+  const page = boot(
+    [
+      save({
+        l: 1,
+        i: input({ who: 'string', note: 'string' }),
+        p: { who: 'who', note: 'note' },
+      }),
+    ],
+    [form],
+  )
+  const first = page.call('save', { who: 'A', note: 'of A' })
+  const second = page.call('save', { who: 'B' })
+  settle('ready')
+  assert.deepEqual(await second, { ok: false, reason: 'busy' })
+  assert.deepEqual(await first, { state: 'ready' })
+  assert.deepEqual([who.value, note.value], ['A', 'of A'])
+  // a refused call leaves the form free for the next one
+  who.valid = false
+  assert.deepEqual(await page.call('save', { who: 'C' }), invalid('who'))
+  who.valid = true
+  const next = page.call('save', { who: 'D', note: 'of D' })
+  settle('ready')
+  assert.deepEqual(await next, { state: 'ready' })
+})
+
 test('an act is asked for by the name the island knows', async () => {
   const quiz = h('div', { 'data-t': 'read_quiz' })
   const heard: unknown[] = []
