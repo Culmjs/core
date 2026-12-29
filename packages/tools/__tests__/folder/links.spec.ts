@@ -19,8 +19,13 @@ import { test, type TestContext } from 'node:test'
 import { main } from '../../src/cli/main.ts'
 import { startDev } from '../../src/dev/server.ts'
 import { linkedFolder } from '../../src/folder/links.ts'
+import { buildSite } from '../../src/build/bundle.ts'
 import { openProject } from '../../src/folder/project.ts'
-import { withFolderLock, writeAtomic } from '../../src/folder/store.ts'
+import {
+  commitMark,
+  withFolderLock,
+  writeAtomic,
+} from '../../src/folder/store.ts'
 import { folderMcpOptions } from '../../src/mcp/folderOptions.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { readLock } from '../../src/packages/lock.ts'
@@ -431,4 +436,30 @@ test('a site reached through a link, with linked packages and a linked node_modu
   })
   assert.ok(!back.error, JSON.stringify(back.json))
   assert.match(readFileSync(join(real, 'site.json'), 'utf8'), /"One"/)
+})
+
+test('the mark of a commit is never the text of a file a link leads to', async t => {
+  const dir = await copyFixture('site-basic')
+  const away = standIn(t, 'secret')
+  link(join(away, 'secret'), dir, '.culm/head')
+  assert.equal(await commitMark(dir), '')
+})
+
+test('an output folder that came to lead into the sources while the build waited is refused', async () => {
+  const dir = await copyFixture('site-basic')
+  mkdirSync(join(dir, 'site'))
+  put('MINE', dir, 'assets/mine.txt')
+  const project = await openProject(dir)
+  let built: ReturnType<typeof buildSite> | undefined
+  await withFolderLock(dir, async () => {
+    built = buildSite(project, 'site/dist')
+    // long enough to be at the lock
+    await new Promise(r => setTimeout(r, 1500))
+    rmSync(join(dir, 'site'), { recursive: true })
+    link('assets', dir, 'site')
+  })
+  const r = await built!
+  assert.ok(!r.ok)
+  assert.match(r.problems[0]!.message, /one of its source folders/)
+  assert.deepEqual(readdirSync(join(dir, 'assets')), ['mine.txt'])
 })

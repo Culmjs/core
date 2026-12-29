@@ -166,6 +166,11 @@ async function outRefused(dir: string, target: string): Promise<boolean> {
   return false
 }
 
+const outProblem = (target: string): Located =>
+  bad(
+    `The output folder "${target}" is, holds or lies inside the project folder or one of its source folders.`,
+  )
+
 /** A folder that changed while a request read it: nothing was used, and the request is to be made again. */
 export const staleRead: Located = {
   code: 'REVISION_CONFLICT',
@@ -773,12 +778,7 @@ export async function buildPreflight(
   if (history) problems.push(history)
 
   // the folder build may clear is never the project folder or one that holds it
-  if (await outRefused(dir, target))
-    problems.push(
-      bad(
-        `The output folder "${target}" is, holds or lies inside the project folder or one of its source folders.`,
-      ),
-    )
+  if (await outRefused(dir, target)) problems.push(outProblem(target))
   if (opts?.out !== undefined && !problems.length && (await foreign(target)))
     problems.push(foreignProblem(target))
 
@@ -974,6 +974,8 @@ export async function buildSite(
       // run again under the folder lock: a `culm add` or an interrupted commit can land while the build waits for it
       const damaged = await historyProblem(dir)
       if (damaged) return { ok: false, problems: [damaged] }
+      if (await outRefused(dir, target))
+        return { ok: false, problems: [outProblem(target)] }
       const late = await packageDrift(dir, held)
       if (late.length) return { ok: false, problems: late }
       await mkdir(dirname(target), { recursive: true })
