@@ -3,5 +3,5 @@ declare const mount: (
   el: HTMLElement,
   settings: Record<string, unknown>,
   ctx: unknown,
-) => Promise<() => void>
+) => () => void
 export default mount

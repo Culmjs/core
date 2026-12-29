@@ -357,3 +357,107 @@ test('a stuck onEvent that ends late takes no patch from the request after it', 
     [s!.v + 1, s!.v + 2],
   )
 })
+
+test('one person who opens many surfaces, or visitors nobody knows, push out no one else', async () => {
+  const answer = answerPage({
+    keep: 20,
+    open: () => make({ id: undefined }),
+    onEvent() {},
+  })
+  const at = async (person?: string) => {
+    const [s] = await answer(first, person)
+    return { ...first, surface: s!.surface, v: s!.v }
+  }
+  const alice = await at('alice')
+  const guest = await at()
+  for (let i = 0; i < 60; i++) await at('mallory')
+  assert.deepEqual(await answer(alice, 'alice'), [])
+  assert.deepEqual(await answer(guest), [])
+  const last = await at('mallory')
+  for (let i = 0; i < 60; i++) await at()
+  assert.deepEqual(await answer(alice, 'alice'), [])
+  assert.deepEqual(await answer(last, 'mallory'), [])
+  // the last used of their own stay
+  const mine = await at()
+  assert.deepEqual(await answer(mine), [])
+  assert.notDeepEqual(await answer(guest), [])
+})
+
+test('with nobody over a share the one that was not used for longest goes', async () => {
+  const answer = answerPage({
+    keep: 3,
+    open: () => make({ id: undefined }),
+    onEvent() {},
+  })
+  const at = new Map<string, object>()
+  for (const who of ['a', 'b', 'c', 'd']) {
+    const [s] = await answer(first, who)
+    at.set(who, { ...first, surface: s!.surface, v: s!.v })
+  }
+  for (const who of ['b', 'c', 'd'])
+    assert.deepEqual(await answer(at.get(who), who), [])
+  assert.notDeepEqual(await answer(at.get('a'), 'a'), [])
+})
+
+test('only so many requests about one surface wait, and it answers again once they are done', async () => {
+  let go = () => {}
+  const held = new Promise<void>(r => (go = r))
+  const answer = answerPage({ open: () => make(), onEvent: () => held })
+  const [s] = await answer(first)
+  const at = { ...first, surface: s!.surface, v: s!.v, event: press(s!.v) }
+  const all = Promise.allSettled(Array.from({ length: 30 }, () => answer(at)))
+  setImmediate(go)
+  await assert.rejects(answer(at), /^Error: Too many requests/)
+  const done = await all
+  assert.equal(done.filter(x => x.status === 'fulfilled').length, 20)
+  assert.deepEqual(await answer(at), [])
+})
+
+test('a request whose patches went to the one after it is answered with the whole state', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const ends: Record<string, () => void> = {}
+  const surface = make()
+  const answer = answerPage({
+    open: () => surface,
+    onEvent: async (s, e) => {
+      await new Promise<void>(r => (ends[e.id!] = r))
+      words(s, e.id!, e.id!)
+    },
+  })
+  const [s] = await answer(first)
+  const at = { ...first, surface: s!.surface, v: s!.v }
+  const turn = () => new Promise(r => setImmediate(r))
+  const late = answer({ ...at, event: press(1, { id: 'late' }) })
+  const next = answer({ ...at, event: press(1, { id: 'next' }) })
+  await turn()
+  t.mock.timers.tick(60_000)
+  await turn()
+  ends.late!()
+  assert.deepEqual(await late, [surface.snapshot()])
+  ends.next!()
+  // each patch goes on from the one before, so the page of this one draws both
+  assert.deepEqual(
+    (await next).map(p => [p.from, p.v]),
+    [
+      [s!.v, s!.v + 1],
+      [s!.v + 1, s!.v + 2],
+    ],
+  )
+})
+
+test('a layout that is refused is tried again', async () => {
+  const surface = make()
+  const tried: unknown[] = []
+  const setLayout = surface.setLayout
+  surface.setLayout = l => {
+    tried.push(l)
+    return tried.length === 1 ? { ok: false, problems: [] } : setLayout(l)
+  }
+  const answer = answerPage({ open: () => surface, onEvent() {} })
+  const [s] = await answer(first)
+  const at = { ...first, layout: 'phone', surface: s!.surface }
+  await answer({ ...at, v: s!.v })
+  await answer({ ...at, v: surface.v })
+  await answer({ ...at, v: surface.v })
+  assert.deepEqual(tried, ['phone', 'phone'])
+})

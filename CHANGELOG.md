@@ -254,6 +254,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The scripts of a surface go without the code of triggers that a surface refuses**: `hover`, `enter-view`, `leave-view` and a button that sets a site value. Only a patch written by hand, which no surface makes, could carry such a trigger; `mountSurface` now leaves its `hover` alone.
 - **A shader draws in a canvas of its own inside its region**, so it scrolls with the page, and a region may have a border, round corners, a clip, a transform, opacity, blocks that lie over it and split text. It was one canvas behind the page, which left such regions at their background. These still do: a filter other than a blur on, around or in the region; a backdrop filter other than a blur over it; `grain` on it; a blend mode on the page (see Compatibility); and another shader region that overlaps it (the first one draws). A page of 2,000 elements or more, with one counted for each region, runs no shader, as before. `uv` spans the whole region; it spanned only the part of it in the window. All shaders of a page share 8,388,608 pixels, so many large ones on one page are drawn less finely. `_culm/gpu.js` is 8,143 bytes (9,513 in 0.0.1-beta.10). The flash limiter keeps its rate and counts the pixels of the drawing. As in 0.0.1-beta.10, it does not stop every change of a strong red: a shader on a red such as `#ff6060` that turns toward cyan and back several times a second can still fail a test for red flashes ([what it does not do for red](docs/gpu/flash-analysis.md#what-the-limiter-does-not-do-for-red)).
 - **Breaking: in a shader, `u_resolution` is the size of the region in CSS pixels, and `u_pointer` is the pointer's place in the region, from 0 to 1 like `uv`.** See Compatibility for what to change.
+- The id `createSurface` makes for a surface that is given none is 32 characters, from 16. An id you stored stays as it is.
 
 ### Fixed
 
@@ -381,6 +382,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The keyboard focus takes a pinned scene to what it is on. Before, the focus could go to a link in a room outside the window, or to one still at opacity 0, and a row in `overflow: scroll-x` moved twice.
 - An address (`#id`) of something in a pinned scene takes the page to the part of the scene that shows it. It showed an earlier part, or with `"overflow": "scroll-x"` an empty window once the visitor scrolled on.
 - A stop (Ctrl+C, or a signal) at the very start of `culm check` or `culm render` could leave an empty browser profile, a folder `culm-chrome-…`, in the temporary folder. It is removed now.
+- **A patch cannot dress the element a surface is mounted on.** The mount refuses a patch whose CSS has a rule for `:host` or a `@scope`, which could have let a surface out of the box the page gives it. No surface makes one; only a patch made or changed by something else could carry it ([surfaces.md](docs/app/surfaces.md#not-prevented)).
+- An outline stream whose line is nothing but hundreds of millions of spaces refuses the line. The program that read it stopped with an error.
 
 ### Compatibility
 

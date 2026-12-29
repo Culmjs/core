@@ -2387,3 +2387,102 @@ test('appear: a fade does not move, less motion stops both, a function gets the 
     /appear is \"fade\", \"rise\" or a function\.|appear is "fade", "rise" or a function\./,
   )
 })
+
+test('no patch dresses the host: a surface stays in the box the page gave it, and a refused one changes nothing', async () => {
+  const s = make()
+  ok(s.apply([text('t', 'Hi')]))
+  await p.load({ width: 300 })
+  await p.mount()
+  const full = s.snapshot()
+  const out =
+    '{contain:none!important;position:fixed!important;inset:0!important;z-index:2147483647!important}'
+  const host = () =>
+    p.page.evaluate(
+      `(c => [c.position, c.contain, c.width])(getComputedStyle(document.querySelector('#host')))`,
+    )
+  await p.send(full)
+  const was = await host()
+  for (const [i, sel] of [
+    ':host',
+    ':HOST',
+    ':\\68 ost',
+    ':/**/host',
+    ':host(div)',
+    ':host-context(body)',
+  ].entries())
+    for (const css of [
+      `${sel}${out}`,
+      `@media all{@supports (color:red){${sel}${out}}}`,
+    ]) {
+      const patch = { ...full, v: full.v + i + 1, css: `${full.css}${css}` }
+      assert.equal(
+        await p.throws(patch),
+        'The patch holds a style rule that is not allowed: :host.',
+        css,
+      )
+      assert.deepEqual(await host(), was, css)
+    }
+  // the root of a scope with no start is the host; nested in a rule too
+  for (const css of [
+    `@scope{:scope${out}}`,
+    `@sc\\6f pe{:scope${out}}`,
+    `@media all{@scope (.x){:scope${out}}}`,
+    `.s-site{@scope{:scope${out}}}`,
+    `.s-site{color:red;&:host${out}}`,
+    `.s-site{@media all{:host &${out}}}`,
+  ]) {
+    const t = await p.throws({ ...full, v: full.v + 9, css: full.css + css })
+    assert.match(
+      t ?? '',
+      /a style rule that is not allowed: (:host|@scope)\./,
+      css,
+    )
+    assert.deepEqual(await host(), was, css)
+  }
+  // as an edit too; the word alone is no rule for the host
+  const edit = (text: string, v: number) => ({
+    surface: full.surface,
+    from: full.v,
+    v,
+    css: [[0, 0, text]],
+    nodes: {},
+  })
+  assert.match((await p.throws(edit(`:host${out}`, full.v + 1)))!, /:host\.$/)
+  assert.equal(
+    await p.send(
+      edit('.x::before{content:"host \\201c"}', full.v + 1) as never,
+    ),
+    true,
+  )
+})
+
+test("a picture whose address holds ':host' or '@scope' is drawn", async () => {
+  const s = make({
+    links: {
+      page: (x: string) => x,
+      file: (i: string) =>
+        `https://cdn.example.com/f?sig=origin:host@scope&i=${i}`,
+    } as never,
+  })
+  ok(
+    s.apply([
+      {
+        op: 'add',
+        parent: 'homeroot',
+        index: 0,
+        node: { id: 'b', kind: 'box', style: { base: { bgImage: 'pic' } } },
+      },
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  const full = s.snapshot()
+  assert.ok((full.css as string).includes(':host@scope'))
+  await p.send(full)
+  assert.match(
+    await p.page.evaluate<string>(
+      `getComputedStyle(window.root.querySelector('[data-id=b]')).backgroundImage`,
+    ),
+    /:host@scope/,
+  )
+})

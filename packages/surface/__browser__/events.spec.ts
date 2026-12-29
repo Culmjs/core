@@ -965,3 +965,150 @@ test('a drag the browser takes over (a scroll, a call) puts the row back and tel
   assert.deepEqual(await order(), KEYS)
   assert.deepEqual(await told(), [])
 })
+
+test('what waits is told before another surface is drawn, as typed on the one it was typed on, and never after', async () => {
+  const one = make({ id: 'one' })
+  const two = make({ id: 'two' })
+  ok(one.apply([add(field('q'))]))
+  ok(two.apply([add(field('q', { value: 'of two' }))]))
+  await p.load()
+  await p.mount()
+  await p.send(one.snapshot())
+  await type('q', 'secret')
+  const full = two.snapshot()
+  await p.send({ ...full, reset: { q: full.v } })
+  const got = async () =>
+    (await p.events(true)).map(e => [e.surface, 'value' in e && e.value])
+  assert.deepEqual(await got(), [['one', 'secret']])
+  await wait(450)
+  assert.deepEqual(await got(), [['one', 'secret']])
+  assert.equal(
+    await p.page.evaluate(`window.root.querySelector('input').value`),
+    'of two',
+  )
+})
+
+test('a handle that is disabled moves no row: not one picked up before, nor one under the pointer', async () => {
+  const { s, keyed } = movable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const disabled = (value: boolean | null) =>
+    ok(s.apply([{ op: 'setProps', id: 'grip', props: { disabled: value } }]))
+      .patch
+  await focusGrip(0)
+  await press('Enter')
+  await p.send(disabled(true))
+  await p.send(disabled(null))
+  // enabled again: the row is still in the hand
+  await focusGrip(1)
+  await press('Enter')
+  assert.deepEqual(await told(), [move('a', { after: '<b>', before: 'c' })])
+  await p.send(ok(s.setData(keyed(KEYS))).patch)
+
+  const [x, y] = await spot(0)
+  const [, to] = await spot(2)
+  const drag = async () => {
+    for (let i = 1; i <= 8; i++)
+      await p.page.pointer(x, y + ((to - y + 4) * i) / 8)
+    await p.page.pointer(x, to + 4, 'up')
+    await wait(20)
+  }
+  // disabled from the start, then while it is dragged
+  await p.send(s.snapshot())
+  const was = await order()
+  await p.send(disabled(true))
+  await p.page.pointer(x, y, 'down')
+  await drag()
+  assert.deepEqual(await told(), [])
+  assert.deepEqual(await order(), was)
+  await p.send(disabled(null))
+  await p.page.pointer(x, y, 'down')
+  await p.send(disabled(true))
+  await drag()
+  assert.deepEqual(await told(), [])
+  assert.deepEqual(await order(), was)
+  // one row's alone: the picked row is locked by a patch, then another handle is pressed
+  await p.send(disabled(null))
+  await focusGrip(0)
+  await press('Enter')
+  await p.page.evaluate(
+    `window.root.querySelectorAll('[data-id^="grip~"]')[0].disabled = true`,
+  )
+  await focusGrip(1)
+  await press('Enter')
+  assert.deepEqual(await told(), [])
+  assert.deepEqual(await order(), was)
+})
+
+test('a replay of an older patch that changes nothing does not take the revision back', async () => {
+  const s = make()
+  ok(s.apply([add(button('go'))]))
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  // each changes the document and not what is drawn
+  const same = () =>
+    ok(s.apply([{ op: 'setProps', id: 'go', props: { label: 'go' } }])).patch
+  const [one, two] = [same(), same()]
+  assert.deepEqual([one.from, two.from, two.v], [one.v, one.v, one.v])
+  await p.send(one)
+  await p.send(two)
+  await p.send(one)
+  await click('[data-id=go]')
+  assert.equal((await p.events(true)).at(-1)!.revision, two.revision)
+})
+
+test('a newer state says its own revision, also a lower one', async () => {
+  const s = make()
+  ok(s.apply([add(button('go'))]))
+  await p.load()
+  await p.mount()
+  const full = s.snapshot()
+  await p.send({ ...full, revision: 9 })
+  await p.send({ ...full, v: full.v + 3, revision: 1 })
+  await click('[data-id=go]')
+  assert.equal((await p.events(true)).at(-1)!.revision, 1)
+})
+
+test('a patch of the surface before, drawn at once as its last text is told, leaves nothing in the next one', async () => {
+  const words = (id: string, color: string) =>
+    add({
+      id,
+      kind: 'text',
+      props: { runs: [{ text: id }] },
+      style: { base: { color, opacity: 0.9 } },
+    })
+  const one = make({ id: 'one' })
+  const two = make({ id: 'two' })
+  ok(one.apply([add(field('q')), words('o', '#aa0000')]))
+  ok(two.apply([words('t1', '#112233'), words('t2', '#445566')]))
+  const start = one.snapshot()
+  const answer = ok(
+    one.apply([
+      { op: 'setStyle', id: 'o', layer: 'base', decl: { color: '#ff0000' } },
+    ] as never),
+  ).patch
+  await p.load()
+  await p.page.evaluate(`{
+    const el = document.querySelector('#host')
+    window.took = []
+    window.answer = undefined
+    views.host = mountSurface(el, { onAction: e => {
+      const a = answer; answer = undefined
+      if (a) took.push([e.surface, e.value, views.host.patch(a)])
+    } })
+    window.root = el.shadowRoot
+  }`)
+  await p.send(start)
+  await p.page.evaluate(`{ answer = ${JSON.stringify(answer)} }`)
+  await type('q', 'last')
+  await p.send(two.snapshot())
+  assert.deepEqual(await p.page.evaluate('took'), [['one', 'last', true]])
+  assert.deepEqual(
+    await p.page.evaluate(
+      `['t1', 't2'].map(i => getComputedStyle(window.root.querySelector('[data-id=' + i + ']')).color)`,
+    ),
+    ['rgb(17, 34, 51)', 'rgb(68, 85, 102)'],
+  )
+})

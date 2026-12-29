@@ -52,10 +52,13 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       (w as J)[({ tab: 'session', visits: 'local' } as J)[v[2]] + 'Storage']
 
   // a value is mirrored on <html> (a secret only as set or unset) and in each element that shows it
-  const mirror = (n: string) => {
+  // `all`: a new look at each of them. The same mark again would say that a person changed, which a surface in the page listens for
+  const mirror = (x: J, n: string, all?: unknown) => {
     const v = C.v[n],
-      x = '' + V.get(n)
-    d.documentElement.setAttribute('data-v-' + n, pub(v, x))
+      h = d.documentElement,
+      a = 'data-v-' + n,
+      y = pub(v, (x += ''))
+    if (!all || h.getAttribute(a) != y) h.setAttribute(a, y)
     if (!v[3])
       d.querySelectorAll('[data-v-text=' + n + ']').forEach(e => {
         // the same words again would be read again
@@ -79,7 +82,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     } catch {
       /* storage refused: the value stays in memory */
     }
-    mirror(n)
+    mirror(x, n)
     ;(L = L.filter(e => cm(e))).forEach(e => {
       if (
         e._a &&
@@ -153,7 +156,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       signal,
       body: get ? null : JSON.stringify(p),
       // a write of a block (it has a signal) goes on when the page is left. A browser refuses such a request above 64 KiB, all of a page together, so only a small one asks for it (`q` is ASCII and about as long as the body; an island may send objects, which it does not measure)
-      keepalive: !!signal && !get && !q[4e3],
+      keepalive: signal && !get && !q[4e3],
     })
     if (r.ok) return r.json()
     // a refusal may say why: its status and, where it is JSON, its body
@@ -319,7 +322,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       /* no config, or not one: nothing new */
     }
     // the values it brought, and those that its elements show
-    V.forEach((_, n) => mirror(n))
+    V.forEach(mirror)
     all('[data-l-on]', el => {
       if (el._x) return
       el._x = 1
@@ -398,10 +401,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     true,
   )
   ;(w as unknown as { __culm: unknown }).__culm = {
-    get: (n: string) => {
-      const v = vd(n)
-      return v && pub(v, V.get(n))
-    },
+    get: (n: string) => pub(vd(n) || [], V.get(n)),
     set,
     load: async (s: string, p: J = {}) => {
       const j = await call(s, p),

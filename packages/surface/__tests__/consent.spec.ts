@@ -325,3 +325,29 @@ test('a required box in a form that a state, a row, a width or the layout can hi
     undefined,
   )
 })
+
+test('two boxes with the same words are two notices, each told once', () => {
+  const hidden = { style: { base: { hidden: true } } }
+  const one = (id: string) =>
+    n(`f${id}`, 'form', {
+      action: { name: 'go', description: 'Go' },
+      children: [
+        { ...box({ required: true }, hidden), id },
+        n(`s${id}`, 'button', { props: { label: 'Send' } }),
+      ],
+    })
+  const r = create({ document: surfaceDoc(one('a')) })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.deepEqual(
+    r.notices?.map(x => x.nodeId),
+    ['a'],
+  )
+  const next = r.surface.apply([
+    { op: 'add', parent: 'homeroot', index: 0, node: one('b') },
+  ])
+  assert.ok(next.ok, JSON.stringify(next))
+  assert.deepEqual(
+    next.notices?.map(x => x.nodeId),
+    ['b'],
+  )
+})

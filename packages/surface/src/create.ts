@@ -293,8 +293,9 @@ export const listen = (surface: Surface, f: (patch: Patch) => void) => {
   }
 }
 
+/** With visitors nobody knows it is all that opens a surface, so it is no shorter than a session's. */
 const randomId = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(8)), b =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), b =>
     b.toString(16).padStart(2, '0'),
   ).join('')
 
@@ -457,7 +458,8 @@ export function createSurface(
     /** The notices of a state that is kept, less those told before. */
     const notices = (of: typeof drawn): Notices => {
       const fresh = of.notices.filter(n => {
-        const key = `${n.path} ${n.message}`
+        // two boxes may have the same words; a font or an icon is told once, wherever it is
+        const key = `${n.rule ? n.nodeId : ''} ${n.path} ${n.message}`
         return !heard.has(key) && heard.add(key)
       })
       return fresh.length ? { notices: refused(fresh).problems } : {}
@@ -694,7 +696,17 @@ export function createSurface(
           revision: result.revision,
           drawn: next,
           v: patch.v,
-          resets: { ...held.resets, ...patch.reset },
+          resets: patch.reset
+            ? {
+                // those of blocks that went long ago are let go (docs/app/surfaces.md says what a page that far behind keeps)
+                ...Object.fromEntries(
+                  Object.entries(held.resets).filter(
+                    ([k, v]) => next.nodes.has(k) || v > patch.v - 1000,
+                  ),
+                ),
+                ...patch.reset,
+              }
+            : held.resets,
         })
         latest = record
         return result

@@ -70,7 +70,7 @@ Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `r
 
 A patch never takes away what a person typed or chose. `reset` asks for that: `{ "op": "reset", "id": "note" }` puts a field back to what the document says after the batch, a form with every field in it, the states of a block with the marks of their buttons, whether a `details` is open, and, for a handle, the order of its rows. It does not reach into the blocks below, `row` names one row by the key an event reports, and `id` may be a part of a piece (`c1.note`). It changes no document, but counts as a revision. The patch has `reset`, by `data-id` the `v` it was made at, and a full state has every one of what is still drawn, so a page that missed a patch loses none. Put `setProps` with the new value before it to give a field another value whatever was typed.
 
-A block with nothing to put back is refused, as is a row that is not there (`INVALID_OPERATION`). No event is reported for a reset. A mount before 0.0.1-beta.11 does nothing with it.
+A block with nothing to put back is refused, as is a row that is not there (`INVALID_OPERATION`). No event is reported for a reset. The surface forgets a reset of a block that is gone after 1,000 more versions, so a page that missed all of them still shows its old words if a block with that id comes back. A mount before 0.0.1-beta.11 does nothing with it.
 
 `insertBlock` is limited to the profile's `blocks`; a block the profile does not list is refused with rule `surface.block`. Untouched sample text in an inserted block is not drawn. In the outline spelling a block id may contain dots, and the `&` line reads the name as the longest block the profile lists, so `&ui.card.c1` is block `ui.card`, id `c1`. A bare name two listed blocks could both read (`&ui.card` with `ui` and `ui.card` listed: block `ui.card`, or block `ui` with id `card`) is refused, naming both; give the id.
 
@@ -269,7 +269,7 @@ A question the person cannot see is not asked: hidden by a state, by a field of 
 
 **Only what shows when the person presses is asked and sent.** In a form cut into steps or tabs by a state, the button of step two sends nothing that was typed in step one, and does not ask for what is missing there. Use one form for each step, or give each question an `action` of its own, so that you are told every change.
 
-A `change` has the field's value: text, a number, `true` or `false`, or `null` for an emptied number. A text, number, date or range tells it when it has rested for 300 ms, and at once when the person leaves it or presses Enter; the others tell it at once. Nothing is told while an input method composes a word, the same value is never told twice, and what waits is told before the next `press` or `submit`, and when a patch takes the field away or the view is destroyed. Its `v` and `revision` are those of the last key, not of a patch that came while it rested. A `state` has the name of the state (`open` for a details, `on` or `off`) and its new value. What a patch changes is reported by neither.
+A `change` has the field's value: text, a number, `true` or `false`, or `null` for an emptied number. A text, number, date or range tells it when it has rested for 300 ms, and at once when the person leaves it or presses Enter; the others tell it at once. Nothing is told while an input method composes a word, the same value is never told twice, and what waits is told before the next `press` or `submit`, and when a patch takes the field away, another surface is drawn in the same view or the view is destroyed. Its `v` and `revision` are those of the last key, not of a patch that came while it rested. A `state` has the name of the state (`open` for a details, `on` or `off`) and its new value. What a patch changes is reported by neither.
 
 ### Rows a person moves
 
@@ -358,9 +358,9 @@ mountSurface(el, {
 })
 ```
 
-`profile.islands` names every island this surface may hold; any other is refused (`surface.island`), and so is a name in it that is not registered with `drawn: "host"` (`INVALID_DOCUMENT`). `island` need not be in `profile.kinds`. Such an island has no `module`, `budget` or `load`, and a page of a site cannot hold it.
+`profile.islands` names every island this surface may hold; any other is refused (`surface.island`), and so is a name in it that is not registered with `drawn: "host"` (`INVALID_DOCUMENT`). `island` need not be in `profile.kinds`. Such an island has no `module`, `budget` or `load`, and a page of a site cannot hold it. No text of `describeSurface` names the islands: give the model the example of yours in your own prompt.
 
-`box` is an element of the page's own DOM, shown through a slot, so the page's style sheets and scripts reach it and nothing else of the surface. It is as high as `size.h`. New settings go to the `settings` listener, or, without one, the function runs again after its clean-up. The clean-up also runs when the island goes and on `destroy`. The children show when the page has no function of that name, as in an MCP Apps host and with a mount before 0.0.1-beta.11, or when it throws.
+`box` is an element of the page's own DOM, shown through a slot, so the page's style sheets and scripts reach it and nothing else of the surface. It is as high as `size.h`. New settings go to the `settings` listener, or, without one, the function runs again after its clean-up. The clean-up also runs when the island goes, before another surface is drawn in the same view, whose island is a new one, and on `destroy`. A patch sent from a clean-up is not drawn: `view.patch` returns `false`. The children show when the page has no function of that name, as in an MCP Apps host and with a mount before 0.0.1-beta.11, or when it throws.
 
 The model may have chosen the settings. Each is of its declared type and inside its bounds, and an address in one is refused (`surface.src`): an `asset` is a plain id of a file you supply, a `link` holds what any link of a surface may, and a `color` is `#rrggbb`, `#rrggbbaa` or a colour name of the look, such as `brand`. **A `text` or a `textarea` can hold anything**, also markup or an address. Treat it as text, as the example does with `textContent`: never as HTML, CSS, code, or an address to load or go to. For a file or a place to go to, declare an `asset` or a `link`; look an id up as an own key (`Object.hasOwn`), as `__proto__` is a plain id too; a `link` with a `url` is an outside address, to be followed only when the person asks.
 
@@ -473,7 +473,7 @@ A form that asks for something sensitive in an ordinary text field.
 
 Anything the product does with a value it did not check on its server.
 
-A patch must come from the product's own code, over its own transport.
+A patch must come from the product's own code, over its own transport. A model never writes one: it writes operations, and the compiler writes the CSS, the fonts and the settings of a patch. The mount still refuses a tag, an attribute, an address or a font rule the compiler does not write, and a style rule for the element of the surface (`:host`, or any `@scope`), so that a wrong patch stays in its box. It does not judge the rest: such a patch can load a picture or a font from any `https` address the page's policy allows, name a font as one of the page's own, and give an island the page draws any settings.
 
 ## Not tested
 

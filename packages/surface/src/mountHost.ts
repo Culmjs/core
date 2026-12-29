@@ -108,7 +108,7 @@ const offers = (x: Element, v: string | boolean) =>
   [...x.querySelectorAll('option,input')].some(o => attr(o, 'value') === v)
 /** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`, and in an older WebKit it does not cut off there without `overflow`. */
 const HOST_CSS =
-  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important;overflow:clip!important}[data-move]{touch-action:none}'
+  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important;overflow:clip!important}[data-move]{touch-action:none}:where([data-i-on]){display:grid}'
 /** With `fill`: the root is as high as the host, and its top block as the root. */
 const FILL_CSS =
   ':host(:not([hidden])),.s-site>:first-child{display:grid;grid-template-columns:minmax(0,1fr)}.s-site>:first-child{flex:1 0 auto}'
@@ -580,6 +580,7 @@ export function mountSurface(
       at,
     )
   }
+  const flush = () => [...due.keys()].forEach(tell)
   // the states of each block and details with an action, as they last were: a difference that no patch made is the person's
   const seen = new WeakMap<Element, Record<string, string>>()
   const look = (say: boolean) => {
@@ -631,12 +632,21 @@ export function mountSurface(
   }
   const islands = new Map<string, Island>()
   const boxes = new WeakSet<EventTarget>()
+  // a clean-up runs: a patch from there would draw into one that is half done
+  let ending = false
+  const endIslands = () => {
+    const all = [...islands.values()]
+    islands.clear()
+    all.forEach(i => i.end())
+  }
   const drawIslands = () => {
-    for (const [id, i] of islands)
-      if (attr(els.get(id) ?? root.host, 'data-i') !== i.name) {
+    for (const [id, i] of islands) {
+      const x = els.get(id)
+      if (!x || attr(x, 'data-i') !== i.name) {
         islands.delete(id)
         i.end()
       }
+    }
     for (const [id, { attrs }] of held) {
       const name = attrs['data-i']
       const make =
@@ -664,14 +674,16 @@ export function mountSurface(
         at,
         hear: [],
         end() {
+          ending = true
           run(() => typeof stop === 'function' && stop())
+          ending = false
           box.remove()
-          at.style.removeProperty('display')
+          at.removeAttribute('data-i-on')
         },
       }
       islands.set(id, i)
       // the box is as high as the island keeps
-      at.style.setProperty('display', 'grid')
+      at.setAttribute('data-i-on', '')
       el.append(box)
       try {
         stop = make(box, JSON.parse(text), {
@@ -691,6 +703,7 @@ export function mountSurface(
   const view: SurfaceView = {
     patch(patch) {
       if (!live) throw new Error('View destroyed.')
+      if (ending) return false
       let p: Patch
       try {
         p = structuredClone(patch) // only checked data is drawn, and each getter is read once
@@ -707,36 +720,29 @@ export function mountSurface(
         typeof p.css === 'object'
           ? editCss(cssText, p.css)
           : (p.css ?? (p.from === 0 ? '' : cssText))
+      if (c !== cssText) checkCss(c)
       const f = p.fonts ?? (p.from === 0 ? '' : fontText)
-      if (f !== fontText) {
-        try {
-          setFontSheet(false)
-          fontSheet.replaceSync(f)
-          // verify every parsed rule is CSSFontFaceRule (type 5) with safe src URLs before adopting onto the outer document
-          for (const r of fontSheet.cssRules ?? [])
-            if (
-              r.type !== 5 ||
-              !fontUrlsOk(
-                (r as CSSFontFaceRule).style?.getPropertyValue('src') ?? '',
-              )
-            ) {
-              fontSheet.replaceSync(fontText)
-              badFont()
-            }
-          fontText = f
-        } finally {
-          setFontSheet(!!fontText)
-        }
-      }
-      if (c !== cssText) css.replaceSync((cssText = c))
+      if (f !== fontText) checkFonts(f)
       // what the person changed is told before this patch, so on the state it was changed in
       look(true)
-      // a row in the hand is of the surface before, though this one may have one with its key
+      // what waits, is in the hand or is drawn by the page is of the surface before, though this one may have the same ids.
+      // An answer to it may draw that surface once more, so nothing of this one is set yet
       if (shown?.surface !== p.surface) {
+        flush()
         letGo()
         pick()
         note.remove()
+        endIslands()
       }
+      // `onAction`, or the end of an island, may have destroyed it
+      if (!live) return true
+      if (f !== fontText) {
+        // off the page while it changes
+        setFontSheet(false)
+        fontSheet.replaceSync((fontText = f))
+        setFontSheet(!!f)
+      }
+      if (c !== cssText) css.replaceSync((cssText = c))
       const refocus = keepFocus()
       draw(next, p.from === 0)
       const later = shown?.surface === p.surface
@@ -753,7 +759,13 @@ export function mountSurface(
       refocus()
       // of another surface each reset is new, as what was typed in the one before is in its fields; on an empty view nothing was
       const before = !shown ? p.v : shown.surface === p.surface ? shown.v : 0
-      shown = { surface: p.surface, v: p.v, revision: p.revision }
+      // an older patch that changed nothing on the screen may come again
+      const older = later && p.v === shown!.v && shown!.revision! > p.revision!
+      shown = {
+        surface: p.surface,
+        v: p.v,
+        revision: older ? shown!.revision : p.revision,
+      }
       states?.abort()
       const ac = (states = new AbortController())
       const hooked: Element[] = []
@@ -869,12 +881,13 @@ export function mountSurface(
       }),
     destroy() {
       if (!live) return
-      ;[...due.keys()].forEach(tell)
+      flush()
       // `onAction` may have destroyed it
       if (!live) return
-      watch.disconnect()
-      islands.forEach(i => i.end())
+      // before the ends of the islands, which may ask for this again
       live = false
+      watch.disconnect()
+      endIslands()
       clearTimeout(timer)
       views.delete(el)
       style.setProperty(...contain) // an empty value removes it
@@ -900,7 +913,7 @@ export function mountSurface(
   }
   const report = (e: Told, at = state()) => {
     // in the order they were made: what waits is told first
-    if (e.kind !== 'change') [...due.keys()].forEach(tell)
+    if (e.kind !== 'change') flush()
     run(() => options.onAction({ ...e, ...at, id: `${seed}-${++count}` }))
   }
   /** Not an event of what the page draws in an island, which passes through the root on its way: that is the page's own. By the path, as a listener may have removed the target. */
@@ -1044,6 +1057,9 @@ export function mountSurface(
     h.from = rowsBy(h).indexOf(row)
     return h
   }
+  /** A patch may have taken the handle away, or disabled it, while it was held. */
+  const inUse = (h?: Held) =>
+    h?.b.isConnected && h.b.matches(':enabled') ? h : undefined
   /** The rows between move past it, so it keeps the focus and the pointer. */
   const shift = (h: Held, to: number) => {
     const all = rowsBy(h)
@@ -1097,7 +1113,7 @@ export function mountSurface(
   on('pointerdown', (e, t) => {
     const { button, pointerId } = e as PointerEvent
     dragged = false
-    drag = button ? undefined : grab(t)
+    drag = button ? undefined : inUse(grab(t))
     drag?.b.setPointerCapture(pointerId)
   })
   // a browser that gives a pressed button no focus (Safari) would send Escape past the surface
@@ -1134,8 +1150,11 @@ export function mountSurface(
     drag.row.scrollIntoView({ block: 'nearest' })
   })
   on('pointerup', () => {
-    if (drag?.row.isConnected) place(drag)
-    drag = undefined
+    if (inUse(drag)) {
+      place(drag!)
+      drag = undefined
+    }
+    letGo()
     // the click that ends a drag is no press; not every browser sends one
     setTimeout(() => (dragged = false))
   })
@@ -1159,8 +1178,8 @@ export function mountSurface(
   on('click', (_, t) => {
     const h = grab(t)
     if (!h || dragged) return
-    if (picked?.b.isConnected && picked.list === h.list && picked.b !== h.b) {
-      const now = grab(picked.b)!
+    if (inUse(picked)?.list === h.list && picked!.b !== h.b) {
+      const now = grab(picked!.b)!
       shift(now, h.from)
       place(now)
       pick()
@@ -1298,8 +1317,36 @@ const fontUrlsOk = (s: string) =>
     return !!u && urlOk(u) && /^(https?:|\/)/i.test(u)
   })
 
+/**
+ * The compiler writes no rule for the host, and one with `!important` would win over the page's own and let the surface out of its box. The
+ * parser reads it, as a name may be written with escapes. A `@scope` may have the host as its root, and the compiler writes none.
+ */
+const checkCss = (text: string) => {
+  if (!/host|scope|\\/i.test(text)) return
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync(text)
+  const walk = (rules: Iterable<CSSRule>) => {
+    for (const r of rules as Iterable<CSSStyleRule>) {
+      const m = /:host|^@scope/i.exec(r.selectorText ?? r.cssText.slice(0, 6))
+      if (m) no('a style rule', m[0])
+      walk(r.cssRules ?? [])
+    }
+  }
+  walk(sheet.cssRules)
+}
+
 /** `patch.fonts` is adopted on the outer host document, so only `@font-face` rules with safe `src` URLs are allowed. */
 const badFont = () => no('a font rule', 'fonts')
+const checkFonts = (text: string) => {
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync(text)
+  for (const r of sheet.cssRules ?? [])
+    if (
+      r.type !== 5 ||
+      !fontUrlsOk((r as CSSFontFaceRule).style?.getPropertyValue('src') ?? '')
+    )
+      badFont()
+}
 
 /** Throws an Error whose message starts "The patch " when `p` is not a patch or holds a tag, attribute name or address outside the lists. */
 export function checkPatch(p: unknown): asserts p is Patch {

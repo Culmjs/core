@@ -411,13 +411,14 @@ test('a patch holding an onclick attribute or a script element is not applied', 
     h => h.name === 'tag script' || h.name === 'attribute onclick',
   )
   assert.equal(bad.length, 2)
+  const s = make()
   // through tool-result notifications, then as the result of the view's own tools/call
   for (const h of bad)
     await page.evaluate(
       `bridge.sendToolResult({ content: [], structuredContent: ${JSON.stringify(h.patch)} })`,
     )
   await page.evaluate(
-    `bridge.sendToolResult({ content: [], structuredContent: ${JSON.stringify(snapshot())} })`,
+    `bridge.sendToolResult({ content: [], structuredContent: ${JSON.stringify(snapshot(s))} })`,
   )
   await drawn('go')
   for (const [i, h] of bad.entries()) {
@@ -429,6 +430,20 @@ test('a patch holding an onclick attribute or a script element is not applied', 
   assert.equal(r.scripts, 0)
   assert.equal(r.onclick, 0)
   assert.ok(r.ids.includes('go'))
+  // the view goes on: a good patch after them is drawn
+  const c = s.apply([
+    {
+      op: 'add',
+      parent: 'homeroot',
+      index: 0,
+      node: { id: 'after', kind: 'text', props: { runs: [{ text: 'Hi' }] } },
+    },
+  ])
+  assert.ok(c.ok)
+  await page.evaluate(
+    `bridge.sendToolResult({ content: [], structuredContent: ${JSON.stringify(c.patch)} })`,
+  )
+  await drawn('after')
 })
 
 test('the view answers ping and teardown, and teardown empties it', async () => {

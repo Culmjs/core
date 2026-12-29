@@ -264,3 +264,93 @@ test('an island is drawn only by a function of its own name that the page gave',
   assert.deepEqual(await log(), [])
   assert.equal(await fallback(), true)
 })
+
+test("another surface with the same ids gets an island of its own, drawn after the end of the last one's", async () => {
+  const one = trip({ id: 'one' })
+  const two = trip({ id: 'two' })
+  ok(one.apply([add(mapNode({ places: 'home of one' }))]))
+  ok(two.apply([add(mapNode({ places: 'home of two' }))]))
+  await p.load()
+  await mount(DRAWS)
+  await p.send(one.snapshot())
+  await log()
+  await p.send(two.snapshot())
+  assert.deepEqual(await log(), ['end', ['draw', { places: 'home of two' }]])
+  // also with the very same settings
+  await p.send({ ...two.snapshot(), surface: 'three' })
+  assert.deepEqual(await log(), ['end', ['draw', { places: 'home of two' }]])
+  assert.equal(
+    await p.page.evaluate(`document.querySelectorAll('.map').length`),
+    1,
+  )
+})
+
+test('an island that is hidden does not show, and shows again', async () => {
+  const s = trip()
+  ok(s.apply([add(mapNode())]))
+  await p.load()
+  await mount(DRAWS)
+  await p.send(s.snapshot())
+  const shows = () =>
+    p.page.evaluate(`document.querySelector('.map').checkVisibility()`)
+  assert.equal(await shows(), true)
+  const hidden = (value: boolean | null) =>
+    ok(
+      s.apply([
+        { op: 'setStyle', id: 'm', layer: 'base', decl: { hidden: value } },
+      ] as never),
+    ).patch
+  await p.send(hidden(true))
+  assert.equal(await shows(), false)
+  await p.send(hidden(null))
+  assert.equal(await shows(), true)
+})
+
+test('an island ends once when its end destroys the view, and when the element of the surface has a data-i of the page', async () => {
+  const s = trip()
+  ok(s.apply([add(mapNode())]))
+  await p.load()
+  await mount(
+    `() => () => { log.push('end'); if (log.length < 5) views.host.destroy() }`,
+  )
+  await p.send(s.snapshot())
+  await p.page.evaluate('views.host.destroy()')
+  assert.deepEqual(await log(), ['end'])
+
+  await p.load()
+  await mount(DRAWS)
+  await p.page.evaluate(
+    `document.querySelector('#host').setAttribute('data-i', 'map')`,
+  )
+  await p.send(s.snapshot())
+  await log()
+  await p.send(ok(s.apply([{ op: 'remove', id: 'm' }])).patch)
+  assert.deepEqual(await log(), ['end'])
+  assert.equal(await p.page.evaluate(`document.querySelector('.map')`), null)
+})
+
+test('a patch sent by the clean-up of an island is not taken, so nothing of the surface before comes back', async () => {
+  const one = trip({ id: 'one' })
+  const two = trip({ id: 'two' })
+  ok(one.apply([add(mapNode({ places: 'same' }))]))
+  ok(two.apply([add(mapNode({ places: 'same' }))]))
+  await p.load()
+  await mount(`(box) => {
+    const who = log.push('draw')
+    box.className = 'map'
+    box.textContent = 'instance ' + who
+    return () => log.push(['end', who, views.host.patch(window.again)])
+  }`)
+  await p.page.evaluate(
+    `{ window.again = JSON.parse(${JSON.stringify(JSON.stringify(one.snapshot()))}) }`,
+  )
+  await p.send(one.snapshot())
+  await p.send(two.snapshot())
+  assert.deepEqual(await log(), ['draw', ['end', 1, false], 'draw'])
+  assert.deepEqual(
+    await p.page.evaluate(
+      `[...document.querySelectorAll('.map')].map(x => x.textContent)`,
+    ),
+    ['instance 3'],
+  )
+})

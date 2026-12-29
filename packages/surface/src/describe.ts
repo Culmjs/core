@@ -508,9 +508,8 @@ function topicText(
   const head = `Culm surface description, ${outline ? 'outline spelling, ' : ''}version ${outline ? OUTLINE_VERSION : DESCRIBE_VERSION}, topic ${name}.`
   const topic = Object.hasOwn(TOPICS, name) ? TOPICS[name] : undefined
   if (!topic) {
-    const { rows } = catalogue(registry, { what: 'kinds', id: name }) as {
-      rows: Row[]
-    }
+    const all = allRows(registry, { what: 'kinds', id: name })
+    const rows = 'rows' in all ? (all.rows as Row[]) : []
     const keys = rows.map(r => r.key)
     const lines = rows
       .filter(r => taken(name, r.key, keys))
@@ -580,6 +579,7 @@ export function describeSurface(
   const subjects = Object.keys(TOPICS).filter(
     t =>
       TOPICS[t]!.needs.every(k => profile.kinds.includes(k)) &&
+      (TOPICS[t]!.oneOf?.some(k => profile.kinds.includes(k)) ?? true) &&
       (!TOPICS[t]!.rows || registry.sources().length > 0),
   )
   const topics = [
@@ -647,11 +647,8 @@ export function describeSurface(
   // the settings that take one of a few values: a model cannot guess these (a field's name, a button's choices)
   const choices: string[] = []
   for (const k of kindLines.map(l => l.split('(')[0]!)) {
-    const d = catalogue(registry, { what: 'kinds', id: k }) as {
-      ok: boolean
-      rows?: { key: string; type: string; options?: string[] }[]
-    }
-    const rows = d.ok ? (d.rows ?? []) : []
+    const all = allRows(registry, { what: 'kinds', id: k })
+    const rows = 'rows' in all ? (all.rows as Row[]) : []
     const keys = rows.map(r => r.key)
     for (const r of rows) {
       const options = r.options?.filter(o => named(k, r.key, o))
