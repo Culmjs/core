@@ -262,7 +262,12 @@ export async function writeFolderFile(
     if (!same) {
       const staged = `.culm/tmp/${randomUUID()}`
       const hold = join(dir, `${staged}.old`)
+      // whether `hold` may be the only copy of a save by hand
       let keep = false
+      const twice = () =>
+        no(
+          `${path} was changed by hand more than once at this moment. The folder has the last change, and ${staged}.old holds the save before it.`,
+        )
       try {
         // all that takes time comes first, so that nearly nothing is between the last look at the file and the write
         if (text !== null) await writeAtomic(dir, staged, text)
@@ -277,33 +282,33 @@ export async function writeFolderFile(
           return old ? changed(now) : exists(now!)
         if (text === null) {
           // moved away first and looked at there, so a save that came between is put back and not deleted
-          const away = join(dir, staged)
-          await mkdir(dirname(away), { recursive: true })
-          await rename(abs, away)
-          const moved = await look(away)
+          await mkdir(dirname(hold), { recursive: true })
+          await rename(abs, hold)
+          keep = true
+          const moved = await look(hold)
           if (moved === 'odd') {
-            await rename(away, abs)
+            await rename(hold, abs)
+            keep = false
             return odd()
           }
           if (!moved?.equals(old!)) {
             // the same file again, not a copy: an editor that has it open goes on writing to it
-            await place(away, abs)
+            await place(hold, abs)
+            keep = false
             return changed(moved)
           }
+          keep = false
         } else if (old) {
           // a second name for the old file: a save into it after the last look is still found there, and is put back
           await link(abs, hold).catch(() => {})
           await rename(join(dir, staged), abs)
-          // until it is back, or known to be the old file, this is the only copy of that save
           keep = true
           const late = await look(hold)
           if (late instanceof Buffer && !late.equals(old)) {
             const top = await look(abs)
             // a second save, into the new file, is the later one
             if (!(top instanceof Buffer) || sha(top) !== sha(text))
-              return no(
-                `${path} was saved by hand while it was written, more than once. The last save is in the file, and the one before it in ${staged}.old.`,
-              )
+              return twice()
             await rename(hold, abs)
             keep = false
             return changed(late)
@@ -312,8 +317,9 @@ export async function writeFolderFile(
         } else await place(join(dir, staged), abs)
       } catch (e) {
         if (!keep) throw e
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') return twice()
         return no(
-          `${path} was written, but a save by hand at that moment could not be looked at or put back. The file as it was then is ${staged}.old: compare the two.`,
+          `${path} was ${text === null ? 'taken out of the folder' : 'written'}, but the file as it was at that moment could not be looked at or put back, and may hold a save by hand. It is ${staged}.old now: a person looks at it.`,
         )
       } finally {
         for (const f of keep ? [join(dir, staged)] : [join(dir, staged), hold])
