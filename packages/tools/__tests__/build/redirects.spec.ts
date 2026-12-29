@@ -197,6 +197,19 @@ test('a site with no redirects builds no file for them', async () => {
   assert.ok(!r.files.includes('_redirects'))
 })
 
+test('llms-full.txt is an address the build writes only where llms is on', async () => {
+  for (const llms of [false, true]) {
+    const dir = await site('netlify', { '/llms-full.txt': '/about' })
+    await writeFile(
+      join(dir, 'culm.json'),
+      JSON.stringify({ host: 'netlify', features: { llms } }),
+    )
+    const r = await buildSite(await openProject(dir))
+    assert.equal(r.ok, !llms)
+    if (!r.ok) assert.match(r.problems[0]!.message, /\("llms-full\.txt"\)/)
+  }
+})
+
 test('an old address may not be a path the build writes, nor one file with another, and the problem is at its line', async () => {
   const said = async (host: string | undefined, redirects: object) => {
     const r = await buildSite(await openProject(await site(host, redirects)))

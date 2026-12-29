@@ -1130,12 +1130,12 @@ test('llms off: the site-basic build is byte-equal to the build before the setti
     )
 })
 
-test('llms on: every file as before, plus llms.txt and a twin per page, and the manifest byte-equal', async () => {
+test('llms on: llms.txt, llms-full.txt and a twin per page, which its page names, and the manifest byte-equal', async () => {
   const { r, hashes, dir } = await built(
     '{ "plugins": [], "out": "dist", "features": { "llms": true } }',
   )
-  const { 'llms.txt': llms, ...withTwins } = hashes
-  assert.ok(llms)
+  const { 'llms.txt': llms, 'llms-full.txt': full, ...withTwins } = hashes
+  assert.ok(llms && full)
   const twins = Object.keys(withTwins).filter(f => f.endsWith('.html.md'))
   assert.deepEqual(twins, [
     'about/index.html.md',
@@ -1145,6 +1145,16 @@ test('llms on: every file as before, plus llms.txt and a twin per page, and the 
   const rest = Object.fromEntries(
     Object.entries(withTwins).filter(([f]) => !twins.includes(f)),
   )
+  // a page has one link more, and is else as before
+  for (const f of Object.keys(rest).filter(f => f.endsWith('.html')))
+    if (twins.includes(`${f}.md`)) {
+      const html = await readFile(join(r.out, f), 'utf8')
+      const link = `<link rel="alternate" type="text/markdown" href="/${f}.md">`
+      assert.equal(html.split(link).length, 2, f)
+      rest[f] = createHash('sha256')
+        .update(withPattern(html.replace(link, '')))
+        .digest('hex')
+    }
   assert.deepEqual(rest, BEFORE)
   assert.equal(hashes['culm-manifest.json'], BEFORE['culm-manifest.json'])
   const text = await readFile(join(r.out, 'llms.txt'), 'utf8')

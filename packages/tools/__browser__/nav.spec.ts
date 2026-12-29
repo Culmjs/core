@@ -2,7 +2,7 @@ import { GPU_BROWSER } from './fixtures/gpu.ts'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import {
@@ -1457,6 +1457,80 @@ test('a built fixture site with navigation swaps by its real addresses, behind a
     errors.filter(e => !e.endsWith(icon)),
     [],
   )
+})
+
+test('persian_heading: a click on a link to a heading in Persian, on its page, from another and from the search, lands on it', async t => {
+  const at = 'شروع-سریع'
+  const title = {
+    text: '',
+    bind: { from: 'item', field: 'title' },
+    bindHref: { from: 'item', field: 'url' },
+  }
+  const hit = { kind: 'text', props: { level: 'p', runs: [title] } }
+  const search = {
+    kind: 'column',
+    children: [
+      { id: 'q', kind: 'field', props: { input: 'search', label: 'Search' } },
+      {
+        kind: 'list',
+        props: { search: { field: 'q' } },
+        children: [{ kind: 'column', children: [hit] }],
+      },
+    ],
+  }
+  for (const navigation of ['swap', undefined]) {
+    const dir = await siteFolder()
+    if (navigation) await edit(dir, 'site.json', ['navigation'], navigation)
+    await edit(
+      dir,
+      'site.json',
+      ['pages'],
+      ['home.json', 'menu.json', 'about.json', 'one.md', 'two.md'],
+    )
+    const tall = Array(60).fill('Words.').join('\n\n')
+    await writeFile(
+      join(dir, 'pages/one.md'),
+      `---\ntitle: One\n---\n[here](#${at})\n\n${tall}\n\n## شروع سریع\n\n${tall}\n`,
+    )
+    await writeFile(
+      join(dir, 'pages/two.md'),
+      `---\ntitle: Two\n---\n[there](one.md#${encodeURIComponent(at)})\n\n\`\`\`culm\n${JSON.stringify(search)}\n\`\`\`\n`,
+    )
+    const dev = await startDev(dir, { port: 0 })
+    t.after(() => dev.close())
+    const b = await openBrowser()
+    assert.ok(b.ok)
+    t.after(() => b.browser.close())
+    const p = await b.browser.newPage()
+    await p.unblock()
+    await p.setViewport(1280, 900)
+    const press = async (words: string) => {
+      const [x, y] = await p.evaluate<[number, number]>(
+        `(r => [r.x + r.width / 2, r.y + r.height / 2])([...document.querySelectorAll('a')].find(a => a.textContent === '${words}').getBoundingClientRect())`,
+      )
+      await p.pointer(x, y, true)
+      await until(
+        p,
+        `location.pathname === '/one' && decodeURIComponent(location.hash) === '#${at}' && scrollY > 500 && Math.abs(document.getElementById('${at}')?.getBoundingClientRect().top) < 200`,
+      )
+    }
+    assert.ok((await p.goto(`${dev.url.replace(/\/$/, '')}/one`, 10000)).ok)
+    await press('here')
+    assert.ok((await p.goto(`${dev.url.replace(/\/$/, '')}/two`, 10000)).ok)
+    await mark(p)
+    await press('there')
+    assert.equal(await same(p), navigation === 'swap')
+    assert.ok((await p.goto(`${dev.url.replace(/\/$/, '')}/two`, 10000)).ok)
+    await p.evaluate(
+      `{ const q = document.querySelector('input[type=search]'); q.focus(); q.value = 'سریع'; q.dispatchEvent(new Event('input', { bubbles: true })) }`,
+    )
+    await until(
+      p,
+      `[...document.querySelectorAll('a')].some(a => a.textContent === 'شروع سریع')`,
+    )
+    await press('شروع سریع')
+    assert.deepEqual(p.errors, [])
+  }
 })
 
 /** Pages that keep values between visits, one that lives as long as its tab, and a secret. */

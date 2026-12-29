@@ -8,7 +8,12 @@ import {
   type TokensList,
 } from 'marked'
 import { CODE_NAMES, type ComponentProp } from '@culmjs/core'
-import { ANCHOR_RE, PAGE_KEYS, SLUG_RE } from '@culmjs/core/internal/projection'
+import {
+  ANCHOR_RE,
+  oneSpelling,
+  PAGE_KEYS,
+  SLUG_RE,
+} from '@culmjs/core/internal/projection'
 import { derivedId } from './ids.ts'
 import {
   MAX_NESTING,
@@ -254,6 +259,91 @@ const ITEM = /^ {0,3}(?:[*+-]|\d{1,9}[.)])(?:[ \t]|$)/
 const QUOTE = /^ {0,3}>/
 const ENDS = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|```|~~~|<(?:[a-z].*>|!--))/i
 
+/** What is left of raw HTML after the comments and blanks it starts with. A loop: a pattern would look for the end of each `<!--` anew. */
+function afterComments(raw: string): string {
+  let rest = raw.trimStart()
+  while (rest.startsWith('<!--')) {
+    // `<!-->` is a whole comment
+    const end = rest.indexOf('-->', 2)
+    if (end < 0) break
+    rest = rest.slice(end + 3).trimStart()
+  }
+  return rest
+}
+const NO_END =
+  'This comment has no end: add "-->", or write "\\<!--" where these are words.'
+const isComment = (t: Token | undefined) =>
+  t?.type === 'html' && !afterComments(t.raw)
+
+/** Where each `<!--` stands that no backslash escapes. It goes forward over the escapes: to look back from each would read a long run of backslashes again and again. */
+const commentsIn = (s: string) =>
+  [...s.matchAll(/\\[^]|<!--/g)].flatMap(m => (m[0] === '<!--' ? m.index : []))
+/** For each of them in the order of the file, whether the lexer read it as words: a comment ends for it at an empty line, and a heading or a cell at the end of its line. */
+function readAsWords(t: Token): boolean[] {
+  const { tokens, items, header, rows } = t as Tokens.Generic & {
+    items?: Token[]
+    header?: { tokens: Token[] }[]
+    rows?: { tokens: Token[] }[][]
+  }
+  const inner = header
+    ? [header, ...rows!].flat().flatMap(cell => cell.tokens)
+    : (items ?? tokens)
+  const here = commentsIn(t.raw).length
+  const found = inner?.flatMap(readAsWords) ?? []
+  // what is left is in no words of it, such as the address of a link
+  while (found.length < here) found.push(!inner && t.type === 'text')
+  return found
+}
+/** The tokens of a page without the comments that start inside a line, whatever they hold: a writer does not see where Markdown ends one. The lines keep their numbers. */
+function lexed(body: string): TokensList {
+  // shortcut: a comment that may hide a fence takes a round of its own, up to five times the longest file in all; what is left then is refused
+  for (let round = 0; ; round++) {
+    const tokens = new Reader(0).lex(body)
+    if (round * body.length > 5 * MD_LIMITS.file || !body.includes('<!--'))
+      return tokens
+    const words = tokens.flatMap(readAsWords)
+    const starts = commentsIn(body)
+    let out = ''
+    let at = 0
+    if (words.length === starts.length)
+      for (const [i, start] of starts.entries()) {
+        if (!words[i] || start < at) continue
+        const end = body.indexOf('-->', start + 2) + 3
+        if (end < 3) break
+        const gone = body.slice(start, end)
+        out += body.slice(at, start) + gone.replace(/[^\n]+/g, '')
+        at = end + /^[ \t]*/.exec(body.slice(end, end + 1000))![0].length
+        // it may have changed what is code below it
+        if (/[`~]|\n[ \t>]*(?:[*+-]|\d+[.)])[ \t]/.test(gone)) break
+      }
+    if (!at) return tokens
+    body = out + body.slice(at)
+  }
+}
+
+/** A letter that is not Latin, or a digit that is not 0 to 9. */
+const OTHER_SCRIPT =
+  /(?![\p{Script=Latin}\p{Script=Common}])\p{L}|(?![0-9０-９𝟎-𝟿])\p{Nd}/u
+/** The letters of Latin that are no letter with an accent, as they are written without them; any other stays. */
+const PLAIN: Record<string, string> = {
+  ß: 'ss',
+  æ: 'ae',
+  œ: 'oe',
+  þ: 'th',
+  ı: 'i',
+  ȷ: 'j',
+  đ: 'd',
+  ð: 'd',
+  ø: 'o',
+  ł: 'l',
+  ħ: 'h',
+  ŋ: 'n',
+  ŧ: 't',
+}
+
+/** `{#install}` at the end of a heading, after its words. */
+const OWN_ANCHOR = /(^|\s)\{#([^{}]*)\}\s*$/
+
 /** What the reader leaves unread, in place of its tokens: `runsOf` and `blocks` refuse it at its line. */
 const unread = (raw: string, why: string, below = 0): Token =>
   ({ type: 'unread', raw, text: why, below }) as Tokens.Generic
@@ -449,7 +539,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     at(path: JsonPath): Place | undefined
   }[] = []
 
-  const tokens = new Reader(0).lex(front.body)
+  const tokens = lexed(front.body)
   /** How many callouts the words being read stand in: each is read by a reader of its own. */
   let callouts = 0
 
@@ -518,11 +608,19 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     )
     return undefined
   }
-  const html = (raw: string, line: number) =>
+  /** A comment is for whoever reads the file, and is left out; any other HTML is refused. */
+  function html(raw: string, line: number) {
+    const rest = afterComments(raw)
+    if (!rest) return
     no(
-      `HTML is not read in a Markdown page: "${(/<[^>]*>/.exec(raw.slice(0, 200))?.[0] ?? raw.trim()).slice(0, 40)}". Use a culm block for it.`,
-      line,
+      rest.startsWith('<!--')
+        ? NO_END
+        : rest !== raw.trimStart() && !rest.startsWith('<')
+          ? `Words on the last line of a comment are not read: "${rest.trim().slice(0, 40)}". Put them on the next line.`
+          : `HTML is not read in a Markdown page: "${(/<[^>]*>/.exec(rest.slice(0, 200))?.[0] ?? rest.trim()).slice(0, 40)}". Use a culm block for it.`,
+      line + linesIn(raw.slice(0, raw.length - rest.length)),
     )
+  }
 
   function runsOf(list: Token[], line: number, style: Raw = {}, link?: Raw) {
     const out: Run[] = []
@@ -552,6 +650,8 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
       switch (t.type) {
         case 'text':
           if (t.tokens) within({})
+          else if (t.raw.includes('<!--'))
+            no(NO_END, line + linesIn(t.raw.slice(0, t.raw.indexOf('<!--'))))
           else say(decoded(t.text as string).replace(/\n/g, ' '))
           break
         case 'escape':
@@ -641,14 +741,22 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     })
 
   const anchors = new Map<string, number>()
-  /** A heading's address from its words. Words with no Latin letter or digit give `section`. */
+  /** A heading's address from its words. Words with no letter or digit give `section`. */
   function anchorOf(words: string): string {
-    const made = words
-      .normalize('NFKD')
-      .replace(/[\p{M}'’]/gu, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
+    const plain = OTHER_SCRIPT.test(words)
+      ? oneSpelling(words.toLowerCase())
+          .replace(/['’]/g, '')
+          .replace(/[^\p{Ll}\p{Lo}\p{Lm}\p{M}\p{N}]+/gu, '-')
+      : words
+          .normalize('NFKD')
+          .replace(/[\p{M}'’]/gu, '')
+          .toLowerCase()
+          .replace(/[ßæœþıȷđðøłħŋŧ]/g, x => PLAIN[x]!)
+          .replace(/[^\p{Script=Latin}0-9]+/gu, '-')
+    const made = plain
       .slice(0, 50)
+      // half a letter, where the cut went through one
+      .replace(/\p{Cs}$/u, '')
       .replace(/^-|-$/g, '')
     const base = ANCHOR_RE.test(made)
       ? made
@@ -662,6 +770,41 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
         return id
       }
     }
+  }
+
+  /** The headings of the page in order: each gets its address when all are read, so that one a writer gave is taken by no other. */
+  const heads: { props: Raw; words: string; own?: string }[] = []
+  function nameHeads() {
+    const given = new Set(heads.map(h => h.own))
+    // each has its place in the count, so an address given to one heading changes no other
+    for (const [h, made] of heads.map(h => [h, anchorOf(h.words)] as const)) {
+      let id = h.own ?? made
+      while (h.own === undefined && given.has(id)) id = anchorOf(h.words)
+      h.props.anchor = id
+    }
+  }
+  /** The words of a heading, and the address it gives itself: `## Install {#install}`. */
+  function ownAnchor(list: Token[], line: number): [Token[], string?] {
+    // a comment after it counts for nothing
+    while (
+      list.length > 1 &&
+      (isComment(list.at(-1)) || !list.at(-1)!.raw.trim())
+    )
+      list = list.slice(0, -1)
+    const last = list.at(-1)
+    const m = last?.type === 'text' && OWN_ANCHOR.exec(last.raw)
+    if (!m || (list.length === 1 && !m.index)) return [list]
+    const id = oneSpelling(m[2]!)
+    if (!ANCHOR_RE.test(id) || id.length > 64)
+      no(
+        `"{#${id.slice(0, 40)}}" is no address of a heading: 1 to 64 lower-case letters, digits and single dashes, such as {#old-history}, and not "top", "main" or a word that starts with "w-" or "culm-". To write it as words, put a backslash before it.`,
+        line,
+      )
+    const text = last.raw.slice(0, m.index)
+    return [
+      [...list.slice(0, -1), ...(text ? [{ ...last, raw: text, text }] : [])],
+      id,
+    ]
   }
 
   // ---- blocks
@@ -1011,14 +1154,15 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
         case 'def':
           break
         case 'heading': {
-          const runs = fit(runsOf(t.tokens ?? [], start), start, 'heading')
+          const [inline, own] = ownAnchor(t.tokens ?? [], start)
+          const runs = fit(runsOf(inline, start), start, 'heading')
           const level = `h${(t as Tokens.Heading).depth}`
-          out.push(
-            text(path, start, level, runs, {
-              ...styleFor(level),
-              anchor: anchorOf(plain(runs)),
-            }),
-          )
+          const head = text(path, start, level, runs, {
+            ...styleFor(level),
+            anchor: '',
+          })
+          heads.push({ props: head.props as Raw, words: plain(runs), own })
+          out.push(head)
           break
         }
         case 'text':
@@ -1026,7 +1170,11 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
           const inline = t.tokens ?? [t]
           if (t.raw.startsWith(':::')) {
             let end = i + 1
-            while (['code', 'space'].includes(list_[end]?.type ?? '')) end++
+            while (
+              ['code', 'space'].includes(list_[end]?.type ?? '') ||
+              isComment(list_[end])
+            )
+              end++
             const between = list_.slice(i + 1, end)
             if (
               t.raw.trim() !== ':::tabs' ||
@@ -1049,8 +1197,9 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
             out.push(tabs(path, start, fences))
             break
           }
+          const [only, more] = inline.filter(x => !isComment(x) && x.raw.trim())
           out.push(
-            (inline.length === 1 && picture(path, start, inline[0]!)) ||
+            (only && !more && picture(path, start, only)) ||
               text(
                 path,
                 start,
@@ -1087,7 +1236,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
                         new Reader(callouts, tokens.links).inlineTokens(title),
                         start,
                       ),
-                    ).trim()
+                    ).trim() || undefined
                   : undefined,
                 inside.slice(m[0].length),
               ),
@@ -1187,6 +1336,8 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
       ],
     })
   }
+
+  nameHeads()
 
   return {
     problems,

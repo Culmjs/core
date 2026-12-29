@@ -295,7 +295,7 @@ const TOLD: Project['config']['host'][] = [
 export function redirectFileProblems(
   doc: SiteDocument,
   loaded: Loaded,
-  host: Project['config']['host'],
+  { host, features }: Pick<Project['config'], 'host' | 'features'>,
 ): Located[] {
   const olds = Object.keys(doc.redirects ?? {})
   if (!olds.length) return []
@@ -317,7 +317,11 @@ export function redirectFileProblems(
     const told = TOLD.includes(host)
     const first = from.split('/')[1]!
     const top = told ? first : onDisk(decodeURIComponent(first))
-    if (WRITTEN.includes(top) || (doc.pages.length && top === 'llms.txt'))
+    if (
+      WRITTEN.includes(top) ||
+      (doc.pages.length && top === 'llms.txt') ||
+      (features?.llms && top === 'llms-full.txt')
+    )
       return say(
         `The redirect "${from}" starts at a path the build writes ("${top}").`,
       )
@@ -784,7 +788,7 @@ export async function buildPreflight(
 
   problems.push(...slugProblems(doc, loaded))
   problems.push(...cacheProblems(doc, loaded, project.config.host))
-  problems.push(...redirectFileProblems(doc, loaded, project.config.host))
+  problems.push(...redirectFileProblems(doc, loaded, project.config))
 
   // The package files are read again, now: what is built is what was loaded, and it is what a person approved. A package that
   // differs on disk from the approval fails the build whether or not the site uses it.

@@ -1,4 +1,4 @@
-import { ANCHOR_RE, isHeading } from '../document/sections.ts'
+import { ANCHOR_RE, isHeading, oneSpelling } from '../document/sections.ts'
 import { kindSpec, type Link, type Node, type Run } from '../document/index.ts'
 import { COMMANDS, openedBy } from '../document/kinds.ts'
 import { declsOf } from '../document/layers.ts'
@@ -170,8 +170,10 @@ export function textElement(b: Build): HtmlNode | null {
           : words
       // the heading's own address is its id; one that has an id already (a layer it names, a link to the block) holds a mark with it
       const anchor =
-        !ctx.surface && isHeading(p.level) && ANCHOR_RE.test(str(p.anchor))
-          ? str(p.anchor)
+        !ctx.surface &&
+        isHeading(p.level) &&
+        ANCHOR_RE.test(oneSpelling(str(p.anchor)))
+          ? oneSpelling(str(p.anchor))
           : undefined
       if (anchor && attrs.id) body.unshift(el('span', { id: anchor }))
       const tag = kindSpec('text')!.tag(parent, w, grand)

@@ -564,7 +564,7 @@ A run of a `text` takes `code: true`, for code among words (`{ "text": "doc.merg
 
 A code text takes `language`, and the build colours its words: `{ "kind": "text", "props": { "level": "code", "language": "ts" }, "text": "const n = 12 // hi" }`.
 
-- **The languages** are `js` (`ts`, `jsx`, `tsx`), `json`, `html` (`xml`, `svg`), `css`, `sh` (`bash`, `shell`, `zsh`), `py` (`python`), `go`, `rust` (`rs`), `java`, `sql`, `yaml` (`yml`) and `diff`.
+- **The languages** are `js` (`ts`, `jsx`, `tsx`), `json` (`jsonc`), `html` (`xml`, `svg`), `css`, `scss`, `sh` (`bash`, `shell`, `zsh`), `py` (`python`), `go`, `rust` (`rs`), `java`, `kotlin`, `swift`, `c`, `cpp`, `csharp`, `php`, `ruby`, `sql`, `graphql`, `yaml` (`yml`), `toml`, `hcl`, `dockerfile`, `http`, `md` (`markdown`) and `diff`.
 - **In the page.** It needs no script: the page holds a `span` for each coloured piece, which counts as an element, and `<code class="language-ts">`.
 - **The colours.** Comments, strings, keywords, numbers and names each have a colour for a light and a dark scheme that has 4.5:1 on the ground of the block. On a ground where no set has it, or a picture or gradient, the words keep the colour of the text.
 - **Your own colours.** `styles.code` gives the site's own, a part at a time, in any colour form: `"code": { "comment": "muted", "keyword": { "style": "leaf" } }`; its contrast is yours to keep. `setSiteStyles` sets it, and `null` removes it.
@@ -675,7 +675,7 @@ A `shape`'s `fill` and its `stroke.color` take `"currentColor"`: the text colour
 
 #### Links to a part of a page
 
-A link to a part of a page is `{ "url": "#signing" }` on the page itself and `{ "url": "/guide#signing" }` from another page, where `signing` is the id of a block. Culm writes the id on the page that holds the block (as `w-signing`, and the link with it), also when only another page links there. For an address people can read, a heading (`h1` to `h6`) takes `props.anchor`: `"anchor": "old-history"` is written as it stands, so the heading is `/guide#old-history`. An anchor is 1 to 64 lower-case letters, digits and single dashes; one page has each only once, and two pages may have the same. `culm build`, `culm check` and a write reply name a link whose page has no such block or anchor. `#top`, a filter (`#tag=living`) and `#culm-consent` are not parts of a page.
+A link to a part of a page is `{ "url": "#signing" }` on the page itself and `{ "url": "/guide#signing" }` from another page, where `signing` is the id of a block. Culm writes the id on the page that holds the block (as `w-signing`, and the link with it), also when only another page links there. For an address people can read, a heading (`h1` to `h6`) takes `props.anchor`: `"anchor": "old-history"` is written as it stands, so the heading is `/guide#old-history`. An anchor is 1 to 64 lower-case letters, digits and single dashes, of any script, written without vowel points and joiners; a link to it may have them, or be percent-encoded; one page has each only once, and two pages may have the same. `culm build`, `culm check` and a write reply name a link whose page has no such block or anchor. `#top`, a filter (`#tag=living`) and `#culm-consent` are not parts of a page.
 
 #### Right-to-left pages
 
