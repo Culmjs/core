@@ -16,8 +16,8 @@ export function hostMore(d: Document, w: Window) {
     // a control's name can stand in the way of its form's own methods
     own = HTMLElement.prototype as any,
     fail = (reason: string, more?: any) => ({ ok: false, reason, ...more }),
-    // the calls, each with `z` once it ended; a reading one never counts
-    acting: any[] = [],
+    // the calls on their way; a reading one never counts
+    acting = new Set<any>(),
     isArray = Array.isArray,
     shown = (c: any, how?: any) => c && own.checkVisibility.call(c, how),
     // on the screen: not transparent, and the page's topmost element at its own middle (`to`: once it is scrolled there), which nothing is
@@ -153,7 +153,8 @@ export function hostMore(d: Document, w: Window) {
           if (has(e.q, k)) {
             const i = Object.assign(d.createElement('input'), e.q[k])
             i.value = input[k]
-            if (e.q[k].type && (i.value != input[k] || !i.checkValidity()))
+            // a choice and a switch have no kind: any text fits
+            if (i.value != '' + input[k] || !i.checkValidity())
               return fail('invalid', { field: k })
             asked[k] = { text: input[k] }
           }
@@ -163,9 +164,9 @@ export function hostMore(d: Document, w: Window) {
       }
       // an entry of its own for each call, as one tool may be called twice. It goes with the reply itself, which may come after `run` gave
       // up; a live request ends in a minute, and so does the wait for an island
-      const job = { ...e, x, z: reads },
-        off = () => (job.z = 1)
-      acting.push(job)
+      const job = { ...e, x },
+        off = () => acting.delete(job)
+      if (!reads) acting.add(job)
       setTimeout(off, 6e4)
       let r = await run(input, act(e, input).finally(off))
       if (!r || r.ok == false) return r
@@ -197,7 +198,7 @@ export function hostMore(d: Document, w: Window) {
             ? Reflect.get(own, 'innerText', x).replace(e.x, '')
             : ''
           r.text = all.slice(0, 4e3).replace(/\p{Cs}$/u, '')
-          r.truncated = all.length > 4e3
+          r.truncated = !!all[4e3]
         }
       }
       return r
@@ -257,7 +258,7 @@ export function hostMore(d: Document, w: Window) {
               i: { ...input, type: 'object', properties: p, required },
               h,
               k: 'a',
-              a: { name: e.a.name, item: name },
+              a: { ...e.a, item: name },
             })
           }
         }

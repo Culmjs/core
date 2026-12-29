@@ -9,6 +9,7 @@ export function hostAgent(d: Document, w: Window) {
   if (!mc) return
   let ctl: AbortController | undefined
   let last: string
+  let q: any
   // the table is read again each time: a page changed in place brings its own
   const F = (w as any).HTMLFormElement,
     Pr = Promise,
@@ -288,16 +289,14 @@ export function hostAgent(d: Document, w: Window) {
         ).catch(() => 0)
       }
     }
-  let q: any
-  const again = () => {
-    q ||= setTimeout(() => {
+  const again = () =>
+    (q ||= setTimeout(() => {
       q = 0
       // a layer that closes with a transition is displayed until that ends, by an event that varies.
       // shortcut: the browser does not list the slide of a `details`, so its tool stays listed until the next change; a call is refused
       if (d.getAnimations().some(a => (a as any).transitionProperty)) again()
       register()
-    }, 99)
-  }
+    }, 99))
   register()
   ;['resize', 'toggle', 'culm:nav'].map(t =>
     // the last one at once
