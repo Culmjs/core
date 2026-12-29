@@ -336,6 +336,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The command line writes control, direction and zero-width characters in everything it prints as `\u{hex}`, and so does the overlay of `culm dev`. A Persian word with U+200C prints as written.
 - `culm init` accepts a folder that holds only `package.json`, `package-lock.json` and `node_modules`.
 - A tool in a dialog or popover that closes with a transition leaves the list when it has closed.
+- **Security: two calls at once of a tool that asks a list no longer mix.** The answers of the refused call could go out with the request of the first. An answer in text takes at most 1,000 characters.
+- **Security: a form that waits for the visitor stays held while a call writes into it anew.** After a refused call there was a moment in which a press could send words the visitor had not seen, and with two submit buttons a hidden field could be filled without a word. A form that is emptied meanwhile is not filled again.
+- **Security: the description of a tool holds no invisible characters**, and at most 4,000 characters. A surface writes the words of its rows there.
+- A call on a waiting form while the visitor's press is on its way is `busy`, also where the form only asks. Once that is answered, the visitor's next press no longer counts as the agent's form.
+- A form with every word seen that the visitor closes with Escape no longer keeps other forms from waiting.
+- In a browser without `document.modelContext` the scripts for tools do nothing: no timer, and no work at each change of a surface. A surface that is drawn anew leaves no observers behind.
+- A surface's tool names the value it needs as `required`, and does not name as `kept` a choice that was there from the start. An island that stays through a change of page gets its tools on the page that offers them.
+- A button that is `disabled` is no tool.
 - After a submit, a patch that changes a field's `value` or `checked` changes the field; before, what a person typed could never be cleared.
 - A header button that links to the open page is `aria-current="page"`, and a header with two linked buttons or more gets the skip link.
 - A patch on a surface keeps the keyboard focus, and what was typed in a focused field that is drawn again, and what it changes is read out (`announce: false` turns that off).

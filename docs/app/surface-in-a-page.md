@@ -202,7 +202,7 @@ The page's island node then has `"acts": ["practice"]`. The act has `"changes": 
 - A question that does not show is not asked for, and a box in a closed `details` is not ticked. A form or a field with a required tick box has no tool: only the visitor ticks it.
 - **No words of one person reach the call of another.** A call that began on a surface which another has taken the place of, or that is gone, answers `not-ready` and gives no text. In each tool's schema `$comment` is the number of the surface on this page, 1 for the first: it is how a tool of an earlier surface is known, and says nothing else.
 - If a script of yours replaces `window._culmTool` and does not call the function that was there, the tools of the surface answer `not-ready`.
-- It is `_culm/surface-tools.js`, 3,984 bytes, with a ceiling of its own of 4,000, only on a page that offers the act. It counts in `scriptBytes.tool` and not in `appScripts`. Every browser runs it, as the page does not know which has an agent: on a surface of 134 elements with 60 buttons in rows it took 4.5 ms at each change.
+- It is `_culm/surface-tools.js`, 3,994 bytes, with a ceiling of its own of 4,000, only on a page that offers the act. It counts in `scriptBytes.tool` and not in `appScripts`. In a browser without `document.modelContext` it does nothing. In one that has it, on a surface of 134 elements with 60 buttons in rows it took 4.5 ms at each change.
 
 ## Size
 
