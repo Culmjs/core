@@ -512,6 +512,164 @@ test('an anchor is one Culm takes, whatever the words of the heading are', async
   )
 })
 
+test('a heading may give its own address, which no other heading takes and which moves none of theirs', async () => {
+  const heads = async (...of: string[]) =>
+    (
+      (await body(of.map(h => `## ${h}`).join('\n\n'))) as {
+        props: { anchor: string; runs: { text: string }[] }
+      }[]
+    ).map(n => [n.props.runs.map(r => r.text).join(''), n.props.anchor])
+  assert.deepEqual(
+    await heads(
+      'شروع سریع {#quick-start}',
+      'محدودیت‌ها',
+      'Limits',
+      'Old `limits` {#limits}',
+      'Limits',
+      // one that is words
+      'Svelte \\{#if}',
+      '`{#each}`',
+      '{#key}',
+    ),
+    [
+      ['شروع سریع', 'quick-start'],
+      // as it is with no address on the one before
+      ['محدودیت‌ها', 'section-2'],
+      // its own is given to another, and the third keeps its number
+      ['Limits', 'limits-3'],
+      ['Old limits', 'limits'],
+      ['Limits', 'limits-2'],
+      ['Svelte {#if}', 'svelte-if'],
+      ['{#each}', 'each'],
+      ['{#key}', 'key'],
+    ],
+  )
+})
+
+test('a comment is left out wherever it stands, and no word of it reaches the site', async () => {
+  const blocks = await body(
+    [
+      '<!-- SECRET\n\n## not a heading -->',
+      'a <!-- SECRET --> b',
+      '## Title <!-- SECRET -->',
+      '- one\n- <!-- SECRET -->\n  two',
+      '> [!NOTE] <!-- SECRET -->\n> x',
+      '| a |\n|---|\n| <!-- SECRET --> |',
+      ':::tabs\n<!-- SECRET -->\n```js A\n1\n```\n\n<!-- SECRET -->\n\n```js B\n2\n```\n\n:::',
+      '<!--> <!-- SECRET -->',
+      '```html\n<!-- kept -->\n```',
+    ].join('\n\n'),
+  )
+  const said = JSON.stringify(blocks)
+  assert.doesNotMatch(said, /SECRET|not a heading/)
+  assert.match(said, /<!-- kept -->/)
+  assert.match(said, /"Note"/)
+  assert.equal(blocks.length, 7)
+  // many that are not closed are looked for once
+  const from = performance.now()
+  await refusals({ pages: { 'a.md': T + '<!-- -->' + '<!--'.repeat(100_000) } })
+  assert.ok(performance.now() - from < 3000)
+})
+
+test('the search index and a link follow the address a heading gives itself', async () => {
+  const l = await load({
+    pages: {
+      'a.md': `${T}## شروع {#start}\n\nWords here.\n\n[there](#start)\n`,
+      'b.md': '---\ntitle: B\n---\n[there](a.md#start)\n',
+      'c.json': {
+        id: 'c',
+        title: 'C',
+        slug: '/c',
+        root: {
+          id: 'ctop',
+          kind: 'column',
+          children: [
+            {
+              id: 'q',
+              kind: 'field',
+              props: { input: 'search', label: 'Search' },
+            },
+            {
+              id: 'hits',
+              kind: 'list',
+              props: { search: { field: 'q' } },
+              children: [
+                {
+                  id: 'hit',
+                  kind: 'column',
+                  children: [
+                    {
+                      id: 'hittext',
+                      kind: 'text',
+                      props: {
+                        level: 'p',
+                        runs: [
+                          {
+                            text: '',
+                            bind: { from: 'item', field: 'title' },
+                            bindHref: { from: 'item', field: 'url' },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  })
+  assert.deepEqual(l.problems, [])
+  const r = compileSite(l.doc!, { registry: l.registry }, { llms: true })
+  assert.deepEqual(r.problems, [])
+  const file = (p: string) => r.files.find(f => f.path === p)!.content
+  assert.match(file('a/index.html'), /<h2[^>]* id="start"/)
+  assert.match(file('_culm/search.en.json'), /"u":"\/a#start"/)
+  assert.match(file('a/index.html.md'), /\n## شروع\n/)
+  assert.match(file('b/index.html.md'), /\[there\]\(<\/a#start>\)/)
+})
+
+test('a "code" piece may hold a button that copies the code of its fence', async () => {
+  const l = await load({
+    site: { markdown: { code: 'pieces/code.json' } },
+    pieces: {
+      'code.json': {
+        id: 'code',
+        name: 'Code',
+        settings: [{ key: 'body', label: 'Body', type: 'slot', part: 'words' }],
+        root: {
+          id: 'codetop',
+          kind: 'column',
+          children: [
+            {
+              id: 'copy',
+              kind: 'button',
+              props: { label: 'Copy', done: 'Copied' },
+              on: [{ on: 'click', do: { copy: 'words' } }],
+            },
+            { id: 'words', kind: 'column', children: [] },
+          ],
+        },
+      },
+    },
+    pages: {
+      'a.md': `${T}\`\`\`js\nlet a = 1\n\`\`\`\n\n\`\`\`js\nlet b = 2\n\`\`\`\n`,
+    },
+  })
+  assert.deepEqual(l.problems, [])
+  const r = compileSite(l.doc!, { registry: l.registry })
+  assert.deepEqual(r.problems, [])
+  const html = r.files.find(f => f.path === 'a/index.html')!.content
+  // each button names the box of its own fence
+  const named = [...html.matchAll(/data-s-on="click:copy:([^"]+)"/g)].map(
+    m => m[1],
+  )
+  assert.equal(new Set(named).size, 2, html.slice(html.indexOf('<body')))
+  for (const id of named) assert.ok(html.includes(`id="${id}"`), id)
+})
+
 test('the pieces of "markdown" draw the page, and what the front matter says is a key of the page or a setting of the layout', async () => {
   const slot = { key: 'body', label: 'Body', type: 'slot', part: 'body' }
   const box = (id: string, ...parts: string[]) => ({
@@ -619,7 +777,16 @@ test('what a Markdown page cannot hold is refused at its line', async () => {
     ],
     ['a\nb <b onclick="x()">c</b>\n', 5, /"<b onclick="x\(\)">"/],
     ['## A <img src=x onerror=y>\n', 4, /HTML is not read/],
-    ['<!-- a secret -->\n', 4, /HTML is not read.*"<!-- a secret -->"/],
+    ['a\n\n<!-- open\n\nb\n', 6, /^This comment has no end: add "-->"\.$/],
+    [
+      '<!-- a\nb --> words\n',
+      5,
+      /^Words on the last line of a comment are not read: "words"\. Put them on the next line\.$/,
+    ],
+    ['<!-- a --><b>x</b>\n', 4, /HTML is not read in a Markdown page: "<b>"/],
+    ['## A {#Top}\n', 4, /^"\{#Top\}" is no address of a heading: 1 to 64/],
+    ['## A {#main}\n', 4, /is no address of a heading/],
+    ['## A {#b}\n\n## C {#b}\n', 6, /has the anchor "b" on this page already/],
     ['> a\n>\n> - b\n> - <i>c</i>\n', 7, /HTML is not read/],
     ['| a |\n|---|\n| b |\n| <br> |\n', 7, /HTML is not read/],
     ['> [!NOTE] <b>x</b>\n> y\n', 4, /HTML is not read/],
