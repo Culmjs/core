@@ -480,11 +480,16 @@ export function hostMotion(
           if (tr === 'enter-view' && animations.length && !s.loop)
             entered = true
         }
-        animations.forEach(
-          a =>
-            a.playState === (visible ? 'paused' : 'running') &&
-            a[visible ? 'play' : 'pause'](),
-        )
+        const turn = animations.filter(
+            a => a.playState === (visible ? 'paused' : 'running'),
+          ),
+          // The browser settles each pause and each start when it can, on a slow page not all in one frame. So all go on from the one that is least far, on one start.
+          from = doc.timeline.currentTime,
+          at = min(...turn.map(a => +(a.currentTime as number)))
+        turn.forEach(a => {
+          a[visible ? 'play' : 'pause']()
+          if (visible && from != null) a.startTime = +from - at
+        })
       }
       on(doc, 'visibilitychange', syncView)
       const io = new IO(syncView)

@@ -23,7 +23,12 @@ before(async () => {
 after(async () => {
   await browser?.close()
 })
-async function read(doc: SiteDocument, body: string, reduced = false) {
+async function read<T = unknown>(
+  doc: SiteDocument,
+  body: string,
+  reduced = false,
+  early = '',
+) {
   const r = compilePage(doc, 'home', {
     registry: sampleRegistry(),
     mode: 'measure',
@@ -34,7 +39,10 @@ async function read(doc: SiteDocument, body: string, reduced = false) {
   try {
     await p.answer(async url =>
       url === 'https://site.culm.invalid/'
-        ? { type: 'text/html', body: r.html }
+        ? {
+            type: 'text/html',
+            body: r.html.replace('<head>', () => '<head>' + early),
+          }
         : url === 'https://site.culm.invalid/favicon.ico'
           ? { type: 'image/x-icon', body: '' }
           : undefined,
@@ -43,7 +51,7 @@ async function read(doc: SiteDocument, body: string, reduced = false) {
     if (reduced) await p.setScheme('light')
     assert.ok((await p.goto('https://site.culm.invalid/', 15000)).ok)
     const got =
-      await p.evaluate(`(async()=>{const get=id=>document.querySelector('[data-id="'+id+'"]'),
+      await p.evaluate<T>(`(async()=>{const get=id=>document.querySelector('[data-id="'+id+'"]'),
       tick=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
       ${body}})()`)
     assert.deepEqual(p.errors, [])
@@ -103,6 +111,103 @@ test('generated WAAPI shares a clock through stagger, holds and discontinuous st
     [[250, 125], [100], [100]],
     'matrix(0.965926, 0.258819, -0.258819, 0.965926, 0, 0)',
   ])
+})
+
+// Chrome settles the pause of each part when it can, on a slow page not in one frame. `late` puts a part in that state by hand, 300 ms ahead as in a page load that was logged, and `see` says when the motion is seen.
+const seen = (doc: SiteDocument, body: string) =>
+  read<unknown[]>(
+    doc,
+    `const parts=()=>document.getAnimations(),
+      settled=()=>Promise.all(parts().map(a=>a.ready)),
+      late=a=>{a.startTime=document.timeline.currentTime-a.currentTime-300;a.pause()},
+      clocks=()=>new Set(parts().filter(a=>a.playState==='running').map(a=>a.startTime)).size,
+      at=()=>parts().map(a=>a.currentTime),
+      frames=async n=>{for(let i=0;i<n;i++)await new Promise(r=>requestAnimationFrame(r))};
+    await document.fonts.ready;await tick();${body}`,
+    false,
+    `<script>IntersectionObserver=class{constructor(f){window.see=v=>f([{isIntersecting:v}])}observe(){}disconnect(){}}</script>`,
+  )
+const three = (more: object = {}) => {
+  const box = node(
+    'box',
+    'column',
+    ['a', 'b', 'c'].map(id => text(id, id)),
+  )
+  box.motion = {
+    trigger: 'load',
+    host: true,
+    steps: [{ ...x, target: 'children', staggerMs: 40, durationMs: 9000 }],
+    ...more,
+  }
+  return siteWith([box])
+}
+test('the parts of a motion run on one clock when they come into view, also when Chrome has not settled the pause of all', async () => {
+  assert.deepEqual(
+    await seen(
+      three(),
+      `// all go on from the one that is least far
+      const go=a=>{late(a);const least=Math.min(...at());see(true);
+        return at().every(t=>Math.abs(t-least)<1)&&least};
+      await settled();await frames(9);const first=go(parts()[0]);
+      await settled();const one=clocks();
+      await frames(9);see(false);await settled();
+      await frames(9);const back=go(parts()[1]);await settled();
+      return [first!==false,one,back>first,clocks()]`,
+    ),
+    [true, 1, true, 1],
+  )
+})
+test('a part that has ended stays ended when the others go on after the motion left the view', async () => {
+  const step = { ...x, durationMs: 9000, with: 'previous' as const }
+  assert.deepEqual(
+    await seen(
+      three({
+        steps: [
+          { ...x, target: { id: 'a' } },
+          { ...step, target: { id: 'b' } },
+          { ...step, target: { id: 'c' } },
+        ],
+      }),
+      `const [a,b]=parts();see(true);await a.finished;see(false);await settled();
+      await frames(5);late(b);see(true);await settled();
+      return [a.playState,a.currentTime,clocks()]`,
+    ),
+    ['finished', 100, 1],
+  )
+})
+test('a loop runs each turn on one clock', async () => {
+  assert.deepEqual(
+    await seen(
+      three({
+        repeat: 'loop',
+        steps: [{ ...x, target: 'children', staggerMs: 40, durationMs: 1500 }],
+      }),
+      `await settled();late(parts()[2]);see(true);await settled();const one=clocks();
+      await Promise.all(parts().map(a=>a.finished));await frames(3);
+      return [one,clocks(),parts().every(a=>a.playState==='running')]`,
+    ),
+    [1, 1, true],
+  )
+})
+test('a split text that is built again out of view goes on with one clock', async () => {
+  const reed = text('reed', 'one two three', {
+    motion: {
+      trigger: 'load',
+      steps: [{ ...x, target: 'words', staggerMs: 40, durationMs: 9000 }],
+    },
+  })
+  assert.deepEqual(
+    await seen(
+      siteWith([reed]),
+      `see(true);await settled();await frames(9);see(false);await settled();
+      const old=parts()[0];
+      document.fonts.dispatchEvent(new Event('loadingdone'));await tick();
+      const again=parts();await settled();late(again[1]);const least=Math.min(...at());see(true);
+      const back=at().map(t=>Math.abs(t-least)<1);await settled();
+      return [again.length,again[0]!==old,back,clocks()]`,
+    ),
+    [3, true, [true, true, true], 1],
+  )
 })
 
 test('native intersection starts the actual entrance once; reduced motion stays readable', async () => {
