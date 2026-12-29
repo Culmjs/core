@@ -23,7 +23,7 @@ const MAX_TEXT = 6000
 export const ORDER_RULES: readonly string[] = [
   "A form with an action must arrive with its submit button in the same add: put the button, a button with no action, trigger or link, not inside repeated rows or show conditions, in the form's children. A button added to the form later comes too late, and the form is refused.",
   'A list must arrive with its row, at least one child, in the same add. An empty list is refused.',
-  'A field can only be added inside a form that is already there.',
+  'A field needs a form that is already there, or an action of its own in the same add: then it may stand anywhere.',
   'A node whose add was refused is not in the page: every later line that names it as a parent or target is refused, and every later index in the same parent is one too high.',
 ]
 
@@ -41,7 +41,7 @@ export const OPTIONS_EXAMPLE = [{ value: 'a', label: 'A' }]
 export const OUTLINE_ORDER_RULES: readonly string[] = [
   "A form with an action must arrive with its submit button in the same section: put the button, a button with no action, trigger or link, not inside repeated rows or show conditions, on a line below the form. The form's !action travels in the same add.",
   'A list must arrive with its row, at least one line below it. An empty list is refused.',
-  'A field can only be added inside a form: on a line below the form, or with ^form on a form that is already there.',
+  'A field needs a form, on a line below it or with ^form on one that is already there, or an !action of its own: then it may stand anywhere.',
   'A top-level line and the lines below it are one section, applied when the next one starts. Every later line that names a node of a refused section is refused.',
 ]
 
