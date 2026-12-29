@@ -1328,3 +1328,93 @@ test('a call that does not come through the page tools is refused, also just aft
     { ok: false, reason: 'not-ready' },
   )
 })
+
+test('a value that is needed is said to be, and a choice that was there from the start is not named as kept', async t => {
+  const { p } = await order(t, [
+    button('g1', 'Garlic', { action: act('pick', { value: 'garlic' }) }),
+    button('g2', 'Basil', { action: act('pick', { value: 'basil' }) }),
+    n('f', 'form', {
+      action: act('order'),
+      children: [
+        field('plan', {
+          input: 'radio',
+          value: 'free',
+          options: [
+            { value: 'free', label: 'Free' },
+            { value: 'pro', label: 'Pro' },
+          ],
+        }),
+        button('fb', 'Order'),
+      ],
+    }),
+  ])
+  const table = await p.evaluate<{ n: string; i: { required?: string[] } }[]>(
+    `JSON.parse(document.querySelector('#culm-tools').textContent)`,
+  )
+  assert.deepEqual(table.find(e => e.n === 'practice.pick')!.i.required, [
+    'value',
+  ])
+  assert.deepEqual(await call(p, 'pick'), {
+    ok: false,
+    reason: 'invalid',
+    field: 'value',
+  })
+  const kept = async () => {
+    const r = await call(p, 'order')
+    assert.equal(r.ok, true, JSON.stringify(r))
+    return r.kept
+  }
+  assert.equal(await kept(), undefined)
+  await p.evaluate(`${inside('[value=pro]')}.click()`)
+  assert.deepEqual(await kept(), ['plan'])
+})
+
+/** Counts the observers that look at a surface: "looks()". */
+const LOOKS = `{ const all = new Set()
+  window.looks = () => all.size
+  for (const name of ['MutationObserver', 'ResizeObserver']) {
+    const Real = window[name]
+    window[name] = class extends Real {
+      observe(x, o) { if (x.getRootNode() instanceof ShadowRoot) all.add(this); super.observe(x, o) }
+      disconnect() { all.delete(this); super.disconnect() }
+    }
+  } }`
+test('a surface that another takes the place of is watched no more, and one that is offered later has its tools', async t => {
+  const { api, p, names } = await start(t, { open: ofPerson, before: LOOKS })
+  await until(p, shows('The secret of alice'))
+  await sleep(300)
+  const first = await p.evaluate<number>('looks()')
+  assert.ok(first >= 2, `${first}`)
+  const next = async (who: string) => {
+    api.who = who
+    await p.evaluate(press('b'))
+    await until(p, shows(`The secret of ${who}`))
+    await sleep(300)
+  }
+  for (const who of ['bob', 'carol', 'dave']) await next(who)
+  assert.equal(await p.evaluate('looks()'), first)
+  // as a page in place that does not offer it, and then one that does
+  const offered = (name: string) =>
+    p.evaluate(
+      `document.querySelector('[data-i=practice]').dataset.tm = '${name}', document.body.append('x')`,
+    )
+  await p.evaluate(`window.host = document.querySelector('[data-i=practice]')`)
+  await offered('')
+  await p.evaluate(
+    `host.firstChild.shadowRoot.querySelector('[data-id=b]').click()`,
+  )
+  api.who = 'erin'
+  await p.evaluate(
+    `host.firstChild.shadowRoot.querySelector('[data-id=b]').click()`,
+  )
+  await until(
+    p,
+    `host.firstChild.shadowRoot.querySelector('.s-site').innerText.includes('secret of erin')`,
+  )
+  await sleep(300)
+  assert.deepEqual(await names(), [])
+  await offered('practice')
+  await sleep(300)
+  assert.deepEqual(await names(), ['next', 'read'])
+  assert.match((await call(p, 'read')).text!, /secret of erin/)
+})
