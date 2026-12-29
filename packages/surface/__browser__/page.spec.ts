@@ -863,6 +863,22 @@ test('a text typed just before the sign-in key changes goes to nobody', async t 
   assert.equal(api.keys.at(-1), 'Bearer bob')
 })
 
+test('a new look at the page by the live script, as after each list it draws, leaves the surface and what was typed', async t => {
+  const { api, p, go } = await start(t, 1, { key: true })
+  api.answer = writing([])
+  await go()
+  await p.evaluate(sign('alice'))
+  await until(p, words('Lesson fractions'))
+  await rest()
+  const sent = api.bodies.length
+  await p.evaluate(`{ window.was = ${ROOT}; ${write('dear diary')} }`)
+  await p.evaluate('__culm.scan(document)')
+  await rest()
+  assert.equal(await p.evaluate(`window.was === ${ROOT}`), true)
+  assert.equal(await p.evaluate(`${INPUT}.value`), 'dear diary')
+  assert.ok(api.bodies.slice(sent).every(b => b.surface !== undefined))
+})
+
 test('a server that answers 401 ends the surface, and the next key makes a new one', async t => {
   const { api, p, go } = await start(t, 1, { key: true })
   const got: unknown[] = []
