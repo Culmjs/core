@@ -71,7 +71,7 @@ addEventListener('message', ({ source, data: m }) => {
 send(
   'ui/initialize',
   {
-    appInfo: { name: 'culm-surface', version: '0.0.1-beta.10' },
+    appInfo: { name: 'culm-surface', version: '0.0.1-beta.11' },
     appCapabilities: {},
     protocolVersion: '2026-01-26',
   },
