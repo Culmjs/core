@@ -1314,6 +1314,22 @@ test('a line of the front matter is edited in place, and reads back as what was 
     assert.ok(!/[^\r]\n/.test(out))
   }
   assert.equal(editFront(md, { title: 'New' }), md.replace('Old', 'New'))
+  // every end of a line a page may have, and more than one of them
+  for (const own of [
+    md.replaceAll('\r\n', '\r'),
+    md.replace('G\r\n', 'G\n'),
+    `\uFEFF${md}`,
+  ])
+    assert.equal(editFront(own, { title: 'New' }), own.replace('Old', 'New'))
+})
+
+test('a page with no front matter gets one, and its words stay as they are', () => {
+  for (const body of ['# x\n\nWords.\n', '# x', '# x\r\n\r\n---\r\ny\r\n']) {
+    const f = readFront(editFront(body, { title: 'New' }))
+    assert.deepEqual(f.problems, [])
+    assert.equal(f.fields.get('title')?.value, 'New')
+    assert.equal(f.body, body.replaceAll('\r\n', '\n'))
+  }
 })
 
 async function store(s: Site) {

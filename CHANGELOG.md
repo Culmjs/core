@@ -258,6 +258,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- `setPage` on a Markdown page with no front matter gives it one, where it wrote the new line into the last lines of the text; a file whose lines end in a carriage return alone, or in more than one way, keeps every line.
 - A line of several strokes that a motion draws in part (`draw` under 1) prints whole where no script ran, not as dots.
 - A row's picture may be named by a file with letters of any script, brackets, or `@2x` in its name; it was left out of the page before.
 - `feed.xml` links a page at the address the build writes it at (`links.page`), and takes a time with more than three digits after the second.
