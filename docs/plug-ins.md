@@ -183,7 +183,7 @@ Then place the block on a page, and add the file, `"bread.json"`, to the `pages`
 }
 ```
 
-`culm check` names what is wrong in a plug-in it cannot take, and in the rows.
+`culm check` names what is wrong in a plug-in it cannot take, and in the rows. In the plug-in's own folder, `culm check --plugin .` tries each block with no site ([folder-sites.md](folder-sites.md#a-plug-in-you-are-writing)).
 
 ## Use it in your own code
 

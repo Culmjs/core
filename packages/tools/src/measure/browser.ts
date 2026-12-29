@@ -972,10 +972,18 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
   }
 }
 
+const onlyIntegrity = (text: string) => {
+  try {
+    return Object.keys(JSON.parse(text)).join() === 'integrity'
+  } catch {
+    return false
+  }
+}
 /**
  * Speculation rules (prefetch, prerender) are loaded by the browser itself, where no interception reaches, and `'unsafe-inline'` allows them. So the page may run
  * only its own inline scripts, named by hash, plus files of its own origin and workers from blob: URLs. A hash is checked against text only, so only a script that runs
  * as JavaScript is hashed, and never one whose text is JSON: Chrome reads rules as strict JSON, so no rules text, written or copied later, matches a hash.
+ * The one exception is an import map that holds only `integrity`, which as rules asks for nothing: from Chrome 159 an island's file is refused without it.
  */
 function scriptPolicy(html: string): string {
   const hashes = [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
@@ -984,6 +992,7 @@ function scriptPolicy(html: string): string {
         attrs,
       )
       const type = (t ? (t[1] ?? t[2] ?? t[3]!) : '').trim()
+      if (/^importmap$/i.test(type)) return onlyIntegrity(text!)
       if (!JS_TYPE.test(type)) return false
       try {
         JSON.parse(text!)

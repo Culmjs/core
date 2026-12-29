@@ -292,6 +292,9 @@ test('client.js refuses every setting of a site, and takes those of forms and li
         p.name,
       )
       if (said.ok) taken++
+      // a use of a piece changes styles and settings, not an action or a state
+      if (p.taken && p.way !== 'use')
+        assert.equal(said.ok, true, `${p.name}: ${JSON.stringify(said)}`)
       if (!p.says) continue
       assert.equal(said.ok, false, p.name)
       const rules = refusals(said).map(r => r.rule ?? r.code)
@@ -302,7 +305,7 @@ test('client.js refuses every setting of a site, and takes those of forms and li
         `${p.name}: ${rules.join()}`,
       )
     }
-    assert.ok(taken > 80, `${taken} taken`)
+    assert.ok(taken > 300, `${taken} taken`)
     // and what is set outside a block, and by each operation
     const here = { createSurface, createRegistry }
     for (const [name, what] of Object.entries(WHOLE)) {

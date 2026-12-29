@@ -47,7 +47,7 @@ const opsMessage = (
   live: boolean,
   gpu: boolean,
   site: boolean,
-  limits: boolean,
+  project: readonly string[],
 ) => {
   const names = [
     'insert',
@@ -60,7 +60,7 @@ const opsMessage = (
     'removePage',
     'setPage',
     ...(site ? ['site'] : []),
-    ...(limits ? ['limits'] : []),
+    ...project,
     ...(gpu ? ['addCustomEffect'] : []),
     ...(live ? ['setValues', 'setLiveSources'] : []),
   ]
@@ -163,8 +163,8 @@ export function buildRequest(
     convert?: boolean
     live?: boolean
     gpu?: boolean
-    /** The write is offered `limits`, the op that moves `limits.css` of culm.json. */
-    limits?: boolean
+    /** The ops that write a project file (`limits`, `favicon`, `file`), where the write is offered them. */
+    project?: readonly string[]
     /** A folder site fetches Google families: a bare family name is written as `google:`. */
     fetchFonts?: boolean
   } = {},
@@ -173,7 +173,7 @@ export function buildRequest(
     opts.live !== false,
     opts.gpu !== false,
     !!opts.convert,
-    !!opts.limits,
+    opts.project ?? [],
   )
   const hasSource =
     a.jsx !== undefined || a.json !== undefined || a.html !== undefined

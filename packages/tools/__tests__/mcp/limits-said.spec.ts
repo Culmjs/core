@@ -106,12 +106,9 @@ test('what a profile does not do is refused with the name of the one that does i
   assert.match(await said(sections, 'apply'), /culm mcp --full serves it/)
   assert.match(await said(sections, 'render'), /without --sections serves it/)
   assert.equal(await said(compact, 'nope'), 'There is no tool "nope".')
-  assert.match(await said(sections, 'write', { ops: [] }), /without --sections/)
   assert.match(
-    await said(compact, 'write', {
-      ops: [{ op: 'theme', value: { text: [] } }],
-    }),
-    /"styles" in site\.json.*setSiteStyles.*--full/,
+    await said(sections, 'write', { ops: [] }),
+    /^In --sections, ops takes one of site, limits, favicon or file\./,
   )
   assert.match(
     await said(compact, 'write', {

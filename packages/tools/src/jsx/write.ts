@@ -10,6 +10,7 @@ import {
   type Problem,
   type Registry,
   type SiteDocument,
+  type SiteStyles,
 } from '@culmjs/core'
 import { plan } from '@culmjs/core/ops'
 import { ID_RE, isObj } from '../shared.ts'
@@ -18,6 +19,7 @@ import { rewriteImageOps } from '../image/generate.ts'
 import { JsxError, type El } from './parse.ts'
 import { safeData, sourceElements, start, type Source } from './formats.ts'
 import { KINDS } from '@culmjs/core'
+import { treesOf } from './find.ts'
 import { reconcile, want, type Plan, type Want } from './tree.ts'
 import {
   colour,
@@ -137,6 +139,64 @@ const FONT_ROLES = [
   ['label', 'labelFont'],
 ] as const
 
+/** `theme.text`: the text presets merged by id into the site's; `decl: null` takes one away. */
+function textPresets(
+  have: SiteStyles['text'],
+  given: unknown,
+  doc: SiteDocument,
+): Obj[] {
+  const bad = (message: string, path = '') =>
+    new JsxError(message, start, `theme.text${path}`)
+  if (!Array.isArray(given) || !given.length)
+    throw bad(
+      'theme.text takes a list of text styles: [{id:"lead", name:"Lead", decl:{size:22}}].',
+    )
+  let next: Obj[] = have.map(t => ({ ...t }))
+  for (const [i, t] of (given as unknown[]).entries()) {
+    const at = `[${i}]`
+    if (!isObj(t) || typeof t.id !== 'string')
+      throw bad('A text style needs an id.', at)
+    const extra = Object.keys(t).find(k => !['id', 'name', 'decl'].includes(k))
+    if (extra !== undefined)
+      throw bad(
+        `A text style has id, name and decl; "${extra.slice(0, 40)}" is not one.`,
+        at,
+      )
+    const old = next.find(x => x.id === t.id)
+    if (t.decl === null) {
+      if (!old) throw bad(`There is no text style "${t.id}" to remove.`, at)
+      const users: string[] = []
+      for (const [, root] of treesOf(doc))
+        walk(root, n => {
+          if ((n.props as Obj | undefined)?.textStyle === t.id) users.push(n.id)
+        })
+      if (users.length)
+        throw bad(
+          `Text style "${t.id}" is used by ${users.length} ${users.length === 1 ? 'block' : 'blocks'} (${users.slice(0, 8).join(', ')}${users.length > 8 ? ', …' : ''}). Change ${users.length === 1 ? 'it' : 'them'} first.`,
+          at,
+        )
+      next = next.filter(x => x !== old)
+      continue
+    }
+    if (t.decl !== undefined && !isObj(t.decl))
+      throw bad('decl is an object of style keys, or null to remove it.', at)
+    if (!old && (t.name === undefined || t.decl === undefined))
+      throw bad(`"${t.id}" is a new text style: give it a name and a decl.`, at)
+    const decl: Obj = { ...(old?.decl as Obj | undefined), ...t.decl }
+    for (const [k, v] of Object.entries(decl)) if (v === null) delete decl[k]
+    if (decl.color !== undefined) decl.color = colour(decl.color) ?? decl.color
+    const made = {
+      ...old,
+      id: t.id,
+      ...(t.name === undefined ? {} : { name: t.name }),
+      decl,
+    }
+    if (old) next[next.indexOf(old)] = made
+    else next.push(made)
+  }
+  return next
+}
+
 /** `<Site fonts colors look />`: the setFonts, setLook and setSiteStyles that follow from it. */
 function siteOps(
   el: El,
@@ -153,6 +213,8 @@ function siteOps(
     say?: (message: string) => void
     /** The nodes this write brings, as JSON: a font they name is in use. */
     incoming?: string
+    /** `theme.text`, as written. */
+    text?: unknown
   } = {},
 ): Obj[] {
   const ops: Obj[] = []
@@ -388,6 +450,15 @@ function siteOps(
       else ops.push({ op: 'setSiteStyles', styles: preset })
     }
   }
+  if (conv.text !== undefined) {
+    const existing = ops.find(op => op.op === 'setSiteStyles')
+    const have =
+      (existing?.styles as Partial<SiteStyles> | undefined)?.text ??
+      (doc.styles ?? defaultSiteStyles({ ...doc.look, ...look })).text
+    const text = textPresets(have, conv.text, doc)
+    if (existing) Object.assign(existing.styles as Obj, { text })
+    else ops.push({ op: 'setSiteStyles', styles: { text } })
+  }
   // the site's values and live sources, as the lists the operations replace
   for (const [k, op, key] of [
     ['values', 'setValues', 'values'],
@@ -525,6 +596,7 @@ export function buildWrite(
   let els: El[]
   /** What the site's palette and text presets are synced to: the theme as written, or as converted. */
   let theme: unknown = a.theme
+  let presets: unknown
   const errs: JsxError[] = []
   const warns: Warning[] = []
   try {
@@ -533,12 +605,9 @@ export function buildWrite(
       if (!isObj(a.theme))
         throw new JsxError('theme must be an object.', start, 'theme')
       safeData(a.theme, 'theme')
-      if ('text' in a.theme)
-        throw new JsxError(
-          'theme does not set text styles. Write them in "styles" in site.json, or send setSiteStyles to apply, which culm mcp --full serves.',
-          start,
-          'theme.text',
-        )
+      const { text, ...given } = a.theme
+      presets = text
+      theme = given
       if (els[0]?.name === 'Site' && els[0].attrs.has('look'))
         throw new JsxError(
           'Supply theme or Site.look, not both.',
@@ -548,10 +617,10 @@ export function buildWrite(
       if (els[0]?.name !== 'Site')
         els.unshift({ name: 'Site', at: start, attrs: new Map(), children: [] })
       const site = els[0]!.attrs
-      if (!opts.convert) site.set('look', { at: start, value: a.theme })
+      if (!opts.convert) site.set('look', { at: start, value: given })
       else {
         // An agent writes the Site props inside `theme`: colors and fonts go where they belong, and the reply says so.
-        const { colors, fonts, ...look } = a.theme
+        const { colors, fonts, ...look } = given
         const say = (message: string) =>
           warns.push({
             message,
@@ -834,6 +903,7 @@ export function buildWrite(
       site = siteOps(first, base, registry, weightsByRole(all, doc), theme, {
         convert: opts.convert,
         fetchFonts: opts.fetchFonts,
+        text: presets,
         incoming: JSON.stringify(all) + (opts.batch ?? ''),
         say: message =>
           warns.push({

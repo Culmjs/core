@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { copyFixture } from '../fixtures.ts'
@@ -154,4 +161,106 @@ test('culm dev loads the plug-in again on a save; with a mistake in it the last 
   put('plugin/word.ts', 'export const word: string =')
   await until(/event: problems[\s\S]*The plug-in in \.\/plugin was refused/)
   assert.match(await about(), />Second beside</)
+})
+
+/** A folder with nothing but a plug-in in it: one block, whose size setting reads the size of its text. */
+const alone = async (
+  t: TestContext,
+  entry: string,
+): Promise<{ dir: string }> => {
+  const dir = mkdtempSync(join(tmpdir(), 'culm-plugin-spec-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'node_modules'))
+  writeFileSync(
+    join(dir, 'package.json'),
+    '{ "name": "acme", "version": "0.1.0", "exports": "./index.ts" }',
+  )
+  writeFileSync(join(dir, 'index.ts'), entry)
+  return { dir }
+}
+const entry = (size: number) => `
+export default {
+  name: 'acme', version: 1, api: [2], runs: ['load', 'edit', 'build'], trust: 'declarative',
+  sources: [{ name: 'acme.days', fields: { day: 'text' }, sample: [{ day: 'Monday' }] }],
+  blocks: [{
+    id: 'acme.note', version: 1, name: 'Note', category: 'Text', icon: 'text', description: 'A note', keywords: [],
+    settings: [{ key: 'size', label: 'Size', type: 'number', min: 12, max: 40, actions: [{ do: 'set', path: 'words.style.base.size' }] }],
+    looks: [{ id: 'plain', name: 'Plain', tree: { id: 'n', kind: 'column', name: 'Note', slot: {}, children: [
+      { id: 'words', kind: 'text', name: 'Words', slot: {}, props: { level: 'p', runs: [{ text: 'Words' }] }, style: { base: { size: ${size}, font: 'up:acme-hand' } } },
+    ] } }],
+  }],
+}
+`
+
+test('check --plugin in the folder of a plug-in tries each block with its default settings, with no site', async t => {
+  const { dir } = await alone(t, entry(18))
+  const r = await run(dir, 'check', '--plugin', '.', '--classes', '1')
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.err, /^Running the plug-in in \. with your rights\.$/m)
+  assert.equal(
+    r.out,
+    'The plug-in acme has no problems.\n1 block (acme.note), 0 looks, 1 source. Each block was tried with its default settings. A site that uses it needs the font up:acme-hand.\n',
+  )
+  // without the option its code does not run, and the message says how
+  const no = await run(dir, 'check')
+  assert.equal(no.code, 1)
+  assert.doesNotMatch(no.err, /Running/)
+  assert.match(no.err, /For a code plug-in, culm check --plugin \. runs/)
+})
+
+test('check --plugin names the block and the problem of a bad default, a plug-in with no default export and one that throws', async t => {
+  const said = async (text: string) => {
+    const { dir } = await alone(t, text)
+    const r = await run(dir, 'check', '--plugin', '.', '--classes', '1')
+    assert.equal(r.code, 1, r.out)
+    assert.doesNotMatch(r.out, /no problems/)
+    return r.err
+  }
+  assert.match(
+    await said(entry(90)),
+    /Block "acme\.note" with its default settings: "size" starts at 90, a value the setting itself does not take\./,
+  )
+  assert.match(
+    await said(entry(18).replace("level: 'p'", "level: 'h9'")),
+    /Block "acme\.note" with its default settings: /,
+  )
+  assert.match(
+    await said(entry(18).replace("day: 'Monday'", 'day: 4')),
+    /acme\.days/,
+  )
+  assert.match(
+    await said('export const plugin = 1'),
+    /The plug-in's entry has no default export\. Export the plug-in as default\./,
+  )
+  assert.match(await said("throw new Error('no key')"), /was refused: no key/)
+})
+
+test('check --plugin measures the pages of the blocks, and a finding names its block', async t => {
+  const { dir } = await alone(t, entry(18))
+  let err = ''
+  let pages: string[] = []
+  const code = await main(['check', '--plugin', '.'], {
+    cwd: dir,
+    out: () => {},
+    err: s => void (err += s),
+    measure: (async (i: { doc: { pages: { id: string }[] } }) => {
+      pages = i.doc.pages.map(p => p.id)
+      return {
+        findings: [
+          {
+            check: 'overflow',
+            class: 2,
+            page: 'p1',
+            nodes: ['b1'],
+            message: 'Too wide.',
+          },
+        ],
+        measured: [{}],
+        incomplete: [],
+      }
+    }) as never,
+  })
+  assert.equal(code, 1)
+  assert.deepEqual(pages, ['p1'])
+  assert.match(err, /overflow Block "acme\.note": Too wide\./)
 })

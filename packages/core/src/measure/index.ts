@@ -3,6 +3,7 @@ export { GPU_REFUSAL_SCRIPT } from './gpuRefusalMin.ts'
 export { failsCheck, runChecks, THRESHOLDS, findingKey } from './checks.ts'
 export { MEASURE_PROFILE, buildReport, compareReports } from './report.ts'
 export type {
+  Cell,
   MeasuredBox,
   NodeRaw,
   LayoutRaw,
@@ -15,3 +16,6 @@ export type {
   FindingStatus,
 } from './types.ts'
 export { silentLosses } from './silent.ts'
+export { unrolledTrees } from './unrolled.ts'
+// a measure fills the live lists of a page with the scripts a published page runs
+export { LIVE_SCRIPT, ROWS_SCRIPT } from '../scripts/scriptsMin.ts'

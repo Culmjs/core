@@ -559,3 +559,35 @@ test('the outline examples are taken by a surface', () => {
     )
   }
 })
+
+test('the page of what Culm does not do has the words people look for, and its links lead to a heading', async () => {
+  const text = await readFile(join(ROOT, 'docs/not-supported.md'), 'utf8')
+  for (const word of [
+    'lazy',
+    'srcset',
+    'sitemap',
+    'carousel',
+    'server rendering',
+    'custom JavaScript',
+    'comments',
+    'CMS',
+    'payments',
+  ])
+    assert.ok(text.includes(word), word)
+  for (const [, file, anchor] of text.matchAll(
+    /\]\(([\w/-]+\.md)(?:#([\w-]+))?\)/g,
+  )) {
+    const to = await readFile(join(ROOT, 'docs', file!), 'utf8')
+    const anchors = [...to.matchAll(/^#+ (.+)$/gm)].map(m =>
+      m[1]!
+        .toLowerCase()
+        .replace(/[^\w\- ]/g, '')
+        .replaceAll(' ', '-'),
+    )
+    if (anchor) assert.ok(anchors.includes(anchor), `${file}#${anchor}`)
+  }
+  assert.match(
+    (await readFile(join(ROOT, 'docs/overview.md'), 'utf8')).slice(0, 3000),
+    /\(not-supported\.md\)/,
+  )
+})

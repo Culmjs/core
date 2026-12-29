@@ -453,6 +453,9 @@ export function checkTrees(
   for (const t of trees)
     checkTree(c, t, t.which === 'component' ? new Map() : seen)
   if (out.length) return
+  // before the forms are judged with their fields, which are not in the form they seem to be in
+  out.push(...(c.site?.nestedForms?.(doc) ?? []))
+  if (out.length) return
   doc = c.site?.withEffects?.(c, trees, doc) ?? doc
   const components = [...c.comps.values()]
   const env = { fonts: doc.fonts, styles: c.styles, kinds: c.kinds }
@@ -2672,8 +2675,11 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       }
     }
     if (pspec.children?.kinds && !pspec.children.kinds.includes(akind)) {
-      let form = akind === 'form' ? e.parent : null
-      while (form && form.w.kind !== 'form') form = form.parent
+      let up = akind === 'form' ? e.parent : null
+      while (up && up.w.kind !== 'form') up = up.parent
+      // or the slot it is given to is itself a form
+      const form =
+        up?.w ?? (akind === 'form' && parent.kind === 'form' ? parent : null)
       const { kinds } = pspec.children
       // a table holds rows, and a row only cells: said here, so the next write is not refused for it
       const inner =
@@ -2681,7 +2687,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
           ? specOf(c, kinds[0])?.children?.kinds
           : undefined
       say(
-        `A ${pspec.label.toLowerCase()} cannot hold ${an(aspec.label)}. It holds ${choices(kinds)}${inner ? `, which holds ${choices(inner)}` : ''}${form ? '. Move it outside the form' : kinds.includes('box') && (aspec.parents === 'any' || aspec.parents.includes('box')) ? `: put the ${aspec.label.toLowerCase()} in a box` : ''}.`,
+        `A ${pspec.label.toLowerCase()} cannot hold ${an(aspec.label)}. It holds ${choices(kinds)}${inner ? `, which holds ${choices(inner)}` : ''}${form ? `.${as ? ` The piece ${choices([w.component])} is a form.` : ''} Move it outside the form ${choices([form.id])}${up ? '' : ` of the piece ${choices([e.parent?.w.component])}`}` : kinds.includes('box') && (aspec.parents === 'any' || aspec.parents.includes('box')) ? `: put the ${aspec.label.toLowerCase()} in a box` : ''}.`,
         'kind',
       )
       // a surface narrows these to the kinds its profile has
@@ -2920,7 +2926,8 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     if (w.kind === 'field') checkField(e, say)
     checkSettings(c, t, e, pr, say)
   }
-  if (isObj(w.tool) && w.tool.fields !== undefined)
+  // a surface refuses any tool, and its client leaves this out
+  if (c.site && isObj(w.tool) && w.tool.fields !== undefined)
     checkQuestions(c, w.tool.fields, say)
 
   checkAfterEffects(w, say)

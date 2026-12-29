@@ -316,6 +316,10 @@ for (const [name, body] of [
     (r: string) => `<script type=text/plain>${r}</script>`,
   ],
   [
+    'an import map with the same text',
+    (r: string) => `<script type=importmap>${r}</script>`,
+  ],
+  [
     'a running script that copies a text/plain script into new rules',
     (r: string) =>
       `<script type=text/plain id=p>${r}</script><script>document.body.append(Object.assign(document.createElement('script'),{type:'speculationrules',textContent:document.getElementById('p').textContent}))</script>`,
@@ -328,6 +332,7 @@ for (const [name, body] of [
       const rules = JSON.stringify({
         prerender: [{ source: 'list', urls: [out.url] }],
         prefetch: [{ source: 'list', urls: [out.url + '2'] }],
+        integrity: {},
       })
       const rulesTag = name.includes('copies')
         ? ''

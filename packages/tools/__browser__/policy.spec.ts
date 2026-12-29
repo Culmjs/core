@@ -295,7 +295,9 @@ test('two forms of a folder site post to the two addresses culm.json gives them,
       req
         .on('data', d => (body += d))
         .on('end', () => {
-          got.push(`${req.method} ${req.url} ${body}`)
+          // a full Chrome asks for the icon of the page it lands on
+          if (req.method === 'POST')
+            got.push(`${req.method} ${req.url} ${body}`)
           res.setHeader('content-type', 'text/html').end('<p>Thanks')
         })
     })

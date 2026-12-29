@@ -229,6 +229,7 @@ test('direct text gives the rendered lines and the longest one, read through the
     ],
     size: 16,
     weight: 400,
+    said: 'abcde fgh',
   })
 })
 
@@ -268,6 +269,7 @@ test('direct text "Bikes fixed while you" over "wait" gives lines 2, longest 21,
     ],
     size: 16,
     weight: 400,
+    said: 'Bikes fixed while you wait',
   })
 })
 

@@ -349,6 +349,14 @@ export type PackageConfig = {
   /** The package's own name for a live source -> the name of the site's source it is bound to. */
   sources?: Record<string, string>
 }
+/** Whether culm.json may name this as the site's icon: a picture under assets/, by a plain path. */
+export const isFavicon = (x: unknown): x is string =>
+  typeof x === 'string' &&
+  /^assets\/[^?#%\\\x00-\x1f\x7f]+\.(?:ico|svg|png)$/.test(x) &&
+  x.split('/').every(s => s !== '' && s !== '.' && s !== '..')
+export const FAVICON_SAYS =
+  '"favicon" must be a file under assets/ ending in .ico, .svg or .png, like "assets/favicon.ico".'
+
 export type ProjectConfig = {
   plugins: string[]
   out: string
@@ -624,18 +632,8 @@ export async function loadPlugins(
         }
       }
       if (favicon !== undefined) {
-        if (
-          typeof favicon === 'string' &&
-          /^assets\/[^?#%\\\x00-\x1f\x7f]+\.(?:ico|svg|png)$/.test(favicon) &&
-          favicon.split('/').every(s => s !== '' && s !== '.' && s !== '..')
-        )
-          config.favicon = favicon.slice('assets/'.length)
-        else
-          bad(
-            'INVALID_DOCUMENT',
-            '"favicon" must be a file under assets/ ending in .ico, .svg or .png, like "assets/favicon.ico".',
-            ['favicon'],
-          )
+        if (isFavicon(favicon)) config.favicon = favicon.slice('assets/'.length)
+        else bad('INVALID_DOCUMENT', FAVICON_SAYS, ['favicon'])
       }
       if (forms !== undefined) {
         if (!isObj(forms))

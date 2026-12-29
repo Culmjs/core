@@ -858,10 +858,6 @@ test('an act is offered while the visitor is signed in, and other words of the m
       )) as number
       assert.equal(await after(n), 'times other book')
       assert.equal(await after(n + 1), 'times other')
-      // the policy of a page alone, unlike a site's, lists no import map: that one message, and no other
-      assert.equal(p.errors.length, 1, JSON.stringify(p.errors))
-      assert.match(p.errors[0]!, /inline script violates/)
-      p.errors.length = 0
     },
   )
 })

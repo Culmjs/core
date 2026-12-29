@@ -1408,8 +1408,9 @@ export function build(
       path: 'image',
     })
   const about = pageTags(doc, page, p.links, options.head, p.availableMedia)
-  // before the live script's own reading: its template is marked here
-  const rows = mode === 'live' && !p.ids && (lowerRows(site) || !!tools?.rows)
+  // before the live script's own reading: its template is marked here, also on a measured page, whose rows a measure fills
+  const marked = mode === 'live' && lowerRows(site)
+  const rows = !p.ids && (marked || (mode === 'live' && !!tools?.rows))
   const live =
     mode === 'live' && !p.ids
       ? lowerLive(

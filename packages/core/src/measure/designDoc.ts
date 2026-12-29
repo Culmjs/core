@@ -1,4 +1,4 @@
-import type { Color, Decl, Node, SiteDocument } from '../document/index.ts'
+import type { Color, Decl, Node, Run, SiteDocument } from '../document/index.ts'
 import { WIDTH_LAYERS } from '../document/layers.ts'
 import { walk } from '../document/tree.ts'
 import { isAsInserted } from '../registry/block.ts'
@@ -203,16 +203,36 @@ function noAccent(
         (n.kind === 'text' && big && accent(d.color)),
     )
   }
+  // a link is drawn in its own colour, else in that of the nearest block with a `links` style, else in the site's or the brand
+  const linked = (n: Node, up: Color | 'inherit'): boolean => {
+    const color = n.style?.base?.links?.color ?? up
+    const drawn = (c: Color | 'inherit') => c !== 'inherit' && accent(c)
+    return (
+      (n.kind === 'text' &&
+        Array.isArray(n.props?.runs) &&
+        (n.props.runs as Run[]).some(
+          r => r?.link && drawn(r.style?.color ?? color),
+        )) ||
+      (n.children ?? []).some(c => linked(c, color))
+    )
+  }
+  const links = doc.styles?.links?.color ?? 'brand'
   let found = false
   for (const t of [...(page.children?.slice(1) ?? []), footer])
-    if (t) walk(t, n => void (found ||= painted(n)))
+    if (t) {
+      walk(t, n => void (found ||= painted(n)))
+      found ||= linked(
+        t,
+        (t !== footer && page.style?.base?.links?.color) || links,
+      )
+    }
   if (found) return null
   return {
     check: 'no-accent',
     nodes: [page.id],
     observed: 'none',
     expected: 'the brand colour once below the hero',
-    message: `Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape or large heading.`,
+    message: `Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape, link or large heading.`,
   }
 }
 

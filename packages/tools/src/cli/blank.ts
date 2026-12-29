@@ -51,6 +51,14 @@ export const STYLES: SiteStyles = {
   textRange: { min: 11, max: 96, displayMax: 240 },
 }
 
+/** The name of a new site, until a person or an agent gives it one. */
+const NAME = 'My site'
+/** What to say of a site that still has the name of a new one. */
+export const nameHint = (name: string): string | undefined =>
+  name === NAME
+    ? `The site is still called "${NAME}". Its name is in page titles. Set "name" in site.json, or send the site op.`
+    : undefined
+
 const HEADER = {
   id: 'header',
   kind: 'column',
@@ -82,7 +90,7 @@ const HEADER = {
           id: 'brand',
           kind: 'text',
           name: 'Site name',
-          props: { level: 'p', runs: [{ text: 'My site' }] },
+          props: { level: 'p', runs: [{ text: NAME }] },
           style: { base: { size: 18, weight: 700, color: 'ink' } },
         },
         {
@@ -128,7 +136,7 @@ const FOOTER = {
           id: 'fnote',
           kind: 'text',
           name: 'Note',
-          props: { level: 'p', runs: [{ text: 'My site.' }] },
+          props: { level: 'p', runs: [{ text: `${NAME}.` }] },
           style: { base: { size: 14, color: 'muted' } },
         },
         {
@@ -184,7 +192,7 @@ const HOME = {
                 props: {
                   level: 'h1',
                   textStyle: 'h1',
-                  runs: [{ text: 'My site' }],
+                  runs: [{ text: NAME }],
                 },
               },
               {
@@ -224,7 +232,7 @@ export const BLANK_SITE: Record<string, string> = {
 ${json({
   $schema: './culm.schema.json',
   schemaVersion: SCHEMA_VERSION,
-  name: 'My site',
+  name: NAME,
   centreMaxWidth: true,
   print: true,
   look: LOOK,

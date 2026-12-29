@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 4172
+const DESCRIBE_REPLY = 4465
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -268,10 +268,10 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; `full` again when `expanded` did; both when the instructions said where `md` and `sm` go; both when they said a block's optional part comes back through its setting; `full` again when a page gained `cache`, and again `dnsPrefetch`; both when the instructions said a write that would lose something is refused; `full` again when `replace` joined the ordered ops, and when an update took `atWidth` and `has`; `full` again when a page gained `group` and `search`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; `full` again when `expanded` did; both when the instructions said where `md` and `sm` go; both when they said a block's optional part comes back through its setting; `full` again when a page gained `cache`, and again `dnsPrefetch`; both when the instructions said a write that would lose something is refused; `full` again when `replace` joined the ordered ops, and when an update took `atWidth` and `has`; `full` again when a page gained `group` and `search`; both when measure took `states`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: 'c1d83700c27fd723f7073c940322112fdd3a0308b9eb58a5a82055521bce3412',
-  sections: '9dfb6406f29b7510138a66ca44a49587e1eea05df9ffd4a7f65da239e2d6c8ac',
+  full: '391d33efd624acfa4c296a9a96f797e4e4d3c8f924b69f222ecf41b65a03f1df',
+  sections: '94fed6a6216c35d5573259d72c042705a0e5c82382d7993051881379fce0bde3',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
   for (const [name, more] of [
@@ -303,19 +303,19 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     tools: (await client.listTools()).tools,
     instructions: client.getInstructions() ?? '',
   })
-  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185; `offset` in find, which is the one way past 50 matches: 6410; `darkHover` and `darkFocus` in the write schema: 6946, write schema 2911; the `disabled` layer: 6975, write schema 2940; the `md` and `sm` layers: 7021, write schema 2986; where `md` and `sm` go, in the update list: 7029, write description 986; `focusWithin` in the write schema and in the update list: 7074, write schema 3018, write description 999; a page's `cache`: 7230, write schema 3174; its `dnsPrefetch`: 7324, write schema 3268; the `expanded` layer: 7353, write schema 3297; the `tabs` and `dialog` examples: 7949, describe 199; the op `replace`: 8122, write 1007, write schema 4028; `atWidth` and `has` in an update: 8228, write schema 4134; `languages` in the op `site` and in describe: 8444, write 1159, write schema 4156, describe schema 239; a page's `group` beside those: 8608), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
+  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185; `offset` in find, which is the one way past 50 matches: 6410; `darkHover` and `darkFocus` in the write schema: 6946, write schema 2911; the `disabled` layer: 6975, write schema 2940; the `md` and `sm` layers: 7021, write schema 2986; where `md` and `sm` go, in the update list: 7029, write description 986; `focusWithin` in the write schema and in the update list: 7074, write schema 3018, write description 999; a page's `cache`: 7230, write schema 3174; its `dnsPrefetch`: 7324, write schema 3268; the `expanded` layer: 7353, write schema 3297; the `tabs` and `dialog` examples: 7949, describe 199; the op `replace`: 8122, write 1007, write schema 4028; `atWidth` and `has` in an update: 8228, write schema 4134; `languages` in the op `site` and in describe: 8444, write 1159, write schema 4156, describe schema 239; a page's `group` beside those: 8608; `states` in measure and in a write's `measure`: 8706, write 1166, measure 177 and 297; `kind` and `style` in describe: 8842, describe 276 and 298), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
   assert.deepEqual(s, {
     instructions: 116,
     perTool: {
-      describe: { description: 199, schema: 239 },
-      write: { description: 1159, schema: 4345 },
+      describe: { description: 276, schema: 298 },
+      write: { description: 1166, schema: 4345 },
       find: { description: 140, schema: 266 },
-      measure: { description: 139, schema: 269 },
+      measure: { description: 177, schema: 297 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 8633,
+    codexListing: 8842,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -393,26 +393,26 @@ const without = (text: string, list: string[]) =>
 const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
   default: {
     instructions: [116, 116, 116, 116],
-    'describe.description': [199, 199, 191, 199],
-    'describe.schema': [239, 239, 230, 239],
-    'write.description': [1159, 1153, 1062, 1159],
+    'describe.description': [276, 276, 268, 276],
+    'describe.schema': [298, 298, 289, 298],
+    'write.description': [1166, 1160, 1069, 1166],
     'write.schema': [4345, 4267, 4264, 4345],
     'find.description': [140, 140, 140, 140],
     'find.schema': [266, 266, 266, 266],
-    'measure.description': [139, 139, 139, 139],
-    'measure.schema': [269, 269, 269, 269],
+    'measure.description': [177, 177, 177, 177],
+    'measure.schema': [297, 297, 297, 297],
     'build.description': [63, 63, 63, 63],
     'build.schema': [61, 61, 61, 61],
     'add_package.description': [241, 241, 241, 241],
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [4172, 3832, 3054, 4150],
+    'describe reply': [4465, 4125, 3347, 4443],
   },
   full: {
     instructions: [7915, 7834, 7915, 7915],
-    'describe.description': [133, 133, 133, 133],
-    'describe.schema': [239, 239, 230, 239],
+    'describe.description': [161, 161, 161, 161],
+    'describe.schema': [298, 298, 289, 298],
     'read.description': [336, 336, 336, 336],
     'read.schema': [373, 373, 373, 373],
     'write.description': [472, 472, 472, 472],
@@ -425,8 +425,8 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'plan.schema': [299, 299, 299, 299],
     'apply.description': [72, 72, 72, 72],
     'apply.schema': [305, 305, 305, 305],
-    'measure.description': [139, 139, 139, 139],
-    'measure.schema': [269, 269, 269, 269],
+    'measure.description': [177, 177, 177, 177],
+    'measure.schema': [297, 297, 297, 297],
     'diff.description': [73, 73, 73, 73],
     'diff.schema': [155, 155, 155, 155],
     'restore.description': [59, 59, 59, 59],
@@ -442,14 +442,14 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
   },
   sections: {
     instructions: [6844, 6844, 6844, 6844],
-    'describe.description': [133, 133, 133, 133],
-    'describe.schema': [239, 239, 230, 239],
-    'write.description': [655, 655, 655, 655],
-    'write.schema': [674, 674, 674, 674],
+    'describe.description': [161, 161, 161, 161],
+    'describe.schema': [298, 298, 289, 298],
+    'write.description': [679, 679, 679, 679],
+    'write.schema': [899, 899, 899, 899],
     'find.description': [430, 430, 430, 430],
     'find.schema': [266, 266, 266, 266],
-    'measure.description': [139, 139, 139, 139],
-    'measure.schema': [269, 269, 269, 269],
+    'measure.description': [177, 177, 177, 177],
+    'measure.schema': [297, 297, 297, 297],
     'build.description': [63, 63, 63, 63],
     'build.schema': [61, 61, 61, 61],
     'describe reply': [494, 476, 494, 472],
@@ -459,9 +459,9 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
 Object.assign(FEATURE_SIZES, {
   'default gpu': {
     ...FEATURE_SIZES.default,
-    'write.description': [1267, 1261, 1170, 1159],
+    'write.description': [1274, 1268, 1177, 1166],
     'write.schema': [5129, 5051, 5048, 4345],
-    'describe reply': [4196, 3856, 3078, 4174],
+    'describe reply': [4489, 4149, 3371, 4467],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,

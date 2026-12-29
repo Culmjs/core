@@ -118,7 +118,8 @@ const plain = (p: string) =>
   !p.includes('..') && !p.includes('\\') && !p.includes('\0') && !isAbsolute(p)
 const safe = (p: string) => covered(p) && plain(p)
 const sha = (t: string) => createHash('sha256').update(t).digest('hex')
-const stamp = (files: Loaded['files']) =>
+/** The files of a read, as one comparable text. */
+export const stamp = (files: Loaded['files']) =>
   sha(JSON.stringify(files.map(f => [f.path, f.sha256])))
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const code = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code
@@ -507,6 +508,8 @@ type OwnCommit = Parameters<SiteStore['commit']>[1] & {
   receiptFor?: (revision: number) => string
 }
 export type FileStore = SiteStore & {
+  /** Why a revision the history holds cannot be read with the folder as it is now, such as a data file it needs that is gone; empty when it can, or is not held. */
+  problemsAt(revision: number): Promise<Located[]>
   commit(site: string, c: OwnCommit): ReturnType<SiteStore['commit']>
 }
 
@@ -581,7 +584,7 @@ export async function fileStore(
   const bad = (
     file: string,
     what: string,
-    advice = 'delete .culm to start a new history',
+    advice = 'delete .culm to start a new history: every earlier revision and the copies of replaced files go with it',
   ): State => ({
     kind: 'bad',
     problem: {
@@ -782,6 +785,17 @@ export async function fileStore(
     const text = await plainText(join(culm, 'blobs', h))
     if (sha(text) !== h) throw new Error(`.culm/blobs/${h} is damaged.`)
     return text
+  }
+  /** The site of a record, read with the packages and data files of now; undefined when a text of it is gone. */
+  async function loadedAt(rec: Rec): Promise<Loaded | undefined> {
+    try {
+      const files = new Map<string, string>()
+      for (const [p, h] of Object.entries(rec.files))
+        files.set(p, await blobText(h))
+      return await loadFiles(files, registry)
+    } catch {
+      return undefined
+    }
   }
 
   async function prune(head: number) {
@@ -1017,15 +1031,13 @@ export async function fileStore(
       const rec = await readRec(revision)
       // another process committed other files under a number this store named: not the document its reader chose
       if (!rec || !heldAs(revision, rec.files)) return undefined
-      try {
-        const files = new Map<string, string>()
-        for (const [p, h] of Object.entries(rec.files))
-          files.set(p, await blobText(h))
-        const loaded = await loadFiles(files, registry)
-        return loaded.problems.length ? undefined : loaded.doc
-      } catch {
-        return undefined
-      }
+      const loaded = await loadedAt(rec)
+      return loaded?.problems.length ? undefined : loaded?.doc
+    },
+
+    async problemsAt(revision) {
+      const rec = await readRec(revision)
+      return (rec && (await loadedAt(rec))?.problems) ?? []
     },
 
     async damaged(_site, revision) {

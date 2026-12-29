@@ -598,3 +598,26 @@ The navigation script grew from 2,381 to 2,423 bytes (to dispatch `culm:nav` on 
 `_culm/vendors.js` is new: 2,230 bytes (1,116 before its consent prompt, Ruling 29; 2,053 before audit hardening: skipping `file://` and loopback hosts, validating click values, re-measuring padding on `document.fonts.ready`, clearing stale padding when no prompt is present, and syncing consent across tabs via `storage`), a file of its own with an integrity hash, on every page of a site whose `culm.json` names a vendor in `analytics.vendors` with `widenPolicy` (Google Analytics 4, Tag Manager, Meta Pixel, Fathom, Cloudflare Web Analytics). It is a reported row of its own, `scriptBytes.vendors`, reported and not capped (Ruling 28). It counts in neither `appScripts` (12,073, unchanged) nor the shared scripts: a site without a vendor has no such file, no such row and the same HTML as before. The settings are `data-` attributes on its own tag (`data-ga4`, `data-gtm`, `data-meta-pixel`, `data-fathom`, `data-cloudflare`), so it is never a `hostScripts` entry and swap stays on; it starts nothing on `file://` or loopback hosts unless a test sets `__culmBeaconLocal`, the seam the beacon has. The vendor table and the loader are site-only and stay out of the surface client (133,712 B Brotli / 427,127 B raw at the end of that release). Policy and reporting: [policy.md](policy.md#when-you-add-a-vendor-script).
 
 The consent prompt (Ruling 29, [policy.md](policy.md#consent)) is the reason `_culm/vendors.js` grew from 1,116 to 2,053 bytes and then 2,230 bytes: it shows the prompt, keeps the visitor's choice, syncs it across open tabs, starts the vendors once after Accept, and reopens on a link to `#culm-consent`. The prompt's rule (427 bytes, at `z-index: 30000`, up from 424 at `z-index: 60`) is written only on a page that has the prompt and is left out of the `css` comparison (`styleExempt`, and `checkBudgets` reports the counted CSS `styleBytes - styleExempt` in `measured` and its message), like the skip link's 200 bytes, and a page without a vendor is byte for byte what it was. The surface client moved by the four new `Language.labels` keys and the sentence that names the known ones (core's validation is in the client), from 132,501 to 132,773 bytes of Brotli at that step (133,712 B Brotli / 427,127 B raw after the Round 2 audit fixes). The prompt's English words, markup and rule stay out of the client.
+
+## A drawing an agent writes
+
+The `file` op of `write` refuses an SVG that draws as much as 10,000 elements (`MAX_DRAWN` in `packages/tools/src/folder/drawing.ts`). Each `use`, pattern, mask and marker counts each time it is drawn.
+
+| Part                                                                                | Counts as                                                  |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| An element                                                                          | 1, and 1 more for each 100 points of a path or 100 letters |
+| A gradient                                                                          | 1 for each element it colours                              |
+| A `marker-mid`                                                                      | once for each point                                        |
+| A mask                                                                              | 50, and what it holds                                      |
+| A step that only moves, mixes or recolours (`feOffset`, `feMerge`, `feColorMatrix`) | 50                                                         |
+| A blur, a drop shadow, light, displacement                                          | 500                                                        |
+| A blur with a written `stdDeviation` over 100                                       | 1,500                                                      |
+| `feTurbulence`                                                                      | 100 for each octave, at least 500                          |
+| `feMorphology`                                                                      | 4,500                                                      |
+| `feConvolveMatrix`                                                                  | 500, and 100 for each number of the kernel                 |
+
+So 18 shapes may have a drop shadow of their own, and one may have `feMorphology`. A part named by one filter on a group counts once.
+
+The heaviest of the 287 drawings in the example sites that pass counts as 245. Just under the limit, at 2,000 x 2,000 pixels, headless Chrome took 0.4 to 8 s of processor time on an Apple M4 Max under load, by kind of drawing. 12 s went to a `feMorphology` with a radius of 500, and a small blur that a transform enlarges 50 times takes about 1.3 s for each shape.
+
+This is a guard and not a promise: a drawing shown much larger takes longer, and there are slow drawings that the count does not see. Look at a drawing in the browser before you publish it.

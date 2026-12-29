@@ -6,6 +6,7 @@
 import {
   API_VERSION,
   type createRegistry,
+  ICONS,
   type Node,
   type Plugin,
   type SurfaceOp,
@@ -20,8 +21,8 @@ import {
 import { type createSurface } from '../src/index.ts'
 import { NOTES_PLUGIN, P, TRIP } from './kit.ts'
 
-/** A refusal's rule, or none for what a surface takes; `code` is a refusal of the tree's own checks. */
-type Probe = { node: Node; says?: string; data?: object }
+/** `says` is a refusal's rule, `taken` that a surface takes it; neither where that hangs on the way it comes. */
+type Probe = { node: Node; says?: string; taken?: true }
 
 const btn = (more: object = {}, props: object = {}, id = 'x') =>
   n(id, 'button', { props: { label: 'Go', ...props }, ...more })
@@ -66,7 +67,315 @@ const SAY = { name: 'say', description: 'Say.' }
 const live = { source: 'feed', load: 'view' }
 const math = '<math><mi>x</mi></math>'
 
+const PX = (n: number) => ({ n, unit: 'px' })
+const FADE = { what: 'opacity', ms: 200, ease: 'smooth' }
+const OPENING = { ...FADE, what: 'all', opening: true }
+const SHADE = { x: 0, y: 2, blur: 6, color: 'ink' }
+/** Styles a surface takes, by the kind they are put on: each a layer, or some that go together. */
+const STYLES: Record<string, Record<string, object>> = {
+  box: {
+    size: {
+      base: {
+        width: PX(200),
+        minWidth: PX(100),
+        maxWidth: PX(300),
+        height: PX(90),
+        minHeight: PX(20),
+        maxHeight: PX(200),
+      },
+    },
+    aspect: { base: { aspect: 1.5 } },
+    room: { base: { padding: [1, 2, 3, 4], margin: { step: 'm' } } },
+    border: {
+      base: {
+        border: { width: 2, style: 'dashed', color: 'ink', sides: ['top'] },
+      },
+    },
+    paint: {
+      base: {
+        bg: 'brand',
+        color: 'bg',
+        bgClip: 'padding',
+        radius: [1, 2, 3, 4],
+      },
+    },
+    shadow: { base: { shadow: 'soft' } },
+    shadows: { base: { shadow: [{ ...SHADE, spread: 1 }] } },
+    gradient: {
+      base: {
+        gradient: {
+          angle: 45,
+          shape: 'radial',
+          at: 'top',
+          stops: [
+            { color: 'brand', at: 0 },
+            { color: 'ink', at: 100, alpha: 0.5 },
+          ],
+        },
+      },
+    },
+    look: { base: { surface: 'card' } },
+    filters: {
+      base: {
+        blur: 2,
+        opacity: 0.5,
+        filter: { grayscale: 0.5 },
+        backdropBlur: 4,
+        blend: 'multiply',
+      },
+    },
+    cut: { base: { cut: { shape: 'notch', size: 8 } } },
+    clip: { base: { clip: 'pill' } },
+    mask: { base: { mask: { edge: 'radial', strength: 40 } } },
+    fade: { base: { fade: 'end' } },
+    grain: { base: { grain: 0.4 } },
+    pulse: { base: { pulse: { kind: 'ping', ms: 900 } } },
+    animate: { base: { animate: 'spin' } },
+    place: {
+      base: { position: 'absolute', inset: { left: PX(4), top: PX(2) }, z: 2 },
+    },
+    turned: {
+      base: {
+        move: { x: PX(4), y: PX(2) },
+        rotate: 5,
+        scale: 1.1,
+        skew: { x: 2, y: 0 },
+        origin: 'top-left',
+      },
+    },
+    flip: { base: { flip: { x: true } } },
+    scrolls: {
+      base: {
+        overflow: 'scroll-x',
+        snap: true,
+        scrollbar: 'thin',
+        scrollPadding: 8,
+        overscroll: 'contain',
+      },
+    },
+    'edges fade': { base: { overflow: 'scroll-x', edgeFade: true } },
+    'pinned below': { base: { sticky: 'top' } },
+    columns: {
+      base: {
+        textColumns: { count: 2, gap: 8, rule: { width: 1, color: 'ink' } },
+      },
+    },
+    links: {
+      base: {
+        links: { color: 'brand', underline: false, hover: { underline: true } },
+      },
+    },
+    transition: { base: { transition: FADE }, hover: { opacity: 0.5 } },
+    'in the dark': {
+      dark: { bg: 'ink' },
+      hover: { bg: 'brand' },
+      darkHover: { bg: 'bg' },
+      focusWithin: { bg: 'brand' },
+    },
+  },
+  column: {
+    flow: {
+      base: {
+        gap: 8,
+        direction: 'row',
+        wrap: true,
+        justify: 'between',
+        align: 'center',
+      },
+    },
+    'at a width': {
+      base: { queryWidth: true },
+      tablet: { gap: 2 },
+      md: { gap: 3 },
+      sm: { gap: 4 },
+      phone: { hidden: true },
+    },
+    'of what is in it': { has: [{ child: 'text', decl: { gap: 6 } }] },
+  },
+  text: {
+    letters: {
+      base: {
+        font: 'sys:serif',
+        size: 20,
+        weight: 700,
+        lineHeight: 1.2,
+        letterSpacing: 0.1,
+        italic: true,
+        upper: true,
+        textAlign: 'center',
+      },
+    },
+    lines: {
+      base: {
+        underline: true,
+        strike: true,
+        underlineColor: 'brand',
+        underlineOffset: 2,
+      },
+    },
+    figures: { base: { figures: 'tabular', smallCaps: true, nowrap: true } },
+    'a fluid size': { base: { fluidSize: { min: 16, max: 40, vw: 4 } } },
+    'the width': { base: { fitWidth: true } },
+    shade: { base: { textShadow: SHADE } },
+    stroke: { base: { textStroke: { width: 1, color: 'ink' } } },
+    fill: { base: { textFill: { from: 'brand', to: 'ink', angle: 90 } } },
+    shimmer: { base: { animate: 'shimmer' } },
+    clamp: { base: { clampLines: 2, balance: true } },
+    'a drop cap': {
+      base: {
+        dropCap: { lines: 3, color: 'brand' },
+        indent: 1,
+        hyphens: 'auto',
+      },
+    },
+    label: { base: { label: true } },
+  },
+  button: {
+    states: {
+      hover: { bg: 'ink' },
+      pressed: { opacity: 0.8 },
+      focus: { outline: { color: 'brand', width: 2, offset: 2 } },
+      darkFocus: { outline: { color: 'ink' } },
+      disabled: { opacity: 0.4 },
+    },
+    pointer: { base: { cursor: 'help' } },
+    'grows on hover': {
+      base: { transition: { ...FADE, what: 'transform' } },
+      hover: { scale: 1.1 },
+    },
+  },
+  field: {
+    control: {
+      base: {
+        input: { bg: 'bg', color: 'ink', border: 'brand', radius: 4, size: 18 },
+        placeholder: 'ink',
+        colorScheme: 'dark',
+        fieldSizing: 'content',
+      },
+      invalid: { color: 'brand' },
+      focus: { outline: { color: 'brand' } },
+    },
+  },
+}
+/** `style` on a node of that kind, with `props`. */
+const styled = (kind: string, style: object, props: object = {}): Node =>
+  ({
+    box: () => box({ style }, props),
+    column: () => n('x', 'column', { style, children: [words('in')] }),
+    text: () => ({ ...words('x'), style }),
+    button: () => btn({ style }, props),
+    field: () => inForm(field(props, { style })),
+  })[kind]!() as Node
+
 const NODES: Record<string, Probe> = {
+  // what a surface takes and draws otherwise than a page does
+  'a button that sends a value': {
+    node: btn({ action: { ...SAY, value: 'yes' } }),
+    taken: true,
+  },
+  'two buttons that set a state': {
+    node: n('x', 'row', {
+      state: state(),
+      children: ['a', 'b'].map(to =>
+        btn(on({ set: 'pick', to }), {}, `to${to}`),
+      ),
+    }),
+    taken: true,
+  },
+  'a click that scrolls to a field': {
+    node: beside(btn(on({ scrollTo: 'who' })), inForm(field({}, {}, 'who'))),
+    taken: true,
+  },
+  'a message that starts with a new line': {
+    node: inForm(field({ name: 'message', value: '\nReed' })),
+    taken: true,
+  },
+  'a picture that writes an email': {
+    node: n('x', 'image', {
+      props: { assetId: 'pic', alt: 'a', link: { email: 'a@e.org' } },
+    }),
+    taken: true,
+  },
+  'an icon that writes an email': {
+    node: n('x', 'icon', {
+      props: { name: 'star', label: 'Write', link: { email: 'a@e.org' } },
+    }),
+    taken: true,
+  },
+  'a button that goes to the top': {
+    node: btn({}, { link: { url: '#top' } }),
+    taken: true,
+  },
+  'a code text in a language': {
+    node: n('x', 'text', {
+      props: { level: 'code', language: 'js', runs: [{ text: 'let a' }] },
+    }),
+    taken: true,
+  },
+  'a select a browser may fill': {
+    node: inForm(
+      field({
+        input: 'select',
+        autocomplete: 'country',
+        options,
+      }),
+    ),
+    taken: true,
+  },
+  'a message a browser may fill': {
+    node: inForm(field({ name: 'message', autocomplete: 'street-address' })),
+    taken: true,
+  },
+  'a details that slides open': {
+    node: n('x', 'details', {
+      props: { summary: 'More' },
+      style: { base: { transition: OPENING } },
+      children: [words('in')],
+    }),
+    taken: true,
+  },
+  'a box that a state shows': {
+    node: n('holder', 'column', {
+      state: [{ name: 'lit', values: 'on-off', initial: 'off' }],
+      children: [
+        btn(on({ toggle: 'lit' }), {}, 'y'),
+        box({
+          style: {
+            base: {
+              hidden: true,
+              opacity: 0,
+              transition: { ...FADE, opening: true },
+            },
+            when: [
+              { state: 'lit', is: 'on', decl: { hidden: false, opacity: 1 } },
+            ],
+          },
+        }),
+      ],
+    }),
+    taken: true,
+  },
+  ...Object.fromEntries(
+    ['button', 'field'].map(kind => [
+      `a ${kind} that is off, with a hover`,
+      {
+        node: styled(
+          kind,
+          { hover: { opacity: 0.5 }, disabled: { opacity: 0.2 } },
+          { disabled: true },
+        ),
+        taken: true as const,
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    Object.entries(STYLES).flatMap(([kind, styles]) =>
+      Object.entries(styles).map(([what, style]) => [
+        `style of a ${kind}: ${what}`,
+        { node: styled(kind, style), taken: true as const },
+      ]),
+    ),
+  ),
   // live data
   'live, bare': { node: box({ live: 'x' }), says: 'surface.backend' },
   live: { node: box({ live }), says: 'surface.backend' },
@@ -864,6 +1173,7 @@ const plain = (w: Node): Node => {
     button: ['label'],
     field: ['name', 'label', 'key', 'input', 'options'],
     text: ['runs'],
+    details: ['summary'],
   }[kind as string]
   return n(id, kind, {
     ...(keep && {
@@ -907,6 +1217,9 @@ export function ask(m: Makes, { node, way }: { node: Node; way: Way }) {
     registry,
     id: 's',
     data,
+    // a client has no drawings of its own, and a picture with no address is not drawn
+    icons: { star: ICONS.star },
+    links: { page: (s: string) => s, file: (f: string) => `/f/${f}` },
     profile: {
       ...P,
       kinds: KINDS,

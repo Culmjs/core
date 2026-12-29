@@ -1,5 +1,6 @@
 // The boxes a visitor has to tick ("I agree"), as the replies of a folder site tell them.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -10,6 +11,7 @@ import { openProject } from '../../src/folder/project.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { connectClient } from './serve.ts'
 
+const sha = (t: string) => createHash('sha256').update(t).digest('hex')
 type Obj = Record<string, unknown>
 const slot = { grow: 0, align: 'stretch' }
 const block = (id: string, kind: string, more: Obj): Obj => ({
@@ -61,6 +63,7 @@ async function folder(jsonOps: boolean) {
     .revision as number
   return {
     dir,
+    call,
     reads,
     at: () => revision,
     send: async (name: string, args: Obj): Promise<string> => {
@@ -149,6 +152,75 @@ test('a list drawn from a data file is compared with its rows', async () => {
   )
 })
 
+test('a data file that takes a box away says so, and so does putting an old file back', async () => {
+  const { send } = await folder(true)
+  const rows = (...names: string[]) =>
+    JSON.stringify({
+      fields: { name: 'text', must: 'boolean' },
+      rows: names.map(name => ({ name, must: true })),
+    })
+  const file = (text: string, was?: string) =>
+    send('write', {
+      ops: [
+        {
+          ...{ op: 'file', path: 'data/consent.json', text },
+          ...(was === undefined ? {} : { replaces: sha(was) }),
+        },
+      ],
+    })
+  const one = rows('Terms')
+  const two = rows('Terms', 'Privacy')
+  await file(two)
+  const list = block('ls', 'list', {
+    repeat: { source: 'consent' },
+    children: [block('one', 'column', { children: [box('ok')] })],
+  })
+  const { slot: _s, ...node } = form(
+    block('in', 'column', { children: [list] }),
+  )
+  void _s
+  await send('write', { page: 'about', ops: [{ op: 'insert', node }] })
+  const fewer = await file(one, two)
+  assert.ok(fewer.startsWith(gone('about', '2 boxes', '1')), fewer)
+  assert.equal(await file(two, one), '')
+  // `one` was the file before: this puts it back.
+  assert.equal(await file(one, two), fewer)
+  await file(two, one)
+  const none = await file(rows(), two)
+  assert.ok(none.startsWith(gone('about', '2 boxes')), none)
+})
+
+test('a page made from a row that loses its box is told, though a row with a box is put in front of it', async () => {
+  const { send } = await folder(true)
+  const path = 'data/terms.json'
+  const rows = (...all: [string, boolean][]) =>
+    JSON.stringify({
+      fields: { at: 'text', asks: 'boolean' },
+      rows: all.map(([at, asks]) => ({ at, asks })),
+    })
+  const old = rows(['b', true])
+  await send('write', { ops: [{ op: 'file', path, text: old }] })
+  const more = { each: 'terms', slug: '/t/{at}', inMenu: false }
+  await send('write', {
+    ops: [{ op: 'addPage', page: 'term', title: 'Term {at}', ...more }],
+  })
+  const { slot: _s, ...node } = form(box('ok'))
+  void _s
+  const showIf = { from: 'item', field: 'asks' }
+  await send('write', {
+    page: 'term',
+    ops: [{ op: 'insert', node: { ...node, showIf } }],
+  })
+  const put = (text: string, was: string) =>
+    send('write', { ops: [{ op: 'file', path, text, replaces: sha(was) }] })
+  const lost = rows(['a', true], ['b', false])
+  assert.equal(await put(lost, old), gone('term'))
+  const both = rows(['a', true], ['b', true])
+  assert.equal(await put(both, lost), '')
+  // only another place: nothing is lost
+  assert.equal(await put(rows(['b', true], ['a', true]), both), '')
+})
+
 test('a data file changed by hand between two writes is seen, and a write reads nothing twice', async () => {
   const list = block('ls', 'list', {
     repeat: { source: 'menu', max: 6 },
@@ -223,5 +295,43 @@ test('a box that is moved to another form is told in both profiles', async () =>
       const ops = [{ ...go, tree: ABOUT }]
       assert.equal(await send('apply', { key: 'b', ops }), want)
     }
+  }
+})
+
+test('a use of a piece with a form is not moved into a form, in both profiles', async () => {
+  for (const jsonOps of [false, true]) {
+    const { dir, call } = await folder(jsonOps)
+    await writeFile(
+      join(dir, 'pieces/ask.json'),
+      JSON.stringify({
+        ...{ id: 'ask', name: 'Ask', props: [], variants: [] },
+        root: block('cr', 'column', {
+          slot: {},
+          children: [block('g', 'form', { children: [box('b')] })],
+        }),
+      }),
+    )
+    const file = join(dir, 'pages/about.json')
+    const page = parse(await readFile(file, 'utf8'))
+    page.root.children.push(
+      form(box('ok')),
+      block('u9', 'instance', { component: 'ask' }),
+    )
+    await writeFile(file, JSON.stringify(page, null, 2))
+    const { json } = await call(jsonOps ? 'find' : 'describe')
+    const baseRevision = json.revision as number
+    assert.notEqual(baseRevision, undefined, JSON.stringify(json))
+    const go = { op: 'move', id: 'u9', parent: 'fm', index: 0 }
+    const r = await (jsonOps
+      ? call('write', { baseRevision, page: 'about', ops: [go] })
+      : call('apply', {
+          ...{ baseRevision, key: 'm' },
+          ops: [{ ...go, tree: ABOUT }],
+        }))
+    assert.equal(r.error, true)
+    assert.match(
+      JSON.stringify(r.json.problems),
+      /A form cannot hold a form: the form \\"g\\" of the piece \\"ask\\" is inside the form \\"fm\\"\. Move \\"u9\\" outside the form\./,
+    )
   }
 })

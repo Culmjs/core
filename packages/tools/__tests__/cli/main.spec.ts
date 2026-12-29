@@ -1717,6 +1717,7 @@ test('--version prints the version of @culmjs/tools and needs no project', async
     'port',
     'chrome',
     'classes',
+    'no-states',
     'full',
     'sections',
     'out',
@@ -1812,6 +1813,96 @@ test('check: allowed findings are printed with the plug-in and do not fail the c
   assert.equal(none.code, 1)
   assert.doesNotMatch(none.err + none.out, /allowed/)
   assert.match(none.out, /1 findings, 0 not measured/)
+})
+
+test('check: other states are looked at unless --no-states says otherwise, and are counted apart', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') })
+  const run = async (...args: string[]) => {
+    let out = ''
+    let asked: unknown
+    const code = await main(['check', ...args], {
+      cwd: dir,
+      out: s => void (out += s),
+      err: () => {},
+      measure: (async (i: { states: boolean }) => {
+        asked = i.states
+        return {
+          findings: [],
+          measured: [{}, ...(i.states ? [{ state: 'open:a' }] : [])],
+          incomplete: [],
+          skipped: ['island:x'],
+        }
+      }) as never,
+    })
+    return { code, out, asked }
+  }
+  const on = await run()
+  assert.equal(on.asked, true)
+  assert.match(on.out, /^Measured 1 cells and 1 other states of them: 0/m)
+  assert.match(on.out, /^It took 0 s\.$/m)
+  assert.match(on.out, /^Not looked at:\n  island:x$/m)
+  const off = await run('--no-states')
+  assert.equal(off.asked, false)
+  assert.match(off.out, /^Measured 1 cells: 0 findings/m)
+  assert.match(
+    off.out,
+    /since a page is measured as it first opens:\n  island:x/,
+  )
+  let err = ''
+  assert.equal(
+    await main(['build', '--no-states'], {
+      cwd: dir,
+      out: () => {},
+      err: s => void (err += s),
+    }),
+    2,
+  )
+  assert.match(err, /^--no-states is for culm check\.$/m)
+})
+
+test('check: --pages and --widths are passed on, --classes 1 needs no Chrome, and a wrong value is refused', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') })
+  const run = async (args: string[], measure?: unknown) => {
+    let out = ''
+    let err = ''
+    const code = await main(['check', ...args], {
+      cwd: dir,
+      out: s => void (out += s),
+      err: s => void (err += s),
+      ...(measure ? { measure: measure as never } : {}),
+    })
+    return { code, out, err }
+  }
+  let asked: { pages?: string[]; widths?: number[] } = {}
+  await run(
+    ['--pages', 'home, about', '--widths', '390,834'],
+    async (i: typeof asked) => {
+      asked = i
+      return { findings: [], measured: [{}], incomplete: [] }
+    },
+  )
+  assert.deepEqual(asked.pages, ['home', 'about'])
+  assert.deepEqual(asked.widths, [390, 834])
+  const one = await run(['--classes', '1', '--chrome', '/nonexistent/chrome'])
+  assert.equal(one.code, 0, one.err)
+  assert.match(
+    one.out,
+    /^Compiled \d+ pages: 0 findings\. Class 1 only: nothing was measured in a browser\.$/m,
+  )
+  const wide = await run(['--widths', '400'])
+  assert.equal(wide.code, 2)
+  assert.match(
+    wide.err,
+    /^--widths takes 1280, 834 and 390, with commas between\.$/m,
+  )
+  assert.equal((await run(['--pages', ','])).code, 2)
+  const none = await run(['--classes', '1', '--pages', 'nope'])
+  assert.equal(none.code, 2)
+  assert.match(none.out, /^Compiled 0 pages/m)
+  assert.match(
+    none.err,
+    /There is no page "nope"\. Name a page by its id: "home"/,
+  )
 })
 
 test('check: advice and an accepted finding are printed and counted, and do not fail; one line stands for a finding seen in many cells', async () => {
