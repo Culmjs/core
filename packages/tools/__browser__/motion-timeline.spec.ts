@@ -214,6 +214,35 @@ test('a split text that is built again out of view goes on with one clock', asyn
   )
 })
 
+test('words that have ended stay ended when the split is built again out of view', async () => {
+  const reed = text('reed', 'one two three', {
+    motion: {
+      trigger: 'load',
+      steps: [
+        { ...x, target: 'words', staggerMs: 60, durationMs: 300 },
+        // it fades: of a block that moves itself the host measures whether it is seen
+        {
+          target: 'self',
+          from: { opacity: 0.5 },
+          to: { opacity: 1 },
+          durationMs: 9000,
+          with: 'previous',
+        },
+      ],
+    },
+  })
+  const [before, after] = await seen(
+    siteWith([reed]),
+    `const states=()=>parts().map(a=>a.playState).sort();
+    see(true);while(states().filter(s=>s==='finished').length<3)await frames(1);
+    see(false);await settled();const before=states();
+    document.fonts.dispatchEvent(new Event('loadingdone'));await tick();
+    see(true);await settled();await tick();return [before,states()]`,
+  )
+  assert.deepEqual(before, ['finished', 'finished', 'finished', 'paused'])
+  assert.deepEqual(after, ['finished', 'finished', 'finished', 'running'])
+})
+
 for (const [name, more] of [
   ['a motion', {}],
   ['a loop', { repeat: 'loop' }],
