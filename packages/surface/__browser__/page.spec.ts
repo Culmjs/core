@@ -294,6 +294,10 @@ test('a server that does not answer: the fallback at first, later a line that sa
   await go()
   await until(p, words('Lesson fractions'))
   api.status = 500
+  // the half minute after which the page says the same without an answer never ends here
+  await p.evaluate(
+    `{const real = setTimeout; window.setTimeout = (f, ms, ...a) => ms === 3e4 ? 0 : real(f, ms, ...a)}`,
+  )
   await p.evaluate(click)
   await until(p, `${line} === 'Not now'`)
   api.status = 200
