@@ -965,3 +965,25 @@ test('a drag the browser takes over (a scroll, a call) puts the row back and tel
   assert.deepEqual(await order(), KEYS)
   assert.deepEqual(await told(), [])
 })
+
+test('what waits is told before another surface is drawn, as typed on the one it was typed on, and never after', async () => {
+  const one = make({ id: 'one' })
+  const two = make({ id: 'two' })
+  ok(one.apply([add(field('q'))]))
+  ok(two.apply([add(field('q', { value: 'of two' }))]))
+  await p.load()
+  await p.mount()
+  await p.send(one.snapshot())
+  await type('q', 'secret')
+  const full = two.snapshot()
+  await p.send({ ...full, reset: { q: full.v } })
+  const got = async () =>
+    (await p.events(true)).map(e => [e.surface, 'value' in e && e.value])
+  assert.deepEqual(await got(), [['one', 'secret']])
+  await wait(450)
+  assert.deepEqual(await got(), [['one', 'secret']])
+  assert.equal(
+    await p.page.evaluate(`window.root.querySelector('input').value`),
+    'of two',
+  )
+})

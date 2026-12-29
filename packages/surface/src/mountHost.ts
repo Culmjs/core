@@ -108,7 +108,7 @@ const offers = (x: Element, v: string | boolean) =>
   [...x.querySelectorAll('option,input')].some(o => attr(o, 'value') === v)
 /** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`, and in an older WebKit it does not cut off there without `overflow`. */
 const HOST_CSS =
-  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important;overflow:clip!important}[data-move]{touch-action:none}'
+  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important;overflow:clip!important}[data-move]{touch-action:none}:where([data-i-on]){display:grid}'
 /** With `fill`: the root is as high as the host, and its top block as the root. */
 const FILL_CSS =
   ':host(:not([hidden])),.s-site>:first-child{display:grid;grid-template-columns:minmax(0,1fr)}.s-site>:first-child{flex:1 0 auto}'
@@ -580,6 +580,7 @@ export function mountSurface(
       at,
     )
   }
+  const flush = () => [...due.keys()].forEach(tell)
   // the states of each block and details with an action, as they last were: a difference that no patch made is the person's
   const seen = new WeakMap<Element, Record<string, string>>()
   const look = (say: boolean) => {
@@ -631,12 +632,19 @@ export function mountSurface(
   }
   const islands = new Map<string, Island>()
   const boxes = new WeakSet<EventTarget>()
+  const endIslands = () => {
+    const all = [...islands.values()]
+    islands.clear()
+    all.forEach(i => i.end())
+  }
   const drawIslands = () => {
-    for (const [id, i] of islands)
-      if (attr(els.get(id) ?? root.host, 'data-i') !== i.name) {
+    for (const [id, i] of islands) {
+      const x = els.get(id)
+      if (!x || attr(x, 'data-i') !== i.name) {
         islands.delete(id)
         i.end()
       }
+    }
     for (const [id, { attrs }] of held) {
       const name = attrs['data-i']
       const make =
@@ -666,12 +674,12 @@ export function mountSurface(
         end() {
           run(() => typeof stop === 'function' && stop())
           box.remove()
-          at.style.removeProperty('display')
+          at.removeAttribute('data-i-on')
         },
       }
       islands.set(id, i)
       // the box is as high as the island keeps
-      at.style.setProperty('display', 'grid')
+      at.setAttribute('data-i-on', '')
       el.append(box)
       try {
         stop = make(box, JSON.parse(text), {
@@ -731,12 +739,16 @@ export function mountSurface(
       if (c !== cssText) css.replaceSync((cssText = c))
       // what the person changed is told before this patch, so on the state it was changed in
       look(true)
-      // a row in the hand is of the surface before, though this one may have one with its key
+      // what waits, is in the hand or is drawn by the page is of the surface before, though this one may have the same ids
       if (shown?.surface !== p.surface) {
+        flush()
         letGo()
         pick()
         note.remove()
+        endIslands()
       }
+      // `onAction`, or the end of an island, may have destroyed it
+      if (!live) return true
       const refocus = keepFocus()
       draw(next, p.from === 0)
       const later = shown?.surface === p.surface
@@ -869,12 +881,13 @@ export function mountSurface(
       }),
     destroy() {
       if (!live) return
-      ;[...due.keys()].forEach(tell)
+      flush()
       // `onAction` may have destroyed it
       if (!live) return
-      watch.disconnect()
-      islands.forEach(i => i.end())
+      // before the ends of the islands, which may ask for this again
       live = false
+      watch.disconnect()
+      endIslands()
       clearTimeout(timer)
       views.delete(el)
       style.setProperty(...contain) // an empty value removes it
@@ -900,7 +913,7 @@ export function mountSurface(
   }
   const report = (e: Told, at = state()) => {
     // in the order they were made: what waits is told first
-    if (e.kind !== 'change') [...due.keys()].forEach(tell)
+    if (e.kind !== 'change') flush()
     run(() => options.onAction({ ...e, ...at, id: `${seed}-${++count}` }))
   }
   /** Not an event of what the page draws in an island, which passes through the root on its way: that is the page's own. By the path, as a listener may have removed the target. */
