@@ -240,7 +240,7 @@ const squeezed = (
   const [{ node: said }] = up as [Spot]
   const control = said.kind === 'field' && !tickOf(said.props, said.style).tick
   const least =
-    control && !/^(select|date|time)/.test(String(said.props?.input))
+    control && said.props?.input !== 'select' && said.props?.input !== 'date'
       ? LEAST_TYPED
       : LEAST
   const views: (readonly [string, number])[] = [
