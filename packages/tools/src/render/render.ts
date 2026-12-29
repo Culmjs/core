@@ -53,6 +53,7 @@ import { buildRequest } from '../jsx/batch.ts'
 import { previewOps } from '../jsx/write.ts'
 import {
   openBrowser,
+  SEALED,
   type Answer,
   type Browser,
   type Page,
@@ -866,7 +867,10 @@ export async function renderImage(
   let browser = env.browser
   let ownBrowser = false
   if (!browser) {
-    const opened = await openBrowser({ executable: env.executable })
+    const opened = await openBrowser({
+      addArgs: SEALED,
+      executable: env.executable,
+    })
     if (!opened.ok) return { ok: false, problems: opened.problems }
     browser = opened.browser
     ownBrowser = true

@@ -232,6 +232,12 @@ function findChrome(o: OpenOptions): { path: string } | { problem: Problem } {
       }
 }
 
+/**
+ * `addArgs` of a Chrome that opens only pages answered from memory: no host has an address, an IP literal and a proxy included, so what gets past the
+ * interception (the first shared worker often does) goes nowhere.
+ */
+export const SEALED = ['--host-resolver-rules=MAP * ~NOTFOUND']
+
 /** The arguments Chrome is started with. */
 export function launchArgs(
   o: OpenOptions,
@@ -565,6 +571,7 @@ function watch(cdp: Cdp): Hub {
         covered = true
         await hub.adopt(owner, sessionId).catch(() => {})
       } else {
+        if (t.type === 'shared_worker') listMissed(cdp, owner, sessionId)
         await hook(cdp, owner, sessionId)
         await hub.adopt(owner, sessionId)
         covered = true
@@ -597,6 +604,31 @@ function watch(cdp: Cdp): Hub {
   }
   cdp.on('', 'Target.attachedToTarget', ev => void attached(ev))
   return hub
+}
+
+/** Lists what a shared worker asked for past its hook, and only that: the hook ends its own refusals as blocked by the client. */
+function listMissed(cdp: Cdp, owner: Owner, session: string) {
+  const urls = new Map<string, string>()
+  cdp.on(session, 'Network.requestWillBeSent', ({ requestId, request }: Json) =>
+    urls.set(requestId, request.url),
+  )
+  cdp.on(
+    session,
+    'Network.loadingFailed',
+    async ({ requestId, errorText, canceled }: Json) => {
+      const url = urls.get(requestId)
+      if (
+        !url ||
+        canceled ||
+        errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')
+      )
+        return
+      // an address the page answers is no request to the outside
+      if (!(await owner.fn?.(url))) owner.blocked.push(url)
+    },
+  )
+  // not waited for: it is sent before the worker is let run
+  cdp.send('Network.enable', {}, session).catch(() => {})
 }
 
 /** Fetch on a session, answered by the owner's current answer (set again by a second `answer`); a request with no answer fails and is listed. */

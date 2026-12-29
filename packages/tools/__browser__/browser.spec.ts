@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openBrowser, type Browser } from '../src/measure/browser.ts'
+import { SEALED, openBrowser, type Browser } from '../src/measure/browser.ts'
 import { decodePng } from '../src/measure/png.ts'
 import { BASE_SCRIPT, STATES_SCRIPT } from '@culmjs/core/scripts'
 
@@ -411,10 +411,13 @@ test("core's compiled script runs under the page policy, with CRLF line ends too
   }
 })
 
-test('a shared worker that fetches an outside address is answered by the page, listed, and never connects', async () => {
+test('a shared worker that fetches an outside address is answered by the page, listed once, and never connects', async () => {
   const out = await counting()
-  const page = await browser.newPage()
+  // the first one of a Chrome is the one that gets past the interception
+  const o = await openBrowser({ addArgs: SEALED })
+  assert.ok(o.ok)
   try {
+    const page = await o.browser.newPage()
     await page.answer(async url =>
       url === 'https://site.culm.invalid/w'
         ? HTML(
@@ -425,9 +428,42 @@ test('a shared worker that fetches an outside address is answered by the page, l
     await page.goto('https://site.culm.invalid/w', 5000)
     await listedThenSettle(page, b => b === out.url)
     assert.equal(out.count(), 0)
-    assert.ok(page.blocked.includes(out.url), JSON.stringify(page.blocked))
+    assert.deepEqual(page.blocked, [out.url])
   } finally {
-    await page.close()
+    await o.browser.close()
+    out.close()
+  }
+})
+
+test('a sealed Chrome reaches no address, with no interception and every way a page has', async () => {
+  const out = await counting()
+  const at = new URL(out.url).host
+  const port = at.split(':')[1]
+  const reach = `Promise.all([
+    ...['${at}', 'localhost:${port}', '2130706433:${port}', '[::ffff:127.0.0.1]:${port}'].flatMap(h => [
+      fetch('http://' + h, { mode: 'no-cors' }).catch(() => {}),
+      new Promise(r => { new WebSocket('ws://' + h).onclose = r }),
+    ]),
+    ...['preconnect', 'prefetch'].map(rel => document.head.append(Object.assign(document.createElement('link'), { rel, href: 'http://${at}' }))),
+  ]).then(() => 1)`
+  try {
+    for (const addArgs of [[], SEALED]) {
+      const o = await openBrowser({ addArgs })
+      assert.ok(o.ok)
+      try {
+        const page = await o.browser.newPage()
+        await page.unblock()
+        await page.goto('data:text/html,<body>', 5000)
+        const before = out.count()
+        await page.evaluate(reach)
+        await settle()
+        // the open one shows that the page does try
+        assert.equal(out.count() > before, addArgs !== SEALED)
+      } finally {
+        await o.browser.close()
+      }
+    }
+  } finally {
     out.close()
   }
 })
