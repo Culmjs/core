@@ -20,6 +20,7 @@ import {
   startsHidden,
   startsOf,
 } from './siteElements.ts'
+import { sortKey } from '../data/sortKey.ts'
 import { valueChoices } from '../document/choices.ts'
 import { followIn } from '../document/follows.ts'
 import { rowMarks } from './rows.ts'
@@ -48,6 +49,7 @@ export const SITE_PARTS = {
   pageMenuRules,
   SEARCH_SLOTS,
   searchRows,
+  sortKey,
   builtOrder,
   currentAttrs,
   firstRows,

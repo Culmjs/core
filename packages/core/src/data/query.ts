@@ -14,6 +14,8 @@ export type Scope = {
   values: Record<string, unknown>
   /** The initial of each site value that is not a secret, by name: what a `value` reference reads in the page as written. */
   app?: Record<string, unknown>
+  /** What a text is sorted by (`sortKey.ts`); itself without it. */
+  order?: (s: string) => string
 }
 
 /** Own-property reads only: a reference never evaluates a path or reaches the prototype. A reference that is not well formed reads nothing. */
@@ -62,13 +64,27 @@ const ownField = (x: Row, field: string): unknown =>
     ? x[field]
     : undefined
 
-function sorted(rows: Row[], field: string, dir: 'asc' | 'desc'): Row[] {
+function sorted(
+  rows: Row[],
+  field: string,
+  dir: 'asc' | 'desc',
+  order?: Scope['order'],
+): Row[] {
   const miss = (v: unknown) =>
     v == null || v === '' || (typeof v === 'number' && Number.isNaN(v))
+  // each text is read once, however often it is compared
+  const keys = new Map<string, string>()
+  const key = (s: string) => {
+    let k = keys.get(s)
+    if (k === undefined) keys.set(s, (k = order!(s)))
+    return k
+  }
+  const by = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0)
   const cmp = (a: unknown, b: unknown) =>
     typeof a === 'number' && typeof b === 'number'
       ? a - b
-      : ((x, y) => (x < y ? -1 : x > y ? 1 : 0))(String(a), String(b))
+      : (order && by(key(String(a)), key(String(b)))) ||
+        by(String(a), String(b))
   // Array.prototype.sort is stable.
   return [...rows].sort((x, y) => {
     const xv = ownField(x, field)
@@ -117,7 +133,8 @@ export function rowsOf(
     const hit = passes(repeat.exclude)
     rows = rows.filter(x => !hit(x))
   }
-  if (repeat.sort) rows = sorted(rows, repeat.sort.field, repeat.sort.dir)
+  if (repeat.sort)
+    rows = sorted(rows, repeat.sort.field, repeat.sort.dir, scope.order)
   const skip = bounded(repeat.skip, 0)
   rows = rows.slice(skip, skip + bounded(repeat.max, MAX_ROWS))
   if (!repeat.group) return rows
@@ -137,5 +154,6 @@ export function rowsOf(
     })),
     'key',
     repeat.group.dir ?? 'desc',
+    scope.order,
   )
 }

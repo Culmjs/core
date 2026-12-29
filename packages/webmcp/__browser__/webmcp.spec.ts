@@ -3807,6 +3807,11 @@ test('a tool on the button of a row finds the row by its field, presses it and a
     reason: 'not-ready',
   })
   assert.equal(sent().length, 4)
+  // put away by a style, a row is no twin either
+  await p.evaluate(
+    `{const r = document.querySelector('[data-t~=chooseTwin]').children[0]; r.hidden = false; r.style.display = 'none'}`,
+  )
+  assert.deepEqual(await twin(), { state: 'ready' })
   // another request took the place of the call's own: what came of it is not known
   assert.deepEqual(
     await p.evaluate(

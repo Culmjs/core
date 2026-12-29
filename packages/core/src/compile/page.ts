@@ -688,6 +688,7 @@ export function prepare(
         slots: parts.SEARCH_SLOTS,
       },
       row: i === 0 ? row : undefined,
+      order: parts?.sortKey(r.lang ?? 'en'),
     }),
   )
   // A published page leaves out untouched sample content; the editor keeps it, it says what to write.
@@ -1803,7 +1804,7 @@ export function build(
         sitePolicy({
           scriptHashes: hashes,
           navigation: swaps,
-          fetchSelf,
+          fetchSelf: fetchSelf || search,
           worker: gpu?.worker,
           wasm: gpu?.usesWasm,
           backends: doc.backends,

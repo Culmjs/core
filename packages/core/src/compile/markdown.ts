@@ -299,7 +299,14 @@ export function sectionsOf(
     if (typeof c === 'string') return void (at.text += c)
     if (!isEl(c) || hidden(c) || c.tag === 'template') return
     if (attr(c, 'data-q') !== undefined) return
-    const id = attr(c, 'id')
+    // a heading with an id of its own holds its anchor in an empty mark (compile/elementsText.ts)
+    const [mark] = kids(c)
+    const id =
+      (isEl(mark) &&
+        mark.tag === 'span' &&
+        !kids(mark).length &&
+        attr(mark, 'id')) ||
+      attr(c, 'id')
     const words = tidy(rawText(c).replace(/\s+/g, ' '))
     if (/^h[2-6]$/.test(c.tag) && id !== undefined && words)
       return void out.push({ title: words, id, text: '' })

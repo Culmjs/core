@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   compilePage,
   compileSite,
+  compileSubtree,
   validateSite,
   type Node,
   type SiteDocument,
@@ -309,4 +310,167 @@ test('a site whose values an address may give shares no mark with a search list'
   assert.match(of('index.html'), / data-share=/)
   assert.doesNotMatch(of('index.html'), /_culm\/search\.js/)
   assert.match(of('index.html.md'), /Words of the page/)
+})
+
+test('a page compiled alone lets the page fetch the index', () => {
+  const r = compilePage(docs(), 'home', { registry, mode: 'live' })
+  assert.ok(r.ok)
+  assert.match(r.html, /connect-src &#39;self&#39;/)
+  const none = docs()
+  none.pages[0]!.root.children = [text('a', 'Hello')]
+  const other = compilePage(none, 'home', { registry, mode: 'live' })
+  assert.ok(other.ok)
+  assert.match(other.html, /connect-src &#39;none&#39;/)
+})
+
+test('a language the host gives names the index the pages ask for, with its first pages', () => {
+  const s = compileSite(docs(), { registry, lang: 'fa' })
+  assert.deepEqual(s.problems, [])
+  assert.deepEqual(
+    s.search!.map(x => [x.path, x.sections]),
+    [['_culm/search.fa.json', 4]],
+  )
+  const html = file(s, 'index.html')!
+  assert.match(html, /&quot;s&quot;:&quot;\/_culm\/search\.fa\.json&quot;/)
+  assert.match(html, />Sync</)
+})
+
+test('an address that ends in a file name keeps its part of the site, and an anchor is the one its author gave', () => {
+  const doc = docs({ field: 'q', under: ['/docs', '/blog'] })
+  // a link to the heading gives it an id of its own beside its anchor
+  doc.pages[0]!.root.children!.push({
+    ...node('go', 'button'),
+    props: { label: 'Go' },
+    on: [{ on: 'click', do: { scrollTo: 'h2' } }],
+  } as Node)
+  doc.pages[0]!.root.children!.push(heading('h2', 'h2', 'Prices', 'pricing'))
+  const s = compileSite(doc, {
+    registry,
+    links: {
+      page: slug => (slug === '/' ? '' : slug) + '/index.html',
+      file: () => undefined,
+    },
+  })
+  const html = file(s, 'index.html')!
+  assert.match(html, /&quot;u&quot;:\[&quot;\/docs&quot;,&quot;\/blog&quot;\]/)
+  assert.match(html, /<h2[^>]*id="w-h2"[^>]*><span id="pricing">/)
+  const index = JSON.parse(file(s, '_culm/search.en.json')!) as { u: string }[]
+  assert.ok(index.some(e => e.u === '/index.html#pricing'))
+})
+
+test('a page with live data, a search and the page and list tools fits, and changes in place where it did', () => {
+  const act = (id: string, act: object): Node =>
+    ({
+      ...node(id, 'button'),
+      props: { label: id },
+      on: [{ on: 'click', do: act }],
+    }) as Node
+  const more = act('more', { more: 'still' })
+  const copy = act('copy', { copy: 'address' })
+  const scheme = act('scheme', { scheme: 'toggle' })
+  const scripts = (...tools: Node[]) => {
+    const doc = docs({ field: 'q' }, [
+      {
+        ...node('near', 'list', [node('cell', 'column', [text('name', 'x')])]),
+        repeat: { source: 'items', max: 5 },
+        live: { source: 'things', load: 'view' },
+      } as Node,
+      {
+        ...node('still', 'list', [
+          node('cell2', 'column', [text('name2', 'x')]),
+        ]),
+        props: { chunk: 1 },
+        repeat: { source: 'items' },
+      } as Node,
+      ...tools,
+    ])
+    doc.navigation = 'swap'
+    doc.backends = [{ name: 'api', url: 'https://api.example.com' }]
+    doc.liveSources = [{ name: 'things', backend: 'api', path: '/things' }]
+    const r = compilePage(doc, 'home', { registry, mode: 'live' })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return [...r.html.matchAll(/_culm\/([a-z-]+)\.js/g)].map(x => x[1]).sort()
+  }
+  assert.deepEqual(scripts(more, copy), ['live', 'search', 'tools'])
+  assert.deepEqual(scripts(more, scheme), ['live', 'search', 'tools'])
+  assert.deepEqual(scripts(copy), ['live', 'nav', 'page', 'search'])
+})
+
+test('a link in the row of a hit keeps an address from `url` alone, in every search list of a page', () => {
+  const linked = (id: string, field: string) => ({
+    ...text(id, ''),
+    props: {
+      level: 'p',
+      runs: [{ ...at('title'), bindHref: { from: 'item', field } }],
+    },
+  })
+  const find = (n: number): Node => ({
+    ...list(
+      { field: 'q' },
+      node(`hit${n}`, 'column', [
+        linked(`good${n}`, 'url'),
+        node(`deep${n}`, 'box', [linked(`bad${n}`, 'title')] as Node[]),
+      ] as Node[]),
+    ),
+    id: `hits${n}`,
+  })
+  const doc = docs()
+  doc.pages[0]!.root.children = [
+    field,
+    find(1),
+    node('outer', 'box', [node('mid', 'row', [node('in', 'box', [find(2)])])]),
+  ]
+  const s = compileSite(doc, { registry })
+  assert.deepEqual(s.problems, [])
+  const page = compilePage(doc, 'home', { registry, mode: 'live' })
+  assert.ok(page.ok)
+  for (const html of [file(s, 'index.html')!, page.html]) {
+    const rows = [...html.matchAll(/<template>.*?<\/template>/gs)]
+    assert.equal(rows.length, 2)
+    for (const [row] of rows) {
+      assert.match(row, /href="\/_culm\/-u-"/)
+      assert.doesNotMatch(row, /href="\/_culm\/-[^u]-/)
+    }
+  }
+  // the editor draws the first pages and no row to copy
+  for (const id of ['hits1', 'outer', 'hits2']) {
+    const part = compileSubtree(doc, 'home', id, { registry })
+    assert.ok(part.ok)
+    assert.match(part.html, /data-id="hits\d"/)
+    assert.doesNotMatch(part.html, /\/_culm\/-/)
+  }
+})
+
+test('a list is built in the order of the language of its page', () => {
+  const doc = docs()
+  doc.languages = [{ code: 'de' }, { code: 'sv' }]
+  doc.pages = ['de', 'sv'].map(lang => ({
+    ...doc.pages[0]!,
+    id: lang,
+    slug: `/${lang}`,
+    lang,
+    root: node(`r${lang}`, 'column', [
+      {
+        ...node(`l${lang}`, 'list', [
+          node(`c${lang}`, 'column', [
+            {
+              ...text(`t${lang}`, ''),
+              props: { level: 'p', runs: [at('title')] },
+            } as Node,
+          ]),
+        ]),
+        repeat: { source: 'items', sort: { field: 'title', dir: 'asc' } },
+      } as Node,
+    ]),
+  }))
+  doc.pages.push({ ...docs().pages[0]!, lang: 'de' })
+  const s = compileSite(doc, {
+    registry,
+    data: { rows: { items: ['Zorn', 'Ärta', 'Bo'].map(title => ({ title })) } },
+  })
+  assert.deepEqual(s.problems, [])
+  const order = (lang: string) =>
+    file(s, `${lang}/index.html`)!.match(/Zorn|Ärta|Bo(?=<)/g)
+  assert.deepEqual(order('de'), ['Ärta', 'Bo', 'Zorn'])
+  assert.deepEqual(order('sv'), ['Bo', 'Zorn', 'Ärta'])
 })

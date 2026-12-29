@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { rowsOf } from '../../src/data/index.ts'
+import { sortKey } from '../../src/data/sortKey.ts'
 import type { Row } from '../../src/registry/index.ts'
 
 const rows: Row[] = [
@@ -214,4 +215,87 @@ test('filter, exclude, sort and group never read prototype properties and sort p
     }).map(r => r.name),
     ['ten', 'two', 'bad', 'missing'],
   )
+})
+
+test('texts sort with no regard to capitals, a number by its size, and the Persian letters in their place', () => {
+  const sorted = (all: string[], dir: 'asc' | 'desc' = 'asc') =>
+    rowsOf(
+      all.map(v => ({ v })),
+      { source: 's', sort: { field: 'v', dir } },
+      { items: [], values: {}, order: sortKey('en') },
+    ).map(x => x.v)
+  for (const want of [
+    ['apple', 'Banana', 'cherry', 'Zebra'],
+    ['N1', 'n2', 'N9', 'N10', 'N10b', 'N100'],
+    ['Bus ۲', 'Bus ۱۰', 'Bus 11'],
+    ['بابک', 'پری', 'جواد', 'چمن', 'زهرا', 'ژاله', 'کامران', 'گیتی', 'لیلا'],
+    // days, and digits after a point
+    ['2026-01-31', '2026-02-01', '2026-10-01', '2026-10-01T09:00'],
+    ['0.25', '0.5', '2.5', '10.1'],
+    ['12345678901234567890', '12345678901234567891'],
+    // equal but for capitals, and for zeros in front
+    ['07', '7'],
+    ['A', 'a'],
+  ]) {
+    assert.deepEqual(sorted([...want].reverse()), want)
+    assert.deepEqual(sorted(want, 'desc'), [...want].reverse())
+  }
+})
+
+test('the built order is that of the language of the page, as the page sorts it, but for the places named here', () => {
+  const both = (lang: string, words: string) => {
+    const all = words.split(' ')
+    const built = rowsOf(
+      all.map(v => ({ v })),
+      { source: 's', sort: { field: 'v', dir: 'asc' } },
+      { items: [], values: {}, order: sortKey(lang) },
+    ).map(x => x.v)
+    const page = [...all].sort(
+      new Intl.Collator(lang, { numeric: true }).compare,
+    )
+    return [built.join(' '), page.join(' ')]
+  }
+  for (const [lang, words] of [
+    [
+      'de',
+      'Ägypten Albanien Oman Österreich über Ulm Zypern Straße Strasse Strauß Bär Bar N2 N10',
+    ],
+    ['de-AT', 'Zypern Ägypten Albanien'],
+    ['fr', 'été école eau élan Œuvre objet ça car zèbre à abri N2 N10'],
+    ['es', 'árbol año ano nube oso zapato Ángel útil uva N2 N10'],
+    ['tr', 'Zonguldak Çorum Samsun Ceyhan Cizre Isparta İzmir Ordu Ğ G H'],
+    ['pl', 'Łódź Zabrze aby Ął Śląsk Rzeszów Żary N2 N10'],
+    ['ar', 'أحمد إبراهيم آدم باب تفاح كتاب مدرسة يوم هدى وردة سَلام سلام'],
+    ['fa', 'پری بابک چمن جواد ژاله زهرا گیتی کامران وحید هما یاس آرش ارس'],
+    ['sv', 'Zorn Ängelholm åhus Åre Örebro Uppsala öl ärt idé ide N2 N10'],
+    ['da', 'Zebra Ærø Østerbro Århus Odense ål æble øl'],
+    ['is', 'þór ætt ör zeta edda él'],
+    ['fo', 'Zorn Ængel Åre Ærta Øst Bo'],
+    // й, ї and ў are letters of their own, ё is е with a mark
+    ['ru', 'игра икра йога йод иск ёлка ель ежик яма уж'],
+    ['uk', 'їжак іскра йод игра ґанок гора дім єнот екран жук яма ще'],
+    ['be', 'ўсё усё ўзор увага йод ісці ён фарба'],
+    ['bg', 'йод игра икона кон ябълка'],
+    ['sr', 'ђак дан љубав лет њива нос ћуп тон џеп чеп јабука игла шума'],
+    ['mk', 'ѓон дом ќош тон ѕид зуб јас угар'],
+    // the hamza on any letter is read as an alef; what is typed with the Arabic yeh and kaf, or with a joiner, is Persian all the same
+    ['ar', 'مسؤول مسألة مسار مسبح رئيس رأس ربيع آخر أول إذن اسم ىوم يوم'],
+    ['fa', 'يزد وان هرات یاس كرج کرمان گرگان رئیس ربیع راه آب'],
+    ['fa', 'می\u200cخواهم میخ میز می\u200cروم مینا خانۀ خانه خاک'],
+    ['el', 'άλφα αβγό ωμέγα ώρα όνομα ομάδα'],
+    ['en', '1.10.0 1.2.0 1.9.0 v1.10.1 v1.2.3 31.01.2026 2.12.2026'],
+    ['et', 'õun ära öö üks sada tee'],
+  ] as const) {
+    const [built, page] = both(lang, words)
+    assert.equal(built, page, lang)
+  }
+  // docs/lists.md: a letter with a mark that has a place of its own inside the alphabet stands with the letter it is made from
+  for (const [lang, words, built, page] of [
+    ['es', 'nube ñu', 'ñu nube', 'nube ñu'],
+    ['tr', 'Ordu Ödemiş', 'Ödemiş Ordu', 'Ordu Ödemiş'],
+    ['pl', 'Lublin Łódź', 'Łódź Lublin', 'Lublin Łódź'],
+    ['is', 'ari ár', 'ár ari', 'ari ár'],
+    ['et', 'zoo žest', 'žest zoo', 'zoo žest'],
+  ] as const)
+    assert.deepEqual(both(lang, words), [built, page], lang)
 })
