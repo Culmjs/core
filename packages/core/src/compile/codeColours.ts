@@ -225,8 +225,8 @@ const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
   }),
   md: lang({
     comment: `<!--[^]*?(?:-->|${END})`,
-    // a fence ends at as many marks as it starts with
-    string: `${START}(?<fence>\`{3,}|~{3,})[^]*?(?:\\n[ \\t]{0,40}\\k<fence>|${END})|\`[^\`\\n]+\``,
+    // a fence ends at a line of as many marks as it starts with, or more, and nothing else
+    string: `${START}(?<fence>\`{3,}|~{3,})[^]*?(?:\\n[ \\t]{0,40}\\k<fence>[\`~]*[ \\t]*$|${END})|\`[^\`\\n]+\``,
     keyword: `^#{1,6}[ \\t][^\\n]*|${START}(?:[*+>-]|\\d{1,9}[.)])(?=[ \\t])`,
     name: '!?\\[[^\\[\\]\\n]*\\]\\([^()\\n]*\\)',
   }),
