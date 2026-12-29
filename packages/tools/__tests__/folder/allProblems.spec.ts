@@ -253,11 +253,6 @@ test('a document that is no document is told at least what one run tells', async
 
 /** A sound site of blocks that lean on each other. */
 const leaning = () => {
-  const field = (id: string, props: Obj) => ({
-    id,
-    kind: 'field',
-    props: { label: id, ...props },
-  })
   const piece = (id: string, props: Obj) => ({
     id,
     root: field('f', props),
@@ -369,6 +364,92 @@ const leaning = () => {
   }
 }
 
+const YES_NO = ['yes', 'no'].map(v => ({ label: v, value: v }))
+const field = (id: string, props: Obj) => ({
+  id,
+  kind: 'field',
+  props: { label: id, ...props },
+})
+
+/** The page of that site once more, as a copied file: another id and address, and every other id as it was. */
+const copied = (n = 1) => {
+  const files = leaning()
+  const home = files['pages/home.json']
+  home.root.children.push(
+    {
+      id: 'ask',
+      kind: 'form',
+      state: [
+        {
+          name: 'pitch',
+          values: ['none', 'yes', 'no'],
+          initial: 'none',
+          follows: 'tent',
+        },
+      ],
+      children: [
+        field('tent', { input: 'radio', options: YES_NO }),
+        {
+          id: 'which',
+          kind: 'column',
+          props: { labelledBy: 'title' },
+          children: [text('title')],
+        },
+      ],
+    } as never,
+    {
+      id: 'jump',
+      kind: 'text',
+      props: { runs: [{ text: 'x', link: { url: '#title' } }] },
+    } as never,
+    {
+      id: 'scene',
+      kind: 'column',
+      motion: {
+        trigger: 'enter-view',
+        steps: [
+          {
+            target: { id: 'actor' },
+            from: { opacity: 0 },
+            to: { opacity: 1 },
+            durationMs: 200,
+          },
+        ],
+      },
+      children: [text('actor')],
+    } as never,
+    {
+      id: 'copy',
+      kind: 'button',
+      props: { label: 'Copy' },
+      on: [{ on: 'click', do: { copy: 'actor' } }],
+    } as never,
+  )
+  const more = Array.from({ length: n }, (_, i) => `two${i}`)
+  return {
+    ...files,
+    'site.json': {
+      ...files['site.json'],
+      pages: ['home', ...more].map(p => `${p}.json`),
+    },
+    ...Object.fromEntries(
+      more.map(p => [
+        `pages/${p}.json`,
+        {
+          ...home,
+          id: p,
+          slug: `/${p}`,
+          root: { ...home.root, id: `${p}root` },
+        },
+      ]),
+    ),
+  }
+}
+const idsIn = (n: unknown): string[] => {
+  const { id, children = [] } = n as { id: string; children?: unknown[] }
+  return [id, ...children.flatMap(idsIn)]
+}
+
 /** Each fault put into that site alone, and the one block and place it is told at. */
 const ONE: [string, (n: Obj) => void, string][] = [
   ['open', n => ((n.props as Obj).opens = 'gone'), 'props.opens'],
@@ -413,6 +494,113 @@ test('one fault is told once, without what it leads to', async () => {
       String(fault),
     )
   }
+})
+
+test('a page copied with its ids has one line for each id, and none of an id nobody wrote', async () => {
+  const ids = idsIn(copied()['pages/home.json'].root).slice(1)
+  assert.ok(ids.length > 20, String(ids.length))
+  for (const n of [1, 3]) {
+    const lines = await said(copied(n))
+    assert.deepEqual(
+      lines.map(l =>
+        /^pages\/(\w+)\.json.* id "(\w+)" is already used/.exec(l)?.slice(1),
+      ),
+      Array.from({ length: n }, (_, i) =>
+        ids.map(id => [`two${i}`, id]),
+      ).flat(),
+      lines.join('\n'),
+    )
+  }
+})
+
+test('another fault of a block with an id used twice is told once, at the id it has', async () => {
+  each(
+    await said({
+      'site.json': site({ pages: ['home.json', 'two.json'] }),
+      'pages/home.json': page('home', '/', [text('a', BAD_COLOUR), text('b')]),
+      'pages/two.json': page('two', '/two', [
+        text('a', { stuff: 1, ...BAD_COLOUR }),
+        {
+          id: 'b',
+          kind: 'column',
+          state: [
+            { name: 's', values: 'on-off', initial: 'off', follows: 'a' },
+          ],
+          children: [],
+        },
+      ]),
+    }),
+    [
+      /pages\/home\.json:\d+.*base\.color/,
+      /pages\/two\.json:\d+.* id "a" is already used/,
+      /pages\/two\.json:\d+.* stuff/,
+      /pages\/two\.json:\d+.*base\.color/,
+      /pages\/two\.json:\d+.* id "b" is already used/,
+      /pages\/two\.json:\d+.*follows "a"/,
+    ],
+  )
+})
+
+test('an id used twice keeps what names it, in a page, a piece and beside a name like the ones put in its place', async () => {
+  const opens = (i: string) => [
+    {
+      id: `b${i}`,
+      kind: 'button',
+      props: { label: 'x', opens: 'zz0', command: 'show-popover' },
+    },
+    {
+      id: 'zz0',
+      kind: 'column',
+      props: { layer: 'popover-auto' },
+      children: [],
+    },
+  ]
+  const use = (id: string, piece: string) => ({
+    id,
+    use: `../pieces/${piece}.json`,
+    overrides: { f: { props: { label: 'y' } } },
+  })
+  const box = (...children: unknown[]) => ({ id: 'r', kind: 'form', children })
+  each(
+    await said({
+      'site.json': site({ pages: ['home.json', 'two.json'] }),
+      'pieces/a.json': {
+        id: 'a',
+        root: box(
+          field('f', {}),
+          field('g', {}),
+          field('g', {}),
+          field('f', {}),
+        ),
+      },
+      'pieces/b.json': { id: 'b', root: box(field('f', {}), field('g', {})) },
+      'pages/home.json': page('home', '/', [
+        ...opens('1'),
+        text('zz1'),
+        use('u1', 'a'),
+        use('u2', 'b'),
+      ]),
+      'pages/two.json': page('two', '/two', [
+        ...opens('2'),
+        text('dup'),
+        text('dup'),
+        text('dup'),
+        use('u1', 'a'),
+        use('u2', 'b'),
+        text('late', BAD_COLOUR),
+      ]),
+    }),
+    [
+      /pages\/two\.json:\d+.* id "zz0" is already used/,
+      /pages\/two\.json:\d+.* id "dup" is already used/,
+      /pages\/two\.json:\d+.* id "dup" is already used/,
+      /pages\/two\.json:\d+.* id "u1" is already used/,
+      /pages\/two\.json:\d+.* id "u2" is already used/,
+      /pages\/two\.json:\d+.*base\.color/,
+      /pieces\/a\.json:\d+.* id "g" is already used/,
+      /pieces\/a\.json:\d+.* id "f" is already used/,
+    ],
+  )
 })
 
 test('a part of the site that is refused whole is told alone, whatever uses it', async () => {

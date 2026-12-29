@@ -9,6 +9,7 @@ import {
   DESCRIBE_VERSION,
   OPTIONS_EXAMPLE,
   ORDER_RULES,
+  OUTLINE_ORDER_RULES,
   OUTLINE_WRITING_RULES,
   STYLE_EXAMPLES,
   WRITING_RULES,
@@ -129,6 +130,20 @@ test('the text holds each order rule; the first names the submit button', () => 
   for (const rule of ORDER_RULES) assert.ok(text.includes(rule), rule)
   for (const w of ['trigger', 'link', 'repeated rows', 'show conditions'])
     assert.ok(ORDER_RULES[0]!.includes(w), w)
+})
+
+test('a field stands in a form or has an action, as both texts say', () => {
+  assert.match(ORDER_RULES[2]!, /or an action of its own/)
+  assert.match(OUTLINE_ORDER_RULES[2]!, /or an !action of its own/)
+  const alone = (action: string) => {
+    const w = make().stream({ spelling: 'outline' })
+    const lines = w.write(
+      `field.q name=message input=search ${action} Find\n`,
+    ).lines
+    return [...lines, ...w.close().lines].every(l => l.ok)
+  }
+  assert.equal(alone('!find="Search"'), true)
+  assert.equal(alone(''), false)
 })
 
 test('the text holds each writing rule, and a surface refuses what the first one forbids', async () => {

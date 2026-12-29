@@ -1,10 +1,10 @@
 {
-  "at": "beta.4 A16 + D6 (field.input lists date; select, checkbox and radio are refused on a surface; the outline order rule changed); beta.11: `as` takes figure, figcaption and blockquote, a table takes rowHeader and caption; beta.11: a field takes select, checkbox, radio, switch and range, with options (shown by one example), min, max, step and checked; beta.11: the writing rules no longer say that tabs and a page link are refused, and the link example is /about; beta.11: a button takes pressed; beta.11: version 3: a chart line, a value on the example field, settings after a look, a fixed list of settings with value, the last line that names the topics, and shorter words for ids and sections",
+  "at": "beta.4 A16 + D6 (field.input lists date; select, checkbox and radio are refused on a surface; the outline order rule changed); beta.11: `as` takes figure, figcaption and blockquote, a table takes rowHeader and caption; beta.11: a field takes select, checkbox, radio, switch and range, with options (shown by one example), min, max, step and checked; beta.11: the writing rules no longer say that tabs and a page link are refused, and the link example is /about; beta.11: a button takes pressed; beta.11: version 3: a chart line, a value on the example field, settings after a look, a fixed list of settings with value, the last line that names the topics, and shorter words for ids and sections; beta.11: the order rule on a field names a field with an action of its own",
   "of": "describeSurface(registry(), P, { spelling })",
   "length": {
-    "core": 5190,
-    "outline": 5744
+    "core": 5240,
+    "outline": 5769
   },
-  "core": "133614f775ea3a90cfa720cfac0fdd55b496f87794fda4a5430360f6862eb148",
-  "outline": "ba44f11e6d80ee96f4edeff67072e85260a5f986f92554c1fe74695ff382ea86"
+  "core": "4e4b66e0d62e02a65b74a641b30dbeb0bcb633ddef74a13a26cfe13b03506ea1",
+  "outline": "8058531904d484f08136026f2c0dee4d12a3cc06e876beae1b64a0e8960604d3"
 }
