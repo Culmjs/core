@@ -6,6 +6,7 @@
 import type { Problem } from '../document/index.ts'
 import { emptySite } from '../document/empty.ts'
 import { isObj } from '../document/rules.ts'
+import { retarget } from '../document/tree.ts'
 import type { Look, Node, SiteDocument } from '../document/types.ts'
 import type { Registry } from '../registry/index.ts'
 import { defaultSiteStyles } from '../style/index.ts'
@@ -274,8 +275,20 @@ function every(
           /^(props|variants)\.\d/.test(pathOf(p))
         ? at.tree.component
         : at.node
+  // the start of a name the site does not have
+  const written = JSON.stringify(doc)
+  let stem = 'zz'
+  while (written.includes(`"${stem}`)) stem += 'z'
+  let made = 0
+  const unused = () => stem + made++
+  /** The id the site has, for each put in its place. */
+  const ids = new Map<string, string>()
+  const asWritten = (words: string) =>
+    ids.size
+      ? words.replace(RegExp(`\\b${stem}\\d+`, 'g'), x => ids.get(x) ?? x)
+      : words
   const placeOf = (p: Problem, at: At | undefined, path = said(p, at)) =>
-    `${at ? trees.indexOf(at.tree) : ''}|${at?.node.id ?? ''}|${path}`
+    `${at ? trees.indexOf(at.tree) : ''}|${asWritten(String(at?.node.id ?? ''))}|${path}`
   /** The path as the site has it: a list the copy has shortened counts the entries it lost. */
   const said = (p: Problem, at: At | undefined): string => {
     const path = pathOf(p)
@@ -296,6 +309,8 @@ function every(
     const place = placeOf(p, at)
     if (at) {
       if (broken.has(at.node)) return true
+      // an id used twice is so whatever else is wrong with the block
+      if (path === 'id') return false
       // nothing can be told of a use when no piece can be read
       if (at.node.kind === 'instance' && lists.has('components')) return true
       // nothing about a block can be told once all its settings were taken out
@@ -414,7 +429,8 @@ function every(
         })
       // a block it names was in a list of blocks that cannot be read, or lost all its settings
       if (NO_BLOCK.test(p.message) && lost(/^(children|props)$/)) return true
-      if (/^motion\b/.test(path) && lost(/^children$/, at.node.id)) return true
+      if (/^motion\b/.test(path) && lost(/^children$/, asWritten(at.node.id)))
+        return true
       // a tab list and its panels lean on every tab
       if (
         (path === 'props.tabs' || p.message.startsWith('Each panel needs')) &&
@@ -527,13 +543,47 @@ function every(
     })
     return true
   }
-  let posts = 0
+  /** Gives each block but the first with this id one of its own, and what names it in its tree with it. */
+  const renameAll = (id: string, among: Tree[], done: Set<string>) => {
+    let first = true
+    for (const t of among) {
+      const moved = new Map<string, string>()
+      let kept = false
+      walkAll(t.root, w => {
+        if (w.id !== id) return
+        if (first) {
+          first = false
+          kept = true
+          return
+        }
+        const name = unused()
+        ids.set(name, id)
+        // the parts of a block are named after it
+        walkAll(w, n => {
+          if (n !== w && !String(n.id).startsWith(`${id}.`)) return
+          const to = name + n.id.slice(id.length)
+          done.add(n.id)
+          if (!kept && !moved.has(n.id)) moved.set(n.id, to)
+          n.id = to
+        })
+      })
+      if (moved.size)
+        walkAll(t.root, n => {
+          try {
+            retarget(n, moved)
+          } catch {
+            // a block that cannot be read is told of by its own problem
+          }
+        })
+    }
+  }
   /** Takes what a problem refuses out of the copy. False when there is nothing left to take. */
   const take = (
     p: Problem,
     holes: Set<unknown[]>,
     now: Set<string>,
     cut: Set<Node>,
+    renamed: Set<string>,
   ): boolean => {
     const at = locate(p)
     // the tree and the page built from it may both have refused one value
@@ -544,14 +594,14 @@ function every(
     const path = pathOf(p)
     if (at && (path === 'kind' || path === '')) return setAside(at)
     if (at && path === 'id') {
-      let n = 0
-      for (const t of trees)
-        if (!t.component === !at.tree.component)
-          walkAll(t.root, w => {
-            if (w.id === at.node.id && n++) w.id = `zz${taken.size}x${n}`
-          })
-      if (n > 1) return true
-      return setAside(at)
+      if (!p.message.includes('already used')) return setAside(at)
+      if (!renamed.has(p.nodeId!))
+        renameAll(
+          at.node.id,
+          at.tree.component ? [at.tree] : trees.filter(t => !t.component),
+          renamed,
+        )
+      return renamed.has(p.nodeId!) || setAside(at)
     }
     // two fields under one name: the settings are sound, so only the name gives way
     if (
@@ -559,9 +609,9 @@ function every(
       /^props(\.name)?$/.test(path) &&
       /\bposts? /.test(p.message) &&
       isObj(at.node.props) &&
-      !String(at.node.props.post).startsWith('zz')
+      !String(at.node.props.post).startsWith(stem)
     ) {
-      at.node.props.post = `zz${posts++}`
+      at.node.props.post = unused()
       return true
     }
     const segs = path.split('.')
@@ -625,8 +675,7 @@ function every(
       if (at && segs[0] === 'live') {
         liveless.add(at.node)
         walkAll(at.node, n => {
-          if (n.kind === 'field' && isObj(n.props))
-            n.props.post ??= `zz${posts++}`
+          if (n.kind === 'field' && isObj(n.props)) n.props.post ??= unused()
         })
       }
       return true
@@ -641,12 +690,19 @@ function every(
   const tell = (p: Problem) => {
     const at = locate(p)
     const path = p.path && p.path !== 'styles' ? said(p, at) : p.path
-    const key = `${placeOf(p, at)}|${p.message}`
-    const plain = `${p.nodeId}|${path}|${p.message}`
+    const message = asWritten(p.message)
+    const key = `${placeOf(p, at)}|${message}`
+    const nodeId = p.nodeId && asWritten(p.nodeId)
+    const plain = `${nodeId}|${path}|${message}`
     if (told.has(key) || (!at?.exact && told.has(plain))) return
     fresh.push(key, plain)
     // a copy: `p` still has to be found in the copy of the site, and what is told is about the site itself
-    problems.push({ ...p, ...(path !== undefined && { path }) })
+    problems.push({
+      ...p,
+      message,
+      ...(nodeId && { nodeId }),
+      ...(path !== undefined && { path }),
+    })
     if (at) own(problems, problems.length - 1, at.tree.was)
   }
   let found = first
@@ -701,8 +757,13 @@ function every(
     const holes = new Set<unknown[]>()
     const now = new Set<string>()
     const cut = new Set<Node>()
+    const renamed = new Set<string>()
     let moved = false
-    for (const p of found) moved = take(p, holes, now, cut) || moved
+    // an id gives way last: the other problems of its block are found by it
+    for (const last of [false, true])
+      for (const p of found)
+        if ((pathOf(p) === 'id') === last)
+          moved = take(p, holes, now, cut, renamed) || moved
     for (const l of holes) {
       const where = places.get(l)!
       places.set(
