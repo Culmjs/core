@@ -25,7 +25,6 @@ const hosts = [
  * - `_a`, `_c`, `_d`, `_L` on a live node: its request, its setting, the rows drawn and whether a write is on its way, by which `rowsHost` empties
  *   a live node of a sheet that another row opens
  * - `__culmBeaconLocal`: `window` localhost test seam read by `beaconHost` and `vendorsHost`
- * - `culmGpu`: `document` handle written by the mutually exclusive `gpuHost` / `gpuTrustedHost` builds
  */
 const shared: Record<string, string[]> = {
   _r: ['statesHost.ts', 'navHost.ts'],
@@ -48,7 +47,6 @@ const shared: Record<string, string[]> = {
   _b: ['toolsHost.ts', 'rowsHost.ts'],
   _D: ['toolsHost.ts', 'rowsHost.ts'],
   __culmBeaconLocal: ['beaconHost.ts', 'vendorsHost.ts'],
-  culmGpu: ['gpuHost.ts', 'gpuTrustedHost.ts'],
 }
 /** Non-underscore custom DOM/document/window properties checked even when accessed via untyped casts. */
 const customNonUnderscore = ['observed', 'culmGpu', 'dataLayer', 'gtag', 'fbq']

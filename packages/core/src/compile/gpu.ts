@@ -12,7 +12,6 @@ import { byteLength } from './budgets.ts'
 import type { HtmlNode } from './html.ts'
 import { knownMedia } from './links.ts'
 import type { GpuCapability } from '../registry/gpu.ts'
-import { GPU_CHECKED } from '../scripts/scriptsMin.ts'
 
 /** Text is counted on the actual emitted element. For non-text media require
  * a confirmed file, labelled drawing, or both the icon link and its rendered glyph. */
@@ -143,8 +142,7 @@ export function lowerGpu(
     for (const child of el.children ?? [])
       if (typeof child !== 'string' && select(child)) nested = true
     const m = owners.get(el)
-    if (!nested && m && (GPU_CHECKED ? true : effects.get(m.gpu)?.builtin))
-      runnable.add(el)
+    if (!nested && m) runnable.add(el)
     return nested || !!m
   }
   for (const strip of site.children ?? [])
@@ -168,8 +166,7 @@ export function lowerGpu(
       definitions.push({
         ...def,
         source,
-        ...(GPU_CHECKED &&
-          reviewedSnapshot(authority, def) && { reviewed: true as const }),
+        ...(reviewedSnapshot(authority, def) && { reviewed: true as const }),
       })
       stats.shaderBytes += byteLength(source)
       if (def.wasm) {
@@ -191,19 +188,17 @@ export function lowerGpu(
       definition,
       // The checked worker consumes native uniform vectors. Normalize the
       // already-validated values here; authored declarations stay round-trippable.
-      settings: GPU_CHECKED
-        ? Object.fromEntries(
-            Object.entries(settings).map(([k, v]) => [
-              'set_' + k,
-              typeof v === 'number'
-                ? [v]
-                : v
-                    .slice(1)
-                    .match(/../g)!
-                    .map(hex => parseInt(hex, 16) / 255),
-            ]),
-          )
-        : settings,
+      settings: Object.fromEntries(
+        Object.entries(settings).map(([k, v]) => [
+          'set_' + k,
+          typeof v === 'number'
+            ? [v]
+            : v
+                .slice(1)
+                .match(/../g)!
+                .map(hex => parseInt(hex, 16) / 255),
+        ]),
+      ),
       ...(m.poster && { poster: m.poster }),
     })
   }

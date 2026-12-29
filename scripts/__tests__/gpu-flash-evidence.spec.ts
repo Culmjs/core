@@ -8,8 +8,8 @@ import { renderGpuHost, renderGpuWorker } from '../gen-scripts.ts'
 const sha = (b: string | Buffer) => createHash('sha256').update(b).digest('hex')
 
 test('the exact checked renderer has independent reports for both controls and limited clips', () => {
-  const host = sha(renderGpuHost(true))
-  const worker = sha(renderGpuWorker(true))
+  const host = sha(renderGpuHost())
+  const worker = sha(renderGpuWorker())
   const key = `host-${host.slice(0, 16)}`
   const root = new URL('../../docs/gpu/evidence/', import.meta.url)
   const files = new URL(`iris/${key}/`, root)
@@ -55,8 +55,8 @@ test('the exact checked renderer has independent reports for both controls and l
 })
 
 test('the scenes that move, stop, overlap and mix have reports for the same renderer, at single pixels too', () => {
-  const host = sha(renderGpuHost(true))
-  const worker = sha(renderGpuWorker(true))
+  const host = sha(renderGpuHost())
+  const worker = sha(renderGpuWorker())
   const files = new URL(
     `../../docs/gpu/evidence/iris/host-${host.slice(0, 16)}/scenes/`,
     import.meta.url,

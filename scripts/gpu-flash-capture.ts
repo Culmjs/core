@@ -8,14 +8,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
-import * as shipped from '@culmjs/core'
-import { candidateCompiler } from './gpu-flash/compiler.ts'
+import { compilePage, createRegistry } from '@culmjs/core'
 import { node, siteWith, text } from '../packages/core/__tests__/kit.ts'
 import {
   openBrowser,
   type Page,
 } from '../packages/tools/src/measure/browser.ts'
-import { renderGpuWorker, RELEASE_CHECKED } from './gen-scripts.ts'
+import { renderGpuWorker } from './gen-scripts.ts'
 
 const sha = (data: string | Uint8Array) =>
   createHash('sha256').update(data).digest('hex')
@@ -40,9 +39,6 @@ const settled = async (p: Page) => {
 const red = process.argv.includes('--red')
 const channel = 'float(int(u_time*30.0+0.5)/3%2)'
 const source = `vec4 shade(vec2 uv){return vec4(${red ? channel + ',0.0,0.0' : `vec3(${channel})`},1.0);}`
-const { compilePage, createRegistry } = RELEASE_CHECKED
-  ? shipped
-  : await candidateCompiler()
 const compiled = compilePage(
   siteWith(
     [
@@ -71,7 +67,7 @@ const payload = JSON.parse(
   compiled.html.match(/id="culm-gpu">([^<]+)<\/script>/)![1],
 )
 assert.equal(payload.definitions[0].source.trimEnd(), source)
-const worker = renderGpuWorker(true)
+const worker = renderGpuWorker()
 const clamp = 'u_O=K==2?'
 assert.equal(worker.split(clamp).length, 2)
 const b = await openBrowser()

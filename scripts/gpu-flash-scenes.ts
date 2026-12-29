@@ -344,7 +344,7 @@ const compiled = compilePage(
 )
 assert.ok(compiled.ok, JSON.stringify(compiled.problems))
 const host = compiled.assets![0]!.content
-const worker = renderGpuWorker(true)
+const worker = renderGpuWorker()
 const clamp = 'u_O=K==2?'
 assert.equal(worker.split(clamp).length, 2)
 const code =
