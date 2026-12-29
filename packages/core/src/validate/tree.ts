@@ -2412,6 +2412,12 @@ function checkQuestions(
     for (const [k, v] of Object.entries(f)) {
       const bad = propBad(c, props[k]!, v, k, () => 'ok')
       if (bad) return say(`Its ${k} ${bad.message}`, `${at}.${k}`)
+      // it has no field on the page for the script that knows the visitor's day, and a date input takes no such word
+      if (v === 'today' && (k === 'min' || k === 'max'))
+        return say(
+          `Its ${k} cannot be "today": only a date field on the page knows the visitor's day. Leave ${k} out, say the limit in the description, and let the server check it.`,
+          `${at}.${k}`,
+        )
     }
     checkField({ w: { props: f } } as unknown as Entry, (message, path) =>
       say(message, path?.replace('props', at)),

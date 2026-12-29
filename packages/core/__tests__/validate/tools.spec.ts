@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { walk } from '../../src/document/tree.ts'
 import { toolPlans, toolsOf, validateSite } from '../../src/index.ts'
+import { defaultSiteStyles } from '../../src/style/siteStyles.ts'
 import { unseenValues } from '../../src/validate/sentValues.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { SITE } from '../../src/validate/siteChecks.ts'
@@ -1856,6 +1857,11 @@ test("a tool that only reads asks questions of its own, each checked as a field 
     ],
     [[{ ...q, input: 'select' }], 'tool.fields.0.options', /it needs them/],
     [[{ ...q, input: 'date', step: 0 }], 'tool.fields.0.step', /not above 0/],
+    [
+      [{ ...q, input: 'date', min: 'today' }],
+      'tool.fields.0.min',
+      /knows the visitor's day/,
+    ],
   ]
   for (const [fields, path, message] of cases) {
     const [first, ...rest] = says(reads(fields))
@@ -2079,6 +2085,7 @@ const says = (value: string): Node => ({
     runs: [{ text: '', bind: { from: 'value', field: value } }],
   },
 })
+const STYLES = { ...defaultSiteStyles(siteWith([]).look), colors: [] }
 const POSTS = {
   backends: [{ name: 'api', url: 'https://api.example.com' }],
   liveSources: [
@@ -2735,6 +2742,98 @@ test('a style that takes the text out of sight is no proof, and a small one is',
   assert.ok(!twice({ scale: 0.9 }))
 })
 
+test('a text only a screen reader has, or one in a named colour or text style nobody can read, is no proof', () => {
+  const color = (id: string, value: string, darkValue?: string) => ({
+    id,
+    name: id,
+    value,
+    ...(darkValue && { darkValue }),
+  })
+  const styles = {
+    ...STYLES,
+    colors: [
+      color('solid', '#112233'),
+      color('soft', '#112233cc'),
+      color('gone', '#11223300'),
+      color('night', '#112233', '#ffffff00'),
+    ],
+    text: [
+      { id: 'ghost', name: 'ghost', decl: { color: { style: 'gone' } } },
+      { id: 'fine', name: 'fine', decl: { color: { style: 'solid' } } },
+    ],
+  }
+  const hides = (...kids: Node[]) =>
+    unseen({ ...app([waiting(kids)]), styles } as never)
+  const said = (props: object, style?: object): Node =>
+    ({
+      ...says('code'),
+      props: { ...says('code').props, ...props },
+      ...(style && { style }),
+    }) as never
+  assert.ok(hides(said({ visuallyHidden: true })))
+  assert.ok(!hides(said({ visuallyHidden: false })))
+  assert.ok(hides(said({ textStyle: 'ghost' })))
+  assert.ok(!hides(said({ textStyle: 'fine' })))
+  // the block's own colour wins
+  assert.ok(
+    !hides(said({ textStyle: 'ghost' }, { base: { color: '#112233' } })),
+  )
+  const dark = { style: 'night' }
+  for (const [c, bad] of [
+    [{ style: 'gone' }, true],
+    [dark, true],
+    [{ style: 'solid' }, false],
+    [{ style: 'soft' }, false],
+    [{ style: 'solid', alpha: 0.2 }, true],
+    [{ style: 'soft', alpha: 0.6 }, true],
+    [{ style: 'soft', alpha: 0.9 }, false],
+    [{ mix: [{ style: 'solid' }, { style: 'gone' }, 80] }, true],
+    [{ mix: [{ style: 'solid' }, { style: 'gone' }, 20] }, false],
+  ] as const) {
+    const what = JSON.stringify(c)
+    const own = said({}, { base: { color: c } })
+    assert.equal(hides(own), bad, `text ${what}`)
+    const box = { ...node('bx', 'column', [says('code')]), style: own.style }
+    assert.equal(hides(box), bad, `around ${what}`)
+    const run = says('code')
+    Object.assign((run.props!.runs as object[])[0]!, { style: { color: c } })
+    assert.equal(hides(run), bad, `run ${what}`)
+  }
+  // a field that is its own proof paints its words itself
+  const b = (color: unknown) =>
+    problems({
+      ...app([
+        waiting(
+          [follower('b', { style: { base: { input: { color } } } } as never)],
+          false,
+          sending(B),
+        ),
+      ]),
+      styles,
+    } as never).length
+  assert.equal(b({ style: 'gone' }), 1)
+  assert.equal(b({ style: 'solid' }), 0)
+})
+
+test('a field of a waiting form cannot sign the visitor out', () => {
+  const doc = (name: string) => {
+    const f = waiting([], false)
+    f.children![0]!.on = [{ on: 'change', do: { clear: name } }] as never
+    const d = app([f])
+    const token = {
+      name: 'token',
+      type: 'text',
+      initial: '',
+      keep: 'tab',
+      secret: { backend: 'api' },
+    }
+    d.values = [...d.values!, token] as never
+    return problems(d)
+  }
+  assert.deepEqual(doc('other'), [])
+  assert.match(doc('token').join(), /clears a sign-in/)
+})
+
 test('a motion that can leave the text faded, moved or scaled is no proof, and an entrance is', () => {
   const ms = { durationMs: 300 }
   const step = (to: object, from: object = {}, target: unknown = 'self') => ({
@@ -2841,6 +2940,7 @@ test('a motion that can leave the text faded, moved or scaled is no proof, and a
         ]),
       ]),
       fx,
+      STYLES,
     ).length
   assert.deepEqual(['gone', 'come', 'far'].map(named), [1, 0, 1])
   // a piece's effect names its own block, though another block of the page has that id
@@ -2857,6 +2957,7 @@ test('a motion that can leave the text faded, moved or scaled is no proof, and a
         }),
       ),
       fx,
+      STYLES,
     ).length
   assert.equal(used('other'), 1)
   // the same effect on another block of the piece leaves the text alone
@@ -2867,7 +2968,7 @@ test('a motion that can leave the text faded, moved or scaled is no proof, and a
       motion: { trigger: 'load', effect: 'far' },
     }),
   )
-  assert.equal(unseenValues(beside, fx).length, 0)
+  assert.equal(unseenValues(beside, fx, STYLES).length, 0)
   // a block with that id, but not below the one that moves: in doubt
   const elsewhere = app([
     waiting([
@@ -2878,7 +2979,7 @@ test('a motion that can leave the text faded, moved or scaled is no proof, and a
     ]),
     text('line', 'x'),
   ])
-  assert.equal(unseenValues(elsewhere, fx).length, 1)
+  assert.equal(unseenValues(elsewhere, fx, STYLES).length, 1)
   // a motion and a style, or two motions, are too faint or too small together
   const both = (inner: Partial<Node>, outer: Partial<Node>) =>
     unseen(

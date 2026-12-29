@@ -160,7 +160,8 @@ export const stirs = (on: On) =>
   )
 
 /**
- * Whether a trigger's action leads to a `POST` with no press: of the block it loads, or of one that sends a value it changes. Unlike `quiet`
+ * Whether a trigger's action leads to a `POST` with no press, of the block it loads or of one that sends a value it changes, or signs the
+ * visitor out (`clear` of a secret; a `GET` whose reply clears one after a 401 does not count). Unlike `quiet`
  * it leaves islands out, on purpose: one that hears of a value is the site's own code, and must not send it while a form waits (a written
  * limit). To refuse every waiting form beside an island would hit ordinary sites.
  */
@@ -194,5 +195,10 @@ export function sendsAlone(d: unknown, { doc, spots }: On): boolean {
     return !!live && (posts(live, doc) || answer(live))
   }
   const name = d.value ?? d.clear
-  return typeof name === 'string' && value(name)
+  return (
+    typeof name === 'string' &&
+    // a secret signs in or out with no request at all
+    (doc.values?.find(v => v.name === name)?.secret !== undefined ||
+      value(name))
+  )
 }
