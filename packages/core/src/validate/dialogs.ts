@@ -52,12 +52,16 @@ export const CLOSEDBY_TRAP =
 
 /**
  * Whether data or a state can switch the button off: a bound `disabled`, a `when` entry with it, or a click that sends a word of its row,
- * which the rows script switches off where the row has none.
+ * which the rows script switches off where the row has none. Not one that is off while its form is `sending`: it comes back with the answer, or after a minute without one.
  */
 const mayDisable = (k: Node): boolean =>
   k.bind?.disabled !== undefined ||
   (Array.isArray(k.style?.when) &&
-    k.style.when.some(x => x?.props?.disabled === true)) ||
+    k.style.when.some(
+      x =>
+        x?.props?.disabled === true &&
+        !(x.state === 'live' && x.is === 'sending'),
+    )) ||
   (Array.isArray(k.on) &&
     k.on.some(
       t => t.on === 'click' && isObj(t.do) && 'to' in t.do && isObj(t.do.to),

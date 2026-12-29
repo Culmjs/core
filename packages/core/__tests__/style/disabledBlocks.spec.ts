@@ -755,6 +755,38 @@ test('a dialog with closedBy none needs a close button that is not disabled, and
     [['d', 'props.closedBy']],
   )
   assert.deepEqual(said(siteWith([busy(held, close('y'))])), [])
+  // one that is off only while the form sends comes back with the answer, or without one
+  const sending = (is: string) =>
+    said(
+      siteWith(
+        [
+          {
+            ...dialog({
+              ...node('f', 'form', [
+                {
+                  ...close('x'),
+                  style: {
+                    when: [{ state: 'live', is, props: { disabled: true } }],
+                  },
+                } as Node,
+              ]),
+              props: {},
+              required: false,
+              live: { source: 'save', load: 'submit' },
+            } as Node),
+          },
+        ],
+        {
+          backends: [{ name: 'api', url: 'https://api.example' }],
+          liveSources: [
+            { name: 'save', backend: 'api', path: '/save', method: 'POST' },
+          ],
+        } as never,
+      ),
+    ).map(x => x.slice(0, 2))
+  assert.deepEqual(sending('sending'), [])
+  for (const is of ['loading', 'ready', 'error'])
+    assert.deepEqual(sending(is), [['d', 'props.closedBy']], is)
   const bar = (props: object): Node => ({
     ...node('b', 'row', [
       btn('x', { opens: 'b', command: 'hide-popover', ...props }),
