@@ -184,7 +184,8 @@ export function hostMore(d: Document, w: Window) {
           }
         live.send = asked
         // the press reads it before any other task, so before one of the visitor's
-        setTimeout((back = () => (live.send = send)))
+        // Only its own: another call of the same task may have put its questions there since
+        setTimeout((back = () => live.send == asked && (live.send = send)))
       }
       // an entry of its own for each call, as one tool may be called twice. It goes with the reply itself, which may come after `run` gave
       // up; a live request ends in a minute, and so does the wait for an island

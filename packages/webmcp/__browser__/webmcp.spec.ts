@@ -858,6 +858,57 @@ test('two calls at once: each question goes out with the call that asked it, or 
       .map(c => new URL(c.path, 'http://x').searchParams.get('page')),
     ['1'],
   )
+  // a refused call takes back its own questions only, wherever it stands among the others
+  const send = () =>
+    p.evaluate(
+      `JSON.stringify(document.querySelector('[data-t~=filterItems]')._c.send)`,
+    )
+  const own = await send()
+  const bad = { q: 5, page: 7 }
+  const good = { q: 'b', page: 2 }
+  const no = failed('invalid', 'q')
+  const ready = { state: 'ready' }
+  for (const [calls, answers] of [
+    [
+      [bad, good],
+      [no, ready],
+    ],
+    [
+      [bad, bad, good],
+      [no, no, ready],
+    ],
+    [
+      [bad, good, bad],
+      [no, ready, failed('busy')],
+    ],
+    [
+      [good, bad],
+      [ready, failed('busy')],
+    ],
+    [
+      [bad, bad, bad],
+      [no, no, no],
+    ],
+  ] as [object[], object[]][]) {
+    const said = JSON.stringify(calls)
+    const from = site.backend.calls.length
+    assert.deepEqual(
+      await p.evaluate(
+        `Promise.all(${said}.map(input => run.filterItems(input)))`,
+      ),
+      answers,
+      said,
+    )
+    await sleep(50)
+    assert.deepEqual(
+      site.backend.calls
+        .slice(from)
+        .map(c => new URL(c.path, 'http://x').searchParams.get('page')),
+      calls.includes(good) ? ['2'] : [],
+      said,
+    )
+    assert.equal(await send(), own, said)
+  }
 })
 
 test('a read tool with returns: "text" answers the visible text of its list', async t => {
