@@ -95,6 +95,59 @@ test('culm check names each region that stays flat, with the reason and the bloc
   assert.ok(found.every(f => f.fix))
 })
 
+test('culm check names a blend that can reach a region from outside its own box, and passes one that is held', async () => {
+  const none: Node = {
+    ...node('none', 'box', [
+      {
+        ...node('wide', 'box', []),
+        style: {
+          base: {
+            bg: '#e6e6e6',
+            position: 'absolute',
+            width: { n: 100, unit: 'px' },
+            height: { n: 100, unit: 'px' },
+          },
+        },
+      },
+    ]),
+    style: { base: { position: 'absolute', blend: 'color-dodge' } },
+  }
+  const shade: Node = {
+    ...node('shade', 'box', [text('s', 'Field notes')]),
+    style: {
+      base: {
+        blend: 'color-dodge',
+        shadow: { x: 0, y: -100, blur: 0, spread: 100, color: '#e6e6e6' },
+      },
+    },
+  }
+  // a layer of its own, which a blend in it does not leave
+  const held = (child: Node): Node => ({
+    ...node('held', 'box', [child]),
+    style: { base: { grain: 0.1 } },
+  })
+  const hero = region('hero', [text('a', 'Field notes')])
+  for (const [nodes, more, reason] of [
+    [[hero, none], {}, ['blend none']],
+    [[hero, shade], {}, ['blend shade']],
+    [[hero], { footer: none }, ['blend none']],
+    [[hero, held(none)], {}, []],
+    [[hero, held(shade)], {}, []],
+  ] as const) {
+    const found = await check([...nodes], [1280], more)
+    assert.deepEqual(
+      found.map(f => f.observed),
+      reason,
+      nodes.at(-1)!.id,
+    )
+    for (const f of found)
+      assert.match(
+        f.fix!,
+        /put the blend in a block that is a layer of its own/,
+      )
+  }
+})
+
 test('culm check passes a tall region whose text is at its top or its end, and says so when none can be seen', async () => {
   const tall = (id: string, px: number, justify: 'start' | 'end') =>
     region(id, [text(id + 'text', 'Field notes')], {

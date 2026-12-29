@@ -1,7 +1,7 @@
 import type { Binding, Region } from './gpuWorker.ts'
 
 type Box = [number, number, number, number]
-type Row = [HTMLElement, Binding, string, number?, Box?]
+type Row = [HTMLElement, Binding, string?, number?, Box?, number?]
 declare const WORKER_SOURCE: string
 /** Set by scripts/gen-scripts.ts: true only in the copy that `culm check` runs, which writes on each region why it stays static. A visitor's copy holds none of it. */
 declare const REFUSALS: boolean
@@ -15,24 +15,18 @@ const cut = (
   b: Box,
   c = a.map((v, i) => (i < 2 ? max : min)(v, b[i])) as Box,
 ) => c[0] < c[2] && c[1] < c[3] && c
-const codes: Record<string, string> = {
-  a: 'auto',
-  n: 'normal',
-  v: 'visible',
-  0: '0px',
-  t: 'rgba(0, 0, 0, 0)',
-}
+/** Whether a property has the value it starts with. The last letter of the name tells who starts with `0px` (a width, a radius, an inset) and with `auto` (not `content-visibility`). */
+const plain = (k: string, s: CSSStyleDeclaration) =>
+  /:(none|normal|visible|rgba\(0, 0, 0, 0\))$|[hst]:0px$|y:1$|[entx]:auto$/.test(
+    k + ':' + s[k as keyof CSSStyleDeclaration],
+  )
 const [composite, ancestor, stacked, shadow, paintedBg, bdr] =
-  'mixBlendMode:n filter backdropFilter transform|opacity:1 visibility:v contentVisibility:v willChange:a borderRadius:0 translate scale rotate perspective clipPath maskImage contain offsetPath|isolation:a zIndex:a containerType:n|boxShadow textShadow|backgroundColor:t backgroundImage|borderWidth:0'
+  'mixBlendMode filter backdropFilter transform|opacity visibility contentVisibility willChange borderRadius translate scale rotate perspective clipPath maskImage contain offsetPath|isolation zIndex containerType|boxShadow textShadow|backgroundColor backgroundImage|borderWidth'
     .split('|')
-    .map(spec => {
-      const pairs = spec.split(' ').map(p => p.split(':'))
-      return (s: CSSStyleDeclaration) =>
-        pairs.some(
-          ([k, v]) =>
-            s[k as keyof CSSStyleDeclaration] !== (codes[v] || v || 'none'),
-        )
-    })
+    .map(
+      spec => (s: CSSStyleDeclaration) =>
+        spec.split(' ').some(k => !plain(k, s)),
+    )
 const order = (s: CSSStyleDeclaration) => s.position + ' ' + s.zIndex
 const promoted = 'relative 1'
 
@@ -46,11 +40,10 @@ export function hostGpu(
     !(doc.culmGpu = 1) ||
     !main ||
     !w.OffscreenCanvas ||
-    !Worker ||
     !w.WebGL2RenderingContext
   )
     return
-  let obs: (IntersectionObserver | ResizeObserver)[], dead: number | undefined
+  let dead: number | undefined
   const rows: Row[] = [],
     // when the shaders may start again after a rest; the next page waits for it too
     until = (v?: number) => {
@@ -63,49 +56,47 @@ export function hostGpu(
         /* denied */
       }
     }
-  const events = new AbortController(),
-    signal = events.signal
+  const events = new AbortController()
   const on = (
     t: EventTarget | undefined,
     k = 'change',
     f: EventListener = wake,
-    capture?: boolean | number,
   ) =>
     t &&
     t.addEventListener &&
-    k
-      .split(' ')
-      .map(n => t.addEventListener(n, f, { signal, capture: !!capture }))
+    k.split(' ').map(n =>
+      t.addEventListener(n, f, {
+        signal: events.signal,
+        capture: true,
+      }),
+    )
   try {
     const J = JSON.parse(
       doc.querySelector<HTMLScriptElement>('#culm-gpu')!.text,
     )
     for (const el of main.querySelectorAll<HTMLElement>('[data-gpu-run]')) {
-      const reg = J.regions[+el.dataset.culmGpu!],
-        d = reg && J.definitions[reg.definition],
-        s = reg && reg.settings
-      if (!d || !s) continue
+      const { definition, settings } = J.regions[+el.dataset.culmGpu!],
+        d = J.definitions[definition]
       rows.push([
         el,
         [
           d.source,
-          s,
+          settings,
           d.reviewed === true ? (d.builtin ? 2 : 1) : 0,
           (d.wasm || 0).bytesBase64,
         ],
-        '',
       ])
     }
     if (!rows.length) return
-    obs = [w.IntersectionObserver, w.ResizeObserver].map(O => {
-      const ob = new O(wake)
-      rows.map(r => ob.observe(r[0]))
-      return ob
-    })
+    rows.map(r =>
+      [w.IntersectionObserver, w.ResizeObserver].map(O =>
+        new O(wake).observe(r[0]),
+      ),
+    )
   } catch {
     return
   }
-  const motion = w.matchMedia('(prefers-reduced-motion: reduce)'),
+  const motion = w.matchMedia('(prefers-reduced-motion)'),
     conn = (
       w.navigator as Navigator & {
         connection?: EventTarget & { saveData?: boolean }
@@ -124,30 +115,35 @@ export function hostGpu(
     start = until()!,
     point = [0, 0]
   let canvas: HTMLCanvasElement, worker: Worker
-  const hide = (r: Row) => (
-    r[0].toggleAttribute('data-gpu-painted', false),
-    (r[2] = '')
-  )
+  // A stop throws away the slow climb of the limiter. One that has just come waits, so that no loop can make many of them in a second.
+  const hide = (r: Row) => {
+    if (r[0].hasAttribute('data-gpu-painted')) r[5] = Date.now() + 500
+    r[0].toggleAttribute('data-gpu-painted', false)
+    r[2] = ''
+    return 1
+  }
   function pause() {
     if (canvas) canvas.hidden = true
     rows.map(hide)
     last = streak = 0
   }
+  // what is still to come, a frame, a timer or an observer, finds it dead and does nothing
   function stop() {
     if (dead || !(dead = 1)) return
     events.abort()
     pause()
-    if (worker) worker.terminate()
-    if (canvas) canvas.remove()
-    clearTimeout(pending)
-    obs.map(o => o.disconnect())
-    if (raf < 0) clearTimeout(-raf)
-    else cancelAnimationFrame(raf)
+    if (worker) {
+      worker.terminate()
+      canvas.remove()
+    }
   }
   function wake() {
     if (doc.hidden) pause()
     else if (!raf && !dead) raf = requestAnimationFrame(frame)
   }
+  /** Blocks that may change pixels of a drawing they do not hold: a blend, and a filter of what lies behind, other than a blur. */
+  let mixers: Element[]
+  const lens = (n: Element) => /[^r]\(/.test(getComputedStyle(n).backdropFilter)
   function backdrop(
     el: HTMLElement,
     vis: Box,
@@ -159,19 +155,30 @@ export function hostGpu(
     if (REFUSALS) refusal = ['border', el]
     if (bdr(own)) {
       if (!builtin) return
-      'Left Top Right Bottom'
-        .split(' ')
-        .map(
-          (k, j) =>
-            (clip[j] +=
-              (j < 2 ? 1 : -1) *
-              parseFloat(
-                own[
-                  ('border' + k + 'Width') as keyof CSSStyleDeclaration
-                ] as string,
-              )),
-        )
+      ;['Left', 'Top', 'Right', 'Bottom'].map(
+        (k, j) =>
+          (clip[j] +=
+            (j < 2 ? 1 : -1) *
+            parseFloat(
+              own[
+                ('border' + k + 'Width') as keyof CSSStyleDeclaration
+              ] as string,
+            )),
+      )
       if (!(vis = cut(vis, clip) as Box)) return
+    }
+    for (let n of mixers) {
+      if (REFUSALS) refusal = ['blend', n]
+      if (lens(n) && cut(vis, bounds(n))) return
+      if (plain('mixBlendMode', getComputedStyle(n))) continue
+      // A shadow, a child or a letter may paint far outside the box of a blend, and nothing tells where: only a layer that does not hold the region keeps it in. `display: contents` makes none, and is not visible.
+      let holds: boolean
+      do n = n.parentElement!
+      while (
+        !(holds = n.contains(el)) &&
+        (plain('isolation', getComputedStyle(n)) || !n.checkVisibility())
+      )
+      if (holds) return
     }
     if (REFUSALS) refusal = ['covered', el]
     const F = [0.01, 0.5, 0.99]
@@ -179,10 +186,10 @@ export function hostGpu(
     const color = own.backgroundColor
     let opaque: number | undefined
     const rgb =
-      /^(border|padding)-box$/.test(own.backgroundClip) &&
+      /^[bp]\w+-box$/.test(own.backgroundClip) &&
       /^rgb\(/.test(color) &&
       (opaque = 1) &&
-      own.backgroundImage === 'none' &&
+      plain('backgroundImage', own) &&
       color.match(/\d+/g)
     const seed = rgb ? [...rgb.map(v => +v / 255), 1] : [0, 0, 0, 0]
     let sig = rgb ? color : own.background,
@@ -194,8 +201,8 @@ export function hostGpu(
       if (n !== el) {
         if (inside && !opaque) sig += ';' + s.background
         if (
-          s.overflow !== codes.v &&
-          (bdr(s) || cut(vis, bounds(n)) + '' != vis + '')
+          !plain('overflow', s) &&
+          (bdr(s) || cut(vis, bounds(n)) + '' != (vis as unknown))
         )
           return
       }
@@ -231,11 +238,11 @@ export function hostGpu(
     let witness: boolean | undefined, node: Node | null
     const walk = doc.createNodeIterator(el, 5)
     while ((node = walk.nextNode())) {
-      const text = node.nodeType === 3,
+      const text = node.nodeType > 1,
         n = text ? node.parentElement! : (node as HTMLElement)
       if (REFUSALS) refusal = ['inside', n]
       if (text) {
-        if (!node.textContent!.trim()) continue
+        if (!(node as Text).data.trim()) continue
         if (inScope(n)) return
       } else {
         const s = getComputedStyle(n),
@@ -246,7 +253,7 @@ export function hostGpu(
           s.display === 'contents' ||
           n.matches('canvas,video,iframe,object,embed') ||
           [':before', ':after'].some(
-            p => !/^(none|normal)$/.test(getComputedStyle(n, p).content),
+            p => !plain('content', getComputedStyle(n, p)),
           )
         )
           return
@@ -265,7 +272,7 @@ export function hostGpu(
           return
         const direct = inScope(parent) && !carrier && !lifted
         if (direct) {
-          if (s.inset !== codes.a && s.inset !== codes[0]) return
+          if (!plain('inset', s)) return
           if (!live) kids.push(s)
           const nb = bounds(n)
           if (cut(nb, nb)) {
@@ -292,7 +299,7 @@ export function hostGpu(
       ) {
         if (text) range.selectNodeContents(node)
         witness = (
-          text ? Array.from(range.getClientRects(), box) : [bounds(n)]
+          text ? [...range.getClientRects()].map(box) : [bounds(n)]
         ).some(r => {
           const cb = cut(vis, r)
           return cb && n.contains(sample(cb))
@@ -310,37 +317,39 @@ export function hostGpu(
     }
     return [sig, seed]
   }
-  function frame(now: number) {
+  function frame(now: number): unknown {
     raf = 0
     if (dead) return
     if (doc.hidden || motion.matches || (conn && conn.saveData)) return pause()
     try {
-      const de = doc.documentElement,
-        W = de.clientWidth,
-        H = de.clientHeight
+      const { clientWidth: W, clientHeight: H } = doc.documentElement
       const cap = 2048 / max(W, H, (4 * W * H) ** 0.5),
         disp = min(1, cap)
       const dw = (W * disp) | 0,
         dh = (H * disp) | 0,
         work = min(cap, scale * min(2, w.devicePixelRatio))
-      const forms = Array.from(
-          doc.querySelectorAll('form,form *,[form],input,select,textarea'),
-          bounds,
-        ),
+      const forms = [
+          ...doc.querySelectorAll('form,form *,[form],input,select,textarea'),
+        ].map(bounds),
         draws: Region[] = []
+      mixers = [...doc.querySelectorAll('*')].filter(
+        n =>
+          (!plain('mixBlendMode', getComputedStyle(n)) &&
+            n.checkVisibility()) ||
+          lens(n),
+      )
       let path = '',
         blocked = 0
       rows.map((row, i) => {
-        if (row[3] || (Date.now() < start && (blocked = 1))) return
-        const [el, binding] = row,
-          mode = binding[2],
+        if (row[3] || (Date.now() < max(start, row[5] || 0) && (blocked = 1)))
+          return
+        const [el, [, , mode]] = row,
           b = bounds(el),
           vis = cut(b, [0, 0, W, H]),
           live = el.hasAttribute('data-gpu-painted')
         if (!vis) return hide(row)
-        const sc = (v: number, k: number) => v * (k % 2 ? dh / H : dw / W)
         const [x, y, R2, T] = [b[0], H - b[3], b[2], H - b[1]].map((v, k) =>
-          (k < 2 ? Math.ceil : Math.floor)(sc(v, k)),
+          (k < 2 ? Math.ceil : Math.floor)(v * (k % 2 ? dh / H : dw / W)),
         )
         const at = cut([x, y, R2, T], [0, 0, dw, dh])
         if (REFUSALS)
@@ -355,20 +364,22 @@ export function hostGpu(
             el.dataset.gpuRefused =
               refusal[0] +
               ' ' +
-              refusal[1].closest<HTMLElement>('[data-id]')!.dataset.id
+              (refusal[1].closest<HTMLElement>('[data-id]')?.dataset.id ?? '')
         }
-        if (!ok) return (hide(row), (blocked = 1))
-        const clip = `M${b[0]} ${b[1]}H${b[2]}V${b[3]}H${b[0]}Z`
         // The limiter reads back the window's own pixels. So a scroll keeps the drawing while it uncovers none that this region did not draw last; else it starts again, as a resize does.
-        const shape = W + ' ' + H,
-          full = shape + at + ok[0],
-          valid = live
-            ? row[2] === shape && cut(row[4]!, at) + '' == at + ''
-            : row[2] === full
-        const show = valid && (live || !pending)
+        const shape = W + ' ' + H
+        if (
+          !ok ||
+          (live &&
+            (row[2] !== shape || cut(row[4]!, at) + '' != (at as unknown)))
+        )
+          return (blocked = hide(row))
+        const full = shape + at + ok[0],
+          same = row[2] === full,
+          show = live || (same && !pending)
         el.toggleAttribute('data-gpu-painted', show)
-        row[2] = pending && !valid ? '' : show ? shape : full
-        if (show) path += clip
+        row[2] = show ? shape : pending && !same ? '' : full
+        if (show) path += `M${b[0]} ${b[1]}H${b[2]}V${b[3]}H${b[0]}Z`
         // kept while an answer is awaited too: what left the region then has shown something else, and must start again
         row[4] = at
         draws.push([x, y, R2 - x, T - y, i, ok[1], show])
@@ -376,13 +387,11 @@ export function hostGpu(
       if (!draws.length)
         return (
           pause(),
-          void (
-            blocked &&
-            (raf = -(setTimeout as typeof w.setTimeout)(
+          blocked &&
+            (raf = (setTimeout as typeof w.setTimeout)(
               () => ((raf = 0), wake()),
               500,
             ))
-          )
         )
       if (!pending) {
         const dt = last ? now - last : 0
@@ -414,7 +423,7 @@ export function hostGpu(
           if (doc.body.querySelectorAll('*').length >= 2000) return stop()
           canvas = Object.assign(doc.createElement('canvas'), {
             className: 'culm-plane',
-            ariaHidden: 'true',
+            ariaHidden: true,
             hidden: true,
           })
           surface = canvas.transferControlToOffscreen()
@@ -431,10 +440,7 @@ export function hostGpu(
             const d = e.data
             if (d !== 1) {
               if (!d.map) return stop()
-              d.map(
-                (idx: number) =>
-                  rows[idx] && (hide(rows[idx]), (rows[idx][3] = 1)),
-              )
+              d.map((idx: number) => (hide(rows[idx]), (rows[idx][3] = 1)))
               if (rows.every(r => r[3])) stop()
               else wake()
             }
@@ -465,13 +471,13 @@ export function hostGpu(
         )
       }
       canvas.hidden = !path
-      if (path) canvas.style.clipPath = `path('${path}')`
+      canvas.style.clipPath = `path('${path}')`
       wake()
     } catch {
       stop()
     }
   }
-  on(w, 'scroll resize', wake, 1)
+  on(w, 'scroll resize')
   on(w, 'pagehide', () => {
     stop()
     // the back button can bring this same page back

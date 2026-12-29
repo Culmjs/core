@@ -228,6 +228,34 @@ test('timeline opacity composes with the authored root-scroll reveal', async () 
   assert.deepEqual(values, native ? [0, 0.25, 0.5, 0] : [0.5, 0.5, 0.5, 0.5])
 })
 
+test('a block that has appeared in full stays a layer of its own: what it holds does not rise over a later block', async () => {
+  const child = node('child', 'box')
+  child.style = {
+    base: { height: { n: 120, unit: 'px' }, z: 5, position: 'relative' },
+  }
+  const hero = node('hero', 'box', [child])
+  hero.style = {
+    base: { appearAfter: 10, height: { n: 80, unit: 'px' } },
+  }
+  hero.motion = {
+    trigger: 'enter-view',
+    steps: [{ ...x, from: { opacity: 0 }, to: { opacity: 1 }, durationMs: 1 }],
+  }
+  const next = node('next', 'box')
+  next.style = {
+    base: { height: { n: 100, unit: 'px' }, z: 1, position: 'relative' },
+  }
+  const got = await read(
+    siteWith([node('room', 'box'), hero, next, node('space', 'box')]),
+    `
+    get('room').style.height='400px';get('space').style.height='3000px';
+    scrollTo(0,300);for(let i=0;i<20;i++)await tick();
+    const b=get('next').getBoundingClientRect();
+    return [getComputedStyle(get('hero')).opacity,document.elementFromPoint(b.left+9,b.top+9).dataset.id]`,
+  )
+  assert.deepEqual(got, ['1', 'next'])
+})
+
 test('the delivered fallback never suppresses an unrelated keyboard or pointer activation', async () => {
   const fallback = {
     trigger: 'scroll',

@@ -232,3 +232,21 @@ test('a tip in a sheet is filled from the row of its button', () => {
   assert.match(r.html, /data-r-tip="status"/)
   assert.match(r.html, /&quot;status&quot;:&quot;Delayed&quot;/)
 })
+
+test('the hover motion of a button in a live row plays only while its row has it on', () => {
+  const motion = {
+    trigger: 'hover' as const,
+    steps: [
+      {
+        target: 'self' as const,
+        from: { opacity: 1 },
+        to: { opacity: 0.5 },
+        durationMs: 200,
+      },
+    ],
+  }
+  assert.match(
+    page(live([choose({ motion })]), LIVE_SITE).html,
+    /:not\(:disabled\):is\(:hover,:focus-visible\)/,
+  )
+})

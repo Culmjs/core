@@ -1,0 +1,1099 @@
+{
+  "runs": [
+    {
+      "clip": "child-grey-control",
+      "clipSha256": "325767626d07db78954cb0dab48fca1d87500a5ab0c991c5a5596c91642cbe8f",
+      "reportSha256": "52a6e93837a4cbbcfb045d3789c886ad505f7210997e87c010d29fd1457ed452",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 11,
+      "picturesThatChange": 168,
+      "picturesOverOneCode": 168,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 11,
+          "partOverTheLimit": 0.4688
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "child-grey-limited",
+      "clipSha256": "dccd12b845728af096e67b5d97c24aea9d62ea9beaeb549777ca49a888d9498a",
+      "reportSha256": "493f4eb9f930de5116e8a9c0bf1d0de6934e52a071c347e83270cac443f80e39",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 0,
+      "picturesThatChange": 0,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "child-red-control",
+      "clipSha256": "5ca5f029cd2564d2656f224dadd84d26f21a2244c269d42fc05eb6c3239dc73f",
+      "reportSha256": "f093d5b71d28b643de1176241e1b74c787953e136240d30a5bbf6988f419ffa9",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 49,
+          "1": 21,
+          "3": 290
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 11,
+      "picturesThatChange": 168,
+      "picturesOverOneCode": 168,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 1,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 11,
+          "partOverTheLimit": 0.4688
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "child-red-limited",
+      "clipSha256": "dccd12b845728af096e67b5d97c24aea9d62ea9beaeb549777ca49a888d9498a",
+      "reportSha256": "493f4eb9f930de5116e8a9c0bf1d0de6934e52a071c347e83270cac443f80e39",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 0,
+      "picturesThatChange": 0,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "footer-grey-control",
+      "clipSha256": "dabfea7ae0a73ea6845ab3d1650812f977ff3ec9307b547e2d28ba53804d5b4e",
+      "reportSha256": "41145c19c55fea740a92fb448791563b66bcca49a9cb479c02e35c63cea31e85",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 11,
+      "picturesThatChange": 168,
+      "picturesOverOneCode": 168,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 11,
+          "partOverTheLimit": 0.4684
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "footer-grey-limited",
+      "clipSha256": "6956bb6bdb4b4a6a9aeb31f70a227405aff763bd16b08a0e1a5d7d1c96eb68d2",
+      "reportSha256": "4f76f3a6863e1725045535bdb84e510ef663dcbe2b43bee2a0e5889b726d2bae",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 0,
+      "picturesThatChange": 0,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "footer-red-control",
+      "clipSha256": "de57a92d0e91f3c17d7ffc65767e14923de11b96dfa32d718e916e588161fe30",
+      "reportSha256": "0eb80aa7b5f402f89a5fa3bd69ae9c5db7b44a0c33cc7a927d852056f4c6384f",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 49,
+          "1": 21,
+          "3": 290
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 11,
+      "picturesThatChange": 168,
+      "picturesOverOneCode": 168,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 1,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 11,
+          "partOverTheLimit": 0.4684
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "footer-red-limited",
+      "clipSha256": "6956bb6bdb4b4a6a9aeb31f70a227405aff763bd16b08a0e1a5d7d1c96eb68d2",
+      "reportSha256": "4f76f3a6863e1725045535bdb84e510ef663dcbe2b43bee2a0e5889b726d2bae",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 0,
+      "picturesThatChange": 0,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "layer-grey-control",
+      "clipSha256": "0c58c78b8b5d89656a1afcfa618f9dc31ed3ba30afe9099891d743d9ea5d6cf2",
+      "reportSha256": "a37c558f27334b1bc8881190381347238fd1f19ef4619dde2b2fdacd8450564b",
+      "frameResults": {
+        "Luminance": {
+          "0": 23,
+          "1": 18,
+          "3": 319
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 255,
+      "picturesThatChange": 60,
+      "picturesOverOneCode": 60,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 10,
+          "partOverTheLimit": 0.9998
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "layer-grey-limited",
+      "clipSha256": "0dc37de7d79be1ff08d4ccdd5cad22a8adf91f848408ad08247db47136b5834c",
+      "reportSha256": "704e4447b5228c20bb240307ee0ca6a5d32cc2334d850fd8cc4f556dddd0a9a5",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 1,
+      "picturesThatChange": 168,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "layer-red-control",
+      "clipSha256": "4b8fe5fd4a17ddab42363287a84e4f7dfba29c50a0ef89f93f0c66bfb33f2f29",
+      "reportSha256": "4683c23a8b844b1362b6d8e27a363f03049fc2d4c6ee592cd3531353256f4588",
+      "frameResults": {
+        "Luminance": {
+          "0": 23,
+          "1": 18,
+          "3": 319
+        },
+        "Red": {
+          "0": 23,
+          "1": 18,
+          "3": 319
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 255,
+      "picturesThatChange": 60,
+      "picturesOverOneCode": 60,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 10,
+          "partOverTheLimit": 0.9996
+        },
+        "Red": {
+          "most": 10,
+          "partOverTheLimit": 0.9998
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "layer-red-limited",
+      "clipSha256": "0f6c95661184455b21e9b51472101ae2c259b293088a801e4af76d7311bda00b",
+      "reportSha256": "24d0a98c0ce9a15e53e8a513b74e2d79c70cd9941b57b218018ac23427e85d7e",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 1,
+      "picturesThatChange": 168,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "pair-grey-control",
+      "clipSha256": "7bdf141179e2a144ba81aa04da416bf74523dc0dbd5ce84c3145d3b4bcb3f493",
+      "reportSha256": "da9c33c968dbca56527e6db8eb46dbb291b06241426efa14705e569e212b08c7",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 255,
+      "picturesThatChange": 120,
+      "picturesOverOneCode": 120,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 10,
+          "partOverTheLimit": 0.9995
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "pair-grey-limited",
+      "clipSha256": "4fd844b455a8bf84fcab68ffbc1fb689095d463114ca2aa53d8724c37f3ee295",
+      "reportSha256": "3affa943cdcdc5962b18f0279bad78ba4151dd43e578cb0dbec6b590fd495b15",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 1,
+      "picturesThatChange": 331,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "pair-red-control",
+      "clipSha256": "732f95df2e94c30c3a4b6153296a1a581a17e26708a10ff6c124dc7212b12484",
+      "reportSha256": "8583813572be82c27c4a465f51481a11ebf319fad89e49c32db5f4517ab62f94",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 255,
+      "picturesThatChange": 120,
+      "picturesOverOneCode": 120,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 10,
+          "partOverTheLimit": 0.9992
+        },
+        "Red": {
+          "most": 10,
+          "partOverTheLimit": 0.9996
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "pair-red-limited",
+      "clipSha256": "56f825cf6570bbe2b380147af00bb57701c207ed72d435cde943faacf86cb3fa",
+      "reportSha256": "392776f7f7cee44e3d369e8ad8905fcf80505248c599798269d06508a79107e7",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 1,
+      "picturesThatChange": 331,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "scroll-grey-control",
+      "clipSha256": "3a8f97214d9895d671bdd527038a81a472a66f034461918a0ab641dbf1d8e174",
+      "reportSha256": "3d86e74a6d0b300ee54338db6d288be57464535e5778a54d30f6fd9a29d6afc7",
+      "frameResults": {
+        "Luminance": {
+          "0": 156,
+          "1": 72,
+          "3": 132
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 255,
+      "picturesThatChange": 28,
+      "picturesOverOneCode": 28,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 20,
+          "partOverTheLimit": 0.841
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "scroll-grey-limited",
+      "clipSha256": "cdbb1708ab8eea1c20e15a873594d8dae2388acb21b11287bb676a4c2f949835",
+      "reportSha256": "14436c8d6cc3cee01324d62e129ec5d283665caa796cbf43f7a5f7ed2edeb0cf",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 3,
+      "picturesThatChange": 71,
+      "picturesOverOneCode": 2,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 14,
+          "partOverTheLimit": 0.001
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "scroll-grey-still",
+      "clipSha256": "b1e9652653e052560187819e7c98714821b4685f619708948558d71615ff72d8",
+      "reportSha256": "3f9e6be0561b49eb1cb6767287ea76b25bc50753fa3dfaf3e0a02bb152976494",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 0,
+      "picturesThatChange": 0,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 14,
+          "partOverTheLimit": 0.001
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "scroll-red-control",
+      "clipSha256": "589c6b6f4d9c383bfd2161cbb8874aaf998776b5ca4b7de4883432e7690b8725",
+      "reportSha256": "dc54264f6d861fd54746e92fc6cea69e3a108e2de1775a6a999ca4ec4c6765fd",
+      "frameResults": {
+        "Luminance": {
+          "0": 180,
+          "1": 72,
+          "3": 108
+        },
+        "Red": {
+          "0": 156,
+          "1": 72,
+          "3": 132
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 255,
+      "picturesThatChange": 28,
+      "picturesOverOneCode": 28,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 20,
+          "partOverTheLimit": 0.8408
+        },
+        "Red": {
+          "most": 15,
+          "partOverTheLimit": 0.7708
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "scroll-red-limited",
+      "clipSha256": "27ef3aa16ec6939504ce4764cf656dadde6321181a540c56ca2dc4015fd26922",
+      "reportSha256": "b5f108cc78d56eba46b64a3644644c3543c24c74cbcb000e5ffaa066c19366da",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 3,
+      "picturesThatChange": 71,
+      "picturesOverOneCode": 2,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 14,
+          "partOverTheLimit": 0.001
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "scroll-red-still",
+      "clipSha256": "b1e9652653e052560187819e7c98714821b4685f619708948558d71615ff72d8",
+      "reportSha256": "3f9e6be0561b49eb1cb6767287ea76b25bc50753fa3dfaf3e0a02bb152976494",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 0,
+      "picturesThatChange": 0,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 14,
+          "partOverTheLimit": 0.001
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "shadow-grey-control",
+      "clipSha256": "e0102c1fd0220e7f5c6ac14b2e4ca82920db622f9b2f98e07bfebb81a1586190",
+      "reportSha256": "8a2cb551f6adad8c085f005b9657c0497b3af0f8ae9d5b6420e82e0a3e1fd3fb",
+      "frameResults": {
+        "Luminance": {
+          "0": 34,
+          "1": 169,
+          "3": 157
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 11,
+      "picturesThatChange": 168,
+      "picturesOverOneCode": 168,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 11,
+          "partOverTheLimit": 0.5208
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "shadow-grey-limited",
+      "clipSha256": "c86ebdbf16eed5e822e6f904be8cf8398641fafc303afeeb657bff4bcce98cbf",
+      "reportSha256": "ca014926bb1e93b290b88316c204141c847236c32c50a3937dad5f1ad6943ad6",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 0,
+      "picturesThatChange": 0,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "shadow-red-control",
+      "clipSha256": "fcc6bdf6532ae92db478b04749d4bcaf6cb109b0e2d70a658d9b3edd5c830d09",
+      "reportSha256": "b40a5ab8ae82d3963e5080de8138de59c2a50222e1e49933c8109c5508a252a0",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 49,
+          "1": 19,
+          "3": 292
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 11,
+      "picturesThatChange": 168,
+      "picturesOverOneCode": 168,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 1,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 11,
+          "partOverTheLimit": 0.5208
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "shadow-red-limited",
+      "clipSha256": "c86ebdbf16eed5e822e6f904be8cf8398641fafc303afeeb657bff4bcce98cbf",
+      "reportSha256": "ca014926bb1e93b290b88316c204141c847236c32c50a3937dad5f1ad6943ad6",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 0,
+      "picturesThatChange": 0,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "shadows-grey-control",
+      "clipSha256": "38256bcafc6c0fd79c98c98e96083b41b4eb8a8b8f0157783b28b1c781108fb7",
+      "reportSha256": "c1f3591ef8483442b90315dae3803bc901e40b9117e94d3cc7afc68bb49067b9",
+      "frameResults": {
+        "Luminance": {
+          "0": 34,
+          "1": 169,
+          "3": 157
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 11,
+      "picturesThatChange": 336,
+      "picturesOverOneCode": 336,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 11,
+          "partOverTheLimit": 0.5194
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "shadows-grey-limited",
+      "clipSha256": "f1ea5b0c2770effce2461fd7391846d493c7d24a3ed6af9ba87fef0c330fad90",
+      "reportSha256": "d35bf59819c6f96bf2cc5b4d2cd14f015c2ea0beaf676a3a8bc62970da3704c2",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 0,
+      "picturesThatChange": 0,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "shadows-red-control",
+      "clipSha256": "6ef64cd6f290903228bc4191c0ca5e8516e4f31ef9f7e1a1f3b6dde3737c2a9c",
+      "reportSha256": "3e50858758139eceae13c9fe048f2ed800af61935e78ec4099030b9a87bc2e2c",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 49,
+          "1": 19,
+          "3": 292
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 11,
+      "picturesThatChange": 336,
+      "picturesOverOneCode": 336,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 1,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 11,
+          "partOverTheLimit": 0.5194
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "shadows-red-limited",
+      "clipSha256": "f1ea5b0c2770effce2461fd7391846d493c7d24a3ed6af9ba87fef0c330fad90",
+      "reportSha256": "d35bf59819c6f96bf2cc5b4d2cd14f015c2ea0beaf676a3a8bc62970da3704c2",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 0,
+      "picturesThatChange": 0,
+      "picturesOverOneCode": 0,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "stop-grey-control",
+      "clipSha256": "5f69ed01e9ccb33f56840eeec2680e219ab8c58c658403a6ba1064d93e91f1b1",
+      "reportSha256": "e5594cf6e0a0ce8686e51925d6c34be36fda5cceb78e67b50a797573475e2c78",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 6,
+      "picturesThatChange": 179,
+      "picturesOverOneCode": 25,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "stop-grey-limited",
+      "clipSha256": "96d36584821385efd5e88c86e700f86102efeeacbb8c1a112956dc2381a1c925",
+      "reportSha256": "88c430444607be58c126950c1acfc16d3a51d3fb8013333e5ec64b7cdb576428",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 6,
+      "picturesThatChange": 56,
+      "picturesOverOneCode": 8,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "stop-red-control",
+      "clipSha256": "f1f9c9783d80ddd2e654b0109a4b5c68edd307aab1e5f0410f0a8e075fec8a58",
+      "reportSha256": "7fb2ba19784c3281fe3323beaef87e3f50ddad5aa044bb88cf0f68d3054f2b54",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 28,
+          "1": 26,
+          "3": 306
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 6,
+      "picturesThatChange": 179,
+      "picturesOverOneCode": 25,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 10,
+          "partOverTheLimit": 0.9995
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "stop-red-limited",
+      "clipSha256": "2fa0db92cb367ab12f748f1e4cd7cbc2121ec77b9fa51daf7b29b82e1e485b70",
+      "reportSha256": "20e6427324709568c71e9908b5551df4e8eb267c33977f4fcfc7170c65c84971",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 241,
+          "1": 119
+        }
+      },
+      "overall": ["PASS WITH WARNING"],
+      "largestStepInARegion": 6,
+      "picturesThatChange": 56,
+      "picturesOverOneCode": 8,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 4,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "stops-grey-control",
+      "clipSha256": "2cf4777ec25f216492cf82684a694915f420e12dadce2e3e9fd70914ef7b36ff",
+      "reportSha256": "a0038410737f3029d87110b5731a1da05bdf5453262dcdaf15f5b5d615689fcc",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 6,
+      "picturesThatChange": 194,
+      "picturesOverOneCode": 25,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 1,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "stops-grey-limited",
+      "clipSha256": "35aacdf4045a606d34d0e81ea6b89e269958edcfb2ba87a75db17554af81c9e4",
+      "reportSha256": "f544834064352837b48581637c2cfc896363e9759eef195e273724b4e9e32340",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 6,
+      "picturesThatChange": 71,
+      "picturesOverOneCode": 8,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 1,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "stops-red-control",
+      "clipSha256": "241b15d0489fcd44c0fae1afac9c957ebdf5aebd8c0a7e8f01c42edf9e5ca2ac",
+      "reportSha256": "9544c52555776f3a9438ce8c72b7d38ec5b14456fd9a79ae02b45c2ad6bf3bf9",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 6,
+      "picturesThatChange": 271,
+      "picturesOverOneCode": 25,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 10,
+          "partOverTheLimit": 0.4995
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "stops-red-limited",
+      "clipSha256": "f49c5145098f7df2979e04bd1abe27b6c621533f69d78ee0149870387d02dbfb",
+      "reportSha256": "a8e7d90c7f89f498117335e6e3c513230d4ac83101701d807e50d6d611d96f4b",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 360
+        }
+      },
+      "overall": ["PASS"],
+      "largestStepInARegion": 6,
+      "picturesThatChange": 148,
+      "picturesOverOneCode": 8,
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 4,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": true
+    }
+  ],
+  "binarySha256": "f84820bf69b9d6121239f41e8363c5354814b1e3e10de4cc738f5616313d25c7",
+  "settingsSha256": "9b9bbaec85c3c0a04a16d12e1c71299fe58797c42f4b24a04f6489d69b541572",
+  "hostSha256": "7923950e0eca48ebc7054ae7f22302ef051eeb657a1737d1fe4e1d242cafe62a",
+  "passed": true
+}

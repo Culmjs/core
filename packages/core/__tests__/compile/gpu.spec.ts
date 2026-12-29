@@ -730,3 +730,40 @@ test('the static content of a GPU region is read in every width layer: a band th
     assert.ok(page(doc(style, style)).gpu, JSON.stringify(style))
   }
 })
+
+test('the build names a blend that can reach a shader, and passes one that a layer keeps from it', () => {
+  const blend = { style: { base: { blend: 'screen' as const } } }
+  const notices = (blocks: Node[], footer?: Node) => {
+    const doc = siteWith([owner('hero'), ...blocks], { customEffects: [def] })
+    if (footer) doc.footer.children = [footer]
+    return (page(doc).notices ?? []).map(n => [n.nodeId, n.message, n.path])
+  }
+  const light = { ...node('light', 'box'), ...blend }
+  const [[id, message, path], ...more] = notices([light])
+  assert.equal(id, 'light')
+  assert.equal(more.length, 0)
+  assert.equal(path, 'style.base.blend')
+  assert.match(message!, /the shader of "hero"/)
+  assert.match(message!, /a layer of its own .*"free" or with "grain"/)
+  const names = (...a: Parameters<typeof notices>) =>
+    notices(...a).map(([id]) => id)
+  assert.deepEqual(names([node('row', 'row', [light])]), ['light'])
+  assert.deepEqual(names([], light), ['light'])
+  assert.deepEqual(names([{ ...light, style: { hover: blend.style.base } }]), [
+    'light',
+  ])
+  // a layer of its own that does not hold the shader
+  assert.deepEqual(
+    names([
+      { ...node('row', 'row', [light]), style: { base: { grain: 0.2 } } },
+    ]),
+    [],
+  )
+  assert.deepEqual(
+    names([{ ...light, style: { print: blend.style.base } }]),
+    [],
+  )
+  assert.deepEqual(names([node('plain', 'box')]), [])
+  // no shader on the page
+  assert.equal(page(siteWith([light])).notices, undefined)
+})

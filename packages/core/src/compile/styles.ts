@@ -2912,7 +2912,7 @@ export function prepareStyles(
         spotty,
         classOf,
         clsOf,
-        opacity: hostAlpha ? 'var(--cm-alpha)' : '1',
+        faded: hostAlpha,
       }) ?? ''
     // pulse: the animation is --s-pu, set by the block's layers; it plays, with the keyframes of the kinds the page uses, only for visitors who have not asked for less motion. --s-pu does not inherit, so a block that pulses only on another layer (hover, phone) never plays the pulse of a block around it.
     const pulseClasses = new Set(clsOf(pulsing))

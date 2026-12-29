@@ -50,7 +50,9 @@ import { textOf } from '../style/scripts.ts'
 import { NOT_PRINTED, hasFill } from './printInk.ts'
 import {
   APPEAR_SUPPORT,
+  APPEAR_PART,
   appearFrames,
+  appearProduct,
   appearRange,
   appearTrack,
 } from './appear.ts'
@@ -616,6 +618,8 @@ function writeTracks(
         let css = `animation:${slots.join(',')}`
         if (withAppear || active.some(t => t.clock))
           css += `;animation-timeline:${clocks.join(',')};animation-range:${ranges.join(',')}`
+        if (withAppear && active.some(t => alpha.has(t)))
+          css += `;${appearProduct}`
         return `.${name}:is(${active.map(t => t.selector).join(',')}){${css}}`
       }
       const timed = ts.filter(t => !t.clock)
@@ -689,8 +693,9 @@ function writeTracks(
         )
       : '')
   const opacity =
-    (alpha.size || hostAlpha ? property('alpha', 'number', '1') : '') +
-    (alpha.size ? appearFrames('cm-appear', 'var(--cm-alpha)') : '')
+    (alpha.size || hostAlpha
+      ? property('alpha', 'number', '1') + property('in', 'number', '1')
+      : '') + (alpha.size ? appearFrames('cm-appear', APPEAR_PART) : '')
   return `@media (prefers-reduced-motion:no-preference){${channels}${opacity}${rules.join('')}${joined.join('')}}`
 }
 
@@ -1199,8 +1204,18 @@ export function motionCss(
       if (owner) for (const m of stepMotions(w)) one(w, m, owner, depth)
     })
     function one(w: Node, m: StepMotion, owner: HtmlNode, depth: number) {
+      // a button that a `when` entry or its row disables is off only while that holds
+      const turns =
+        w.kind === 'button' &&
+        (w.bind?.disabled ||
+          w.style?.when?.some(x => x.props?.disabled !== undefined))
       // a disabled block answers no visitor: its hover or press motion is not written, and adds no tab stop
-      if ((m.trigger === 'hover' || m.trigger === 'press') && isOff(w)) return
+      if (
+        (m.trigger === 'hover' || m.trigger === 'press') &&
+        isOff(w) &&
+        !turns
+      )
+        return
       // A hover owner inside a link adds no tab stop: the link's focus plays the motion.
       const lk =
         m.trigger === 'hover' ? linkAbove(chain, depth, rendered) : undefined
@@ -1310,7 +1325,9 @@ export function motionCss(
         sel =
           (lk
             ? `:is(${ownerSel}:hover,${classOn(lk.el, `cm-l${i}`)}:focus-visible ${ownerSel})`
-            : ownerSel + (hover ? ':is(:hover,:focus-visible)' : ':active')) +
+            : ownerSel +
+              (turns ? ':not(:disabled)' : '') +
+              (hover ? ':is(:hover,:focus-visible)' : ':active')) +
           (self ? '' : ` ${sel}`)
       } else if (typeof m.trigger === 'object') {
         if (!state) return

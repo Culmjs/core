@@ -82,6 +82,9 @@ const setup = async (
     const B=Blob;window.Blob=class extends B{constructor(parts,o){super(o?.type==='text/javascript'?['const post=postMessage.bind(self);postMessage=m=>{setTimeout(post,0,m)};',window.mark??'',...parts]:parts,o)}};
     window.owners=[...document.querySelectorAll('[data-culm-gpu]')];
     const raf=requestAnimationFrame;window.paint=()=>new Promise(r=>raf(()=>raf(r)));
+    // the clock runs with the frames that tick() makes; skip() lets a wait pass, and its timer ends at once
+    const clock=Date.now,timer=setTimeout;let ahead=0;Date.now=()=>clock()+ahead;window.setTimeout=(f,ms)=>timer(f,ms===500?0:ms);
+    window.skip=ms=>new Promise(r=>{ahead+=ms;timer(r,5)});
     let next,at=100,ack;window.requestAnimationFrame=f=>{next=f;return 1};
     window.framePending=()=>!!next;
     window.workerCount=0;window.work=[];window.draws=[];window.members=[];window.held=false;
@@ -90,7 +93,7 @@ const setup = async (
       postMessage(msg,...a){work.push(msg[0]);draws.push(msg[2].length);members.push(msg[2].map(r=>r[4]));super.postMessage(msg,...a)}
       set onmessage(f){super.onmessage=e=>{if(held)window.release=()=>f(e);else f(e)}}};
     window.ticks=async(n,dt=1000/60)=>{for(let i=0;i<n;i++){
-      const prev=work.length,cb=next;next=null;if(!cb)return;
+      const prev=work.length,cb=next;next=null;ahead+=dt;if(!cb){await new Promise(r=>timer(r,0));continue}
       const done=new Promise(r=>ack=r);cb(at+=dt);if(work.length>prev)await done
     }}
   })()`)
@@ -319,7 +322,9 @@ test('continuous slow draws downshift through neighbour churn, then every shader
   for (let group = 0; group < 8; group++) {
     // Four absent, four present. The intermittent effect is PRESENT on the
     // final slow opportunity but never participates for eight consecutively.
-    await p.evaluate(`owners[1].style.marginTop='${group % 2 ? '0' : '900px'}'`)
+    await p.evaluate(
+      `owners[1].style.marginTop='${group % 2 ? '0' : '900px'}';skip(500)`,
+    )
     assert.equal(
       await p.evaluate(`owners[1].getBoundingClientRect().top<innerHeight`),
       !!(group % 2),
@@ -360,7 +365,7 @@ test('disjoint drawable owners share the device clock and its rest', async t => 
   const { p, start, tick } = await setup(t, middle)
   const solo = (i: number) =>
     p.evaluate(
-      `owners.forEach((e,j)=>e.style.visibility=j===${i}?'visible':'hidden')`,
+      `owners.forEach((e,j)=>e.style.visibility=j===${i}?'visible':'hidden');skip(500)`,
     )
   await solo(0)
   await start()
@@ -400,6 +405,7 @@ test('resuming from hidden starts a fresh slow window charged to the preceding c
   await p.evaluate(
     `delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))`,
   )
+  await p.evaluate('skip(500)')
   await tick(1, 60000)
   assert.deepEqual(await p.evaluate('members.at(-1)'), [0])
   await p.evaluate(`owners[1].style.visibility='visible'`)
@@ -447,6 +453,8 @@ test('a scroll that uncovers nothing new keeps the drawing; one that does starts
     ;[v] = await samples(p, at)
   }
   assert.ok(v! > 200, String(v))
+  // the last drawings may reach the page late
+  for (let last = 0; last !== v; [v] = await samples(p, at)) last = v!
   // the region leaves by the top: every pixel it still covers was its own
   for (const y of [40, 80, 120]) {
     await p.evaluate(`scrollTo(0,${y})`)
@@ -462,6 +470,7 @@ test('a scroll that uncovers nothing new keeps the drawing; one that does starts
   await tick(1, 16)
   const [again] = await samples(p, at)
   assert.ok(Math.abs(again! - fallback!) <= 1, `${fallback} ${again}`)
+  await p.evaluate('skip(500)')
   await tick(4, 16)
   assert.deepEqual(await p.evaluate(marked), [true, false])
   assert.equal(await p.evaluate('workerCount'), 1)
@@ -486,7 +495,7 @@ async function touching(t: TestContext) {
   // every pixel in sight at the shader's own colour, at this place on the page
   const grow = async (y: number) => {
     await p.evaluate(
-      `(scrollTo(0,${y}),window.release&&(release(),release=null),held=false)`,
+      `(scrollTo(0,${y}),window.release&&(release(),release=null),held=false,skip(500))`,
     )
     await tick(420, 24)
     const full = (await samples(p, column)) as number[]
@@ -499,7 +508,7 @@ async function touching(t: TestContext) {
   await grow(0)
   const step = async (y: number, late: boolean) => {
     await p.evaluate(
-      `(scrollTo(0,${y}),window.release&&!${late}&&(release(),release=null),held=${late})`,
+      `(scrollTo(0,${y}),window.release&&!${late}&&(release(),release=null),held=${late},skip(500))`,
     )
     await tick(1, 16)
     return (await samples(p, column)) as number[]
@@ -552,6 +561,41 @@ test('scrolling to and fro with late answers never brings a shader back at once'
   }
   assert.equal(await p.evaluate('workerCount'), 1)
 })
+// A stop throws the slow climb of the limiter away, so it is the one change of light that may be large. A loop that passes over a region every 217 ms would make ten of them in a second.
+for (const alone of [true, false])
+  test(`a region that something stops again and again starts half a second after each stop, ${alone ? 'alone' : 'beside one that goes on'}`, async t => {
+    const { p, start, tick } = await setup(t, middle)
+    await p.evaluate(`(()=>{
+      if(${alone})owners[1].style.visibility='hidden';
+      window.mover=Object.assign(document.createElement('div'),{style:'position:absolute;top:0;left:400px;width:60px;height:60px;background:#777'});
+      document.querySelector('main').append(mover);
+      window.turns=[];new MutationObserver(rs=>rs.forEach(r=>turns.push([r.target===owners[0]?0:1,r.oldValue===null,Date.now()])))
+        .observe(document.querySelector('main'),{subtree:true,attributes:true,attributeFilter:['data-gpu-painted'],attributeOldValue:true})
+    })()`)
+    await start()
+    for (let i = 0; i < 14; i++) {
+      await p.evaluate(`mover.style.left='400px'`)
+      await tick(10, 16)
+      await p.evaluate(`mover.style.left='20px'`)
+      await tick(3, 16)
+    }
+    const turns =
+      await p.evaluate<[owner: number, on: boolean, at: number][]>('turns')
+    const first = turns.filter(
+      ([owner, on], i, all) =>
+        owner === 0 && on !== all.slice(0, i).findLast(q => q[0] === 0)?.[1],
+    )
+    const waits = first.flatMap(([, on, at], i) =>
+      on && i ? [at - first[i - 1]![2]] : [],
+    )
+    assert.ok(waits.length >= 2, JSON.stringify(turns))
+    assert.ok(
+      waits.every(ms => ms >= 500),
+      JSON.stringify(waits),
+    )
+    assert.equal(turns.filter(([owner]) => owner === 1).length, alone ? 0 : 1)
+  })
+
 test('overlapping foreground layers stay static; a clipped background does not seed an opaque padding fringe', async t => {
   const { p, start, tick } = await setup(t, middle)
   await p.evaluate(
@@ -675,7 +719,7 @@ test('same-box changed fallback while the first frame is pending is not uncovere
     `Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));`,
   )
   await p.evaluate(
-    `delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));held=true`,
+    `delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));held=true;skip(500)`,
   )
   await tick(1, 60000)
   await p.evaluate(
@@ -836,4 +880,138 @@ for (const scheme of ['light', 'dark'] as const)
         later: later.slice(40),
       }),
     )
+  })
+
+// What a blend paints goes past its box, in ways no box tells. So here the pixels say it: with the drawing held still, a mix that changes one pixel of it must stop it.
+const BLEND = 'mix-blend-mode:color-dodge'
+const away = 'position:absolute;left:0;top:700px;width:320px;height:40px;'
+const light = 'background:#e6e6e6'
+const child = (style: string) => `<i style="display:block;${style}"></i>`
+for (const [name, holder, mixer, inner, mix, stops] of [
+  // the box has no height, its child covers the page
+  [
+    'a child outside a box of no height',
+    '',
+    'position:absolute;left:0;top:0;',
+    child(`position:absolute;width:320px;height:200px;${light}`),
+    BLEND,
+    true,
+  ],
+  [
+    'a shadow',
+    '',
+    away + 'box-shadow:0 -600px 0 100px #e6e6e6;',
+    '',
+    BLEND,
+    true,
+  ],
+  ['an outline', '', away + 'outline:600px solid #e6e6e6;', '', BLEND, true],
+  [
+    'a child moved by a transform',
+    '',
+    away,
+    child(`height:40px;transform:translateY(-600px);${light}`),
+    BLEND,
+    true,
+  ],
+  [
+    'a shadow made by a filter of a child',
+    '',
+    away,
+    child(`height:40px;filter:drop-shadow(0 -600px 0 #e6e6e6);${light}`),
+    BLEND,
+    true,
+  ],
+  [
+    'text that goes past its line',
+    '',
+    away + 'pointer-events:none;font:900 900px/40px Arial;color:#e6e6e6;',
+    'M',
+    BLEND,
+    true,
+  ],
+  [
+    'a block around it that is its own layer',
+    'position:relative;isolation:isolate;',
+    'position:absolute;left:0;top:-640px;width:320px;height:200px;' + light,
+    '',
+    BLEND,
+    false,
+  ],
+  [
+    'a layer that has no box',
+    'display:contents;isolation:isolate;',
+    'position:absolute;left:0;top:0;width:320px;height:200px;' + light,
+    '',
+    BLEND,
+    true,
+  ],
+  [
+    'a backdrop filter in a block that is its own layer',
+    'position:relative;isolation:isolate;',
+    'position:absolute;left:0;top:-640px;width:320px;height:200px;',
+    '',
+    'backdrop-filter:invert(1)',
+    true,
+  ],
+  [
+    'a child outside a backdrop filter',
+    '',
+    away,
+    child('height:40px;transform:translateY(-600px)'),
+    'backdrop-filter:invert(1)',
+    false,
+  ],
+  [
+    'a block that is not shown',
+    '',
+    'position:absolute;left:0;top:0;width:320px;height:200px;display:none;' +
+      light,
+    '',
+    BLEND,
+    false,
+  ],
+  [
+    'a block beside main',
+    'BESIDE',
+    'position:absolute;left:0;top:0;width:320px;height:60px;' + light,
+    '',
+    BLEND,
+    true,
+  ],
+  [
+    'a block beside main with a backdrop filter',
+    'BESIDE',
+    'position:absolute;left:0;top:0;width:320px;height:60px;',
+    '',
+    'backdrop-filter:invert(1)',
+    true,
+  ],
+] as const)
+  test(`a mix that reaches the drawing stops it: ${name}`, async t => {
+    const { p, start, tick } = await setup(t, middle)
+    await start()
+    await tick(60, 16)
+    await p.evaluate(
+      `window.over=Object.assign(document.createElement('div'),{innerHTML:${JSON.stringify(`<div style="${mixer}">${inner}</div>`)}});over.style.cssText=${JSON.stringify(holder)};document.querySelector(${JSON.stringify(holder)}==='BESIDE'?'.s-site':'main').append(over);window.mixer=over.firstChild`,
+    )
+    await tick(3, 16)
+    assert.deepEqual(await p.evaluate(marked), [true, true])
+    const shot = async () => {
+      await p.evaluate('paint()')
+      return Buffer.from(
+        await p.screenshot({ x: 0, y: 0, w: 320, h: 640 }),
+      ).toString('base64')
+    }
+    // held still: an answer of the last tick may show late
+    let plain = await shot()
+    for (let last = ''; last !== plain; plain = await shot()) last = plain
+    await p.evaluate(`mixer.style.cssText+=${JSON.stringify(';' + mix)}`)
+    assert.equal((await shot()) !== plain, stops, 'the fixture')
+    await tick(3, 16)
+    // a blend may reach every region; a filter of what lies behind stays in its box, which is over the first one
+    assert.deepEqual(await p.evaluate(marked), [
+      !stops,
+      !stops || mix !== BLEND,
+    ])
   })

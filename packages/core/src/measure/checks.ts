@@ -185,6 +185,10 @@ export const CLASS: Record<CheckId, 1 | 2 | 3> = {
 
 /** What keeps a shader region or a split text static, by the word the page's script gives, and what to do about it. */
 const REFUSED: Record<string, [cause: string, fix: string]> = {
+  blend: [
+    'a blend mode that can reach it, or a filter of what lies behind over it, could turn a small change of light into a flash',
+    'Take the blend mode or that filter off, or put the blend in a block that is a layer of its own and does not hold the shader: one of kind `free` or with `grain`.',
+  ],
   form: [
     'a form or a form control lies over it',
     'Move the form out of the region.',

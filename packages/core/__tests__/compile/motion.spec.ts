@@ -1309,3 +1309,57 @@ test('a subtree split out of a sheet with shared keyframes keeps them', () => {
   assert.match(kept, /\.cm-t2\{animation:cm-k1-0 700ms/)
   assert.doesNotMatch(kept, /\.cm-t1/)
 })
+
+test('a button that a when entry or its row disables keeps its hover and press motion for the time it is on; one that is off for good has none', () => {
+  const written = (trigger: 'hover' | 'press', go: Partial<Node>) => {
+    const button: Node = {
+      ...node('go', 'button'),
+      props: { label: 'Go on' },
+      motion: { trigger, steps: [fades()] },
+      ...go,
+    }
+    const box: Node = {
+      ...node('box', 'column', [button]),
+      state: [{ name: 'step', values: ['one', 'two'], initial: 'one' }],
+    }
+    return page(siteWith([box])).css
+  }
+  const when = (is: string, disabled: boolean) => ({
+    style: { when: [{ state: 'step', is, props: { disabled } }] },
+  })
+  const off = { props: { label: 'Go on', disabled: true } }
+  for (const [trigger, held] of [
+    ['hover', ':is(:hover,:focus-visible)'],
+    ['press', ':active'],
+  ] as const) {
+    for (const go of [
+      when('one', true),
+      when('two', true),
+      { ...off, ...when('two', false) },
+    ])
+      assert.ok(
+        written(trigger, go).includes(`:not(:disabled)${held}`),
+        JSON.stringify(go),
+      )
+    assert.ok(!written(trigger, off).includes(held))
+    assert.ok(!written(trigger, {}).includes(':not(:disabled)'))
+  }
+})
+
+test('a block that appears after a scroll and has a motion of its opacity multiplies the two outside the frames, where every browser reads a variable as it is now', () => {
+  for (const trigger of ['load', 'enter-view'] as const) {
+    const late = line('late', trigger, fades())
+    late.style = { base: { appearAfter: 100 } }
+    const css = page(siteWith([late])).css
+    assert.doesNotMatch(css, /@keyframes [\w-]+\{[^@]*?opacity:var\(/)
+    assert.match(css, /to\{--cm-in:1;visibility:visible\}/)
+    assert.match(
+      css,
+      /opacity:calc\(var\(--cm-in\)\s?\*\s?var\(--cm-alpha\)\)!important;\s?isolation:\s?isolate/,
+    )
+  }
+  const plain = text('late', 'Reed', { style: { base: { appearAfter: 100 } } })
+  const css = page(siteWith([plain])).css
+  assert.match(css, /to\{opacity:1;visibility:visible\}/)
+  assert.ok(!css.includes('--cm-in'))
+})
