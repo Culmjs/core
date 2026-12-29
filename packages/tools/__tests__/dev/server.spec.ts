@@ -657,6 +657,7 @@ test('dotfiles and picture prompts are 404 however the address is written, and t
         '/assets/env.txt',
         '/assets/kiln.txt',
         '/assets/twice.txt',
+        '/assets/aws.svg',
         '/_fonts/lock.woff2',
       ]) {
         const r = await raw(dev.port, p)
@@ -664,9 +665,9 @@ test('dotfiles and picture prompts are 404 however the address is written, and t
         assert.ok(!r.body.includes('SECRET'), p)
       }
       assert.equal((await get(dev, '/assets/gen/same.txt')).body, 'in')
-      // an ordinary file of a dot folder, by the name a link gives it
-      assert.equal((await get(dev, '/assets/logo.txt')).body, 'in')
-      assert.equal((await get(dev, '/assets/.src/logo.txt')).status, 404)
+      // a picture of a dot folder, by the name a link gives it
+      assert.equal((await get(dev, '/assets/logo.svg')).body, 'in')
+      assert.equal((await get(dev, '/assets/.src/logo.SVG')).status, 404)
     },
     async dir => {
       await mkdir(join(dir, 'assets/gen'), { recursive: true })
@@ -680,8 +681,10 @@ test('dotfiles and picture prompts are 404 however the address is written, and t
       await symlink('.lock-x', join(dir, 'fonts/lock.woff2'))
       await symlink('../inside.txt', join(dir, 'assets/gen/same.txt'))
       await mkdir(join(dir, 'assets/.src'))
-      await writeFile(join(dir, 'assets/.src/logo.txt'), 'in')
-      await symlink('.src/logo.txt', join(dir, 'assets/logo.txt'))
+      await writeFile(join(dir, 'assets/.src/logo.SVG'), 'in')
+      await symlink('.src/logo.SVG', join(dir, 'assets/logo.svg'))
+      await writeFile(join(dir, 'assets/.src/credentials'), 'SECRET')
+      await symlink('.src/credentials', join(dir, 'assets/aws.svg'))
     },
   )
 })

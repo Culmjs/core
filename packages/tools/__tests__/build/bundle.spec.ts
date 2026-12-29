@@ -822,7 +822,7 @@ test('an asset or font linked to a project source file is refused by build, whic
   assert.ok(!(await exists(join(dir, 'dist'))))
 })
 
-test('a link to an ordinary file of a dot folder is published under its own name; the file named by itself is refused for its dot', async () => {
+test('a link to a picture of a dot folder is published under its own name; the file named by itself is refused for its dot', async () => {
   const dir = await site()
   await mkdir(join(dir, 'assets/.src'))
   await writeFile(join(dir, 'assets/.src/logo.svg'), SVG)
@@ -868,15 +868,24 @@ test('a link to a dotfile or to the prompt of a picture is refused by build, whi
   await symlink('.env', join(dir, 'assets/x.txt'))
   await symlink('x.txt', join(dir, 'assets/twice.txt'))
   await symlink('gen/kiln.json', join(dir, 'assets/kiln.txt'))
-  for (const d of ['.git', '.src/.culm']) {
+  for (const d of ['.git', '.src/.culm', '.aws']) {
     await mkdir(join(dir, 'assets', d), { recursive: true })
     await writeFile(join(dir, 'assets', d, 'config'), 'SECRET')
   }
   await symlink('.git/config', join(dir, 'assets/git.txt'))
+  // the ending of the file counts, not that of the link
+  await symlink('.aws/config', join(dir, 'assets/aws.svg'))
   await symlink('.src/.culm/config', join(dir, 'assets/culm.txt'))
   const r = await buildSite(await openProject(dir))
   assert.ok(!r.ok)
-  for (const f of ['x.txt', 'twice.txt', 'kiln.txt', 'git.txt', 'culm.txt'])
+  for (const f of [
+    'x.txt',
+    'twice.txt',
+    'kiln.txt',
+    'git.txt',
+    'culm.txt',
+    'aws.svg',
+  ])
     assert.ok(
       r.problems.some(
         p =>

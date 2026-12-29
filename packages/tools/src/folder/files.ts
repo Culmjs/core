@@ -3,7 +3,9 @@ import { createReadStream } from 'node:fs'
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import {
+  basename,
   dirname,
+  extname,
   isAbsolute,
   join,
   posix,
@@ -11,6 +13,7 @@ import {
   resolve,
   sep,
 } from 'node:path'
+import { MIME } from '../shared.ts'
 import { imageSize } from './imageSize.ts'
 
 /** True when `real` is a path strictly inside `root` (both real paths). */
@@ -31,15 +34,12 @@ const notServed = (root: string, abs: string) => {
 
 /**
  * True for a real file that no other name makes part of the site, be it a link or another spelling of an address: a dotfile, a prompt, and what
- * is in `.git`, `.culm` or `.env`. An ordinary file of another dot folder is published by the name a link gives it.
+ * is in a dot folder, but for a picture, a font or a video there by its own ending, which is published by the name a link gives it.
  */
-const secret = (root: string, real: string) => {
-  const rel = posixPath(root, real)
-  return (
-    /^(assets|fonts)\/(.*\/)?\.([^/]*$|(git|culm|env)\/)/i.test(rel) ||
-    PROMPT.test(rel)
-  )
-}
+const secret = (root: string, real: string) =>
+  notServed(root, real) &&
+  (basename(real).startsWith('.') ||
+    !/^(image|font|video)\//.test(MIME[extname(real).toLowerCase()] ?? ''))
 
 /** Project-relative path (`/` separators) to its real path, and to the reason a link was refused. */
 export type Walked = {
@@ -97,7 +97,7 @@ export async function walkFiles(
       if (own && !notServed(dir, abs) && secret(root, real)) {
         refused.set(
           rel,
-          'it is a symbolic link to a file that is not published (a dotfile, a file in .git, .culm or .env, or the prompt of a generated picture). Remove the link, or put a copy of the file there under an ordinary name',
+          'it is a symbolic link to a file that is not published (a dotfile, a file in a dot folder that is no picture, font or video, or the prompt of a generated picture). Remove the link, or put a copy of the file there under an ordinary name',
         )
         return
       }
