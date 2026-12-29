@@ -76,7 +76,7 @@ For rows that are in the page, the build writes which layers hold, so it needs n
 
 ## A row's button knows its row
 
-A click may set a [site value](app/live-data.md#site-values) from the row the button is in: `to` takes a field in place of a fixed value.
+A click may set a [site value](app/live-data.md#values-and-their-three-lifetimes) from the row the button is in: `to` takes a field in place of a fixed value.
 
 ```json fragment
 {

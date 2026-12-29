@@ -14,7 +14,7 @@ This page is the behaviour reference for the `features.llms` setting. It makes t
 - **Existing projects stay off.** A `culm.json` without the key is the same as `false`.
 - **With it off, the build output is byte-equal to a build before the setting existed.** `packages/tools/__tests__/build/bundle.spec.ts` checks every file of the `site-basic` build against a recorded set of hashes, for no `features`, `{ "llms": false }` and `{ "llms": false, "gpu": false }`.
 - With it on, the build adds files and changes none: `culm-manifest.json` and every other file are byte-equal to the off build (same test file, "llms on").
-- `culm dev` and `culm check` do not write them (`measure/run.ts` compiles the site without them). This is a known gap.
+- `culm dev` serves them at the same paths. `culm check` does not make them (`measure/run.ts` compiles the site without them). This is a known gap.
 
 ## The files
 
@@ -36,7 +36,7 @@ For each page that builds, the twin has the page's html path with `.md` added:
 - [About](/about/index.html.md)
 ```
 
-Links are root-relative because no setting names the site's address. Characters that would end a link target (whitespace, parentheses, `<`, `>`, backslash) are percent-encoded. There is no summary line. A page that fails to compile has no twin and no line in `llms.txt`.
+Links are root-relative, also when `site.json` has a `url`. Characters that would end a link target (whitespace, parentheses, `<`, `>`, backslash) are percent-encoded. There is no summary line. A page that fails to compile has no twin and no line in `llms.txt`.
 
 **The twin path rule is Culm's choice.** The llms.txt convention (llmstxt.org, read on 2026-12-05 through a web-fetch summary, not as raw text; the commit of the convention's repository was not confirmed) says a page's Markdown version is its address with `.md` added, or its extension replaced by `.md`. For an address with no file name it was not confirmed what the rule gives: the fetched text was garbled. Culm therefore does not claim to follow the convention there. It appends `.md` to the html path, so a twin is a file the build writes at a path nobody has to guess. The owner is to confirm this rule.
 
@@ -79,4 +79,4 @@ So `[x](javascript:alert(1))` in a page's text is written as `\[x\](javascript:a
 
 What a reader gets without running JavaScript, counted with `o200k_base` (`js-tiktoken` 1.0.21): see [Stage 10a](limits.md#stage-10a-markdown-twins). In short, the seven sample pages are 21,787 tokens as HTML and 404 as twins (0.019). The sample application's live pages hold almost no text in the file, so that ratio describes a reader that does not run JavaScript, not a person's page.
 
-Whether a model answers questions as well from a twin as from the HTML was **not run**; see [the stage 10a exit record](../stage-10a-exit.md).
+Whether a model answers questions as well from a twin as from the HTML was run on 2026-12-05, after [the stage 10a exit record](../stage-10a-exit.md) was written: on those seven pages two models answered 350 of 350 correctly from each. See [the run](../comparison/stage-10a.md), with what it holds for.
