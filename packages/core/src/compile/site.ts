@@ -409,6 +409,7 @@ export function compileSite(
       more.feed,
       options.data?.rows,
       options.registry.source(more.feed.source)?.fields,
+      links.page,
     )
   if (feed) {
     problems.push(...feed.problems)

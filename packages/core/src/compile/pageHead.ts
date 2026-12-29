@@ -96,9 +96,9 @@ export function pageTags(
     )
 }
 
-/** A text inside XML, without the control characters XML cannot hold. */
+/** A text inside XML, without the characters XML cannot hold: control characters, and half a character. */
 export const xml = (s: string) =>
-  s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, '').replace(
+  s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\p{Cs}]/gu, '').replace(
     /[&<>"']/g,
     c =>
       ({

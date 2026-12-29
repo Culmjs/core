@@ -4,6 +4,7 @@ import { urlOk } from '../document/rules.ts'
 import { hasAddress, pathOf } from '../document/sections.ts'
 import { readRef, textOf } from '../data/query.ts'
 import type { Data } from '../data/index.ts'
+import type { Links } from './links.ts'
 import { xml } from './pageHead.ts'
 
 /** The site's feed: one item for each row of `source`, whose texts name fields of the row (`"/articles/{slug}"`). */
@@ -24,7 +25,7 @@ const el = (tag: string, text: string) => `<${tag}>${xml(text)}</${tag}>`
 /** The moment `text` names, as a day or as a time with its zone, or NaN: `Date.parse` also reads other forms, some by the computer's own zone. */
 function moment(text: string): number {
   const m =
-    /^(\d{4}-\d\d-\d\d)(T\d\d:\d\d(:\d\d(\.\d{1,3})?)?(Z|[+-]\d\d:\d\d))?$/.exec(
+    /^(\d{4}-\d\d-\d\d)(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d))?$/.exec(
       text,
     )
   const day = m ? Date.parse(m[1]!) : NaN
@@ -43,6 +44,8 @@ export function feedXml(
   rows: Data['rows'] = {},
   /** The fields a row of the source may have. */
   fields: object = {},
+  /** The address each page is written at. */
+  page: Links['page'] = slug => slug,
 ): { content?: string; problems: Problem[]; notices: Problem[] } {
   const problems: Problem[] = []
   const notices: Problem[] = []
@@ -109,7 +112,15 @@ export function feedXml(
     return { title, link, description, at }
   })
   if (problems.length) return { problems, notices }
-  const full = (path: string) => new URL(path, url).href
+  const full = (to: string) => {
+    const path = pathOf(to)
+    return new URL(
+      open.has(path)
+        ? page(path) + to.slice(to.split(/[?#]/, 1)[0]!.length)
+        : to,
+      url,
+    ).href
+  }
   const home = doc.pages.find(p => p.slug === '/')?.description
   const written = items
     // a row with no date comes after those that have one, in the order of the data
@@ -120,7 +131,7 @@ export function feedXml(
         `<item>${el('title', i.title)}${el('link', full(i.link))}${el('guid', full(i.link))}${i.description ? el('description', i.description) : ''}${i.at === undefined ? '' : el('pubDate', new Date(i.at).toUTCString())}</item>\n`,
     )
   return {
-    content: `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>\n${el('title', doc.name)}${el('link', full('/'))}${el('description', home ?? doc.name)}<atom:link href="${xml(full(`/${FEED_PATH}`))}" rel="self" type="application/rss+xml"/>\n${written.join('')}</channel></rss>\n`,
+    content: `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>\n${el('title', doc.name)}${el('link', full('/'))}${el('description', home || doc.name)}<atom:link href="${xml(full(`/${FEED_PATH}`))}" rel="self" type="application/rss+xml"/>\n${written.join('')}</channel></rss>\n`,
     problems,
     notices,
   }
