@@ -35,8 +35,9 @@ export function sectionOf(
   }
 }
 
-/** A heading's own address: lower-case letters, digits and single dashes. A page writes a block's id as `w-<id>`, so none starts with `w-`; `main` is the page's own content, which the skip link names. */
-export const ANCHOR_RE = /^(?!w-|culm-|(?:top|main)$)[a-z0-9]+(?:-[a-z0-9]+)*$/
+/** A heading's own address: lower-case letters, digits and single dashes, of any script. A page writes a block's id as `w-<id>`, so none starts with `w-`; `main` is the page's own content, which the skip link names. */
+export const ANCHOR_RE =
+  /^(?!w-|culm-|(?:top|main)$)[\p{Ll}\p{Lo}\p{Lm}\p{M}\p{N}]+(?:-[\p{Ll}\p{Lo}\p{Lm}\p{M}\p{N}]+)*$/u
 export const isHeading = (level: unknown): boolean =>
   typeof level === 'string' && /^h[1-6]$/.test(level)
 

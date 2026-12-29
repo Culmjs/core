@@ -95,7 +95,13 @@ const heading = (id: string, anchor: unknown, level = 'h2'): Node => {
 }
 
 test('a heading with an anchor has that address, from its own page and from another', () => {
-  const doc = site(['/guide#old-history', '#here-too', '/guide#signing'])
+  const doc = site([
+    '/guide#old-history',
+    '#here-too',
+    '/guide#signing',
+    '/guide#شروع-۲',
+  ])
+  doc.pages[1]!.root.children!.push(heading('fa', 'شروع-۲'))
   doc.pages[0]!.root.children!.push(heading('hh', 'here-too'))
   doc.pages[1]!.root.children!.push(heading('gh', 'old-history'))
   const { home, guide } = built(doc)
@@ -103,7 +109,9 @@ test('a heading with an anchor has that address, from its own page and from anot
     '/guide#old-history',
     '#here-too',
     '/guide#w-signing',
+    '/guide#شروع-۲',
   ])
+  assert.match(guide, /<h2[^>]* id="شروع-۲"/)
   assert.match(home, /<h2[^>]* id="here-too"/)
   assert.match(guide, /<h2[^>]* id="old-history"/)
   assert.deepEqual(silentLosses(doc), [])
@@ -150,7 +158,16 @@ test('two pages may have the same anchor; one page may not, nor may an anchor be
       'ga',
       /Only a heading/,
     ],
-    ...['Setup', 'w-setup', 'top', 'a--b', 'a b', ''].map(
+    ...[
+      'Setup',
+      'Старт',
+      'شروع\u200c',
+      'w-setup',
+      'top',
+      'a--b',
+      'a b',
+      '',
+    ].map(
       bad =>
         [
           (d: SiteDocument) => push(d, 1, heading('ga', bad)),

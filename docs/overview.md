@@ -674,7 +674,7 @@ A `shape`'s `fill` and its `stroke.color` take `"currentColor"`: the text colour
 
 #### Links to a part of a page
 
-A link to a part of a page is `{ "url": "#signing" }` on the page itself and `{ "url": "/guide#signing" }` from another page, where `signing` is the id of a block. Culm writes the id on the page that holds the block (as `w-signing`, and the link with it), also when only another page links there. For an address people can read, a heading (`h1` to `h6`) takes `props.anchor`: `"anchor": "old-history"` is written as it stands, so the heading is `/guide#old-history`. An anchor is 1 to 64 lower-case letters, digits and single dashes; one page has each only once, and two pages may have the same. `culm build`, `culm check` and a write reply name a link whose page has no such block or anchor. `#top`, a filter (`#tag=living`) and `#culm-consent` are not parts of a page.
+A link to a part of a page is `{ "url": "#signing" }` on the page itself and `{ "url": "/guide#signing" }` from another page, where `signing` is the id of a block. Culm writes the id on the page that holds the block (as `w-signing`, and the link with it), also when only another page links there. For an address people can read, a heading (`h1` to `h6`) takes `props.anchor`: `"anchor": "old-history"` is written as it stands, so the heading is `/guide#old-history`. An anchor is 1 to 64 lower-case letters, digits and single dashes, of any script; one page has each only once, and two pages may have the same. `culm build`, `culm check` and a write reply name a link whose page has no such block or anchor. `#top`, a filter (`#tag=living`) and `#culm-consent` are not parts of a page.
 
 #### Right-to-left pages
 

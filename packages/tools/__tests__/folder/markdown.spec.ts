@@ -497,8 +497,8 @@ test('an anchor is one Culm takes, whatever the words of the heading are', async
       'section-main',
       'section-w-2-forms',
       'section-culm-consent',
-      'section',
-      'section-2',
+      'شروع-سریع',
+      'محدودیتها',
       'whats-new',
       'cafe-creme',
       'limits',
@@ -533,8 +533,7 @@ test('a heading may give its own address, which no other heading takes and which
     ),
     [
       ['شروع سریع', 'quick-start'],
-      // as it is with no address on the one before
-      ['محدودیت‌ها', 'section-2'],
+      ['محدودیت‌ها', 'محدودیتها'],
       // its own is given to another, and the third keeps its number
       ['Limits', 'limits-3'],
       ['Old limits', 'limits'],
@@ -543,6 +542,105 @@ test('a heading may give its own address, which no other heading takes and which
       ['{#each}', 'each'],
       ['{#key}', 'key'],
     ],
+  )
+})
+
+test('a heading in any script has an address of its own letters, one for every spelling, and a Latin one is as it was', async () => {
+  const heads = async (...of: string[]) =>
+    (
+      (await body(of.map(h => `## ${h}`).join('\n\n'))) as {
+        props: { anchor: string }
+      }[]
+    ).map(n => n.props.anchor)
+  assert.deepEqual(
+    await heads(
+      'クイックスタート ガイド',
+      '二〇二四年の変更',
+      'Быстрый СТАРТ',
+      'हिन्दी में शुरू करें',
+      'เริ่มต้น',
+      'نسخهٔ ۲ از API',
+      '۱۴۰۳',
+      'Café و قهوه',
+      '؟!',
+      '🎉',
+      '1',
+    ),
+    [
+      'クイックスタート-ガイド',
+      '二〇二四年の変更',
+      'быстрый-старт',
+      'हिन्दी-में-शुरू-करें',
+      'เริ่มต้น',
+      'نسخه-۲-از-api',
+      '۱۴۰۳',
+      'café-و-قهوه',
+      'section',
+      'section-2',
+      '1',
+    ],
+  )
+  // one heading, spelled in two ways: marks, a stretched letter, joiners, directions, a letter in one or two parts
+  for (const [one, two] of [
+    ['می‌شود', 'میشود'],
+    ['کتاب', 'كتاب'.replace('ك', 'ک') + '\u200f'],
+    ['سَلام', 'سلام'],
+    ['ســلام', 'سلام'],
+    ['שָׁלוֹם', 'שלום'],
+    ['й', 'и\u0306'],
+    ['が', 'か\u3099'],
+    ['за́мок', 'замок'],
+  ])
+    assert.deepEqual(await heads(one!), await heads(two!), one)
+  // one it gives itself is written as a link to it is read
+  assert.deepEqual(await heads('A {#и\u0306}'), ['й'])
+  assert.deepEqual(await heads('شروع', 'شروع', 'شروع 2'), [
+    'شروع',
+    'شروع-2',
+    'شروع-2-2',
+  ])
+  // cut at 50, never through a letter of two halves
+  const [long] = await heads('x' + '𠀀'.repeat(60) + 'я')
+  assert.equal(long, 'x' + '𠀀'.repeat(24))
+  // what was there before this rule
+  assert.deepEqual(
+    await heads(
+      'Straße',
+      'Smørrebrød',
+      'İstanbul',
+      'x² in µs',
+      'ﬁne １',
+      'Ångström',
+    ),
+    ['stra-e', 'sm-rrebr-d', 'istanbul', 'x2-in-s', 'fine-1', 'angstrom'],
+  )
+})
+
+test('a Persian heading is found by a link, encoded or not, the menu of the page, the twin, the search and the check', async () => {
+  const at = 'شروع-سریع'
+  const l = await load({
+    pages: {
+      'a.md': `${T}\`\`\`culm\n{ "kind": "menu", "props": { "which": "page" } }\n\`\`\`\n\n## شروع سریع\n\nWords here.\n\n[here](#${at})\n`,
+      'b.md': `---\ntitle: B\n---\n[plain](a.md#${at}) [encoded](a.md#${encodeURIComponent(at)}) [small](a.md#${encodeURIComponent(at).toLowerCase()}) [slug](/a#${encodeURIComponent(at)}) [broken](a.md#%zz) [lost](a.md#نیست)\n`,
+      'c.json': SEARCH,
+    },
+  })
+  assert.deepEqual(l.problems, [])
+  const r = compileSite(l.doc!, { registry: l.registry }, { llms: true })
+  assert.deepEqual(r.problems, [])
+  const file = (p: string) => r.files.find(f => f.path === p)!.content
+  const a = file('a/index.html')
+  assert.ok(a.includes(` id="${at}"`), a)
+  // the menu and the link of the words
+  assert.equal(a.split(`href="#${at}"`).length, 3)
+  assert.equal(file('b/index.html').split(`href="/a#${at}"`).length, 5)
+  assert.equal(file('b/index.html.md').split(`](</a#${at}>)`).length, 5)
+  assert.ok(file('_culm/search.en.json').includes(`"u":"/a#${at}"`))
+  assert.deepEqual(
+    silentLosses(l.doc!, l.data)
+      .map(f => /It links to "([^"]*)"/.exec(f.message)?.[1])
+      .filter(Boolean),
+    ['%zz', 'نیست'],
   )
 })
 
@@ -571,54 +669,55 @@ test('a comment is left out wherever it stands, and no word of it reaches the si
   assert.ok(performance.now() - from < 3000)
 })
 
+const SEARCH = {
+  id: 'c',
+  title: 'C',
+  slug: '/c',
+  root: {
+    id: 'ctop',
+    kind: 'column',
+    children: [
+      {
+        id: 'q',
+        kind: 'field',
+        props: { input: 'search', label: 'Search' },
+      },
+      {
+        id: 'hits',
+        kind: 'list',
+        props: { search: { field: 'q' } },
+        children: [
+          {
+            id: 'hit',
+            kind: 'column',
+            children: [
+              {
+                id: 'hittext',
+                kind: 'text',
+                props: {
+                  level: 'p',
+                  runs: [
+                    {
+                      text: '',
+                      bind: { from: 'item', field: 'title' },
+                      bindHref: { from: 'item', field: 'url' },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+}
 test('the search index and a link follow the address a heading gives itself', async () => {
   const l = await load({
     pages: {
       'a.md': `${T}## شروع {#start}\n\nWords here.\n\n[there](#start)\n`,
       'b.md': '---\ntitle: B\n---\n[there](a.md#start)\n',
-      'c.json': {
-        id: 'c',
-        title: 'C',
-        slug: '/c',
-        root: {
-          id: 'ctop',
-          kind: 'column',
-          children: [
-            {
-              id: 'q',
-              kind: 'field',
-              props: { input: 'search', label: 'Search' },
-            },
-            {
-              id: 'hits',
-              kind: 'list',
-              props: { search: { field: 'q' } },
-              children: [
-                {
-                  id: 'hit',
-                  kind: 'column',
-                  children: [
-                    {
-                      id: 'hittext',
-                      kind: 'text',
-                      props: {
-                        level: 'p',
-                        runs: [
-                          {
-                            text: '',
-                            bind: { from: 'item', field: 'title' },
-                            bindHref: { from: 'item', field: 'url' },
-                          },
-                        ],
-                      },
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-      },
+      'c.json': SEARCH,
     },
   })
   assert.deepEqual(l.problems, [])
@@ -1299,7 +1398,7 @@ test('a Persian page is right to left, with its words as they are', async () => 
     /<html[^>]* lang="fa"[^>]* dir="rtl"|<html[^>]* dir="rtl"[^>]* lang="fa"/,
   )
   assert.ok(!html.includes('<script'), 'Markdown adds no script')
-  assert.match(html, /<h2[^>]* id="section"[^>]*>شروع سریع/)
+  assert.match(html, /<h2[^>]* id="شروع-سریع"[^>]*>شروع سریع/)
 })
 
 test('escaped HTML is words on the page, and the search index holds only what is drawn', async () => {
