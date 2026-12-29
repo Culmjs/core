@@ -15,10 +15,12 @@ import {
 } from '../document/tools.ts'
 import type { Registry } from '../registry/index.ts'
 import { addComposed, type Ctx, type Tree } from './common.ts'
+import { unseenValues } from './sentValues.ts'
 import {
   originsOf,
   postedFields,
   sharedPostNames,
+  storedBy,
   strayPosts,
   type Found,
   type Origin,
@@ -44,9 +46,13 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   manyOrigins:
     'It could run a tool in more than one way; it needs exactly one.',
   notOffered:
-    'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page (a set, toggle, step, scrollTo, filter, more, turn or scheme), or a form that posts with no submit trigger or live part.',
+    'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page (a set, toggle, step, scrollTo, goTo, filter, more, turn, sort or scheme), a link, a button that opens or closes a layer, or a form that posts with no submit trigger or live part.',
   secondTrigger:
     'It does more than the one thing the tool runs: a second trigger on the event, a link or a command of its own (on a live form, any submit trigger).',
+  linkAway:
+    'A tool can follow a link to a page of this site only, not a file, an email or another site.',
+  linkBound:
+    'Its link comes from data, so a tool cannot say where it goes: give it a page.',
   noFire: 'No trigger loads it, so nothing can run the tool.',
   manyFires: 'More than one node loads it; the tool needs exactly one.',
   fireSecondTrigger:
@@ -67,13 +73,62 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
     'A required radio of its form has no starting value and is no parameter, so no call could choose it: add it to live.send, or on a form write tool.confirm: "visitor"',
   password:
     'A tool cannot be on, inside or run through a form that holds a password',
+  rowSends:
+    'Its click may load only a block with live.load: "trigger" and no field in its form: a call would send what the visitor typed, or a form that waits for them. Load a block outside the form, or remove the tool.',
+  unconfirmed:
+    'It asks the visitor to confirm, but it can be sent without their press: a trigger other than a click loads it. Remove that trigger, or tool.confirm.',
+  fieldSends:
+    'It asks the visitor to confirm, but a call that fills this field would already send: its change trigger loads a block that writes, or sets a value that such a block sends. Load that block with a button, or remove the trigger',
+}
+
+const RETURNS =
+  'Its returns is "text", or a list of 1 to 8 site values that the node\'s then or else stores.'
+
+/** What is wrong with `returns`. */
+function returnsBad(
+  doc: SiteDocument,
+  { node }: Found,
+  { kind }: Origin,
+): string | null {
+  const tool = node.tool!
+  const { returns } = tool
+  if (returns === undefined) return null
+  if (kind === 'staticForm')
+    return 'A form that posts to an address leaves the page, so there is no answer to return: make it a live form, or remove returns.'
+  if (kind !== 'liveForm' && kind !== 'triggerLoaded')
+    return 'Its returns can only be on a live form or on a node a trigger loads: remove it.'
+  if (returns === 'text') return null
+  if (
+    !Array.isArray(returns) ||
+    !returns.length ||
+    returns.length > 8 ||
+    returns.some(n => typeof n !== 'string') ||
+    new Set(returns).size < returns.length
+  )
+    return RETURNS
+  const stored = [...storedBy(node.live?.then), ...storedBy(node.live?.else)]
+  const stray = returns.find(n => !stored.includes(n))
+  if (stray !== undefined)
+    return `Its returns names "${stray.slice(0, 40)}", which neither then nor else of this node stores.`
+  const secret = returns.find(
+    n => doc.values?.find(v => v.name === n)?.secret !== undefined,
+  )
+  return secret === undefined
+    ? null
+    : `Its returns names "${secret}", a secret: an agent never reads one.`
 }
 
 /** The one thing wrong with a declaration that has an origin, or sits where it cannot be offered. */
-function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
+function placedBad(
+  doc: SiteDocument,
+  f: Found & { origin?: unknown },
+): [string, string?] | null {
   const path = f.node.tool === undefined ? 'acts' : 'tool'
-  if (f.inRepeat)
-    return ['It is inside a repeating node, so its name would repeat.']
+  // the tool of a row's button stands on its list, once
+  if (f.inRepeat && (f.origin as Origin | undefined)?.kind !== 'rowButton')
+    return [
+      `It is inside a repeating node, so its name would repeat${path === 'tool' ? ': move it out, or let the button set a site value from its row' : ''}.`,
+    ]
   if (f.uses > 1)
     return [
       'Its component is used more than once on the page, so its name would repeat.',
@@ -84,12 +139,12 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
   if (
     !isObj(tool) ||
     Object.keys(tool).some(
-      k => !['name', 'description', 'confirm', 'returns'].includes(k),
+      k => !['name', 'description', 'confirm', 'returns', 'fields'].includes(k),
     ) ||
     (tool.confirm !== undefined && tool.confirm !== 'visitor')
   )
     return [
-      'A tool is a name, a description and, on a form, confirm: "visitor".',
+      'A tool is a name, a description and, on a form, confirm: "visitor". A live form or a loaded block may have returns, and a tool that only reads fields.',
     ]
   if (!isToolName(tool.name)) return [TOOL_NAME_RULE, 'tool.name']
   if (textBad(tool.description))
@@ -107,18 +162,28 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
       "Only a form's tool can ask the visitor to confirm.",
       'tool.confirm',
     ]
-  // the others have no answer to wait for: a static form leaves the page, and a form that waits for the visitor has sent nothing yet
-  if (
-    tool.returns !== undefined &&
-    (tool.returns !== 'text' ||
-      (kind !== 'liveForm' && kind !== 'triggerLoaded') ||
-      tool.confirm !== undefined)
-  )
-    return [
-      'Its returns can only be "text", on a live form without confirm or on a node a trigger loads: remove it.',
-      'tool.returns',
-    ]
-  return null
+  const { fields } = f.node.tool!
+  if (fields) {
+    const o = f.origin as Origin
+    if (o.kind !== 'triggerLoaded' || !o.reads)
+      return [
+        'Only a tool that reads a list can ask questions of its own; a form asks with its fields.',
+        'tool.fields',
+      ]
+    const twice = fields.find(q => {
+      const v = Object.hasOwn(o.node.live?.send ?? {}, q.key)
+        ? o.node.live!.send![q.key]
+        : undefined
+      return isObj(v) && 'field' in v
+    })
+    if (twice)
+      return [
+        `"${twice.key}" is already filled from a field of the form.`,
+        `tool.fields.${fields.indexOf(twice)}`,
+      ]
+  }
+  const returns = returnsBad(doc, f, f.origin as Origin)
+  return returns ? [returns, 'tool.returns'] : null
 }
 
 /** Whether a use's overrides give a part a tool. */
@@ -179,6 +244,8 @@ function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
   }
   for (const { doc: targetDoc, pageId } of pagesOf(doc)) {
     const names = new Set<string>()
+    // `<name>.` belongs to an act that changes: its acts of the moment are named so
+    const owned: string[] = []
     for (const f of originsOf(targetDoc, registry, pageId)) {
       const path = f.node.tool === undefined ? 'acts' : 'tool'
       if ('reason' in f) {
@@ -198,23 +265,42 @@ function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
         )
         continue
       }
-      const bad = placedBad(f)
+      const bad = placedBad(targetDoc, f)
       if (bad) {
         tell(f.node, bad[0], bad[1] ?? path)
         continue
       }
-      for (const name of f.origin.kind === 'islandActs'
-        ? f.origin.acts.map(a => a.name)
-        : [f.node.tool!.name]) {
-        if (names.has(name))
+      for (const { name, changes } of f.origin.kind === 'islandActs'
+        ? f.origin.acts
+        : [{ name: f.node.tool!.name, changes: undefined }]) {
+        if (
+          names.has(name) ||
+          owned.some(o => name.startsWith(o)) ||
+          (changes && [...names].some(n => n.startsWith(`${name}.`)))
+        )
           tell(
             f.node,
-            `The name "${name.slice(0, 40)}" is already used by a tool or act on this page (the header and footer count).`,
+            `The name "${name.slice(0, 40)}" is already used by a tool or act on this page (the header and footer count).${
+              f.origin.kind === 'islandActs'
+                ? ` Give this one its own: { "act": "${f.origin.acts.find(a => a.name === name)!.act.slice(0, 40)}", "name": "…" }.`
+                : ''
+            }`,
             path,
           )
         names.add(name)
+        if (changes) owned.push(`${name}.`)
       }
     }
+  }
+  for (const { form, value, field, path } of unseenValues(doc, registry)) {
+    const add = `a text to the form with the run { "text": "", "bind": { "from": "value", "field": "${value}" } }, outside its steps, an island and anything that hides, folds, cuts or repeats, with nothing on or around the form that cuts it, and no style or motion that leaves it faint, moved, turned or small.`
+    tell(
+      field ?? form,
+      field
+        ? `The field ${fieldSaid(field)} follows the site value "${value}" in the form "${form.id.slice(0, 41)}", which waits for the visitor, but a step, a state, a layer or a style can hide the field, so their press could send what they never saw. Move the field out of the steps and of what hides it, or add ${add}`
+        : `The form "${form.id.slice(0, 41)}" waits for the visitor and sends the site value "${value}", but no text in the form always shows it, so their press could send what they never saw. Add ${add} A field does not show it: to send what a field holds, send the field.`,
+      path,
+    )
   }
 }
 

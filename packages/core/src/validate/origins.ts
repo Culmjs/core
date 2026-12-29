@@ -4,14 +4,17 @@
  */
 import {
   walk,
+  type Link,
   type Node,
   type SiteDocument,
   type Tool,
+  type ToolField,
 } from '../document/index.ts'
 import { LAYERS, isOff } from '../document/kinds.ts'
-import { nameOk } from '../document/app.ts'
+import { flatReplies, nameOk } from '../document/app.ts'
 import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
+import { pathOf } from '../document/sections.ts'
 import {
   actName,
   fieldRole,
@@ -23,6 +26,18 @@ import { shownAtLayout } from '../document/visibility.ts'
 import { valuesOf } from '../document/follows.ts'
 import type { Registry } from '../registry/index.ts'
 import { islandProblems, runsIn, type IslandAct } from '../registry/island.ts'
+import {
+  chain,
+  isFormSpot,
+  onlyReads,
+  putsAway,
+  quiet,
+  sendsAlone,
+  stirs,
+  turns,
+  triggers,
+  type Spot,
+} from './effects.ts'
 import { unrollEnv, unrollInstances, type Budget } from './unroll.ts'
 
 /** `left`: the required fields that are no parameter, which the visitor must set before the form can go. */
@@ -41,10 +56,27 @@ export type Origin =
       fields: Node[]
       left: Node[]
       asked?: ReadonlyMap<Node, Asked>
-      class: 'read' | 'send'
+      /** Its own request writes nothing, whatever else a call sets off. */
+      reads: boolean
+      class: 'read' | 'page' | 'send'
     }
+  /** A click trigger, or the button's own command, that only changes the page. */
   | { kind: 'clickTrigger'; node: Node }
-  | { kind: 'islandActs'; node: Node; acts: IslandAct[] }
+  /** A link, or a click that does `goTo`, to a page of the site. */
+  | { kind: 'link'; node: Node }
+  /** A button in the rows of `list` that sets a site value from its row's `field`, and may then load a block. */
+  | {
+      kind: 'rowButton'
+      node: Node
+      list: Node
+      field: string
+      type: 'string' | 'number' | 'boolean'
+      class: 'page' | 'send'
+    }
+  | { kind: 'islandActs'; node: Node; acts: OfferedAct[] }
+
+/** An act as a page offers it, under the name and description it has there; `act` is the island's own name for it. */
+type OfferedAct = IslandAct & { act: string }
 
 export type Reason =
   | 'noOrigin'
@@ -52,6 +84,10 @@ export type Reason =
   /** Its triggers or form setting make none of the origins. */
   | 'notOffered'
   | 'secondTrigger'
+  /** Its link leads to a file, an email or another site. */
+  | 'linkAway'
+  /** Its link is a field of the data. */
+  | 'linkBound'
   | 'noFire'
   | 'manyFires'
   | 'fireSecondTrigger'
@@ -74,6 +110,12 @@ export type Reason =
   | 'unfillable'
   /** The node, or its fire node, is on or inside a form that holds a password `field`. */
   | 'password'
+  /** The block a row's button loads does not wait for a trigger, or has a field in or around it. */
+  | 'rowSends'
+  /** Its form asks the visitor to confirm, but something else than their press sends it. */
+  | 'unconfirmed'
+  /** Its form asks the visitor to confirm, but a change of its `field` makes another block send. */
+  | 'fieldSends'
   | 'actsNotIsland'
   | 'actsAndTool'
   | 'actUndeclared'
@@ -100,7 +142,7 @@ export type JsonSchema = {
     {
       type: 'string' | 'number' | 'boolean'
       description: string
-      enum?: string[]
+      enum?: (string | number)[]
       minimum?: number
       maximum?: number
       format?: 'date' | 'email'
@@ -123,7 +165,9 @@ export type ToolEntry = {
   /** The node whose trigger loads a live node. */
   fire?: string
   confirm?: 'visitor'
-  returns?: 'text'
+  returns?: 'text' | string[]
+  /** It stands for acts an island offers while the page is open: each is a tool named `<name>.<act>`, which nothing can list before. */
+  changes?: true
 }
 
 /** A tool and how it is performed on its page. */
@@ -135,29 +179,34 @@ export type ToolPlan = ToolEntry & {
   params: { name: string; by: 'key' | 'name'; value: string }[]
   /** The state a click changes. */
   state?: string
+  /** What a click does to the rows of a list (`filter`, `more`, `turn`, `sort`), or `scheme`. */
+  verb?: string
+  /** An island's act: the name the island hears. */
+  act?: string
+  /** The tool's own questions, each as the input that checks it. */
+  asks?: Record<string, Record<string, unknown>>
+  /** It goes to another page or part, whose address the call answers. */
+  goes?: true
+  /** The list whose rows hold the button it presses, and the field that says which row. */
+  rows?: { list: string; field: string }
+  /** The site values it answers with: those `then` stores, and those `else` does. */
+  values?: [string[], string[]]
 }
-
-type Spot = { node: Node; up: Spot | null }
 
 /** Marks a node of a composed tree with the component it was copied from. */
 const FROM = '__from'
 const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
 
-const chain = (s: Spot | null): Spot[] => {
-  const out: Spot[] = []
-  for (; s; s = s.up) out.push(s)
-  return out
-}
 const hidden = (s: Spot) => {
   const around = chain(s)
   return !LAYOUTS.some(l => around.every(a => shownAtLayout(a.node, l)))
 }
-const repeated = (s: Spot) => chain(s.up).some(a => a.node.repeat !== undefined)
-const triggers = (n: Node) => (Array.isArray(n.on) ? n.on.filter(isObj) : [])
+const lists = (s: Spot) => chain(s.up).filter(a => a.node.repeat !== undefined)
+const repeated = (s: Spot) => lists(s).length > 0
 const declares = (n: Node) => n.tool !== undefined || n.acts !== undefined
 
 /** The header, the page and the footer with every component use unrolled, and the declarations a use itself carries, which the unroll drops. */
-function compose(doc: SiteDocument, registry: Registry, pageId: string) {
+export function compose(doc: SiteDocument, registry: Registry, pageId: string) {
   const page = doc.pages.find(p => p.id === pageId)
   if (!page) return
   const ids = new Map(doc.components.map(c => [c.root, c.id]))
@@ -301,8 +350,6 @@ export function originsOf(
 
 type Judged = { origin: Origin } | { reason: Reason; field?: Node }
 
-const isFormSpot = (s: Spot) => s.node.kind === 'form'
-
 /** The fields of a form; by default the nearest one at or above a node. */
 function fieldsBy(
   spot: Spot,
@@ -434,7 +481,20 @@ function originOf(
       return { reason: 'actsNotIsland' }
     if (islandProblems(def).length) return { reason: 'badIsland' }
     const acts = Array.isArray(node.acts)
-      ? node.acts.map(x => def.acts?.find(a => a.name === actName(x)))
+      ? node.acts.map(x => {
+          const own = def.acts?.find(a => a.name === actName(x))
+          return (
+            own && {
+              ...own,
+              ...(isObj(x) && typeof x.name === 'string' && { name: x.name }),
+              ...(isObj(x) &&
+                typeof x.description === 'string' && {
+                  description: x.description,
+                }),
+              act: own.name,
+            }
+          )
+        })
       : [undefined]
     return acts.every(a => a !== undefined)
       ? { origin: { kind: 'islandActs', node, acts } }
@@ -443,6 +503,22 @@ function originOf(
 
   const on = triggers(node)
   const clicks = on.filter(t => t.on === 'click')
+  const goes = clicks
+    .map(t => t.do)
+    .find((d): d is { goTo: Link } => isObj(d) && 'goTo' in d)
+  const links = node.props?.link !== undefined || node.bind?.link !== undefined
+  // beside a click trigger, a command of its own is one thing more than the tool runs
+  const commands =
+    !clicks.length &&
+    node.kind === 'button' &&
+    node.props?.opens !== undefined &&
+    node.props.command !== undefined
+  const picks = clicks.filter(
+    t =>
+      isObj(t.do) && 'to' in t.do && isObj(t.do.to) && t.do.to.from === 'item',
+  )
+  if (node.kind === 'button' && picks.length && lists(spot).length === 1)
+    return rowButton(doc, spots, spot, clicks, picks[0]!)
   const isForm = node.kind === 'form'
   const kinds = [
     isForm && node.live?.load === 'submit' && 'liveForm',
@@ -452,13 +528,32 @@ function originOf(
       !spots.some(s => s.node.live !== undefined && chain(s).includes(spot)) &&
       'staticForm',
     node.live?.load === 'trigger' && 'triggerLoaded',
-    clicks.some(t => offered(t.do, node, spots)) && 'clickTrigger',
+    (commands || clicks.some(t => offered(t.do, node, spots))) &&
+      'clickTrigger',
+    (goes || (links && !clicks.length && !commands)) && 'link',
   ].filter(k => typeof k === 'string') as Origin['kind'][]
   if (kinds.length > 1) return { reason: 'manyOrigins' }
   const kind = kinds[0]
   if (!kind) return { reason: on.length ? 'notOffered' : 'noOrigin' }
 
-  if (kind === 'clickTrigger' && isOff(node)) return { reason: 'off' }
+  if ((kind === 'clickTrigger' || kind === 'link') && isOff(node))
+    return { reason: 'off' }
+  if (kind === 'link') {
+    if (
+      clicks.length > 1 ||
+      node.props?.command !== undefined ||
+      (goes && alsoActs(node, goes))
+    )
+      return { reason: 'secondTrigger' }
+    if (!goes && node.bind?.link !== undefined) return { reason: 'linkBound' }
+    return onSite(goes ? goes.goTo : node.props!.link, doc)
+      ? { origin: { kind, node } }
+      : { reason: 'linkAway' }
+  }
+  if (commands)
+    return links || node.props!.type === 'submit'
+      ? { reason: 'secondTrigger' }
+      : { origin: { kind: 'clickTrigger', node } }
   if (kind === 'clickTrigger')
     return clicks.length > 1 || alsoActs(node, clicks[0]!.do)
       ? { reason: 'secondTrigger' }
@@ -516,19 +611,23 @@ function originOf(
     if (load.on === 'submit' && submitOff(fires[0]!, spots))
       return { reason: 'submitOff' }
     if (load.on === 'submit') asks = [...asks, ...fieldsBy(fires[0]!, spots)]
-    const source = doc.liveSources?.find(s => s.name === node.live!.source)
-    const quiet = ![
-      ...(node.live!.then ?? []),
-      ...(node.live!.else ?? []),
-    ].some(r => 'store' in r || 'clear' in r || 'goTo' in r)
     origin = {
       kind,
       node,
       fire,
       fields: read,
       left: [],
+      reads: onlyReads(node, doc),
       class:
-        source && (source.method ?? 'GET') === 'GET' && quiet ? 'read' : 'send',
+        !onlyReads(node, doc) ||
+        // a call that fills the field sets its triggers off
+        read.some(f => triggers(f).some(t => !quiet(t.do, { doc, spots })))
+          ? 'send'
+          : putsAway(node, spots) ||
+              stirs({ doc, spots }) ||
+              read.some(f => turns(f, { doc, spots }))
+            ? 'page'
+            : 'read',
     }
   } else
     origin = {
@@ -556,6 +655,13 @@ function originOf(
     .filter(n => consents(n) || (startsEmpty(n) && !filled.includes(n)))
   const judged = { origin: { ...origin, left } }
   if (kind !== 'triggerLoaded' && node.tool?.confirm === 'visitor') {
+    if (goesAlone(node, spots)) return { reason: 'unconfirmed' }
+    const alone = enabled.find(f =>
+      triggers(f.node).some(
+        t => t.on === 'change' && sendsAlone(t.do, { doc, spots }),
+      ),
+    )?.node
+    if (alone) return { reason: 'fieldSends', field: alone }
     const field = left.find(n => consents(n) && !describe(n))
     return field ? { reason: 'undescribed', field } : judged
   }
@@ -568,20 +674,80 @@ function originOf(
   return radio ? { reason: 'unfillable', field: radio } : judged
 }
 
+/** Whether a trigger that is no press sends a form: a value a call wrote, or a part that a tool brought into view. Only the form itself sends its fields. */
+const goesAlone = (form: Node, spots: Spot[]) =>
+  spots.some(s =>
+    triggers(s.node).some(
+      t =>
+        t.on !== 'click' &&
+        isObj(t.do) &&
+        'load' in t.do &&
+        t.do.load === form.id,
+    ),
+  )
+
+/** A row's button whose click `pick` sets a site value from the row: with nothing beside it but the load of one block. */
+function rowButton(
+  doc: SiteDocument,
+  spots: Spot[],
+  spot: Spot,
+  clicks: ReturnType<typeof triggers>,
+  pick: ReturnType<typeof triggers>[number],
+): Judged {
+  const { node } = spot
+  const { value, to } = pick.do as { value: string; to: { field: string } }
+  const more = clicks.filter(t => t !== pick)
+  if (
+    more.length > 1 ||
+    more.some(t => !isObj(t.do) || !('load' in t.do)) ||
+    alsoActs(node, pick.do)
+  )
+    return { reason: 'secondTrigger' }
+  if (isOff(node)) return { reason: 'off' }
+  const id = (more[0]?.do as { load: string } | undefined)?.load
+  const block = spots.find(s => s.node.id === id)
+  // the load checks no field and names none that the visitor filled
+  if (
+    block &&
+    (block.node.live?.load !== 'trigger' ||
+      fieldsBy(block, spots, chain(block).findLast(isFormSpot)).length)
+  )
+    return { reason: 'rowSends' }
+  const type = doc.values?.find(v => v.name === value)?.type
+  return {
+    origin: {
+      kind: 'rowButton',
+      node,
+      list: lists(spot)[0]!.node,
+      field: to.field,
+      type: type === 'number' || type === 'boolean' ? type : 'string',
+      class: block?.node.live && !onlyReads(block.node, doc) ? 'send' : 'page',
+    },
+  }
+}
+
+/** Whether a link leads to a page of the site, or to a part of one. */
+const onSite = (link: unknown, doc: SiteDocument) => {
+  if (!isObj(link)) return false
+  if (typeof link.page === 'string') return true
+  const { url } = link
+  return (
+    typeof url === 'string' &&
+    (url.startsWith('#') ||
+      (/^\/(?!\/)/.test(url) && doc.pages.some(p => p.slug === pathOf(url))))
+  )
+}
+
+/** The clicks that change which rows of a list show, or their order: their tools answer with counts. */
+const LIST_VERBS = ['filter', 'more', 'turn', 'sort']
+
 /** Whether a click doing `d` only changes the page. */
 function offered(d: unknown, node: Node, spots: Spot[]): boolean {
   if (!isObj(d)) return false
   if (
-    [
-      'set',
-      'toggle',
-      'step',
-      'scrollTo',
-      'filter',
-      'more',
-      'turn',
-      'scheme',
-    ].some(k => k in d)
+    ['set', 'toggle', 'step', 'scrollTo', ...LIST_VERBS, 'scheme'].some(
+      k => k in d,
+    )
   )
     return true
   // `open` and `close`: only as the browser's own command on a button (see `nativeCommand` in compile)
@@ -609,7 +775,13 @@ function paramsOf(o: Origin): FormParam[] {
 }
 type FormParam = { name: string; field: Node; key: string }
 function declared(o: Origin): FormParam[] {
-  if (o.kind === 'clickTrigger' || o.kind === 'islandActs') return []
+  if (
+    o.kind === 'clickTrigger' ||
+    o.kind === 'link' ||
+    o.kind === 'rowButton' ||
+    o.kind === 'islandActs'
+  )
+    return []
   if (o.kind === 'staticForm')
     return o.fields.map(field => {
       const name = postedName({ ...field.props })
@@ -630,6 +802,14 @@ const describe = ({ props }: Node) =>
     (s): s is string => typeof s === 'string' && s.trim() !== '',
   )
 
+/** Where a browser puts a slider with no value: half way, on the nearest step, the higher of two. */
+const middle = (min: number, max: number, step: number) => {
+  // a sum of steps such as 0.1 is not quite the number the browser counts with
+  const exact = (n: number) => Number(n.toFixed(9))
+  const at = min + Math.round(exact((max - min) / 2 / step)) * step
+  return exact(exact(at) > max ? at - step : at)
+}
+
 type Param = {
   name: string
   type: 'string' | 'number' | 'boolean'
@@ -644,17 +824,26 @@ type Param = {
   default?: string | number | boolean
 }
 
-function schema(params: Param[], left: Node[] = []): JsonSchema {
+function schema(
+  params: Param[],
+  left: Node[] = [],
+  /** The call answers after the visitor's press. */
+  open = false,
+): JsonSchema {
   const required = params.filter(p => p.required).map(p => p.name)
   // the label is what the visitor reads; a tick box's `description` may not say what is agreed to
   const words = left
     .filter(describe)
     .map(n => `"${String(n.props!.label || describe(n))}"`)
+  const said = [
+    words.length &&
+      `Only the visitor can set, on the page: ${words.join(', ')}.`,
+    open &&
+      'The call stays open until the visitor sends the form, at most 5 minutes.',
+  ].filter(Boolean)
   return {
     type: 'object',
-    ...(words.length && {
-      description: `Only the visitor can set, on the page: ${words.join(', ')}.`,
-    }),
+    ...(said.length && { description: said.join(' ') }),
     properties: Object.fromEntries(
       params.map(p => [
         p.name,
@@ -675,6 +864,121 @@ function schema(params: Param[], left: Node[] = []): JsonSchema {
   }
 }
 
+/** What a call may say for a field of the form. */
+function param(
+  { name, field }: { name: string; field: Node },
+  /** The form waits for the visitor. */
+  waits = false,
+  asked?: Asked,
+): Param {
+  const {
+    input,
+    options,
+    min: low,
+    max: high,
+    step,
+    value,
+    checked,
+  } = field.props!
+  // a slider with no bound of its own still has one: the browser's
+  const slider = input === 'range'
+  const min = low ?? (slider ? 0 : undefined)
+  const max = high ?? (slider ? 100 : undefined)
+  const type = fieldType({ ...field.props }) as Param['type']
+  const num = type === 'number'
+  const tick = type === 'boolean'
+  const date = input === 'date'
+  // the browser checks an address in what compile draws as `type=email`
+  const mail =
+    input === 'email' ||
+    ((input === undefined || input === 'text') &&
+      fieldRole({ ...field.props }) === 'email')
+  const choices =
+    (input === 'select' || input === 'radio') && Array.isArray(options)
+      ? (options as { value: string; label: string; group?: string }[])
+      : undefined
+  // a browser gives a number field with no step a step of 1
+  const stepped = num ? (typeof step === 'number' ? step : 1) : 0
+  // HTML counts steps from the `min` the field writes, else from its `value`, else from 0; and a validator's float division refuses 0.3 for a step of 0.1, so only a step that binary holds exactly (1024ths) is a `multipleOf`
+  const from = num ? Number(low ?? value ?? 0) : 0
+  const multiple =
+    stepped && from % stepped === 0 && Number.isInteger(stepped * 1024)
+      ? stepped
+      : 0
+  // JSON Schema has no date bound
+  // an HTML date step counts days from `min`, else from the epoch; a step of 1 is the default
+  const days = date && typeof step === 'number' && step > 1 ? step : 0
+  const note = [
+    days && `every ${days} days from ${min || value || '1970-01-01'}`,
+    date && !days && typeof min === 'string' && `from ${min}`,
+    date && typeof max === 'string' && `to ${max}`,
+    date &&
+      Array.isArray(field.props!.days) &&
+      `on ${(field.props!.days as string[]).join(', ')}`,
+    stepped &&
+      !multiple &&
+      `steps of ${stepped}${from || typeof low === 'number' ? ` from ${from}` : ''}`,
+    // the words a visitor picks by, where the value does not say them already
+    choices
+      ?.filter(o => o.group || o.label !== o.value)
+      .map(o => `${o.value} = ${o.group ? `${o.group}: ` : ''}${o.label}`)
+      .join('; '),
+  ].filter(Boolean)
+  // in a form that waits, a choice left out is the visitor's to make
+  const open = waits && input === 'radio' && !!field.props!.required
+  return {
+    name,
+    // a password has already refused the whole declaration
+    type,
+    description:
+      describe(field)! +
+      (note.length ? ` (${note.join(' ')})` : '') +
+      (open ? ' Left out, the visitor chooses.' : '') +
+      (asked ? ` Asked only when ${asked.when}.` : ''),
+    required: !!field.props!.required && !open && !asked,
+    ...(choices && {
+      // the blank first choice: an optional select can be cleared, a radio group cannot
+      enum: [
+        ...(field.props!.required || input === 'radio' ? [] : ['']),
+        ...choices.map(o => o.value),
+      ],
+    }),
+    ...(num && typeof min === 'number' && { minimum: min }),
+    ...(num && typeof max === 'number' && { maximum: max }),
+    ...(date && { format: 'date' as const }),
+    ...(mail && { format: 'email' as const }),
+    ...(multiple && { multipleOf: multiple }),
+    // one that follows a site value has no start value a tool could know
+    ...(!field.bind?.value &&
+      !field.bind?.checked &&
+      (tick
+        ? { default: checked === true }
+        : value !== undefined && value !== ''
+          ? { default: num ? Number(value) : String(value) }
+          : slider && {
+              default: middle(Number(min), Number(max), stepped),
+            })),
+    // the browser checks it only for what is typed
+    ...(fieldRole({ ...field.props }) === 'subject' &&
+      type === 'string' &&
+      !choices &&
+      !date && { maxLength: 200 }),
+  }
+}
+
+/** What a call may say for a question of the tool's own. Left out, the node sends what it always does: the script knows no default. */
+const question = (q: ToolField): Param => ({
+  ...param({
+    name: q.key,
+    field: { props: q } as unknown as Node,
+  }),
+  default: undefined,
+})
+
+/** The questions a tool asks beside its form's fields. */
+const questionsOf = (o: Origin): ToolField[] =>
+  o.kind === 'triggerLoaded' && o.reads ? (o.node.tool?.fields ?? []) : []
+
 function entries(f: Found): ToolEntry[] {
   if (!('origin' in f)) return []
   const { origin: o, node } = f
@@ -684,6 +988,7 @@ function entries(f: Found): ToolEntry[] {
       description: a.description,
       class: a.class,
       node: node.id,
+      ...(a.changes && { changes: a.changes }),
       // `badIsland` has left out every input whose type has no row
       input: schema(
         (a.input ?? []).map(s => ({
@@ -704,123 +1009,45 @@ function entries(f: Found): ToolEntry[] {
     return []
   const isForm = o.kind === 'liveForm' || o.kind === 'staticForm'
   const waits = isForm && tool.confirm === 'visitor'
+  const returns =
+    (o.kind === 'liveForm' || o.kind === 'triggerLoaded') &&
+    (tool.returns === 'text' || Array.isArray(tool.returns))
+      ? tool.returns
+      : undefined
   return [
     {
       name: tool.name,
       description: tool.description,
       class:
-        o.kind === 'clickTrigger'
+        o.kind === 'clickTrigger' || o.kind === 'link'
           ? 'page'
-          : o.kind === 'triggerLoaded'
+          : o.kind === 'triggerLoaded' || o.kind === 'rowButton'
             ? o.class
             : 'send',
       node: node.id,
       input: schema(
-        paramsOf(o).map(({ name, field }) => {
-          const {
-            input,
-            options,
-            min: low,
-            max: high,
-            step,
-            value,
-            checked,
-          } = field.props!
-          const asked = 'asked' in o ? o.asked?.get(field) : undefined
-          // a slider with no bound of its own still has one: the browser's
-          const slider = input === 'range'
-          const min = low ?? (slider ? 0 : undefined)
-          const max = high ?? (slider ? 100 : undefined)
-          const type = fieldType({ ...field.props }) as Param['type']
-          const num = type === 'number'
-          const tick = type === 'boolean'
-          const date = input === 'date'
-          // the browser checks an address in what compile draws as `type=email`
-          const mail =
-            input === 'email' ||
-            ((input === undefined || input === 'text') &&
-              fieldRole({ ...field.props }) === 'email')
-          const choices =
-            (input === 'select' || input === 'radio') && Array.isArray(options)
-              ? (options as { value: string; label: string; group?: string }[])
-              : undefined
-          // a browser gives a number field with no step a step of 1
-          const stepped = num ? (typeof step === 'number' ? step : 1) : 0
-          // HTML counts steps from the `min` the field writes, else from its `value`, else from 0; and a validator's float division refuses 0.3 for a step of 0.1, so only a step that binary holds exactly (1024ths) is a `multipleOf`
-          const from = num ? Number(low ?? value ?? 0) : 0
-          const multiple =
-            stepped && from % stepped === 0 && Number.isInteger(stepped * 1024)
-              ? stepped
-              : 0
-          // JSON Schema has no date bound
-          // an HTML date step counts days from `min`, else from the epoch; a step of 1 is the default
-          const days = date && typeof step === 'number' && step > 1 ? step : 0
-          const note = [
-            days && `every ${days} days from ${min || value || '1970-01-01'}`,
-            date && !days && typeof min === 'string' && `from ${min}`,
-            date && typeof max === 'string' && `to ${max}`,
-            date &&
-              Array.isArray(field.props!.days) &&
-              `on ${(field.props!.days as string[]).join(', ')}`,
-            stepped &&
-              !multiple &&
-              `steps of ${stepped}${from || typeof low === 'number' ? ` from ${from}` : ''}`,
-            // the words a visitor picks by, where the value does not say them already
-            choices
-              ?.filter(o => o.group || o.label !== o.value)
-              .map(
-                o => `${o.value} = ${o.group ? `${o.group}: ` : ''}${o.label}`,
-              )
-              .join('; '),
-          ].filter(Boolean)
-          // in a form that waits, a choice left out is the visitor's to make
-          const open = waits && input === 'radio' && !!field.props!.required
-          return {
-            name,
-            // a password has already refused the whole declaration
-            type,
-            description:
-              describe(field)! +
-              (note.length ? ` (${note.join(' ')})` : '') +
-              (open ? ' Left out, the visitor chooses.' : '') +
-              (asked ? ` Asked only when ${asked.when}.` : ''),
-            required: !!field.props!.required && !open && !asked,
-            ...(choices && {
-              // the blank first choice: an optional select can be cleared, a radio group cannot
-              enum: [
-                ...(field.props!.required || input === 'radio' ? [] : ['']),
-                ...choices.map(o => o.value),
-              ],
-            }),
-            ...(num && typeof min === 'number' && { minimum: min }),
-            ...(num && typeof max === 'number' && { maximum: max }),
-            ...(date && { format: 'date' as const }),
-            ...(mail && { format: 'email' as const }),
-            ...(multiple && { multipleOf: multiple }),
-            // one that follows a site value has no start value a tool could know
-            ...(!field.bind?.value &&
-              !field.bind?.checked &&
-              (tick
-                ? { default: checked === true }
-                : value !== undefined &&
-                  value !== '' && {
-                    default: num ? Number(value) : String(value),
-                  })),
-            // the browser checks it only for what is typed
-            ...(fieldRole({ ...field.props }) === 'subject' &&
-              type === 'string' &&
-              !choices &&
-              !date && { maxLength: 200 }),
-          }
-        }),
+        [
+          ...paramsOf(o).map(p =>
+            param(p, waits, 'asked' in o ? o.asked?.get(p.field) : undefined),
+          ),
+          ...questionsOf(o).map(question),
+          ...(o.kind === 'rowButton'
+            ? [
+                {
+                  name: o.field,
+                  type: o.type,
+                  description: `Which row: its ${o.field}`,
+                  required: true,
+                },
+              ]
+            : []),
+        ],
         'left' in o ? o.left : [],
+        waits && !!returns,
       ),
       ...(o.kind === 'triggerLoaded' ? { fire: o.fire.id } : {}),
       ...(waits ? { confirm: 'visitor' as const } : {}),
-      ...((o.kind === 'liveForm' || o.kind === 'triggerLoaded') &&
-      tool.returns === 'text'
-        ? { returns: tool.returns }
-        : {}),
+      ...(returns && { returns }),
     },
   ]
 }
@@ -932,6 +1159,8 @@ export function surfaceActions(
 
 const KINDS = {
   clickTrigger: 'click',
+  link: 'click',
+  rowButton: 'act',
   liveForm: 'form',
   staticForm: 'form',
   triggerLoaded: 'trigger',
@@ -940,14 +1169,23 @@ const KINDS = {
 
 /** The state the click trigger of a click tool sets, toggles or steps. */
 function stateOf(node: Node): string | undefined {
-  const d = triggers(node).find(t => t.on === 'click')!.do as {
-    set?: unknown
-    toggle?: unknown
-    step?: unknown
-  }
-  const name = d.set ?? d.toggle ?? d.step
+  const d = triggers(node).find(t => t.on === 'click')?.do as
+    { set?: unknown; toggle?: unknown; step?: unknown } | undefined
+  const name = d?.set ?? d?.toggle ?? d?.step
   return typeof name === 'string' ? name : undefined
 }
+
+/** The verb of a click tool whose answer comes from the list or the scheme it changes. */
+const verbOf = (node: Node) => {
+  const d = triggers(node).find(t => t.on === 'click')?.do
+  return isObj(d) ? [...LIST_VERBS, 'scheme'].find(k => k in d) : undefined
+}
+
+/** The site values a list of replies stores. */
+export const storedBy = (replies: unknown): string[] =>
+  flatReplies(Array.isArray(replies) ? replies : []).flatMap(r =>
+    isObj(r) && typeof r.store === 'string' ? [r.store] : [],
+  )
 
 function plans(f: Found): ToolPlan[] {
   if (!('origin' in f)) return []
@@ -959,12 +1197,38 @@ function plans(f: Found): ToolPlan[] {
     value: key,
   }))
   const state = o.kind === 'clickTrigger' ? stateOf(o.node) : undefined
-  return entries(f).map(entry => ({
+  const verb = o.kind === 'clickTrigger' ? verbOf(o.node) : undefined
+  const { returns } = f.node.tool ?? {}
+  const values = [f.node.live?.then, f.node.live?.else].map(replies => {
+    const stored = storedBy(replies)
+    return Array.isArray(returns) ? returns.filter(n => stored.includes(n)) : []
+  }) as [string[], string[]]
+  return entries(f).map((entry, i) => ({
     ...entry,
     kind: KINDS[o.kind],
     live,
     params,
     ...(state === undefined ? {} : { state }),
+    ...(verb && { verb }),
+    ...(live && Array.isArray(returns) && { values }),
+    ...(o.kind === 'link' && { goes: true as const }),
+    ...(o.kind === 'rowButton' && {
+      rows: { list: o.list.id, field: o.field },
+    }),
+    ...(questionsOf(o).length && {
+      asks: Object.fromEntries(
+        questionsOf(o).map(
+          ({ key, input = 'text', required, min, max, step }) => [
+            key,
+            // the choices and a switch are checked by the schema alone
+            input === 'select' || input === 'switch'
+              ? {}
+              : { type: input, required, min, max, step },
+          ],
+        ),
+      ),
+    }),
+    ...(o.kind === 'islandActs' && { act: o.acts[i]!.act }),
   }))
 }
 

@@ -1134,6 +1134,19 @@ export function build(
       labelOf({ doc, lang: p.lang }, 'trap'),
       p.follow?.held,
     )
+  if (agent && tools?.more && !agent.more)
+    return {
+      ok: false,
+      problems: [
+        {
+          code: 'UNSUPPORTED_CAPABILITY',
+          message: `The page "${page.id}" has a tool that needs the second tool script, and plug-in "${agent.plugin}" has none.`,
+        },
+      ],
+    }
+  // the second one stands first, so its tools are there when the first one looks
+  const agentFiles =
+    tools && agent ? [...(tools.more ? [agent.more!] : []), agent] : []
   if (keep) keep.tree = site
   // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
   const islands = mode === 'live' && !p.ids ? usedIslands(site, p.islands) : []
@@ -1188,12 +1201,17 @@ export function build(
     const moves = anyElement(site, e =>
       /:(set|toggle|step):/.test(String(e.attrs?.['data-s-on'] ?? '')),
     )
+    // a form whose tool waits for the visitor: a press leads them to words they have not seen, the way it leads them to a wrong field
+    const waits = new Set(
+      plans?.filter(p => p.confirm === 'visitor').map(p => p.name),
+    )
     // a form with a field a browser may refuse, on a page whose controls show and hide things or with its language's own words for it
     const forms = anyElement(
       site,
       e =>
         e.tag === 'form' &&
-        e.attrs?.novalidate === undefined &&
+        (e.attrs?.novalidate === undefined ||
+          waits.has(`${e.attrs['data-t']}`)) &&
         (moves ||
           anyElement(
             e,
@@ -1204,7 +1222,7 @@ export function build(
           ) ||
           e.attrs?.['data-missing'] !== undefined ||
           e.attrs?.['data-wrong'] !== undefined) &&
-        anyElement(e, refusable),
+        (waits.has(`${e.attrs?.['data-t']}`) || anyElement(e, refusable)),
     )
     // what would lose the keyboard's place: a dialog opened from a popover, a menu folded into a details, a button that a `when` hides or shows
     const layers =
@@ -1340,7 +1358,6 @@ export function build(
     gpu && 'an effect on the graphics card',
     pointer && 'pointer tracking',
     hostScripts.length && 'a script of a plug-in',
-    tools && 'page tools',
   ].filter(why => typeof why === 'string')
   const canSwap = nav && !cannotSwap.length
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
@@ -1393,7 +1410,7 @@ export function build(
   const about = pageTags(doc, page, p.links, options.head, p.availableMedia)
   // before the live script's own reading: its template is marked here, also on a measured page, whose rows a measure fills
   const marked = mode === 'live' && lowerRows(site)
-  const rows = marked && !p.ids
+  const rows = !p.ids && (marked || (mode === 'live' && !!tools?.rows))
   const live =
     mode === 'live' && !p.ids
       ? lowerLive(
@@ -1418,8 +1435,9 @@ export function build(
             Number(search) +
             Number(rows) +
             Number(scheme) +
-            // the tool table and the tool script tag
-            (tools ? 2 : 0) +
+            // the tool table and the tag of each tool script
+            (tools ? 1 : 0) +
+            agentFiles.length +
             // the islands script, the import map and a module tag for each island
             (hasIslands ? islands.length + (islands.length ? 2 : 1) : 0) +
             // the config and the script tag
@@ -1442,7 +1460,8 @@ export function build(
     islands.reduce((n, u) => n + (u.def.surface ? 0 : u.file.bytes), 0) +
     frames.reduce((n, f) => n + f.script.module, 0)
   const roomForNav =
-    !(toolFile || search) || siteCount + islands.length + 12 < BUDGETS.elements
+    !(toolFile || search || tools) ||
+    siteCount + islands.length + 12 < BUDGETS.elements
   const surfaceBytes = islands.find(u => u.def.surface)?.file.bytes
   const swaps =
     canSwap &&
@@ -1503,11 +1522,11 @@ export function build(
       src: `/${SEARCH_PATH}`,
       integrity: SEARCH_INTEGRITY,
     })
-  if (tools && agent)
+  for (const f of agentFiles)
     scripts.push({
-      name: 'tool',
-      src: `/${agent.path}`,
-      integrity: agent.integrity,
+      name: f === agent ? 'tool' : 'tool-more',
+      src: `/${f.path}`,
+      integrity: f.integrity,
     })
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
@@ -1517,7 +1536,7 @@ export function build(
     ...[
       ...islands.map(u => u.def.module),
       ...hostScripts,
-      ...(tools && agent ? [agent.code] : []),
+      ...agentFiles.map(f => f.code),
     ].flatMap(scriptGroups),
     ...islands.flatMap(u => u.def.creates ?? []),
   ])
@@ -1655,12 +1674,17 @@ export function build(
       },
       raw: { kind: 'script', content: '' },
     })
-  if (tools && agent)
-    body.push(tools.node, {
-      tag: 'script',
-      attrs: { defer: true, src: `/${agent.path}`, integrity: agent.integrity },
-      raw: { kind: 'script', content: '' },
-    })
+  // on a page that changes in place the table is a part of what is changed: the old one goes with its page
+  if (tools && swaps) site.children = [...(site.children ?? []), tools.node]
+  if (tools)
+    body.push(
+      ...(swaps ? [] : [tools.node]),
+      ...agentFiles.map((f): HtmlNode => ({
+        tag: 'script',
+        attrs: { defer: true, src: `/${f.path}`, integrity: f.integrity },
+        raw: { kind: 'script', content: '' },
+      })),
+    )
   if (hasIslands) body.push(...islandTags(islands))
   for (const content of hostScripts)
     body.push({ tag: 'script', raw: { kind: 'script', content } })
@@ -1669,8 +1693,7 @@ export function build(
     attrs: {
       lang: p.lang,
       dir: p.rtl ? 'rtl' : undefined,
-      // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run,
-      // and one with a tracked container, which its script wires only as the page loads
+      // a page with host scripts, which a swap would not run, loads in full; so does one with a tracked container, which its script wires only as the page loads
       'data-n': nav ? (swaps ? '1' : '0') : undefined,
       // first paint of a style that reads a site value, before the script mirrors the real one; a secret is only ever set or unset
       ...Object.fromEntries(
@@ -1809,7 +1832,9 @@ export function build(
       }),
       ...(surfaceBytes && { surface: surfaceBytes }),
       ...(frames.length && { frame: frames.length * byteLength(FRAME_SCRIPT) }),
-      ...(tools && agent && { tool: agent.bytes }),
+      ...(agentFiles.length && {
+        tool: agentFiles.reduce((n, f) => n + f.bytes, 0),
+      }),
       ...(hostScripts.length && {
         host: hostScripts.reduce((n, s) => n + byteLength(s), 0),
       }),
@@ -1872,7 +1897,7 @@ export function build(
           ? [{ path: toolFile.path, content: toolFile.content }]
           : []),
         ...(search ? [{ path: SEARCH_PATH, content: SEARCH_SCRIPT }] : []),
-        ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
+        ...agentFiles.map(f => ({ path: f.path, content: f.code })),
         ...(hasIslands ? islandAssets(islands) : []),
       ],
     }),
@@ -1906,7 +1931,7 @@ export function build(
                 code: 'UNSUPPORTED_CAPABILITY' as const,
                 path: 'navigation',
                 message:
-                  'This page dresses, filters, sorts or counts rows by their data, which takes the script rows.js. A page change in place cannot add that script, so the first step to such a page loads it in full; after it, pages change in place again.',
+                  'This page dresses, filters, sorts or counts rows by their data, or has a tool that does, which takes the script rows.js. A page change in place cannot add that script, so the first step to such a page loads it in full; after it, pages change in place again.',
               },
             ]
           : []),

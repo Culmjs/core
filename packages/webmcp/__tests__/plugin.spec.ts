@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ACT_EVENT, checkDeclaration, createRegistry } from '@culmjs/core'
 import plugin from '../src/index.ts'
-import { AGENT_SOURCE } from '../src/agentSource.ts'
+import { AGENT_SOURCE, MORE_SOURCE } from '../src/agentSource.ts'
 
 test('the declaration is accepted', () => {
   assert.deepEqual(checkDeclaration(plugin), [])
@@ -12,7 +12,8 @@ test('the declaration is accepted', () => {
   )
 })
 
-test('the shipped script parses, names the act event', () => {
+test('the shipped scripts parse, and the first names the act event', () => {
+  new Function(MORE_SOURCE)
   new Function(AGENT_SOURCE)
   assert.ok(AGENT_SOURCE.includes(ACT_EVENT))
 })
@@ -22,6 +23,7 @@ test("the registry holds the script as the site's tool script", () => {
   registry.use(plugin)
   assert.equal(registry.toolScript()?.plugin, 'webmcp')
   assert.equal(registry.toolScript()?.code, AGENT_SOURCE)
+  assert.equal(registry.toolScript()?.more?.code, MORE_SOURCE)
 })
 
 test('the shipped script runs: it registers the tools of a page', () => {
@@ -43,8 +45,8 @@ test('the shipped script runs: it registers the tools of a page', () => {
       modelContext: {
         registerTool: (t: { name: string }) => names.push(t.name),
       },
-      getElementById: () => ({ textContent: JSON.stringify(table) }),
-      querySelector: () => button,
+      querySelector: (s: string) =>
+        s === '#culm-tools' ? { textContent: JSON.stringify(table) } : button,
       querySelectorAll: () => [],
     },
     { addEventListener: () => {}, HTMLFormElement: class {} },

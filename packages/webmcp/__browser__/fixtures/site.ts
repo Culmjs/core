@@ -28,6 +28,8 @@ export async function serveSite(
   options: {
     prepare?(dir: string): Promise<void>
     delay?: Record<string, number>
+    /** Changes a page after the build has accepted it: what a build rule refuses, to see what the browser would do. */
+    patch?(html: string): string
   } = {},
 ) {
   const backend = await startBackend({ delay: options.delay })
@@ -60,7 +62,9 @@ export async function serveSite(
     if (path === '/favicon.ico') return void res.writeHead(204).end()
     if (path.includes('..')) return void res.writeHead(404).end()
     try {
-      const body = await readFile(join(built.out, path.slice(1)))
+      let body: Buffer | string = await readFile(join(built.out, path.slice(1)))
+      if (options.patch && extname(path) === '.html')
+        body = options.patch(body.toString())
       res
         .setHeader('content-type', MIME[extname(path)] ?? 'text/html')
         .setHeader('content-security-policy', header)
@@ -102,11 +106,17 @@ export async function loaded(p: Page) {
 /** Chrome 158 needs both features for `document.modelContext`; 156 needs only the first. */
 export const WEBMCP_FLAGS = ['--enable-features=WebMCPTesting,WebMCP']
 
-export const chromium = () => openBrowser({ addArgs: [...WEBMCP_FLAGS] })
+export const chromium = (initScript?: string) =>
+  openBrowser({ addArgs: [...WEBMCP_FLAGS], initScript })
 
 /** A new browser on `url` at 1280 wide, with no request answered by the driver. */
-export async function openPage(t: TestContext, url: string): Promise<Page> {
-  const b = await chromium()
+/** `before` runs in each document ahead of the page's own scripts. */
+export async function openPage(
+  t: TestContext,
+  url: string,
+  before?: string,
+): Promise<Page> {
+  const b = await chromium(before)
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
   const p = await b.browser.newPage()

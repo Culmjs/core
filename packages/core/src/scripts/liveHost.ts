@@ -13,6 +13,8 @@ type H = HTMLElement & {
   _j?: boolean
   /** A write (a POST a visitor sent) is on its way: a second press would write twice, so it waits for the answer. */
   _L?: boolean
+  /** Set by the agents' second tool script: words the visitor has not seen wait in the form, so it sends nothing. */
+  _X?: unknown
 }
 
 /**
@@ -167,7 +169,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     // a filled trap field is a robot: nothing is sent
     if (
       here &&
-      (e._L || (f && cm(f, 'querySelector', '[name=website]')?.value))
+      (e._L || e._X || (f && cm(f, 'querySelector', '[name=website]')?.value))
     )
       return
     // a node that left the page asks for nothing, and what it still has in flight is let go

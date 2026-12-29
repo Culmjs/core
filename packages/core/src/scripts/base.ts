@@ -84,6 +84,7 @@ e.preventDefault();a[f].focus({focusVisible:true})
  * A browser cannot point at a wrong field that does not show, and then does nothing at all: before it tries, the first wrong field is shown: from the
  * outermost block that hides it inwards, a dialog, a popover or a details opens, and a state takes the first value some control around it (a step, a tab, a
  * toggle) gives it that shows the block, or the one it had before the first press (a form with no way back names it nowhere). The states script does the write (`_P`), so every control stays in step.
+ * The second tool script sends the event to the label of a field with words the visitor has yet to see: it is shown, and nothing is said of it.
  * A button with `data-valid` acts only when the fields of its form that show are right.
  */
 export const FORM_SOURCE = `;document._A||(document._A=1,(function(){
@@ -104,7 +105,7 @@ if(!shows(t)&&(!p||shows(p)))t.localName=="dialog"?t.showModal():t.popover?t.sho
 return shows(t)
 };
 on("invalid",e=>{
-var t=e.target,f=t.form,m=f&&f.getAttribute(t.validity.valueMissing?"data-missing":"data-wrong");
+var t=e.target,f=t.validity&&t.form,m=f&&f.getAttribute(t.validity.valueMissing?"data-missing":"data-wrong");
 if(m&&(t.validity.valueMissing||!t.validity.customError))t.setCustomValidity(m);
 if(!told&&(shows(t)||show(t))){told=1;setTimeout(()=>told=0)}
 });
@@ -187,7 +188,9 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * A run repeats until nothing changes, at most once for each state and once more, so a chain settles in any order and a circle ends. It then drops what it wrote from the observer, or a circle would start the next run for ever.
  * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
- * The history entry keeps which fields the visitor changed (`f`: its name, or its key in a live form, and its place among those of the same), never what is in them. On a page they come back to, those fields hold what the browser gives back, also when that is empty
+ * `_B`: a tool's call was refused and its fields put back. It gives each control with its mark (`_fu`) from before the call, so a field follows again unless the visitor had changed it. A choice made in advance that the call uncovered is made again when its question next shows (`_fp`): on a control nobody changed that alters nothing else.
+ * The history entry leaves out a form with `autocomplete` off, which the browser gives nothing back; a tool's call can switch it off.
+ * It keeps which fields the visitor changed (`f`: its name, or its key in a live form, and its place among those of the same), never what is in them. On a page they come back to, those fields hold what the browser gives back, also when that is empty
  * or not ticked, and the script writes to none of them. Each change saves at once, and so does each step over a `#` link: its entry has a state of its own, empty or with an older list. A page nobody changed writes nothing, and a state that is no object is another script's and stays. As the page goes it saves again only where another script has taken the entry's state since: in WebKit a write at that time can fall on the entry the visitor steps to, always on `pagehide`, and on `beforeunload` when they step on at once. An iPhone fires no `beforeunload`, so there, and only where another script has replaced the state after the last change, the list is lost. The browser knows a changed field by its default, so `put` leaves the default alone and a reset puts value and choice again.
  * Chrome gives the text back after the scripts have run, and never to a control that is switched off: until `pageshow` a hidden one is marked only (`soft`). A press or a send ends that at once, so a hidden answer is never sent.
  * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
@@ -200,7 +203,7 @@ mark=i=>i.name||A(i,"data-key"),
 like=k=>[...E.querySelectorAll.call(d.documentElement,C)].filter(i=>mark(i)==k),
 save=e=>{
 var f=[],s=history.state||{};
-all(C,i=>{if(i._fu)f.push([mark(i),like(mark(i)).indexOf(i)])});
+all(C,i=>{if(i._fu&&(i.form||0).autocomplete!="off")f.push([mark(i),like(mark(i)).indexOf(i)])});
 if(typeof s!="object"||e&&(s.f?e.type<"c":!f[0]))return;
 try{history.replaceState(Object.assign({},history.state,{f:f}),"")}catch(e){}
 },
@@ -274,13 +277,17 @@ if(A(c,"data-req")!=null)c.required=!no
 }
 M.takeRecords()
 },
-M=new MutationObserver(l=>l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName))&&run());
+M=new MutationObserver(l=>{
+if(l.some(m=>m.attributeName=="autocomplete"))save();
+if(l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName)))run()
+});
 ["input","change"].map(n=>on(n,e=>{
 var i=e.target;
 if(i.localName&&!(i=first(i))._fu){i._fu=1;save()}
 run()
 }));
 on("reset",e=>setTimeout(()=>{all(C,i=>i._fu=i._fp=0,e.target);all("[data-vf]",x=>x._fv=null,e.target);save();run()}));
+d._B=l=>{l.forEach(x=>{var i=x[0],e=up(i,"[data-vf]");i._fu=x[3];i._fp=0;if(e)e._fv=null});save({type:"x"});run()};
 var back=(performance.getEntriesByType("navigation")[0]||{}).type=="back_forward",soft=back,hard=()=>{if(soft){soft=0;run()}};
 on("click",hard);
 on("submit",hard);

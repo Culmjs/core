@@ -88,6 +88,13 @@ test('client.js is self-contained and deterministic', async t => {
   )
 })
 
+test('the checks of a page’s tools stay out of client.js: a surface has no tools', async () => {
+  assert.doesNotMatch(
+    await renderClient(),
+    /waits for the visitor and sends|asks the visitor to confirm/,
+  )
+})
+
 test('client.js exports emptySite and the core SCHEMA_VERSION, and a surface seeds from emptySite', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'culm-client-'))
   try {
@@ -526,7 +533,7 @@ test('a registry of the client holds a tool script, and says that a site needs o
       api: [API_VERSION],
       runs: ['browser'],
       trust: 'in-page',
-      toolScript: { code: 'ok' },
+      toolScript: { code: 'ok', table: 2 },
     } as never)
     assert.equal(r.toolScript()?.code, 'ok')
     assert.throws(() => r.toolScript()?.integrity, /registry of @culmjs\/core/)

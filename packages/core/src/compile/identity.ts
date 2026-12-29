@@ -134,7 +134,16 @@ export async function buildIdentity(
       sorted ?? null,
       ...(gpu ? [gpu] : []),
       ...(islands ? [['islands', islands]] : []),
-      ...(tool ? [['toolScript', tool.plugin, tool.integrity]] : []),
+      ...(tool
+        ? [
+            [
+              'toolScript',
+              tool.plugin,
+              tool.integrity,
+              ...(tool.more ? [tool.more.integrity] : []),
+            ],
+          ]
+        : []),
       ...(opts ? [['options', opts]] : []),
     ])
   } catch {

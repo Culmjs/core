@@ -953,7 +953,7 @@ test('a site that names no fetched font builds byte for byte as before the folde
     )
 })
 
-test('the result says which pages that are on load in full, and what tools ship: the script by npm name, the largest table', async () => {
+test('the result says how many pages are on, that one with a tool changes in place too, and what tools ship: the script by npm name, the largest table', async () => {
   const dir = await toolSite()
   await edit(
     dir,
@@ -968,19 +968,16 @@ test('the result says which pages that are on load in full, and what tools ship:
     assert.ok(r.ok, JSON.stringify(r))
     return { ...r.tools, swap: r.swap }
   }
-  const swap = (...full: string[]) => ({
-    pages: 2,
-    full: full.map(title => ({ title, why: ['page tools'] })),
-  })
+  const swap = { pages: 2, full: [] }
 
   const off = await build()
-  assert.deepEqual(off.swap, swap())
+  assert.deepEqual(off.swap, swap)
   assert.equal(off.largestTable, 0)
   assert.equal(off.unshipped, false)
 
   await edit(dir, 'site.json', ['agents'], { tools: true })
   const on = await build()
-  assert.deepEqual(on.swap, swap('About'))
+  assert.deepEqual(on.swap, swap)
   assert.equal(on.script?.plugin, 'culm-tool-fixture')
   assert.ok(on.script!.bytes > 0 && on.largestTable > 0)
   assert.equal(on.unshipped, false)
@@ -988,7 +985,7 @@ test('the result says which pages that are on load in full, and what tools ship:
   await writeFile(join(dir, 'culm.json'), '{ "plugins": [] }')
   const unlisted = await build()
   assert.deepEqual(unlisted, {
-    swap: swap(),
+    swap,
     largestTable: 0,
     unshipped: true,
   })
@@ -1018,6 +1015,7 @@ async function built(culm?: string) {
 // beta.11: the search script joined the scripts and nav.js leaves a page with a search list alone; with the digest of before, the hash is the one of before.
 // beta.10 Task 1.33: rules of one body in one layer share a selector list, so each page's CSS, and the style sizes in the manifest, moved.
 // beta.11: the email and hover scripts changed and the reading script came, so the digest moved `build`, and nothing else in the manifest.
+// beta.11: the script a field that follows a value runs puts it back after a refused tool call; with the digest of before, the hash is the one of before.
 const BEFORE = JSON.parse(
   readFileSync(
     new URL('./fixtures/site-basic.hashes.json', import.meta.url),

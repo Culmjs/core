@@ -755,7 +755,9 @@ test('each use of a piece can offer a tool of its own, and one in a list cannot'
     { flip },
   )
   await refused(
-    ['It is inside a repeating node, so its name would repeat.'],
+    [
+      'It is inside a repeating node, so its name would repeat: move it out, or let the button set a site value from its row.',
+    ],
     [
       {
         kind: 'list',

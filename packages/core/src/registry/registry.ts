@@ -28,6 +28,7 @@ import { contours, rippleField } from './gpuBuiltins.ts'
 import {
   integrityOf,
   TOOL_SCRIPT_MAX,
+  TOOL_TABLE,
   type HostIslandDef,
   type IslandDef,
   type RegisteredIsland,
@@ -59,8 +60,10 @@ export type Plugin = Declaration & {
   /**
    * Experimental. Finished script text that runs in every visitor's browser on pages with tools. Only a plug-in that runs in the
    * browser, is `in-page` and is not named like a package of the project may supply it, one per site, at most `TOOL_SCRIPT_MAX` bytes.
+   * `table` is the shape of tool table it reads: 2 (`TOOL_TABLE`). `more` is a second script, held to the same ceiling, which only a
+   * page loads that has a tool needing it (an entry `{ "m": … }` of the table).
    */
-  toolScript?: { code: string }
+  toolScript?: { code: string; more?: string; table: 2 }
   /** Experimental. Adds a probe and checks to `culm check`; needs `styles.namespace`. A probe runs in the page, so it needs `trust: 'in-page'`. */
   measure?: PluginMeasure
 }
@@ -117,6 +120,13 @@ export type ToolScript = {
   integrity: string
   bytes: number
   code: string
+  /** The script of the tools that need more than the first one does. */
+  more?: {
+    path: '_culm/agent-tools.js'
+    integrity: string
+    bytes: number
+    code: string
+  }
 }
 
 /** An npm package a person approved in the project: only a `trusted` one may run its islands in the page. */
@@ -293,9 +303,20 @@ export function createRegistry({
     const refuse = (why: string): never => {
       throw new Error(`Plug-in "${plugin}": ${why}`)
     }
-    const code = (field as { code?: unknown } | null)?.code
+    const { code, more, table } = Object(field) as Record<string, unknown>
     if (typeof code !== 'string' || !code)
       return refuse('its tool script needs "code", a non-empty string.')
+    if (more !== undefined && (typeof more !== 'string' || !more))
+      return refuse(
+        'its second tool script, "more", is a non-empty string, or left out.',
+      )
+    // an old script on this table would lose the hint of a tool that sends, and refuse each call with a parameter
+    if (table !== TOOL_TABLE)
+      return refuse(
+        typeof table === 'number' && table > TOOL_TABLE
+          ? 'its tool script reads a newer tool table; update @culmjs/core to the version of the plug-in.'
+          : 'its tool script reads an older tool table; update it to the version of @culmjs/core.',
+      )
     if (!Array.isArray(runs) || !runs.includes('browser'))
       return refuse('a tool script needs "runs" to include "browser".')
     if (trust !== 'in-page')
@@ -304,22 +325,37 @@ export function createRegistry({
       return refuse(
         'it is named like a package of the project, and a package may not supply a tool script.',
       )
-    const data = new TextEncoder().encode(code)
-    if (data.length > TOOL_SCRIPT_MAX)
-      return refuse(
-        `its tool script is ${data.length} bytes; the most is ${TOOL_SCRIPT_MAX}.`,
-      )
+    // `rest` goes in, not the result out: the client build gives `integrity` as a getter that throws, and a spread would read it
+    const shipped = <P extends string, T extends object>(
+      text: string,
+      what: string,
+      path: P,
+      rest: T,
+    ) => {
+      const data = new TextEncoder().encode(text)
+      if (data.length > TOOL_SCRIPT_MAX)
+        return refuse(
+          `its ${what} is ${data.length} bytes; the most is ${TOOL_SCRIPT_MAX}.`,
+        )
+      return Object.freeze({
+        ...rest,
+        path,
+        integrity: integrityOf(data),
+        bytes: data.length,
+        code: text,
+      })
+    }
+    const script = shipped(code, 'tool script', '_culm/agent.js', {
+      plugin,
+      ...(more && {
+        more: shipped(more, 'second tool script', '_culm/agent-tools.js', {}),
+      }),
+    })
     if (toolScript)
       return refuse(
         `a site has one tool script, and plug-in "${toolScript.plugin}" already supplies it.`,
       )
-    return Object.freeze({
-      plugin,
-      path: '_culm/agent.js',
-      integrity: integrityOf(data),
-      bytes: data.length,
-      code,
-    })
+    return script
   }
 
   // What a page may use from a plug-in's `styles`: the namespace form, the prefix of each id, and each value as a site style is checked.

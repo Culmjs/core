@@ -637,7 +637,7 @@ test('every global setting that changes a compiled page lists that page', () => 
     api: [API_VERSION],
     runs: ['build', 'browser'],
     trust: 'in-page',
-    toolScript: { code: 'void 0' },
+    toolScript: { code: 'void 0', table: 2 },
   })
   const links = {
     page: (slug: string) => slug,

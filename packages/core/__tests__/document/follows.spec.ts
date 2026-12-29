@@ -488,20 +488,24 @@ test('an island offers an act while a site value or a state is what it asks for'
     description: `Does ${name}.`,
     class: 'read' as const,
   })
-  const reg = registryWith(counter({ acts: [act('times'), act('book')] }))
+  const reg = registryWith(
+    counter({
+      acts: [act('times'), act('book'), { ...act('now'), changes: true }],
+    }),
+  )
   reg.use({
     name: 'agent',
     version: 1,
     api: [API_VERSION],
     runs: ['build', 'browser'],
     trust: 'in-page',
-    toolScript: { code: '1' },
+    toolScript: { code: '1', table: 2 },
   })
-  const doc = (when: object, tools = true) =>
+  const doc = (when: object, tools = true, more: object = {}) =>
     siteWith(
       [
         island('chart', {}, {
-          acts: ['times', { act: 'book', when }],
+          acts: ['times', { act: 'book', when, ...more }],
         } as Partial<Node>),
       ],
       {
@@ -541,6 +545,23 @@ test('an island offers an act while a site value or a state is what it asks for'
     page(doc({ state: 'site.token', is: 'unset' })).html,
     / data-t="times book"/,
   )
+  // under the name the page gives it, which is the one in the table
+  const named = page(doc(signed, true, { name: 'reserve' })).html
+  assert.match(named, /"n":"reserve"/)
+  assert.match(named, / data-t="times"/)
+  assert.ok(named.includes('{},&quot;reserve&quot;]]'))
+  assert.deepEqual(
+    validateSite(doc(signed, true, { act: 'now' }), reg).map(p => [
+      p.path,
+      p.message,
+    ]),
+    [
+      [
+        'acts.1.when',
+        'An act with changes: true takes no when: the island itself says what it offers now.',
+      ],
+    ],
+  )
   // with tools off none of it is on the page
   assert.ok(
     !/data-w=|data-v-signed|document\._W/.test(page(doc(signed, false)).html),
@@ -559,7 +580,7 @@ test('an island offers an act while a site value or a state is what it asks for'
   assert.deepEqual(told({ state: 'site.signed' }), [
     [
       'acts.1',
-      'An act it offers is its name, or { act, when: { state, is } }.',
+      'An act it offers is its name, or { act, name, description, when: { state, is } }.',
     ],
   ])
 })

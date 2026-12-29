@@ -19,7 +19,7 @@ import {
   type SiteStyles,
   type Style,
 } from '../document/index.ts'
-import { holdsSignIn, itemStateOk, usedAlone } from '../document/app.ts'
+import { holdsSignIn, itemStateOk, nameOk, usedAlone } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
@@ -2370,6 +2370,55 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
   }
 }
 
+const QUESTION_INPUTS = ['text', 'email', 'number', 'date', 'select', 'switch']
+const QUESTION_KEYS =
+  'key label description input required options min max step'.split(' ')
+
+/** The questions of a tool's own: each is checked as a `field` with those props is. */
+function checkQuestions(
+  c: Ctx,
+  fields: unknown,
+  say: (message: string, path?: string) => void,
+) {
+  if (!Array.isArray(fields) || !fields.length || fields.length > 12)
+    return say(
+      "A tool's fields is a list of 1 to 12 questions of its own.",
+      'tool.fields',
+    )
+  const { props } = specOf(c, 'field')!
+  const keys = new Set<unknown>()
+  fields.forEach((f: unknown, n) => {
+    const at = `tool.fields.${n}`
+    if (!isObj(f) || !only(f, QUESTION_KEYS))
+      return say(
+        'A question of a tool is { key, label } and, as wanted, description, input, required, options, min, max and step.',
+        at,
+      )
+    if (!nameOk(f.key))
+      return say(
+        'Its key is missing or is not a name: it is what the answer is sent as.',
+        `${at}.key`,
+      )
+    if (keys.has(f.key))
+      return say(`Two of its questions have the key "${f.key}".`, `${at}.key`)
+    keys.add(f.key)
+    if (typeof f.label !== 'string' || !f.label.trim())
+      return say('Its label is missing: it says what is asked.', `${at}.label`)
+    if (f.input !== undefined && !QUESTION_INPUTS.includes(f.input as string)) {
+      say(`Its input is not one of ${choices(QUESTION_INPUTS)}.`, `${at}.input`)
+      c.out.at(-1)!.allowed = [...QUESTION_INPUTS]
+      return
+    }
+    for (const [k, v] of Object.entries(f)) {
+      const bad = propBad(c, props[k]!, v, k, () => 'ok')
+      if (bad) return say(`Its ${k} ${bad.message}`, `${at}.${k}`)
+    }
+    checkField({ w: { props: f } } as unknown as Entry, (message, path) =>
+      say(message, path?.replace('props', at)),
+    )
+  })
+}
+
 export function listBad(
   c: Checks,
   f: PropField,
@@ -2877,6 +2926,9 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     if (w.kind === 'field') checkField(e, say)
     checkSettings(c, t, e, pr, say)
   }
+  // a surface refuses any tool, and its client leaves this out
+  if (c.site && isObj(w.tool) && w.tool.fields !== undefined)
+    checkQuestions(c, w.tool.fields, say)
 
   checkAfterEffects(w, say)
 

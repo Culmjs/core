@@ -467,6 +467,7 @@ function islandView(i: RegisteredIsland): Entryview {
           ? {
               name: str(a.name),
               class: str(a.class, 20),
+              ...(a.changes === true && { changes: true }),
               description: str(a.description, GUIDE),
             }
           : undefined,

@@ -714,6 +714,28 @@ const NODES: Record<string, Probe> = {
     node: btn({ tool: { name: 'go', description: 'Go.' } }),
     says: 'surface.tool',
   },
+  // the checks of its own questions are a site's: here the tool itself is what is wrong
+  ...Object.fromEntries(
+    Object.entries({
+      text: 'x',
+      none: [],
+      null: null,
+      'odd entries': [
+        null,
+        3,
+        { key: 7 },
+        { key: 'a', label: 'A', input: 'x' },
+      ],
+    }).map(([what, fields]) => [
+      `tool with fields, ${what}`,
+      {
+        node: btn({
+          tool: { name: 'go', description: 'Go.', fields } as never,
+        }),
+        says: 'surface.tool',
+      },
+    ]),
+  ),
   acts: {
     node: box({
       acts: [{ name: 'go', description: 'Go.', set: 'pick', to: 'a' }],

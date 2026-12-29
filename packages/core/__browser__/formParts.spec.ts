@@ -803,7 +803,7 @@ test('an act is offered while the visitor is signed in, and other words of the m
     api: [API_VERSION],
     runs: ['build', 'browser'],
     trust: 'in-page',
-    toolScript: { code: '1' },
+    toolScript: { code: '1', table: 2 },
   })
   await openDoc(
     browser,

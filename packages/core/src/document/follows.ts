@@ -82,10 +82,10 @@ function holderAt({ s, field }: Held & { field: Node }, is: string): string {
   return `${at}:not(${has(`:is(${others.map(v => `[value="${v}"]`).join()})`)})`
 }
 
-/** The acts an island offers for a state or a value only. */
+/** The acts an island offers for a state or a value only, by the name the page gives them. */
 export const offers = (w: Node) =>
   (Array.isArray(w.acts) ? w.acts : []).flatMap(a =>
-    isObj(a) && isObj(a.when) ? [{ act: a.act, when: a.when }] : [],
+    isObj(a) && isObj(a.when) ? [{ act: a.name ?? a.act, when: a.when }] : [],
   )
 
 /**

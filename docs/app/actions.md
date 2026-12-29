@@ -8,15 +8,15 @@ A site can say which of its actions are **tools**: a form, a live load, a click,
 
 All keys are optional and live in the site document at schema version 2.
 
-| Where          | Key                                               | Holds                                                                                                                                                                                                                                   |
-| -------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The site       | `agents: { tools: true }`                         | The site's switch. Absent: tools are off                                                                                                                                                                                                |
-| A node         | `tool: { name, description, confirm?, returns? }` | One tool. `confirm: "visitor"` is for a form's tool only; absent, a form submits when the tool is called. `returns: "text"` is for a live form without `confirm`, or a trigger-loaded node: a call also returns the node's visible text |
-| An island node | `acts: ["name", …]`                               | Which of the island's declared acts the page offers                                                                                                                                                                                     |
-| A `field`      | `props.description`                               | The description of its parameter                                                                                                                                                                                                        |
-| An island      | `acts: [{ name, description, class, input? }]`    | The acts it has, in its descriptor ([islands.md](islands.md))                                                                                                                                                                           |
+| Where          | Key                                                        | Holds                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The site       | `agents: { tools: true }`                                  | The site's switch. Absent: tools are off                                                                                                                                                                                                                                                                                                                                                                           |
+| A node         | `tool: { name, description, confirm?, returns?, fields? }` | One tool. `confirm: "visitor"` is for a form's tool only; absent, a form submits when the tool is called. `returns` is for a live form or a trigger-loaded node: `"text"` for the node's visible text, or 1 to 8 names of site values that its `then` or `else` stores ([What a call answers](#what-a-call-answers)). `fields` is for a list that only reads ([A tool that asks a list](#a-tool-that-asks-a-list)) |
+| An island node | `acts: ["name" or { act, name?, description? }, …]`        | Which of the island's declared acts the page offers                                                                                                                                                                                                                                                                                                                                                                |
+| A `field`      | `props.description`                                        | The description of its parameter                                                                                                                                                                                                                                                                                                                                                                                   |
+| An island      | `acts: [{ name, description, class, input? }]`             | The acts it has, in its descriptor ([islands.md](islands.md))                                                                                                                                                                                                                                                                                                                                                      |
 
-An entry of a node's `acts` is the name of an act, or that name with a condition: `{ "act": "bookVisit", "when": { "state": "site.signed", "is": "yes" } }`. The page then offers the act only while a state around the island, or a site value, has that value; a secret value is `set` or `unset`. **It is not a guard**: anyone can change a page in their own browser, so the server behind the act still checks who asks.
+An entry of a node's `acts` is the name of an act, or that name with a condition: `{ "act": "bookVisit", "when": { "state": "site.signed", "is": "yes" } }`. The page then offers the act only while a state around the island, or a site value, has that value; a secret value is `set` or `unset`. An act with `changes: true` takes no `when`: its island says what it offers now. **It is not a guard**: anyone can change a page in their own browser, so the server behind the act still checks who asks.
 
 A `name` is 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_`, `-` and the full stop. A `description` is plain text: not empty after trimming, with no `<` and no `>`. Culm sets no length limit on a description, no limit on how many tools a page has, and does not refuse control characters in it.
 
@@ -26,21 +26,29 @@ A `name` is 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_`, `-` and the full 
 
 A `tool` needs exactly one of these origins. An island node carries `acts` and no `tool`.
 
-| Origin                                                                                        | The declaration is on      | Parameters                                                            | Class            |
-| --------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------- | ---------------- |
-| Live form (`live.load: "submit"`)                                                             | The `form`                 | One for each visible field its `send` reads, named as `send` names it | `send`           |
-| Static form (posts to the deploy host's form address)                                         | The `form`                 | One for each visible field, by the name it posts under                | `send`           |
-| Trigger-loaded live node (`live.load: "trigger"`)                                             | The live node              | One for each visible field its `send` reads, named as `send` names it | `read` or `send` |
-| Click trigger doing `set`, `toggle`, `step`, `scrollTo`, `filter`, `more`, `turn` or `scheme` | The node with the trigger  | None                                                                  | `page`           |
-| Click trigger doing `open` or `close` of a layer, on a `button` with no `command` of its own  | The button                 | None                                                                  | `page`           |
-| An act of an in-page island                                                                   | The island node, in `acts` | The act's declared inputs                                             | As declared      |
+| Origin                                                                                                                                                                     | The declaration is on                                                         | Parameters                                                            | Class            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------- | ---------------- |
+| Live form (`live.load: "submit"`)                                                                                                                                          | The `form`                                                                    | One for each visible field its `send` reads, named as `send` names it | `send`           |
+| Static form (posts to the deploy host's form address)                                                                                                                      | The `form`                                                                    | One for each visible field, by the name it posts under                | `send`           |
+| Trigger-loaded live node (`live.load: "trigger"`)                                                                                                                          | The live node                                                                 | One for each visible field its `send` reads, named as `send` names it | `read` or `send` |
+| Click trigger doing `set`, `toggle`, `step`, `scrollTo`, `filter`, `more`, `turn`, `sort` or `scheme`                                                                      | The node with the trigger                                                     | None                                                                  | `page`           |
+| Click trigger doing `open` or `close` of a layer, on a `button` with no `command` of its own                                                                               | The button                                                                    | None                                                                  | `page`           |
+| A button's own `opens` with `command`, and no click trigger                                                                                                                | The button                                                                    | None                                                                  | `page`           |
+| A link, or a click trigger doing `goTo`, to a page of the site or a part of one                                                                                            | The `button`, `icon`, `image`, `row`, `column`, `box` or `grid` with the link | None                                                                  | `page`           |
+| A `button` in the rows of a list, whose click sets a site value from the row (`{ "value": "train", "to": { "from": "item", "field": "code" } }`), alone or with one `load` | The button                                                                    | That one field                                                        | `page` or `send` |
+| An act of an in-page island                                                                                                                                                | The island node, in `acts`                                                    | The act's declared inputs                                             | As declared      |
 
 A static form posts each field under its `post` name, else one of four default names (`name`, `email`, `subject`, `message`); two fields with one name refuse the tool. A live form names its parameters by `send` and has no such cap.
 
-- **A trigger-loaded tool is class `read`** when its live source is read with `GET` (the default) and none of the node's `then` or `else` replies stores a value, clears one or navigates. Otherwise it is `send`.
+- **A trigger-loaded tool is class `read`** when its live source is read with `GET` (the default) and none of the node's `then` or `else` replies stores a value, clears one or navigates; otherwise it is `send`. It is `send` too when a field it fills has a `change` trigger, unless it is certain that the trigger writes nothing: it filters or sorts a list, loads a block that only reads, or sets a value that no `POST` and no form sends, no island can hear of, and nothing around a waiting form is dressed by. One that would be `read` is `page` when a reply has `show` or `close`, when a form with `confirm: "visitor"` is in the node (it could hide that form), or when the page has an `enter-view`, `leave-view` or `hover` trigger, or a block with `load: "enter-view"`, that is not as certain to write nothing: the rows of the answer move the page and can set it off. It has no hint for the browser, asks nothing more of the visitor, and is `busy` while a form waits.
 - **A trigger-loaded live node needs exactly one firing node**: one other node whose `click` or `submit` trigger does `load` of it. `toolsOf` reports it as `fire`.
 - **A trigger-loaded tool has parameters only when the live node is itself a form**, because only a form can send a field. A form cannot also be the list that draws the rows, so today no document can both send a field's value and draw what comes back.
 - **Visible field.** A field is visible when it is not hidden on every one of the three layouts (desktop, tablet, phone). The form's trap input (`website`) and a static form's hidden `form` input are never parameters. A live-form field with no `key` cannot be named by `send`, so it is never a parameter.
+- **A list button's tool** answers how many rows show of how many the list has, `{ "shown": 5, "total": 8 }`; `turn` adds `"end"`. `_culm/rows.js` answers it, so a page with a `filter`, `more`, `turn` or `sort` tool loads that script ([lists.md](../lists.md)). In the table it is an act: `k: "a"`, with `a: { "name": "more", "rows": 1 }`. The tool of a `scheme` button answers `{ "state": "dark" }`, which the page's script writes as `data-scheme` on `<html>`.
+- **The tool of a row's button** is on the page once, however many rows there are: "Choose a train by its code" with the input `{ "code": "N3" }`. The call finds the row, presses its button, waits for the block it loads and answers `{ "state": "ready" }` (`{}` where it loads nothing). A row that is not there, or that a filter or `more` has put away, answers `invalid` with the `field`; a button switched off for its row `not-ready`; a row whose value has more than 200 characters, the most a click sets, so that its button does nothing in a list drawn with the page, `too-long`; a second call while the block is still asking `busy`. It is class `send` when the block it loads writes (the rule of a trigger-loaded tool). A list drawn with the page and of at most 50 different values names them as an `enum`; `toolsOf` does not, as it reads no rows. Choose a field that is different in each row: where two rows that show hold the value, the call presses neither and answers `many`. The block it loads must have `live.load: "trigger"` and no field in its form: a load by a row's button checks no field and says nothing of what the visitor typed, and it would send a form that waits for them. A button that also opens a layer, goes to a page or sets a second value is refused, and so is any other tool in a row.
+- **A link's tool** presses the link and answers `{ "goTo": "/orders" }`, the address the page writes, as it leaves; the agent then finds the tools of the page it lands on. The address is `{ "page": … }`, or a `{ "url": … }` that starts with `#` or is the path of a page. A link to a file, an email or another site is refused, and so is one that comes from data. A link to a page that is off has no address, so its tool is left out. It runs in the second script.
+- **An act under another name.** An entry of `acts` is the act's name, or `{ "act": "read_practice", "name": "read_quiz", "description": "Read the quiz of this lesson." }`: `name` and `description` are what agents see on this page. So one island can be on a page twice. The island hears its own name (`detail.name` is `read_practice`), and no module has to change.
+- **Acts that change while the page is open.** An act declared with `changes: true` is no tool itself: the island writes what it offers now, and each is a tool named `<offered name>.<name>` ([islands.md](islands.md#acts)). `toolsOf` lists the declared act, with `changes: true`.
 - **Names are unique on a page.** Tools and offered acts share one namespace, counted over the page, the header and the footer.
 - A tool on a node hidden on some layouts is listed like any other. One hidden on every layout is refused.
 
@@ -71,9 +79,113 @@ A field parameter's description is the field's `description`, else its `label`, 
 A page carries something only when all of these hold: the build is of a published page (not an editing or measuring build), the site's tools are on, a listed plug-in supplies a tool script, and at least one of the page's tools has an element that was drawn.
 
 - **Marks.** `data-t="<name>"` on a tool's element (several acts of one island are separated by spaces) and `data-tf="<name>"` on the firing element of a trigger-loaded tool. A tool whose element is not drawn, or whose firing element is not, is left out.
-- **The table.** One inert `<script type="application/json" id="culm-tools">` with one entry for each tool: `n` name, `d` description, `i` input schema, `c` class (`r`, `p` or `s`), `k` kind (`c` click, `f` form, `t` trigger-loaded, `a` island act); `w: 1` when a form waits for the visitor; `l: 1` for a live form or a trigger-loaded tool; `p`, each parameter's name to its field's `data-key` (live) or posted name (static); `s`, the state a click changes; `x` when a call also returns the node's text: the label of the form's spam trap, which is left out of it. The table and the marks are experimental.
+- **The table.** One inert `<script type="application/json" id="culm-tools">` with one entry for each tool: `n` name, `d` description, `i` input schema, `h` the hints the browser is given (`readOnlyHint` for a class `read` tool, `consequentialHint` for a class `send` one, `untrustedContentHint` when the answer can hold words from a server), `k` kind (`c` click, `f` form, `t` trigger-loaded, `a` island act); `a: { name }`, the name the island hears; `w: 1` when a form waits for the visitor; `l: 1` for a live form or a trigger-loaded tool; `p`, each parameter's name to the selector of its field, by its `data-key` (live) or its posted name (static), which passes over a field that is switched off; `s`, the attribute of the state a click changes (`data-s-menu`); `x` when a call also returns the node's text: the label of the form's spam trap, which is left out of it. This is table 2: a plug-in says that its script reads it with `toolScript.table: 2`, and is refused when it registers with another number or none. The table and the marks are experimental.
 - **The script.** `<script defer src="/_culm/agent.js">` with an `integrity` hash, which the site policy lists ([policy.md](policy.md)).
-- **Full loads.** On a `swap` site a page with a table is loaded in full, not changed in place.
+- **The second script.** `_culm/agent-tools.js`, before the first, only on a page with a tool that needs it: one whose entry is written as `{ "m": { … } }`. Those are a form that waits (`w`), a tool with `returns: "text"` (`x`), one with a list in `returns` (`v`: the names `then` stores and the names `else` stores), one with `returns` beside `confirm` (`o: 1`), a link's (`g`: its address), one with `fields` (`q`), and an act that changes (`k: "m"`, with `data-tm="<name>"` on its island). The plug-in supplies it as `toolScript.more`, at most 3,456 bytes like the first. A plug-in without one stops the build of a page that needs it. When any page needs it, the policy of every page lists its hash.
+- **Changing pages in place.** On a site with `navigation: "swap"` the table is the last thing inside `.s-site`, so the old one goes with its page and the new one comes with the next. A page change adds the tool scripts a page needs, once each. When the new page is in, `nav.js` sends `culm:nav` on `document`; the script then unregisters every tool of the page left behind and registers those of the new page, in that order. A tool the second script runs follows about 100 ms later. A call that is open when its page goes ends as `timeout`. A tool script of your own has to read the table again at `culm:nav`.
+
+## What a call answers
+
+`returns` says what a call brings back beside the state:
+
+```json fragment
+"live": { "source": "startReturn", "load": "submit", "send": { "parcel": { "field": "parcel" } },
+  "then": [{ "store": "retid", "field": "id" }, { "show": "done", "is": "yes" }],
+  "else": [{ "store": "why", "field": "reason" }] },
+"tool": { "name": "startReturn", "description": "Starts a return.", "returns": ["retid", "why"] }
+```
+
+- **A list of site values** answers `{ "state": "ready", "values": { "retid": "R-1" } }`, and after a refusal `{ "state": "error", "values": { "why": "full" } }`. A name that only `then` stores does not come with a refusal, so an old number never stands beside a failure. It works when the form hides itself or its dialog closes. The server should send every field that `returns` names: the page skips a field that is not in the reply, and the value of the call before stays. An `else` that stores for one `status` only leaves the value as it was after another: give it a `clear` for that case.
+- **`"text"`** answers the words the node shows, at most 4,000 characters.
+- **Beside `confirm: "visitor"`**, on a live form, the call fills the form, leaves the focus where it is and stays open until the visitor has sent it and the server has answered. After 5 minutes it answers `{ "pending": "visitor" }`; so does a call that a later one replaces, whose page is left, or whose form is emptied, as in a sheet that another row opens. The input schema says that the call stays open. Without `returns` the call answers `{ "pending": "visitor" }` at once.
+
+- **A refused call puts the form back:** each field as it was, with the site value it follows and the choices made in advance. What the visitor changed meanwhile stays. Two things are not put back: a site value that the `change` trigger of a field set, unless the field sets it back, and the step that the page opened to show the wrong field.
+
+## A waiting form shows the values it sends
+
+The press of a form with `confirm: "visitor"` also sends the site values its `send` names. Whatever sets one (a tool, another page, another tab, a block that scrolls into sight), the visitor must be able to see it. So each of them stands in a text inside the form:
+
+```json fragment
+{
+  "kind": "text",
+  "props": {
+    "level": "p",
+    "runs": [
+      { "text": "Train: " },
+      { "text": "", "bind": { "from": "value", "field": "train" } }
+    ]
+  }
+}
+```
+
+- **Every site value the form sends needs one,** also where nothing on the page changes it: a value kept for the `tab` may come from another page.
+- **It is the value itself,** bound as above. A label for it does not count: a form that shows a name and sends an id is refused until the id itself stands in the form too, for example "Train: Night Express (N3)". Or send the value that is shown, and let the server look up the id.
+- **The text is always there with the form, and whole:** not hidden in a width, in the dark or by a state, not in a layer, a `details` that folds, a list, an island (its module empties it) or a block with `showIf`, and without `clampLines`, `nowrap` (also on the words) or an `overflow` that scrolls on it or between it and the form. In a form of steps it stands outside the steps, before or after them: Enter in the first step sends the form, and the visitor never comes to the last one. A piece may hold it, if the piece stands in the form. The text and every block around it have no `clip`, `cut`, `mask` or `fade`, and no `overflow: "clip"` where the same block, or one between it and the text, has a `height` or `maxHeight` in numbers, `rows` of a fixed size or an `aspect`, where a block inside it, down to the text, has a `position` of `absolute` or `fixed`, a `float` or a `pin`, or where the same block has `height: "fill"`, or is `absolute` or `fixed` with an `inset` at both `top` and `bottom`. A card with round corners that clips and grows with its words is fine, also one that is fixed at the side of the window, and the form and what is around it may scroll.
+- **No style takes it out of sight,** on the words, on the text or on a block between it and the form, in any layer. Allowed are:
+  - `move`, and a negative `margin` or `inset`, up to 24 px, 10 %, or 2 `ch`, `vw` or `vh`, and a negative `margin` at the left or right up to 40 px, for a row that goes out to the edges of a card; a positive `inset` up to 200 px, 50 %, 20 `ch`, or 50 `vw` or `vh`;
+  - `rotate` and `skew` up to 5 degrees either way, and `scale` from 0.75 to 1.05 (a text as wide as the page grows from its middle, so its first letters would leave the window);
+  - `opacity`, `filter.brightness`, and the alpha of `color` and `textFill` from 0.5;
+  - a `z` of 0 or more, and no `flip`.
+
+  So `inset` 50 % with a `move` of -50 %, which centres a block, is refused: on a phone a wide text would lose half. Centre it with the layout.
+
+  In a form without padding at the very edge of the window, these limits can still cut words off: a value of a letter or two that is moved 24 px or pulled out 40 px by a margin, or the ends of a text as wide as the window that turns or grows. Give such a form padding.
+
+  Where blocks stand inside each other, their `opacity` is multiplied, and so is a `scale` under 1, with the ends of their motions.
+
+- **No motion leaves it out of sight either:** on the text, on the form or between them, a motion with `load` or `enter-view` ends inside the limits above, and with a `blur` of 1 px at most, as an entrance does. One that loops or follows another trigger, such as `scroll` or `hover`, has both ends inside them: a lift of a few px under the pointer is fine, a scroll that starts clear is not.
+- **A field does not show a value that `send` names,** also not the one that sets the value, or one that follows it (`bind` with `"from": "value"`, [forms.md](../forms.md)): it stops following once the visitor has changed it, and may then show something else than what is sent. To send what a field holds, send the field.
+- **A field that is sent and follows a site value** sends that value too. It is its own proof where it stands by the rules above for a text: always there with the form, and in sight. In a step, also the first, it is not: the value can change while the visitor is at another step. Then put the field outside the steps, or add a text with the value there. So an edit form in steps that is filled from a loaded record shows the values in texts.
+- **A list that asks with the value does not count:** it shows what the server answered.
+- **An island that listens to a value must not send it by itself while a form waits.** The build cannot see what an island does.
+- **A `GET` is not refused.** Where a field's `change` trigger makes a block read with `GET`, the words an agent filled in reach the site's own server before the press. So a `GET` there must change nothing on the server. In the same way the `GET` of a `read` tool can carry what the visitor typed into a waiting form, when a field of the form sets a value that the search sends.
+- **Not checked:** a text scrolled out of a dialog, or tiny; one that is hard to read by a colour from the form or above it, by low contrast, a strong `brightness` or a stroke; one that moves with the pointer (`follow`); one covered by another block, also one pulled over it by a negative margin or placed `front` or `behind`, or by a fixed bar; a `nowrap` that comes from the form or a block above it; where a slot of a `free` block puts it; shifts, turns and side margins of several blocks that add up, or side margins that lead under a clip; an `overflow: "clip"` that cuts at the side, over wide fixed `columns` or a large `margin`; one motion that fades both a block and the words in it; an entrance with a long delay, which hides the text for that time while the button may show, so keep it short; an empty value, which shows as nothing (put a word before it, such as "Train: "); and a value that changes just before the press.
+- **Run `culm check` too.** It reads the contrast of the text as the page draws it, with a colour that comes from above, and so finds words in a colour too faint to read. It does not read `brightness`, and it passes over a value that is empty while it runs: words before the value in the same colour are read in its place.
+- **It proves that the visitor could see the value, not that they noticed that it changed.**
+
+## A tool that asks a list
+
+A tool of a node whose own request only reads can ask questions that are not on the page. That is one of class `read`, one that is `page` as above, and one that is `send` only for a trigger of its field:
+
+```json fragment
+{
+  "kind": "list",
+  "repeat": { "max": 10 },
+  "live": {
+    "source": "availability",
+    "load": "trigger",
+    "send": { "guests": { "text": 2 } }
+  },
+  "tool": {
+    "name": "readAvailability",
+    "description": "Free tables for one day.",
+    "returns": "text",
+    "fields": [
+      {
+        "key": "date",
+        "input": "date",
+        "label": "The day",
+        "min": "2026-12-01",
+        "required": true
+      },
+      {
+        "key": "guests",
+        "input": "number",
+        "label": "How many people",
+        "min": 1,
+        "max": 12
+      }
+    ]
+  }
+}
+```
+
+- `fields` has 1 to 12 questions. Each takes props of a `field` node, with the same meaning and the same checks: `key` and `label`, which it must have, `description`, `input` (`text`, `email`, `number`, `date`, `select` or `switch`), `required`, `options`, `min`, `max` and `step`.
+- An answer is sent under its `key` with that one request, in place of a `send` entry of that name. A question left out leaves `send` as it is. The visitor's own press sends what it always did.
+- The list on the page shows the rows the agent asked for, until its next request: the visitor sees what the agent sees.
+- An answer that does not fit is `invalid` with the name of the question, and nothing is sent.
+- A request that writes, a form and a click take no `fields`: a send could carry words the visitor never saw. A `key` that `send` fills from a form field is refused.
+- It runs in the second script (`q`: each question as the input that checks it).
 
 ## `toolsOf`
 
@@ -91,7 +203,8 @@ type ToolEntry = {
   node: string // the node that carries the declaration
   fire?: string // the node whose trigger loads a live node
   confirm?: 'visitor'
-  returns?: 'text'
+  returns?: 'text' | string[]
+  changes?: true
 }
 ```
 
@@ -111,12 +224,17 @@ With `INVALID_NODE`:
 - two visible fields of a static form that post under one name;
 - two parameters of a live form or trigger-loaded tool that `send` from one field;
 - a parameter with no description, label or placeholder;
+- a form with `confirm: "visitor"` that a trigger other than a click loads (`enter-view`, `change` and so on), as a call could set that off without the visitor's press;
+- a form with `confirm: "visitor"` with a field whose `change` trigger makes another block send a `POST`: it loads that block, or changes a value on which that block, or one that asks before it, sends by itself. The call that fills the field would send with no press;
+- a form with `confirm: "visitor"` whose `send` names a site value that no text in the form always shows ([below](#a-waiting-form-shows-the-values-it-sends));
+- a row's button that loads a block with another `live.load` than `"trigger"`, or with a field in its form;
 - a form with a required checkbox or switch whose tool has no `confirm: "visitor"`; a trigger-loaded tool on, inside or submitted by such a form, which cannot wait;
 - a live form or trigger-loaded tool with a required radio that is no parameter and has no starting value, unless the form has `confirm: "visitor"`;
-- a declaration inside a repeating node, inside a component used more than once on the page, on a component use itself, or on a node hidden on every layout;
-- a `tool` with a key other than `name`, `description`, `confirm` and `returns`; a name outside the grammar above; a description that is empty or not plain text; `confirm` on anything but a form's tool; `returns` other than `"text"`, or on anything but a live form without `confirm` or a trigger-loaded node;
+- a declaration inside a repeating node (but for a row's button that sets a site value from its row), inside a component used more than once on the page, on a component use itself, or on a node hidden on every layout;
+- a `tool` with a key other than `name`, `description`, `confirm`, `returns` and `fields`; a name outside the grammar above; a description that is empty or not plain text; `confirm` on anything but a form's tool; `returns` on anything but a live form or a trigger-loaded node, in another shape, or naming a value that its replies do not store, or a secret;
 - two tools or acts of one name on a page;
-- `acts` on a node that is not an in-page island, beside a `tool`, empty, or naming an act the island does not declare; a `when` of an act that names a state not held around the island, a value the site has not declared, or a value that one does not have.
+- an entry of `acts` that is neither a name nor `{ act, name, description, when }`, or whose name or description breaks the rules of a tool;
+- `acts` on a node that is not an in-page island, beside a `tool`, empty, or naming an act the island does not declare; a `when` on an act with `changes: true`; a `when` of an act that names a state not held around the island, a value the site has not declared, or a value that one does not have.
 
 With `POLICY_VIOLATION`:
 

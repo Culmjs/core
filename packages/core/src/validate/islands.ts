@@ -1,7 +1,12 @@
 import type { Code, Node, PropField, Problem } from '../document/index.ts'
 import { walk } from '../document/tree.ts'
 import { isObj } from '../document/rules.ts'
-import { actName } from '../document/tools.ts'
+import {
+  actName,
+  isToolName,
+  textBad,
+  TOOL_NAME_RULE,
+} from '../document/tools.ts'
 import {
   islandProblems,
   type RegisteredIsland,
@@ -186,7 +191,7 @@ export function checkIsland(c: Ctx, t: TCtx, e: Entry, say: Say, check: Check) {
         if (!isObj(a)) return
         const when = a.when
         if (
-          !only(a, ['act', 'when']) ||
+          !only(a, ['act', 'name', 'description', 'when']) ||
           typeof a.act !== 'string' ||
           (when !== undefined &&
             !(
@@ -197,13 +202,31 @@ export function checkIsland(c: Ctx, t: TCtx, e: Entry, say: Say, check: Check) {
             ))
         )
           return say(
-            'An act it offers is its name, or { act, when: { state, is } }.',
+            'An act it offers is its name, or { act, name, description, when: { state, is } }.',
             `acts.${i}`,
+          )
+        if (a.name !== undefined && !isToolName(a.name))
+          say(TOOL_NAME_RULE, `acts.${i}.name`)
+        if (a.description !== undefined && textBad(a.description))
+          say(
+            'A tool description must be plain text, and not empty.',
+            `acts.${i}.description`,
           )
         const m =
           isObj(when) &&
           whenBad(c, t, e, when as { state: string; is: string }, 'act')
         if (m) say(m.message, `acts.${i}.when`)
+        // its tools are what the island offers, and the page takes none of those off
+        else if (
+          when !== undefined &&
+          c.reg
+            .island(w.props?.island as string)
+            ?.acts?.some(x => x.name === a.act && x.changes)
+        )
+          say(
+            'An act with changes: true takes no when: the island itself says what it offers now.',
+            `acts.${i}.when`,
+          )
       })
   }
   if (w.kind !== 'island') return

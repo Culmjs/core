@@ -671,7 +671,12 @@ export function fontProblems(
 
 /** What the site's tools ship. `script` names its plug-in by npm name. */
 export type ShippedTools = {
-  script?: { plugin: string; bytes: number }
+  script?: {
+    plugin: string
+    bytes: number
+    /** The bytes of the second script, when a page loads it. */
+    more?: number
+  }
   largestTable: number
   /** The site's tools are on and no listed plug-in supplies the script. */
   unshipped: boolean
@@ -687,7 +692,14 @@ function shippedTools(
   const script = registry.toolScript()
   const plugin = plugins.loaded.find(p => p.toolScript)?.name
   return {
-    ...(script && plugin && { script: { plugin, bytes: script.bytes } }),
+    ...(script &&
+      plugin && {
+        script: {
+          plugin,
+          bytes: script.bytes,
+          ...(toolPages.some(p => p.more) && { more: script.more!.bytes }),
+        },
+      }),
     largestTable: Math.max(0, ...toolPages.map(p => p.tableBytes)),
     unshipped: doc.agents?.tools === true && !script,
     ...(doc.agents?.tools === true &&

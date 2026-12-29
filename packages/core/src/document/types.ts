@@ -538,9 +538,6 @@ export type Decl = Partial<{
     lag?: number
   }
 }>
-/** An act an island offers: its name in the island's own list, or that name and the state or site value it is offered for. */
-export type Offered =
-  string | { act: string; when?: { state: string; is: string } }
 /** A state a block holds: on or off, or one of a list. Names and values match `^[a-z0-9-]{1,32}$`; `"on-off"` has the values `on` and `off`. */
 export type StateDecl = {
   name: string
@@ -1025,8 +1022,32 @@ export type Tool = {
   description: string
   /** Form tools only. Absent: the form submits when the tool is called. */
   confirm?: 'visitor'
-  /** A live form that does not wait for the visitor, or a trigger-loaded node: a call also answers the node's visible text. */
-  returns?: 'text'
+  /** A live form, or a trigger-loaded node. A call also answers the node's visible text, or the 1 to 8 site values named here that its `then` (its `else`, when it failed) has just stored. Beside `confirm` the call stays open until the visitor has sent the form, at most 5 minutes. */
+  returns?: 'text' | string[]
+  /** A trigger-loaded node that only reads: 1 to 12 questions the tool asks beside its form's fields. Each answer is sent under its `key` with that one request, in place of a `send` entry of the same name. */
+  fields?: ToolField[]
+}
+/** An act an island offers: its name in the island's own list, or that name with another name and description on this page, and the state or site value it is offered for. */
+export type Offered =
+  | string
+  | {
+      act: string
+      name?: string
+      description?: string
+      when?: { state: string; is: string }
+    }
+/** A question of a tool's own: the props of a `field` node, with the same meaning. */
+export type ToolField = {
+  key: string
+  label: string
+  description?: string
+  /** Absent: `text`. */
+  input?: 'text' | 'email' | 'number' | 'date' | 'select' | 'switch'
+  required?: boolean
+  options?: FieldOption[]
+  min?: number | string
+  max?: number | string
+  step?: number
 }
 /** Absent from a site: tools are off. */
 export type Agents = { tools: true }
@@ -1085,7 +1106,7 @@ export type Node = {
   /** Fetches from a live source in the browser and shows the answer. Holds the state `live`: loading, sending (a form's POST), ready, empty or error. */
   live?: Live
   tool?: Tool
-  /** In-page island only: names of acts the island declares. */
+  /** In-page island only: the acts it declares that the page offers. */
   acts?: Offered[]
   /**
    * This node must stay in the site: it is not hidden, and operations refuse to remove it. A `form` and a `field` count as required unless marked `false`.

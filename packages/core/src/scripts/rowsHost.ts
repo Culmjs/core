@@ -370,6 +370,113 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     })
   }
 
+  // a tool of a row's button, sent to its list: finds the row whose `field` is what the call names, presses, and answers once the block it loads has settled
+  const pick = (t: Element, { name, rows: field, input, reply }: J) => {
+    const no = (reason: string, k?: string) =>
+        reply({ ok: false, reason, field: k }),
+      does = (x: Element, r: RegExp) =>
+        decodeURIComponent(
+          r.exec(
+            (js(x, 'data-r-set') || [ga(x, 'data-l-on')]).join(' '),
+          )?.[1] || '',
+        ),
+      [x, twin] = [
+        ...t.querySelectorAll<HTMLButtonElement>('[data-r-tool]'),
+      ].filter(x => {
+        // a row drawn with the page has its own word in the button; the data of a live one is in memory
+        const v =
+          txt(
+            own(
+              row(x),
+              js(x, 'data-r-set')?.find((a: J) => typeof a != 'string')[1],
+            ),
+          ) || does(x, /click:value:[^:]+:to:(\S*)/)
+        return (
+          ga(x, 'data-r-tool') == name &&
+          v &&
+          v == '' + own(input, field) &&
+          // a row that is filtered out is not there
+          !x.closest('[hidden]')
+        )
+      })
+    if (!x)
+      return no(
+        // a row whose word is over 200 characters (`VALUE_WORD_MAX`) is drawn with no action in its button
+        txt(own(input, field)).length > 200 &&
+          t.querySelector(
+            `[data-r-tool="${name}"]:not([data-l-on*="click:value"],[data-r-set])`,
+          )
+          ? 'too-long'
+          : 'invalid',
+        field,
+      )
+    // which of them is meant only the visitor can say
+    if (twin) return no('many', field)
+    const id = does(x, /click:load:(\S+)/),
+      to: J = id && d.getElementById(id),
+      state = () => ga(to, 'data-s-live')
+    // `_s`: a call waits for this block. Asked first, as a button that waits for a write is marked `aria-disabled`
+    if (to?._s || (to && state() == 'sending') || plan(x).busy)
+      return no('busy')
+    if (
+      x.disabled ||
+      x.closest('[inert],[aria-disabled=true]') ||
+      !x.checkVisibility({ visibilityProperty: true })
+    )
+      return no('not-ready')
+    if (!to) {
+      x.click()
+      return reply({})
+    }
+    const watch = new MutationObserver(() => {
+      to._s = 0
+      watch.disconnect()
+      // `loading` again is a later request, which ended this one
+      if (state() == 'loading') no('timeout')
+      else reply({ state: state() })
+    })
+    watch.observe(to, { attributeFilter: ['data-s-live'] })
+    to._s = 1
+    x.click()
+    if (!watch.takeRecords().length) {
+      to._s = 0
+      watch.disconnect()
+      no('not-started')
+    }
+  }
+  // a tool on a list's button, sent as an island's act is: pressed as a visitor presses it, and answered with how many rows show
+  d.addEventListener(
+    'culm-act',
+    e => {
+      const b = e.target as Element,
+        { name, rows, reply } = (e as CustomEvent).detail
+      if (!rows) return
+      e.preventDefault()
+      if (rows != 1) return pick(b, (e as CustomEvent).detail)
+      const t = d.getElementById(
+        js(b, 'data-r-do')?.[0][1] ||
+          /click:\w+:([^: ]+)/.exec(ga(b, 'data-s-on')!)![1],
+      )
+      if (!t) return reply({ ok: false, reason: 'not-ready' })
+      if (b.hasAttribute('aria-busy'))
+        return reply({ ok: false, reason: 'busy' })
+      ;(b as HTMLElement).click()
+      // a strip starts to move a moment after the press, and has stopped when it is twice at one place
+      let x: number | undefined = name == 'turn' ? undefined : t.scrollLeft
+      const see = () => {
+        if (b.hasAttribute('aria-busy') || x != (x = t.scrollLeft))
+          return w.setTimeout(see, 100)
+        const all = [...t.children] as HTMLElement[]
+        reply({
+          shown: all.filter(r => !r.hidden).length,
+          total: all.length,
+          ...(name == 'turn' && { end: ga(b, 'aria-disabled') == 'true' }),
+        })
+      }
+      w.setTimeout(see, name == 'turn' ? 100 : 0)
+    },
+    true,
+  )
   // after Back a browser gives the fields what was typed in them, which some do when this has run
   w.addEventListener('pageshow', () =>
     each(d.documentElement, '[data-r-do]', e =>

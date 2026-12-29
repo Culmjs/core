@@ -63,7 +63,12 @@ export type CompiledSite = {
   reportUri?: string
   manifest: Manifest
   /** The pages that carry a tool table, with its bytes. Not written to the manifest. */
-  toolPages: { id: string; tableBytes: number }[]
+  toolPages: {
+    id: string
+    tableBytes: number
+    /** It loads the second tool script too. */
+    more?: true
+  }[]
   /** On a site with `navigation: "swap"`: how many pages are built, and those that load in full, with why. Not written to the manifest. */
   swap?: { pages: number; full: { title: string; why: string[] }[] }
   /** The page module of `@culmjs/surface`: its bytes, its ceiling and the pages that load it; absent when none does. Not written to the manifest. */
@@ -322,7 +327,11 @@ export function compileSite(
         value: cacheControl(kept),
       })
     if (r.stats.toolTableBytes !== undefined)
-      toolPages.push({ id: page.id, tableBytes: r.stats.toolTableBytes })
+      toolPages.push({
+        id: page.id,
+        tableBytes: r.stats.toolTableBytes,
+        ...(r.scripts.some(s => s.name === 'tool-more') && { more: true }),
+      })
     if (r.stats.scriptBytes.surface)
       // one module for the whole site, so each page has the same bytes
       (surface ??= {

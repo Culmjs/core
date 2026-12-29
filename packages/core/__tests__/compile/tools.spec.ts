@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { toElements } from '../../src/compile/elements.ts'
 import type { ElementCtx } from '../../src/compile/elementsBase.ts'
 import { jsonText, writeHtml, type HtmlNode } from '../../src/compile/html.ts'
+import { buildIdentity } from '../../src/compile/identity.ts'
 import { compilePage, prepare } from '../../src/compile/page.ts'
 import { compileSite, type CompiledSite } from '../../src/compile/site.ts'
 import { compileSubtree } from '../../src/compile/subtree.ts'
@@ -99,30 +100,44 @@ test('the table holds every key of its kind, in order', () => {
       params: [{ name: 'email', by: 'name', value: 'email' }],
     }),
     plan('lazy', { kind: 'trigger', class: 'read', live: true, fire: 'go' }),
-    plan('act', { kind: 'act', class: 'read' }),
+    plan('act', { kind: 'act', class: 'read', act: 'its_own' }),
+    plan('told', { kind: 'trigger', live: true, fire: 'go', returns: 'text' }),
   ]
   const out = lowerTools(
     tree(
-      marked('click scroll live posted lazy act'),
-      marked(undefined, 'lazy'),
+      marked('click scroll live posted lazy act told'),
+      marked(undefined, 'lazy told'),
     ),
     plans,
   )
   const empty = { type: 'object', properties: {} }
-  const rest = (n: string, c: string, k: string) => ({
+  const rest = (n: string, h: object, k: string) => ({
     n,
     d: `Does ${n}.`,
     i: empty,
-    c,
+    h,
     k,
   })
+  const sends = { consequentialHint: true }
+  const reads = { readOnlyHint: true }
+  const words = { untrustedContentHint: true }
+  const open = ':enabled:not(.s-trap *)'
   const expected = [
-    { ...rest('click', 'p', 'c'), s: 'tab' },
-    rest('scroll', 'p', 'c'),
-    { ...rest('live', 's', 'f'), i: input, w: 1, l: 1, p: { q: 'k1' } },
-    { ...rest('posted', 's', 'f'), p: { email: 'email' } },
-    { ...rest('lazy', 'r', 't'), l: 1 },
-    rest('act', 'r', 'a'),
+    { ...rest('click', {}, 'c'), s: 'data-s-tab' },
+    rest('scroll', {}, 'c'),
+    {
+      m: {
+        ...rest('live', sends, 'f'),
+        i: input,
+        w: 1,
+        l: 1,
+        p: { q: `[data-key="k1"]${open}` },
+      },
+    },
+    { ...rest('posted', sends, 'f'), p: { email: `[name="email"]${open}` } },
+    { ...rest('lazy', reads, 't'), l: 1 },
+    { ...rest('act', { ...reads, ...words }, 'a'), a: { name: 'its_own' } },
+    { m: { ...rest('told', words, 't'), l: 1, x: 'Leave this empty' } },
   ]
   assert.equal(out!.node.raw!.content, JSON.stringify(expected))
   assert.deepEqual(
@@ -160,8 +175,8 @@ test('how a parameter’s field is found: its key on a live form, its posted nam
   assert.deepEqual(
     read(out).map(e => [e.n, e.p]),
     [
-      ['save', { q: 'k1' }],
-      ['contact', { name: 'name' }],
+      ['save', { q: '[data-key="k1"]:enabled:not(.s-trap *)' }],
+      ['contact', { name: '[name="name"]:enabled:not(.s-trap *)' }],
     ],
   )
 })
@@ -384,11 +399,22 @@ test('emission: tools on, a tool script and no page with a drawn tool ships noth
   unchanged({ ...s, problems: [] }, { ...site(dark, plain()), problems: [] })
 })
 
-test('emission: tools on and a tool script ship the table, the marks, the tag and the full-load flag on the page with a tool', () => {
+test('emission: tools on and a tool script ship the table, the marks, and the tag on the page with a tool, which changes in place', () => {
   const s = site(toolSite())
   assert.deepEqual(s.problems, [])
   const home = file(s, 'index.html')
-  assert.match(home, /<html lang="en" data-n="0">/)
+  assert.match(home, /<html lang="en" data-n="1">/)
+  // the table is the last thing in what a page change replaces
+  assert.match(
+    home,
+    /<script type="application\/json" id="culm-tools">[^<]*<\/script><\/div><script/,
+  )
+  // a site that loads every page in full has it after that
+  const whole = file(
+    site(toolSite(undefined, { navigation: undefined })),
+    'index.html',
+  )
+  assert.ok(whole.indexOf('id="culm-tools"') > whole.lastIndexOf('</div>'))
   assert.match(home, /<button [^>]*data-t="go"[^>]*>go<\/button>/)
   const table =
     /<script type="application\/json" id="culm-tools">(.*?)<\/script>/.exec(
@@ -427,7 +453,7 @@ test('emission: a page with no tool, on a site whose other page has one, differs
 test('the tool tag sits after the live tag and before the island tags', () => {
   const reg = registryWith(counter(), 'in-page', {
     runs: ['build', 'browser'],
-    toolScript: { code: SCRIPT },
+    toolScript: { code: SCRIPT, table: 2 },
   })
   const home = [
     pressTool('go'),
@@ -450,27 +476,129 @@ test('the tool tag sits after the live tag and before the island tags', () => {
       /<script[^>]*(?:id="culm-[a-z]+"|src="([^"]+)")/g,
     ),
   ].map(m => m[1] ?? m[0].match(/id="([^"]+)"/)![1])
-  // the page loads in full, so it carries no nav tag
-  assert.deepEqual(srcs.slice(0, 4), [
+  assert.deepEqual(srcs.slice(0, 5), [
+    'culm-tools',
     'culm-live',
     '/_culm/live.js',
-    'culm-tools',
+    '/_culm/nav.js',
     '/_culm/agent.js',
   ])
   assert.ok(
-    srcs.slice(4).length > 0 && srcs.slice(4).every(x => x!.includes('island')),
+    srcs.slice(5).length > 0 && srcs.slice(5).every(x => x!.includes('island')),
     String(srcs),
   )
 })
 
-test('a header or footer tool is on every page, and every page loads in full', () => {
+test('the second tool script is on the pages that need it only, before the first; every page has its hash', async () => {
+  const both = agentRegistry(SCRIPT, 'void 1')
+  const doc = toolSite(
+    [
+      kinded('f', 'form', {
+        tool: { name: 'start', description: 'Start.', returns: ['ref'] },
+        live: {
+          source: 'read',
+          load: 'submit',
+          then: [{ store: 'ref', field: 'id' }],
+        },
+        children: [],
+      }),
+    ],
+    {
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [{ name: 'read', backend: 'api', path: '/r' }],
+      values: [{ name: 'ref', type: 'text', initial: '', keep: 'view' }],
+    },
+  )
+  doc.pages[1]!.root.children!.push(pressTool('go'))
+  const s = site(doc, both)
+  assert.deepEqual(s.problems, [])
+  const { more } = both.toolScript()!
+  const [home, about] = [file(s, 'index.html'), file(s, 'about/index.html')]
+  assert.ok(
+    home.includes(
+      `</script><script defer src="/_culm/agent-tools.js" integrity="${more!.integrity}"></script><script defer src="/_culm/agent.js"`,
+    ),
+  )
+  assert.deepEqual(
+    JSON.parse(/id="culm-tools">(.*?)<\/script>/.exec(home)![1]!).map(
+      (e: { m?: { v: unknown } }) => e.m?.v,
+    ),
+    [[['ref'], []]],
+  )
+  assert.ok(!about.includes('agent-tools.js"'))
+  assert.ok(s.policy.includes(`'${more!.integrity}'`))
+  assert.ok(about.includes(more!.integrity))
+  assert.equal(file(s, '_culm/agent-tools.js'), 'void 1')
+  assert.deepEqual(
+    s.toolPages.map(p => [p.id, p.more]),
+    [
+      ['home', true],
+      ['about', undefined],
+    ],
+  )
+  // the build is another when only the second script is
+  const id = (r: typeof both) => buildIdentity(doc, { rows: {} }, r)
+  assert.notEqual(await id(both), await id(agentRegistry(SCRIPT, 'void 2')))
+  // a plug-in with one script cannot run it
+  assert.deepEqual(
+    site(doc).problems.map(p => p.message),
+    [
+      'The page "home" has a tool that needs the second tool script, and plug-in "agent" has none.',
+    ],
+  )
+})
+
+test('a tool that follows a link holds the address the page writes, and is left out with a link that leads nowhere', () => {
+  const link = { page: '/about' }
+  const goes = (id: string, x: Partial<Node>) =>
+    kinded(id, 'button', {
+      tool: { name: id, description: 'Go.' },
+      ...x,
+      props: { label: id, ...x.props },
+    })
+  const home = [
+    goes('linked', { props: { link } }),
+    goes('part', { props: { link: { url: '#w-linked' } } }),
+    goes('click', { on: [{ on: 'click', do: { goTo: link } }] }),
+    kinded('box', 'box', {
+      tool: { name: 'box', description: 'Go.' },
+      props: { link },
+    }),
+    kinded('pic', 'image', {
+      tool: { name: 'pic', description: 'Go.' },
+      props: { link, src: '/a.png', alt: 'A' },
+    }),
+  ]
+  const both = agentRegistry(SCRIPT, 'void 1')
+  const at = (doc: SiteDocument) => {
+    const s = site(doc, both)
+    const table = /id="culm-tools">(.*?)<\/script>/.exec(file(s, 'index.html'))
+    return table
+      ? (JSON.parse(table[1]!) as { m: { n: string; g: string } }[]).map(
+          ({ m }) => [m.n, m.g],
+        )
+      : []
+  }
+  assert.deepEqual(at(toolSite(home)), [
+    ['linked', '/about'],
+    ['part', '#w-linked'],
+    ['click', '/about'],
+    ['box', '/about'],
+    ['pic', '/about'],
+  ])
+  const dark = toolSite(home)
+  dark.pages[1]!.on = false
+  assert.deepEqual(at(dark), [['part', '#w-linked']])
+})
+
+test('a header or footer tool is on every page, and every page changes in place', () => {
   for (const strip of ['header', 'footer'] as const) {
     const doc = toolSite([text('t', 'Hi')])
     doc[strip] = { ...doc[strip], children: [pressTool('menu')] }
     const s = site(doc)
     assert.deepEqual(s.problems, [], strip)
     for (const path of ['index.html', 'about/index.html']) {
-      assert.match(file(s, path), /data-n="0"/, path)
+      assert.match(file(s, path), /data-n="1"/, path)
       assert.match(file(s, path), /id="culm-tools"/, path)
       assert.match(
         file(s, path),
@@ -624,24 +752,35 @@ test('pins of API version 2: what core writes and the tool script reads', () => 
       confirm: 'visitor',
       params: [{ name: 'q', by: 'key', value: 'k' }],
       state: 's',
+      act: 'own',
+      returns: 'text',
     }),
   ])!
   assert.deepEqual(out.node.attrs, {
     type: 'application/json',
     id: 'culm-tools',
   })
-  assert.deepEqual(Object.keys(read(out)[0]!), [
+  // the second script unwraps it
+  assert.deepEqual(Object.keys(read(out)[0]!.m as object), [
     'n',
     'd',
     'i',
-    'c',
+    'h',
     'k',
+    'a',
     'w',
+    'o',
     'l',
     'p',
     's',
+    'x',
   ])
-  assert.deepEqual(Object.keys(toolMarks([]) as object), ['tools', 'fires'])
+  assert.deepEqual(Object.keys(toolMarks([]) as object), [
+    'tools',
+    'fires',
+    'changes',
+    'picks',
+  ])
   const field = (id: string, props: Record<string, unknown>): Node => ({
     id,
     kind: 'field',
@@ -780,7 +919,10 @@ test('only a tool that returns text carries x in the table: the words of the spa
     plan('b', { ...lazy, fire: 'go' }),
   ])
   assert.deepEqual(
-    read(out).map(e => [e.n, e.x]),
+    // the second script answers with the text, so its entry is wrapped
+    read(out)
+      .map(e => (e.m ?? e) as Record<string, unknown>)
+      .map(e => [e.n, e.x]),
     [
       ['a', 'Leave this empty'],
       ['b', undefined],
@@ -789,7 +931,7 @@ test('only a tool that returns text carries x in the table: the words of the spa
   const one = [plan('a', { ...lazy, fire: 'go', returns: 'text' })]
   const root = () => tree(marked('a'), marked(undefined, 'a'))
   assert.equal(
-    read(lowerTools(root(), one, 'Laisser vide'))[0]!.x,
+    (read(lowerTools(root(), one, 'Laisser vide'))[0]!.m as { x: string }).x,
     'Laisser vide',
   )
 })
@@ -820,4 +962,68 @@ test("an act input's enum and bounds reach the table", () => {
       start: { type: 'number', description: 'Start', minimum: 0, maximum: 10 },
     },
   })
+})
+
+test('the scheme a tool sets is read from the class of the page, with no rows script', () => {
+  const button = kinded('dark', 'button', {
+    props: { label: 'Dark' },
+    tool: { name: 'dark', description: 'Make it dark.' },
+    on: [{ on: 'click', do: { scheme: 'dark' } }],
+  })
+  const html = file(site(toolSite([button])), 'index.html')
+  assert.match(html, /"k":"c","s":"class\^=s-site"/)
+  assert.match(html, /<div class="s-site s-scheme-\w+[ "]/)
+  assert.ok(!html.includes('rows.js'))
+})
+
+test('a tool of a row button stands on the list once, and names up to 50 rows that are drawn with the page', () => {
+  const p = plan('choose', {
+    kind: 'act',
+    node: 'go',
+    rows: { list: 'rows', field: 'code' },
+    input: {
+      type: 'object',
+      properties: { code: { type: 'string', description: 'Which row' } },
+      required: ['code'],
+    },
+  })
+  assert.deepEqual([...toolMarks([p]).tools], [['rows', 'choose']])
+  assert.deepEqual([...toolMarks([p]).picks], [['go', 'choose']])
+  const row = (n: string): HtmlNode => ({
+    tag: 'button',
+    attrs: {
+      'data-l-on': `click:value:train:to:${encodeURIComponent(n)} click:load:w-book`,
+      'data-r-tool': 'choose',
+    },
+  })
+  const list = (rows: HtmlNode[], names = 'choose') =>
+    tree({ tag: 'ul', attrs: { 'data-t': names }, children: rows })
+  const many = Array.from({ length: 51 }, (_, i) => row(`N${i}`))
+  const read1 = (rows: HtmlNode[]) =>
+    read(lowerTools(list(rows), [p])) as unknown as [
+      { a: object; i: { properties: { code: { enum?: string[] } } } },
+    ]
+  const [e] = read1([row('N 1'), row('é'), row('é')])
+  assert.deepEqual(e.a, { name: 'choose', rows: 'code' })
+  assert.deepEqual(e.i.properties.code.enum, ['N 1', 'é'])
+  assert.equal(read1(many.slice(1))[0].i.properties.code.enum?.length, 50)
+  assert.equal(read1(many)[0].i.properties.code.enum, undefined)
+  // a live list has its rows later
+  assert.equal(
+    read1([
+      {
+        tag: 'button',
+        attrs: {
+          'data-r-tool': 'choose',
+          'data-r-set': '["click:load:w-book",["train","code","text"]]',
+        },
+      },
+    ])[0].i.properties.code.enum,
+    undefined,
+  )
+  assert.equal(lowerTools(list([row('a')]), [p])!.rows, true)
+  // a tool the table leaves out leaves no mark on the rows either
+  const root = list([row('a')], 'other')
+  lowerTools(root, [plan('other')])
+  assert.ok(!writeHtml(root).includes('data-r-tool'))
 })

@@ -1,7 +1,7 @@
 import { nameOk } from './app.ts'
 import { isObj } from './rules.ts'
 
-/** The island's own name for an act a node offers. */
+/** The island's own name of an act a page offers: the entry itself, or its `act`. */
 export const actName = (a: unknown): unknown => (isObj(a) ? a.act : a)
 
 /** What a field is: one of its four names (its label default, textarea, email type, length limit); never its `post` or `key`. */

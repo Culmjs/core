@@ -778,16 +778,25 @@ test('a tool reads a range as a number and is told the bounds and the step a sli
   }
   const bounds = { minimum: 0, maximum: 100 }
   for (const [props, words, rest] of [
-    [{}, 'Volume', { ...bounds, multipleOf: 1 }],
+    // with no value, what the browser puts it at: half way
+    [{}, 'Volume', { ...bounds, multipleOf: 1, default: 50 }],
     [{ value: 4 }, 'Volume', { ...bounds, multipleOf: 1, default: 4 }],
-    [{ min: -50 }, 'Volume', { minimum: -50, maximum: 100, multipleOf: 1 }],
-    [{ max: 10 }, 'Volume', { minimum: 0, maximum: 10, multipleOf: 1 }],
-    [{ step: 0.5 }, 'Volume', { ...bounds, multipleOf: 0.5 }],
+    [
+      { min: -50 },
+      'Volume',
+      { minimum: -50, maximum: 100, multipleOf: 1, default: 25 },
+    ],
+    [
+      { max: 10 },
+      'Volume',
+      { minimum: 0, maximum: 10, multipleOf: 1, default: 5 },
+    ],
+    [{ step: 0.5 }, 'Volume', { ...bounds, multipleOf: 0.5, default: 50 }],
     // the browser counts steps from `min`, else from `value`
     [
       { min: 0.5 },
       'Volume (steps of 1 from 0.5)',
-      { minimum: 0.5, maximum: 100 },
+      { minimum: 0.5, maximum: 100, default: 50.5 },
     ],
     [
       { value: 2.5 },
@@ -804,7 +813,7 @@ test('a tool reads a range as a number and is told the bounds and the step a sli
       'Volume',
       { ...bounds, multipleOf: 10, default: 20 },
     ],
-    [{ step: 0.1 }, 'Volume (steps of 0.1)', bounds],
+    [{ step: 0.1 }, 'Volume (steps of 0.1)', { ...bounds, default: 50 }],
     [
       { min: 0, max: 10, step: 2, value: 4 },
       'Volume',

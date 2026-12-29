@@ -53,18 +53,16 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
   const go = (u: string, push?: J) => {
     const id = ++k
     w.fetch(u)
-      .then(r => {
-        if (
+      .then(
+        (r): J =>
           r.ok &&
           r.url.startsWith(L.origin + '/') &&
-          /html/.test(r.headers.get('content-type')!)
-        )
+          /html/.test(r.headers.get('content-type')!) &&
           // where the answer came from, which a redirect (`/about` to `/about/`) may have moved, travels with its own body
-          return r.text().then(t => [t, r.url + new URL(u).hash])
-        throw 0
-      })
-      .then(([t, at]: J[]) => {
-        if (id != k) return
+          r.text().then(t => [t, r.url + new URL(u).hash]),
+      )
+      // `false` is no list: it throws, and the page is loaded in full
+      .then(([t, at]: J) => {
         const x = new w.DOMParser().parseFromString(t, 'text/html'),
           s = d.querySelector('.s-site'),
           n = x.querySelector('.s-site'),
@@ -72,24 +70,32 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           xStyle = css(x)
         const more = files(x)
         if (
+          // a later step: the catch below leaves it alone
+          id != k ||
           !can(x) ||
           // the files a swap may add: each starts by itself on the page it finds. Any other needs a full load
+          // its address holds `/_culm/` (`files`), which no name of a file does: these are its first 7 characters
           more.some(
             s =>
-              !/^\/_culm\/(page|search|agent|(list-|agent-)?tools)\.js$/.test(
+              !/^.{7}(page|search|agent|(list-|agent-)?tools)\.js$/.test(
                 key(s),
               ),
           ) ||
           // a page of another build (a redeploy) has hashes this document's policy does not list
           pol(x) != pol(d) ||
-          !(s && n && dStyle && xStyle)
+          // with no `.s-site` here, `apply` throws before it changes anything
+          !(n && dStyle && xStyle)
         )
           throw 0
-        const apply = () => {
+        // `a`: nothing is given for it
+        const apply = (a?: J) => {
           if (id != k) return
-          let a: J
-          s.querySelectorAll('[data-n-keep]').forEach(
-            o => (a = x.getElementById(o.id)) && a.replaceWith(o),
+          s!.querySelectorAll<HTMLElement>('[data-n-keep]').forEach(
+            o =>
+              (a = x.getElementById(o.id)) &&
+              // its tools are those of the page that comes
+              (['t', 'tm'].map(k => (o.dataset[k] = a.dataset[k] || '')),
+              a.replaceWith(o)),
           )
           // the way back finds this page where it was scrolled to
           if (push) {
@@ -106,11 +112,14 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
             h.pushState(null, '', at)
             push = -1
           }
-          s.replaceWith(n)
+          s!.replaceWith(n)
           dStyle.textContent = xStyle.textContent
           ;['lang', 'dir'].map(k => ((root(d) as J)[k] = (root(x) as J)[k]))
-          if ((a = d.getElementById('culm-live'))) a.remove()
-          if ((a = x.getElementById('culm-live'))) d.body.append(a)
+          ;[d, x].map(
+            y =>
+              (a = y.getElementById('culm-live')) &&
+              (y == d ? a.remove() : d.body.append(a)),
+          )
           // the states script does nothing once it has run; the email listeners are already on `document`
           code(x).map(c => {
             delete (d as J)._r
@@ -159,7 +168,7 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           : apply()
       })
       .catch(
-        () => (id == k || push < 0) && (push > 0 ? L.assign(u) : L.replace(u)),
+        () => (id == k || push < 0) && L[push > 0 ? 'assign' : 'replace'](u),
       )
   }
   d.addEventListener('click', (e: J) => {
@@ -177,7 +186,7 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
     )
       return
     const u = new URL(a.getAttribute('href'), L.href)
-    // a page that is not marked 1 (a timeline, a GPU effect, a tool table) is left to the browser
+    // a page that is not marked 1 (a timeline, a GPU effect) is left to the browser
     if (u.origin != L.origin || here(u) == cur || !can(d)) return
     e.preventDefault()
     go(u.href, 1)

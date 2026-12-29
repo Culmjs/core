@@ -892,7 +892,49 @@ const NODE_KEYS: Record<string, Schema> = {
       name: { type: 'string', pattern: TOOL_NAME.source, maxLength: 128 },
       description: str,
       confirm: { const: 'visitor' },
-      returns: { const: 'text' },
+      returns: {
+        anyOf: [
+          { const: 'text' },
+          {
+            type: 'array',
+            items: str,
+            minItems: 1,
+            maxItems: 8,
+            uniqueItems: true,
+          },
+        ],
+      },
+      fields: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 12,
+        items: {
+          type: 'object',
+          properties: {
+            key: str,
+            label: str,
+            description: str,
+            input: {
+              enum: ['text', 'email', 'number', 'date', 'select', 'switch'],
+            },
+            required: bool,
+            options: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { value: str, label: str, group: str },
+                required: ['value', 'label'],
+                additionalProperties: false,
+              },
+            },
+            min: { type: ['number', 'string'] },
+            max: { type: ['number', 'string'] },
+            step: num,
+          },
+          required: ['key', 'label'],
+          additionalProperties: false,
+        },
+      },
     },
     required: ['name', 'description'],
     additionalProperties: false,
@@ -906,6 +948,8 @@ const NODE_KEYS: Record<string, Schema> = {
           type: 'object',
           properties: {
             act: str,
+            name: { type: 'string', pattern: TOOL_NAME.source, maxLength: 128 },
+            description: str,
             when: declaration({ state: str, is: str }),
           },
           required: ['act'],

@@ -9,6 +9,7 @@ import {
 import type { Finding } from '@culmjs/core/measure'
 import { shown } from '@culmjs/core/internal/projection'
 import { line } from '../packages/approve.ts'
+import { CHANGES } from '../packages/facts.ts'
 import type { PluginRecord } from '../folder/plugins.ts'
 import { worse } from '../measure/worst.ts'
 import type { ShippedTools } from '../build/bundle.ts'
@@ -135,7 +136,10 @@ export const pluginLines = ({ loaded, refused }: PluginRecord): string[] => [
   ),
 ]
 
-type Shown = Pick<ToolEntry, 'name' | 'class' | 'description' | 'confirm'>
+type Shown = Pick<
+  ToolEntry,
+  'name' | 'class' | 'description' | 'confirm' | 'changes'
+>
 
 // What an author or an agent wrote is escaped, kept on its own line and cut, so that one text cannot push the rest off the screen.
 const text = (v: string) => line(v, 200)
@@ -150,6 +154,7 @@ const toolLine = (t: Shown) =>
     t.confirm === 'visitor'
       ? 'waits for the visitor'
       : 'runs without the visitor',
+    ...(t.changes ? [CHANGES] : []),
     text(t.description),
   ].join('  ')}\n`
 
@@ -229,6 +234,11 @@ export function shippedText({
   if (!script || !largestTable) return ''
   return [
     `${line(script.plugin, 214)}: ${script.bytes} bytes`,
+    ...(script.more === undefined
+      ? []
+      : [
+          `${line(script.plugin, 214)}, second script (agent-tools.js): ${script.more} bytes`,
+        ]),
     `largest tool table: ${largestTable} bytes`,
   ]
     .map(l => `${l}\n`)
