@@ -137,7 +137,9 @@ export function editFront(text: string, change: Raw): string {
   const eol = /\r\n|\r|\n/.exec(text)?.[0] ?? '\n'
   const bom = text.startsWith('\uFEFF') ? '\uFEFF' : ''
   const lines = text.slice(bom.length).split(/(?<=\r\n|\r(?!\n)|\n)/)
-  // a page with no front matter gets one
+  // a page with no front matter gets one, unless there is nothing to put in it
+  if (!isRule(lines[0]) && Object.values(change).every(v => v === undefined))
+    return text
   if (!isRule(lines[0])) lines.unshift(`---${eol}`, `---${eol}`)
   for (const [key, v] of Object.entries(change)) {
     const end = lines.findIndex((l, i) => i > 0 && isRule(l))
@@ -229,18 +231,22 @@ const NAMED: Record<string, string> = {
 }
 /** The lexer leaves `&lt;` as it is typed, for HTML that Culm does not write: the page escapes the text itself. */
 const decoded = (s: string) =>
-  s.replace(
-    /&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]{2,6}));/gi,
-    (all, hex?: string, dec?: string, name?: string) => {
-      if (name) return Object.hasOwn(NAMED, name) ? NAMED[name]! : all
-      const n = hex ? parseInt(hex, 16) : Number(dec)
-      return n === 0 || n > 0x10ffff || (n >= 0xd800 && n < 0xe000)
-        ? '\ufffd'
-        : String.fromCodePoint(n)
-    },
-  )
+  s
+    .replaceAll(GONE, '')
+    .replace(
+      /&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]{2,6}));/gi,
+      (all, hex?: string, dec?: string, name?: string) => {
+        if (name) return Object.hasOwn(NAMED, name) ? NAMED[name]! : all
+        const n = hex ? parseInt(hex, 16) : Number(dec)
+        return n === 0 || n > 0x10ffff || (n >= 0xd800 && n < 0xe000)
+          ? '\ufffd'
+          : String.fromCodePoint(n)
+      },
+    )
 
-const linesIn = (s: string) => s.split('\n').length - 1
+/** Stands for each line a comment that was taken out went over: the lines keep their numbers, and what is around it stays one text. */
+const GONE = '\v'
+const linesIn = (s: string) => s.split(/[\n\v]/).length - 1
 const px = (n: number) => ({ n, unit: 'px' })
 const CALLOUT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(.*)(?:\n|$)/i
 
@@ -263,23 +269,28 @@ const ENDS = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|```|~~~|<(?:[a-z].*>|!--))/i
 function afterComments(raw: string): string {
   let rest = raw.trimStart()
   while (rest.startsWith('<!--')) {
-    // `<!-->` is a whole comment
-    const end = rest.indexOf('-->', 2)
+    const end = commentEnd(rest)
     if (end < 0) break
-    rest = rest.slice(end + 3).trimStart()
+    rest = rest.slice(end).trimStart()
   }
   return rest
 }
+/** Where the comment at `start` ends, or -1. One that holds another `<!--` was not closed: it would hide all up to the end of that one, which may stand in code. */
+function commentEnd(s: string, start = 0): number {
+  // `<!-->` is a whole comment
+  const end = s.indexOf('-->', start + 2) + 3
+  return end < 3 || commentsIn(s.slice(start + 4, end)).length ? -1 : end
+}
 const NO_END =
-  'This comment has no end: add "-->", or write "\\<!--" where these are words.'
+  'This comment has no end: add "-->" before the next "<!--", or write "\\<!--" where these are words.'
 const isComment = (t: Token | undefined) =>
   t?.type === 'html' && !afterComments(t.raw)
 
 /** Where each `<!--` stands that no backslash escapes. It goes forward over the escapes: to look back from each would read a long run of backslashes again and again. */
 const commentsIn = (s: string) =>
   [...s.matchAll(/\\[^]|<!--/g)].flatMap(m => (m[0] === '<!--' ? m.index : []))
-/** For each of them in the order of the file, whether the lexer read it as words: a comment ends for it at an empty line, and a heading or a cell at the end of its line. */
-function readAsWords(t: Token): boolean[] {
+/** For each of them in the order of the file, whether the lexer read it as words: a comment ends for it at an empty line, and a heading or a cell at the end of its line. In a callout one of several lines counts too: its title is its first line. */
+function readAsWords(t: Token, titled = false): boolean[] {
   const { tokens, items, header, rows } = t as Tokens.Generic & {
     items?: Token[]
     header?: { tokens: Token[] }[]
@@ -289,9 +300,17 @@ function readAsWords(t: Token): boolean[] {
     ? [header, ...rows!].flat().flatMap(cell => cell.tokens)
     : (items ?? tokens)
   const here = commentsIn(t.raw).length
-  const found = inner?.flatMap(readAsWords) ?? []
+  titled ||=
+    t.type === 'blockquote' && CALLOUT.test((t as Tokens.Blockquote).text)
+  const found = inner?.flatMap(x => readAsWords(x, titled)) ?? []
+  const words =
+    t.type === 'text' ||
+    (titled &&
+      t.type === 'html' &&
+      !(t as Tokens.HTML).block &&
+      linesIn(t.raw) > 0)
   // what is left is in no words of it, such as the address of a link
-  while (found.length < here) found.push(!inner && t.type === 'text')
+  while (found.length < here) found.push(!inner && words)
   return found
 }
 /**
@@ -300,6 +319,7 @@ function readAsWords(t: Token): boolean[] {
  * block it is in and grows only while nothing is taken out.
  */
 function lexed(body: string): TokensList {
+  body = body.replaceAll(GONE, ' ')
   /** where the block being read starts, and up to where each comment is known */
   let from = 0
   let known = 0
@@ -316,7 +336,7 @@ function lexed(body: string): TokensList {
       return tokens
     }
     const tokens = new Reader(0).lex(piece)
-    const words = tokens.flatMap(readAsWords)
+    const words = tokens.flatMap(t => readAsWords(t))
     const starts = commentsIn(piece)
     // a piece that is not understood is left as it is, and refused where a comment shows
     const at = starts.findIndex(
@@ -327,10 +347,13 @@ function lexed(body: string): TokensList {
     if (at < 0) next = cut
     else {
       const start = from + starts[at]!
-      const end = body.indexOf('-->', start + 2) + 3
-      if (end < 3) break
-      const gone = body.slice(start, end).replace(/[^\n]+/g, '')
-      const after = end + /^[ \t]*/.exec(body.slice(end, end + 1000))![0].length
+      const end = commentEnd(body, start)
+      if (end < 0) break
+      const gone = GONE.repeat(linesIn(body.slice(start, end)))
+      const blanks = /\s/.test(body[start - 1] ?? ' ')
+        ? /^[ \t]*/.exec(body.slice(end, end + 1000))![0].length
+        : 0
+      const after = end + blanks
       body = body.slice(0, start) + gone + body.slice(after)
       next = start + gone.length
       size = PIECE / 2
@@ -517,8 +540,8 @@ class Tables extends Tokenizer {
         above = lines
       } else if (marked || ENDS.test(line) || (blank && /^\S/.test(line))) break
       blank = !line
+      lines += linesIn(src.slice(end, next)) || 1
       end = next
-      lines++
     }
     if (top) this.left = src.length - end
     const why =
@@ -697,7 +720,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
           within({ strike: true })
           break
         case 'codespan':
-          say(t.text as string, true)
+          say((t.text as string).replaceAll(GONE, ''), true)
           break
         case 'br':
           add({ br: true })
@@ -814,13 +837,20 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     }
   }
   /** The words of a heading, and the address it gives itself: `## Install {#install}`. */
-  function ownAnchor(list: Token[], line: number): [Token[], string?] {
-    // a comment after it counts for nothing
-    while (
-      list.length > 1 &&
-      (isComment(list.at(-1)) || !list.at(-1)!.raw.trim())
-    )
-      list = list.slice(0, -1)
+  function ownAnchor(all: Token[], line: number): [Token[], string?] {
+    // a comment after it counts for nothing, nor does one before it
+    const ended = (list: Token[]) => {
+      while (
+        list.length > 1 &&
+        (isComment(list.at(-1)) || !list.at(-1)!.raw.trim())
+      )
+        list = list.slice(0, -1)
+      const last = list.at(-1)
+      if (last?.type !== 'text') return list
+      const text = last.raw.trimEnd()
+      return [...list.slice(0, -1), { ...last, raw: text, text }]
+    }
+    const list = ended(all)
     const last = list.at(-1)
     const m = last?.type === 'text' && OWN_ANCHOR.exec(last.raw)
     if (!m || (list.length === 1 && !m.index)) return [list]
@@ -832,7 +862,10 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
       )
     const text = last.raw.slice(0, m.index)
     return [
-      [...list.slice(0, -1), ...(text ? [{ ...last, raw: text, text }] : [])],
+      ended([
+        ...list.slice(0, -1),
+        ...(text ? [{ ...last, raw: text, text }] : []),
+      ]),
       id,
     ]
   }
@@ -923,11 +956,13 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     type: string,
     title: string | undefined,
     rest: string,
+    /** how many lines its title took */
+    above: number,
   ): Raw {
     const inner: Inner = (into, first) => {
       callouts++
       const read = new Reader(callouts, tokens.links).lex(rest)
-      const out = blocks(read, line + 1, into, ['p'], first)
+      const out = blocks(read, line + above, into, ['p'], first)
       callouts--
       return out
     }
@@ -1074,6 +1109,13 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
   }
 
   function table(path: JsonPath, line: number, t: Tokens.Table): Raw {
+    let next = line
+    // where each line of it stands in the file: a comment taken out of a cell may have gone over several
+    const lines = t.raw.split('\n').map(x => {
+      const own = next
+      next += linesIn(x) + 1
+      return own
+    })
     const at = [...path, 'children', 0]
     // a cell may break a word anywhere, so a column of short words keeps them whole and one of sentences keeps a width to read; the block scrolls when they do not fit
     const short = t.header.map((_, c) =>
@@ -1090,7 +1132,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
           children: [t.header, ...t.rows].map((row, r) => {
             const own = [...at, 'children', r]
             // the line of dashes is between the head and the first row
-            const here = line + (r ? r + 1 : 0)
+            const here = lines[r ? r + 1 : 0] ?? line
             return node(own, here, {
               kind: 'table-row',
               children: row.map((cell, c) => {
@@ -1269,6 +1311,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
                     ).trim() || undefined
                   : undefined,
                 inside.slice(m[0].length),
+                linesIn(m[0]),
               ),
             )
           } else
