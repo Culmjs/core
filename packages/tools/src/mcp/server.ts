@@ -353,7 +353,7 @@ const READ_ONLY = ['describe', 'read', 'find', 'catalogue', 'measure', 'diff']
 const TOOLS = [
   [
     'describe',
-    'Versions, site name and revision, the pages, ceilings, the read cap, the required node count and text range, folder or host-supplied. kind or style looks one up.',
+    'Versions, site name, revision, pages, ceilings, read cap, required node count, text range, folder or host. kind, style, example, look, or languages looks one up.',
     schema({
       kind: str,
       style: str,
