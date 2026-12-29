@@ -26,11 +26,9 @@ export const followed = ({ kind, bind }: Node) => {
 
 const posts = (live: Live, doc: SiteDocument) =>
   doc.liveSources?.find(s => s.name === live.source)?.method === 'POST'
-const replies = (live: Live) =>
-  flatReplies([...(live.then ?? []), ...(live.else ?? [])]) as Exclude<
-    Reply,
-    { store: Record<string, string> }
-  >[]
+const flat = (list: Reply[] = []) =>
+  flatReplies(list) as Exclude<Reply, { store: Record<string, string> }>[]
+const replies = (live: Live) => [...flat(live.then), ...flat(live.else)]
 const names = (live: Live, value: string) =>
   Object.values(live.send ?? {}).some(
     x => isObj(x) && 'value' in x && x.value === value,
@@ -161,8 +159,8 @@ export const stirs = (on: On) =>
 
 /**
  * Whether a trigger's action leads to a `POST` with no press, of the block it loads or of one that sends a value it changes, or signs the
- * visitor out: it, or a reply of such a block, clears a secret. A reply for a 401 alone does not count, as the session is over then, nor one
- * that stores a secret, which renews it. Unlike `quiet`
+ * visitor out: it, or a reply of such a block, clears a secret. A store in `else` clears too: the page empties the value before it writes it.
+ * A reply for a 401 of the secret's own backend does not count, as the session is over then, nor a store in `then`, which renews it. Unlike `quiet`
  * it leaves islands out, on purpose: one that hears of a value is the site's own code, and must not send it while a form waits (a written
  * limit). To refuse every waiting form beside an island would hit ordinary sites.
  */
@@ -170,14 +168,23 @@ export function sendsAlone(d: unknown, { doc, spots }: On): boolean {
   const all = lives(doc)
   const seen = new Set<unknown>()
   const secret = (name: string) =>
-    doc.values?.find(v => v.name === name)?.secret !== undefined
-  const answer = (live: Live) =>
-    replies(live).some(r =>
-      'store' in r
-        ? value(r.store)
-        : 'clear' in r &&
-          ((r.status !== 401 && secret(r.clear)) || value(r.clear)),
+    doc.values?.find(v => v.name === name)?.secret
+  const answer = (live: Live) => {
+    const backend = doc.liveSources?.find(s => s.name === live.source)?.backend
+    return (['then', 'else'] as const).some(key =>
+      flat(live[key]).some(r => {
+        const name = 'store' in r ? r.store : 'clear' in r ? r.clear : undefined
+        if (name === undefined) return false
+        const its = secret(name)
+        return (
+          (its !== undefined &&
+            ('clear' in r || key === 'else') &&
+            !(r.status === 401 && its.backend === backend)) ||
+          value(name)
+        )
+      }),
     )
+  }
   const value = (name: string): boolean => {
     if (seen.has(name)) return false
     seen.add(name)
@@ -204,6 +211,6 @@ export function sendsAlone(d: unknown, { doc, spots }: On): boolean {
   return (
     typeof name === 'string' &&
     // a secret signs in or out with no request at all
-    (secret(name) || value(name))
+    (secret(name) !== undefined || value(name))
   )
 }

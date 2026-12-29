@@ -2847,9 +2847,18 @@ test('a field of a waiting form asks nothing whose reply signs the visitor out, 
       secret: { backend: 'api' },
     }
     doc.values = [...doc.values!, token] as never
+    doc.backends = [
+      ...doc.backends!,
+      { name: 'maps', url: 'https://maps.example.com' },
+    ]
+    doc.liveSources = [
+      ...doc.liveSources!,
+      { name: 'far', backend: 'maps', path: '/r' },
+    ]
     return problems(doc)
   }
   const out = { clear: 'token' }
+  const keep = { store: 'token', field: 'token' }
   const cases: [string, object, boolean][] = [
     ['clears it', { then: [out] }, true],
     ['at any refusal', { else: [out] }, true],
@@ -2866,14 +2875,28 @@ test('a field of a waiting form asks nothing whose reply signs the visitor out, 
       true,
     ],
     ['the session has ended', { else: [{ ...out, status: 401 }] }, false],
-    ['clears another value', { then: [{ clear: 'other' }] }, false],
-    // a renewed key signs nobody out
-    ['renews it', { then: [{ store: 'token', field: 'token' }] }, false],
+    // that says nothing about the session of the key's own backend
     [
-      'signs in over it',
-      { then: [out, { store: 'token', field: 'token' }] },
+      'at a 401 of another backend',
+      { source: 'far', else: [{ ...out, status: 401 }] },
       true,
     ],
+    ['clears another value', { then: [{ clear: 'other' }] }, false],
+    // a renewed key signs nobody out
+    ['renews it', { then: [keep] }, false],
+    ['renews it in a map', { then: [{ store: { token: 'token' } }] }, false],
+    ['signs in over it', { then: [out, keep] }, true],
+    // the page clears what a refusal stores before it writes it
+    ['stores it at any refusal', { else: [keep] }, true],
+    ['in a map', { else: [{ store: { token: 'token' } }] }, true],
+    ['at a 422', { else: [{ ...keep, status: 422 }] }, true],
+    ['at a 401', { else: [{ ...keep, status: 401 }] }, false],
+    [
+      'stores it at a 401 of another backend',
+      { source: 'far', else: [{ ...keep, status: 401 }] },
+      true,
+    ],
+    ['stores the reason', { else: [{ store: 'other', field: 'why' }] }, false],
   ]
   for (const [what, live, bad] of cases)
     for (const [how, does, more] of [
