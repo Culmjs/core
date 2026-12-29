@@ -22,6 +22,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 37,
       "picturesOverOneCode": 37,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 7,
@@ -54,6 +55,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -88,6 +90,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 37,
       "picturesOverOneCode": 37,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 7,
@@ -120,6 +123,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,

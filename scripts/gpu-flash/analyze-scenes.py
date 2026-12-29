@@ -11,7 +11,7 @@ R / (R + G + B) >= 0.8, by the measure that IRIS uses, (R - G - B) x 320 > 20, w
 No playback or upload. Every result is written as it is; the exit code says whether all of them meet what is expected: a
 control fails by IRIS or by the count, and a limited clip passes both (IRIS may warn where a region is stopped, see WARNS)
 and changes no pixel of a region by more than a code (but a stop, see JUMPS). One whose page moves is no worse than the same page with no
-shader.
+shader. A clip in which no region was compared with itself fails.
 """
 
 import argparse
@@ -167,37 +167,52 @@ def one_phase(clip, part, to):
     assert write.wait() == 0
 
 
+def boxes(summary, n, region):
+    """What picture n and the one before both show of a region, as two parts of the window; `None` when there is nothing."""
+    scene, scale = summary["scene"], summary["scale"]
+    (x0, y0, w0, h0), (x1, y1, w1, h1) = (
+        [round(v * scale) for v in f[2 + 4 * region :][:4]] for f in summary["frames"][n - 1 : n + 1]
+    )
+    if r := ROUND.get(scene):
+        # the box around a turned region holds the circle, or the region does not
+        holds = all(
+            x <= 512 - r and x + w >= 512 + r and y <= 384 - r and y + h >= 384 + r
+            for x, y, w, h in [(x0, y0, w0, h0), (x1, y1, w1, h1)]
+        )
+        y, x = np.ogrid[-384:384, -512:512]
+        inner = x * x + y * y < r**2
+        return (inner, inner) if holds else None
+    header = 80 if scene == "sticky" else 0
+    left, right = max(0, -min(x0, x1)), min(w0, w1, 1024 - max(x0, x1))
+    top = max(0, header - min(y0, y1), -min(y0, y1))
+    end = min(h0, h1, 768 - max(y0, y1))
+    if end <= top or right <= left:
+        return None
+    return tuple(np.s_[y + top : y + end, x + left : x + right] for x, y in [(x0, y0), (x1, y1)])
+
+
+def compared(summary):
+    """For each region, how many pictures are compared with the one before."""
+    frames = summary["frames"]
+    regions = min(len(f) - 2 for f in frames) // 4
+    return [sum(boxes(summary, n, i) is not None for n in range(1, len(frames))) for i in range(regions)]
+
+
 def largest_step(clip, summary):
-    """Follow each region as it moves, so the same point of its drawing is compared with itself."""
-    scale, frames = summary["scale"], summary["frames"]
-    header = 80 if summary["scene"] == "sticky" else 0
+    """Follow each region as it moves, so the same point of its drawing is compared with itself. Of one that turns only a circle in the middle is compared, at the same place of the window."""
     video = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-i", str(clip), "-f", "rawvideo"]
         + ["-pix_fmt", "bgr24", "-"],
         stdout=subprocess.PIPE,
     )
     worst, changed, leaps, before = 0, 0, 0, None
-    y, x = np.ogrid[-384:384, -512:512]
-    inner = x * x + y * y < ROUND.get(summary["scene"], 0) ** 2
-    for n, at in enumerate(frames):
+    for n, at in enumerate(summary["frames"]):
         now = np.frombuffer(video.stdout.read(SIZE), np.uint8).reshape(768, 1024, 3)
-        if n and inner.any():
-            step = int(np.abs(now.astype(np.int16) - before)[inner].max())
-            worst, changed, leaps = max(worst, step), changed + (step > 0), leaps + (step > 1)
-        for i in range(2, len(at), 4) if n and not inner.any() else []:
-            (x0, y0, w0, h0), (x1, y1, w1, h1) = (
-                [round(v * scale) for v in f[i : i + 4]] for f in (frames[n - 1], at)
-            )
-            left, right = max(0, -min(x0, x1)), min(w0, w1, 1024 - max(x0, x1))
-            top = max(0, header - min(y0, y1), -min(y0, y1))
-            end = min(h0, h1, 768 - max(y0, y1))
-            # out of the window in one of the two pictures
-            if end <= top or right <= left:
-                continue
-            a = before[y0 + top : y0 + end, x0 + left : x0 + right].astype(np.int16)
-            b = now[y1 + top : y1 + end, x1 + left : x1 + right].astype(np.int16)
-            step = int(np.abs(a - b).max())
-            worst, changed, leaps = max(worst, step), changed + (step > 0), leaps + (step > 1)
+        for region in range((len(at) - 2) // 4) if n else []:
+            if both := boxes(summary, n, region):
+                a, b = before[both[0]].astype(np.int16), now[both[1]].astype(np.int16)
+                step = int(np.abs(a - b).max())
+                worst, changed, leaps = max(worst, step), changed + (step > 0), leaps + (step > 1)
         before = now
     assert not video.stdout.read(1)
     return worst, changed, leaps
@@ -241,6 +256,7 @@ def main(app, settings, captures, out):
             "largestStepInARegion": worst,
             "picturesThatChange": changed,
             "picturesOverOneCode": leaps,
+            "picturesCompared": compared(summary),
             "changesAtOnePixel": single_pixels(clip),
         }
         print(src.name, dict(counts), overall, worst, changed, leaps, runs[src.name]["changesAtOnePixel"], flush=True)
@@ -291,6 +307,8 @@ def save(file, report, runs):
             )
         else:
             r["asExpected"] = True
+        # the largest step says nothing of a clip in which no region was compared with itself
+        r["asExpected"] = r["asExpected"] and any(r.get("picturesCompared", []))
     report["runs"] = [runs[k] for k in sorted(runs)]
     report["passed"] = all(r["asExpected"] for r in report["runs"])
     part = file.with_suffix(".part")
