@@ -50,6 +50,8 @@ const LEFT_OUT: Record<string, (source: string) => string> = {
       'new Set(Object.values(EMBEDS).map(s => new URL(s.src).origin))',
       () => '[]',
     ),
+  // nothing of a surface reads the size of a font file
+  'style/fonts.ts': source => replaced(source, / bytes: \d+,?/g, () => ''),
   // the hash of a plug-in's tool script is for the tag of a built page: SHA-256 stays out, and a registry of the client says so to a build
   'registry/registry.ts': source =>
     replaced(

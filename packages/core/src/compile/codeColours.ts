@@ -19,6 +19,12 @@ import {
 const words = (s: string) => new Set(s.split(' '))
 const C_STRING = `"(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])*'`
 const C_COMMENT = `//[^\\n]*|/\\*[^]*?(?:\\*/|$)`
+/** The end of the text: `$` alone is the end of a line. What is not closed is read to it, once. */
+const END = '$(?![^])'
+const TRIPLE = `"""[^]*?(?:"""|${END})`
+const START = '(?<=^[ \\t]{0,40})'
+/** A line of the C preprocessor starts with one, and a compiler condition of Swift and C#. */
+const DIRECTIVE = `${START}#[ \\t]{0,9}[a-z]+`
 const NUMBER = `(?<![\\w$])\\d[\\w.]*`
 const WORD = `[\\p{L}_$@][\\p{L}\\p{N}_$]*`
 
@@ -39,12 +45,28 @@ const lang = (
   ),
   keys: words(keys),
 })
-const c = (keys: string, string = C_STRING) =>
+const c = (
+  keys: string,
+  string = C_STRING,
+  more: Partial<Record<CodePart, string>> = {},
+) =>
   lang(
-    { comment: C_COMMENT, string, number: NUMBER, word: WORD },
+    { comment: C_COMMENT, string, number: NUMBER, word: WORD, ...more },
     keys +
       ' true false null if else for while do switch case default break continue return',
   )
+
+const CSS = {
+  comment: '/\\*[^]*?(?:\\*/|$)',
+  string: C_STRING,
+  keyword: '@[\\w-]+|![\\w-]+',
+  // a hex colour, or a number with its unit; not one inside a word
+  number: `(?<![\\w-])(?:#[\\da-fA-F]{3,8}\\b|-?\\d[\\w.%]*)`,
+  name: `(?<![\\w-])[\\w-]+(?=\\s*:[^:\\w])|--[\\w-]+`,
+}
+const C_KEYS =
+  'auto char const double enum extern float goto inline int long register short signed sizeof static struct typedef union unsigned void volatile bool'
+const C_INCLUDE = `(?<=#[ \\t]{0,9}include[ \\t]{0,9})<[^<>\\n]*>`
 
 const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
   js: c(
@@ -58,13 +80,12 @@ const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
     number: `-?\\b\\d[\\d.eE+-]*`,
     keyword: '\\b(?:true|false|null)\\b',
   }),
-  css: lang({
-    comment: '/\\*[^]*?(?:\\*/|$)',
-    string: C_STRING,
-    keyword: '@[\\w-]+|![\\w-]+',
-    // a hex colour, or a number with its unit; not one inside a word
-    number: `(?<![\\w-])(?:#[\\da-fA-F]{3,8}\\b|-?\\d[\\w.%]*)`,
-    name: `(?<![\\w-])[\\w-]+(?=\\s*:[^:\\w])|--[\\w-]+`,
+  css: lang(CSS),
+  scss: lang({
+    ...CSS,
+    // not the address in `url(https://…)`
+    comment: `${CSS.comment}|(?<!:)//[^\\n]*`,
+    name: `[$%][\\w-]+|${CSS.name}`,
   }),
   sh: lang(
     {
@@ -97,6 +118,58 @@ const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
   java: c(
     'package import class interface enum record extends implements new public private protected static final abstract void int long double float boolean char byte short var this super throw throws try catch finally instanceof synchronized',
   ),
+  kotlin: c(
+    'package import class interface object data sealed enum companion fun val var when is in as by throw try catch finally this super override open abstract final private protected public internal lateinit suspend inline operator infix typealias constructor init out reified vararg const',
+    `${TRIPLE}|${C_STRING}`,
+  ),
+  swift: c(
+    'import class struct enum protocol extension func let var guard in is as throw throws try catch defer repeat where self Self super init deinit nil static private fileprivate internal public open override final mutating lazy weak unowned some any async await actor associatedtype typealias subscript inout rethrows fallthrough',
+    `${TRIPLE}|${C_STRING}`,
+    { keyword: DIRECTIVE },
+  ),
+  c: c(`${C_KEYS} restrict NULL`, `${C_INCLUDE}|${C_STRING}`, {
+    keyword: DIRECTIVE,
+  }),
+  cpp: c(
+    `${C_KEYS} class public private protected virtual override final namespace using template typename new delete this throw try catch noexcept constexpr consteval constinit concept requires nullptr operator friend explicit mutable decltype static_cast dynamic_cast const_cast reinterpret_cast static_assert co_await co_return co_yield`,
+    // shortcut: a raw string with no word of its own before the bracket; one with it is read as a plain string
+    `${C_INCLUDE}|R"\\([^]*?(?:\\)"|${END})|${C_STRING}`,
+    // 1'000'000 is one number
+    { keyword: DIRECTIVE, number: `(?<![\\w$])\\d(?:'?[\\w.])*` },
+  ),
+  csharp: c(
+    'using namespace class struct interface enum record delegate event new public private protected internal static readonly const abstract sealed virtual override partial void bool byte char decimal double float int long object short string uint ulong var dynamic this base throw try catch finally lock foreach in is as out ref params typeof nameof sizeof get set init value async await yield where when with required unsafe checked unchecked operator implicit explicit',
+    `${TRIPLE}|\\$?@"(?:""|[^"])*(?:"|${END})|${C_STRING}`,
+    { keyword: DIRECTIVE },
+  ),
+  php: c(
+    'namespace use class interface trait enum extends implements function fn new public private protected static final abstract readonly const echo print global foreach as elseif endif endforeach endfor endwhile match try catch finally throw instanceof insteadof isset unset empty require require_once include include_once int float string bool array void mixed self parent and or xor yield from declare clone exit die',
+    C_STRING,
+    {
+      // #[ starts an attribute
+      comment: `${C_COMMENT}|#(?!\\[)[^\\n]*`,
+      keyword: '<\\?(?:php\\b|=)?|\\?>',
+    },
+  ),
+  ruby: lang(
+    {
+      comment: `(?<!\\S)#[^\\n]*|^=begin\\b[^]*?(?:^=end\\b|${END})`,
+      string: `${C_STRING}|(?<![\\w:]):[a-zA-Z_]\\w*`,
+      number: NUMBER,
+      word: `${WORD}[?!]?`,
+    },
+    'def end class module if elsif else unless case when then while until for do in begin rescue ensure raise return yield self super nil true false and or not break next redo retry alias undef defined? lambda proc require require_relative include extend attr_accessor attr_reader attr_writer private protected public',
+  ),
+  graphql: lang(
+    {
+      comment: '#[^\\n]*',
+      string: `${TRIPLE}|"(?:\\\\.|[^"\\\\\\n])*"`,
+      number: `-?${NUMBER}`,
+      name: `\\$\\w+|@\\w+|\\b[a-zA-Z_]\\w*(?=\\s{0,40}:)`,
+      word: WORD,
+    },
+    'query mutation subscription fragment on type interface union enum input scalar directive extend schema implements repeatable true false null',
+  ),
   sql: lang(
     {
       comment: '--[^\\n]*|/\\*[^]*?(?:\\*/|$)',
@@ -113,6 +186,48 @@ const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
     string: `"(?:\\\\.|[^"\\\\\\n])*"|(?<!\\S)'[^'\\n]*'`,
     keyword: '(?<=[:-] {1,4})(?:true|false|null|yes|no)(?=\\s|$)',
     number: '(?<=[:-] {1,4})-?\\d[\\d.]*(?=\\s|$)',
+  }),
+  toml: lang({
+    comment: '#[^\\n]*',
+    // the name of a table; a list of numbers has commas
+    keyword: `${START}\\[\\[?[\\w."' -]+\\]\\]?(?=[ \\t]{0,40}(?:#|$))|\\b(?:true|false|inf|nan)\\b(?!-?\\w|[ \\t]{0,40}=)`,
+    name: `(?<=(?:^|[{,])[ \\t]{0,40})(?:[\\w.-]+|"[^"\\n]*"|'[^'\\n]*')(?=[ \\t]{0,40}=)`,
+    string: `${TRIPLE}|'''[^]*?(?:'''|${END})|"(?:\\\\.|[^"\\\\\\n])*"|'[^'\\n]*'`,
+    // a date and a time too
+    number: `(?<![\\w$.-])[+-]?\\d[\\w.:+-]*`,
+  }),
+  hcl: lang(
+    {
+      comment: `#[^\\n]*|${C_COMMENT}`,
+      string: `"(?:\\\\.|[^"\\\\\\n])*"`,
+      number: NUMBER,
+      name: `(?<![\\w-])[a-zA-Z_][\\w-]*(?=[ \\t]{0,40}=(?![=>]))`,
+      word: '[\\p{L}_][\\p{L}\\p{N}_-]*',
+    },
+    'resource data variable output module provider terraform locals moved import for in if else endif endfor true false null',
+  ),
+  dockerfile: lang({
+    comment: `${START}#[^\\n]*`,
+    string: C_STRING,
+    keyword: `${START}(?:ADD|ARG|CMD|COPY|ENTRYPOINT|ENV|EXPOSE|FROM|HEALTHCHECK|LABEL|MAINTAINER|ONBUILD|RUN|SHELL|STOPSIGNAL|USER|VOLUME|WORKDIR)(?=\\s|$)|(?<=\\s)AS(?=\\s)`,
+    name: '\\$(?:\\{[^}\\n]{0,99}\\}|\\w+)|(?<!\\S)--[a-z][\\w-]*',
+    number: '(?<!\\S)\\d+(?!\\S)',
+  }),
+  http: lang({
+    comment: '^#[^\\n]*',
+    keyword:
+      '^(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|CONNECT|TRACE)(?= )|\\bHTTP/\\d(?:\\.\\d)?',
+    name: '^[\\w-]+(?=:[ \\t])',
+    string: `"(?:\\\\.|[^"\\\\\\n])*"`,
+    // the status, or the whole value of a header or a key
+    number: '(?<=(?:HTTP/[\\d.]{1,3}|:) {1,4})\\d+(?=[\\s,}]|$)',
+  }),
+  md: lang({
+    comment: `<!--[^]*?(?:-->|${END})`,
+    // a fence ends at as many marks as it starts with
+    string: `${START}(?<fence>\`{3,}|~{3,})[^]*?(?:\\n[ \\t]{0,40}\\k<fence>|${END})|\`[^\`\\n]+\``,
+    keyword: `^#{1,6}[ \\t][^\\n]*|${START}(?:[*+>-]|\\d{1,9}[.)])(?=[ \\t])`,
+    name: '!?\\[[^\\[\\]\\n]*\\]\\([^()\\n]*\\)',
   }),
   diff: lang({
     comment: '^(?:diff|index|---|\\+\\+\\+)[^\\n]*',

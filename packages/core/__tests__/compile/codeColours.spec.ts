@@ -115,6 +115,159 @@ const SNIPPETS: Record<CodeLanguage, [string, string[]]> = {
       'number:12',
     ],
   ],
+  scss: [
+    '$gap: 8px; // x\n.a { @include b; background: url("https://a.b/c"); &:hover { color: $ink } }',
+    [
+      'name:$gap',
+      'number:8px',
+      'comment:// x',
+      'keyword:@include',
+      'name:background',
+      'string:"https://a.b/c"',
+      'name:color',
+      'name:$ink',
+    ],
+  ],
+  kotlin: [
+    'fun f(a: Int) = """a "b" """ // x',
+    ['keyword:fun', 'name:f', 'string:"""a "b" """', 'comment:// x'],
+  ],
+  swift: [
+    '#if DEBUG\nlet a = f(1)\n#endif',
+    ['keyword:#if', 'keyword:let', 'name:f', 'number:1', 'keyword:#endif'],
+  ],
+  c: [
+    "#include <stdio.h>\nint main(void) { return '\\n'; } /* x */",
+    [
+      'keyword:#include',
+      'string:<stdio.h>',
+      'keyword:int',
+      'name:main',
+      'keyword:void',
+      'keyword:return',
+      "string:'\\n'",
+      'comment:/* x */',
+    ],
+  ],
+  cpp: [
+    'auto s = R"(a "b" c)"; int n = 1\'000\'000;',
+    ['keyword:auto', 'string:R"(a "b" c)"', 'keyword:int', "number:1'000'000"],
+  ],
+  csharp: [
+    'string p = @"C:\\a""b";\n  #region A\nvar q = $"{p}";',
+    [
+      'keyword:string',
+      'string:@"C:\\a""b"',
+      'keyword:#region',
+      'keyword:var',
+      'string:"{p}"',
+    ],
+  ],
+  php: [
+    '<?php\n#[Pure]\nfunction f($a) { return "x"; } # y',
+    [
+      'keyword:<?php',
+      'keyword:function',
+      'name:f',
+      'keyword:return',
+      'string:"x"',
+      'comment:# y',
+    ],
+  ],
+  ruby: [
+    '=begin\nnote\n=end\ndef ok?(a)\n  a[:key] || A::B # x "\nend',
+    [
+      'comment:=begin\nnote\n=end',
+      'keyword:def',
+      'name:ok?',
+      'string::key',
+      'comment:# x "',
+      'keyword:end',
+    ],
+  ],
+  graphql: [
+    'query Q($id: ID!) { user(id: $id) @live { name } } # x',
+    [
+      'keyword:query',
+      'name:Q',
+      'name:$id',
+      'name:user',
+      'name:id',
+      'name:$id',
+      'name:@live',
+      'comment:# x',
+    ],
+  ],
+  toml: [
+    '[[a.b]] # x\nkey = "v"\nd = 1979-05-27T07:32:00Z\nl = [\n  [1, 2],\n]\nt = { on = true }',
+    [
+      'keyword:[[a.b]]',
+      'comment:# x',
+      'name:key',
+      'string:"v"',
+      'name:d',
+      'number:1979-05-27T07:32:00Z',
+      'name:l',
+      'number:1',
+      'number:2',
+      'name:t',
+      'name:on',
+      'keyword:true',
+    ],
+  ],
+  hcl: [
+    'resource "a_b" "c" {\n  force-it = true # x\n  n = max(1, 2)\n}',
+    [
+      'keyword:resource',
+      'string:"a_b"',
+      'string:"c"',
+      'name:force-it',
+      'keyword:true',
+      'comment:# x',
+      'name:n',
+      'name:max',
+      'number:1',
+      'number:2',
+    ],
+  ],
+  dockerfile: [
+    'FROM node:22 AS build\n# x\nCOPY --from=build /a $HOME\nEXPOSE 8080',
+    [
+      'keyword:FROM',
+      'keyword:AS',
+      'comment:# x',
+      'keyword:COPY',
+      'name:--from',
+      'name:$HOME',
+      'keyword:EXPOSE',
+      'number:8080',
+    ],
+  ],
+  http: [
+    'POST /a?b=1 HTTP/1.1\nHost: a.b:80\nContent-Length: 12\n\n{ "a": 7}\nHTTP/2 201 Created',
+    [
+      'keyword:POST',
+      'keyword:HTTP/1.1',
+      'name:Host',
+      'name:Content-Length',
+      'number:12',
+      'string:"a"',
+      'number:7',
+      'keyword:HTTP/2',
+      'number:201',
+    ],
+  ],
+  md: [
+    '# A `b`\n\n- see [x](/y) and `c`\n\n````js\n```\n# no\n````\n<!-- z -->',
+    [
+      'keyword:# A `b`',
+      'keyword:-',
+      'name:[x](/y)',
+      'string:`c`',
+      'string:````js\n```\n# no\n````',
+      'comment:<!-- z -->',
+    ],
+  ],
   diff: [
     '--- a\n@@ -1 +1 @@\n-old\n+new\n same',
     ['comment:--- a', 'name:@@ -1 +1 @@', 'keyword:-old', 'string:+new'],
@@ -136,6 +289,8 @@ test('each language colours its own parts, and loses no letter', () => {
         )
   }
   assert.equal(codeLanguage('tsx'), 'js')
+  assert.equal(codeLanguage('jsonc'), 'json')
+  assert.equal(codeLanguage('markdown'), 'md')
   assert.equal(codeLanguage('constructor'), undefined)
 })
 
@@ -164,6 +319,28 @@ test('a hostile text is read in time that grows with its length', () => {
       'é',
       // lines that end the old way
       '\ra',
+      "'''",
+      '@"',
+      '@""',
+      'R"(',
+      '```',
+      '~~~\n',
+      '\n```',
+      '[',
+      '[a](',
+      '![',
+      '{a',
+      '#include <',
+      '\n#',
+      '=begin\n',
+      '\n[a',
+      "1'",
+      'a=',
+      ':a',
+      '//',
+      '<?',
+      'é1',
+      '-a',
     ]) {
       const time = (n: number) => {
         const from = performance.now()
@@ -171,9 +348,9 @@ test('a hostile text is read in time that grows with its length', () => {
         return performance.now() - from
       }
       time(1000)
-      const took = time(50_000)
+      const took = time(100_000)
       // a second look before it fails: the computer may be busy
-      if (took > 400) assert.ok(time(50_000) < 1500, `${l} ${unit} ${took}`)
+      if (took > 400) assert.ok(time(100_000) < 1500, `${l} ${unit} ${took}`)
     }
   // one long name in a tag
   const from = performance.now()
