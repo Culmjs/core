@@ -645,6 +645,11 @@ test('a question that does not show is not asked for, and one that is answered a
   })
   assert.equal(await p.evaluate(value('name')), '')
   assert.deepEqual(got, [])
+  // WebKit has a box for it until the first frame, so the first list may still require it
+  await until(
+    p,
+    `!JSON.parse(document.querySelector('#culm-tools').textContent).find(e => e.n === 'practice.order').i.required.includes('why')`,
+  )
   const r = await call(p, 'order', { name: 'Ann' })
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(inputs(got.splice(0)), [{ name: 'Ann', mail: '' }])
@@ -970,6 +975,25 @@ test('a refused call tells the server nothing, also of a field with an action of
     got.map(e => (e as Got).action),
     ['naming', 'order'],
   )
+})
+
+test('a form whose button is not to be pressed is not ready, and nothing of it is told', async t => {
+  const { p, got } = await order(t, [
+    n('f', 'form', {
+      action: act('order'),
+      children: [
+        field('name', {}, { action: act('naming') }),
+        n('fb', 'button', { props: { label: 'Order', disabled: true } }),
+      ],
+    }),
+  ])
+  assert.deepEqual(await call(p, 'order', { name: 'Ann' }), {
+    ok: false,
+    reason: 'not-ready',
+  })
+  await sleep(600)
+  assert.equal(await p.evaluate(value('name')), '')
+  assert.deepEqual(got, [])
 })
 
 test('a change the server did not take is sent once by the same call again', async t => {
