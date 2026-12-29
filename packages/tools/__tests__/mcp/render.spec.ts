@@ -225,8 +225,8 @@ test('render writes over a file only through no link, outside what Culm keeps, a
   assert.ok(second.ok && second.note === undefined)
   // the one copy, and the record of the last render
   assert.deepEqual((await readdir(join(dir, '.culm/replaced/real'))).sort(), [
-    basename(kept),
     'mine.svg.drawn',
+    basename(kept),
   ])
   assert.ok(!(await readdir(join(dir, '.culm'))).includes('lock'))
 
