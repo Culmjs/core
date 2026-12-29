@@ -21,7 +21,6 @@ import { isObj, wellFormed } from '../document/rules.ts'
 import { isSample } from '../document/samples.ts'
 import { choiceInfo } from '../document/choices.ts'
 import { tabInfo } from '../document/tabs.ts'
-import { styleHidden } from '../document/visibility.ts'
 import { shownOn } from '../layout/placement.ts'
 import { STATE_NAME, stateNameOk } from '../style/decl.ts'
 import {
@@ -209,6 +208,7 @@ function draw(
     Object.hasOwn(spec.props, 'tip')
       ? p.tip.slice(0, 120)
       : undefined
+  const starts = ctx.parts?.startsOf(w, ctx.starts)
   const followed = [
     ...(ctx.follow?.tables.get(w.id) ?? []),
     // an act is a tool, which a page has only when the site turns them on
@@ -244,13 +244,9 @@ function draw(
       ctx.rows?.sorted.has(w.id) && w.repeated?.sort
         ? `${w.repeated.sort.field} ${w.repeated.sort.dir}`
         : undefined,
-    // the Markdown twin leaves out a node the style hides on every layout, as the page loads (not `data-s-`: that prefix is a state's and loads the states script)
+    // the Markdown twin leaves out a node the style hides at every width, as the page loads (not `data-s-`: that prefix is a state's and loads the states script)
     'data-tw-hidden':
-      mode === 'live' &&
-      !ctx.surface &&
-      LAYOUT_WORDS.every(l => styleHidden(w.style, l))
-        ? true
-        : undefined,
+      mode === 'live' && ctx.parts?.startsHidden(w, starts) ? true : undefined,
     ...ctx.tabs?.get(w.id),
     // the states script keeps it at what the state is
     ...(ctx.choices?.has(w.id) && {
@@ -295,6 +291,7 @@ function draw(
   const children = orderedChildren(w)
   const inner: Inner = {
     ...ctx,
+    starts,
     holds: undefined,
     // a framed island draws no fallback, so `keep` alone decides
     stableIds:
@@ -631,6 +628,7 @@ export function toElements(
   const inner: Inner = {
     ...ctx,
     targets,
+    starts: ctx.parts?.siteStarts(ctx.doc, node),
     links: {
       ...ctx.links,
       // `#top` is HTML's top of the document even when a node is named `top` (its `scrollTo` still finds it)

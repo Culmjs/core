@@ -13,7 +13,7 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { sampleRegistry, siteWith } from '../kit.ts'
+import { node, sampleRegistry, siteWith } from '../kit.ts'
 
 const reg = sampleRegistry()
 const button = (props: Record<string, unknown>, more: object = {}): Node =>
@@ -461,4 +461,35 @@ test('a use or a variant cannot make a component part a current tab or pressed b
     )
   assert.deepEqual(okDoc({ current: false }), [])
   assert.deepEqual(okDoc({ current: true }, button({})), [])
+})
+
+test('the current layer dresses the chosen one of buttons that say so by themselves', () => {
+  const pick = (id: string, act: object): Node => ({
+    ...node(id, 'button'),
+    props: { label: id },
+    on: [{ on: 'click', do: act as never }],
+    style: { current: { bg: 'brand' } },
+  })
+  const css = (children: Node[], more: Partial<Node> = {}) => {
+    const d = siteWith([{ ...node('r', 'row', children), ...more }])
+    d.values = [{ name: 'plan', type: 'text', initial: 'pro', keep: 'view' }]
+    const r = compilePage(d, 'home', { registry: sampleRegistry() })
+    assert.ok(r.ok, JSON.stringify(r))
+    assert.match(r.html, /aria-pressed="true"/)
+    return r.css
+  }
+  const DRESSED = /aria-pressed="true"\][^{}]*\{[^}]*background/
+  assert.match(
+    css([pick('a', { set: 'v', to: 'a' }), pick('b', { set: 'v', to: 'b' })], {
+      state: [{ name: 'v', values: ['a', 'b'], initial: 'a' }],
+    }),
+    DRESSED,
+  )
+  assert.match(
+    css([
+      pick('a', { value: 'plan', to: 'pro' }),
+      pick('b', { value: 'plan', to: 'free' }),
+    ]),
+    DRESSED,
+  )
 })

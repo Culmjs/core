@@ -335,6 +335,8 @@ export function prepareStyles(
     plugin?: Pick<SiteStyles, 'colors' | 'shadows'>
     dir?: 'rtl'
     prefix?: string
+    /** The buttons that say by themselves whether they are the chosen one (`choiceInfo`, `valueChoices`). */
+    chosen?: () => ReadonlySet<string>
     /** Where a state that follows a choice has its values (`followIn`). */
     follow?: Follow
     /** Names each class (`classNames`), for a surface; without it a class is named by its place. */
@@ -1615,8 +1617,15 @@ export function prepareStyles(
     const rows = w.kind === 'menu' && props.rows === 'lines'
     const own0 = MARKERS.has(marker)
       ? {
-          key: `${marker}|${start}|${reversed}|${count}`,
-          rules: markerRules(marker as string, start, reversed, count, prefix),
+          key: `${marker}|${start}|${reversed}|${count}${rtl ? '|rtl' : ''}`,
+          rules: markerRules(
+            marker as string,
+            start,
+            reversed,
+            count,
+            prefix,
+            rtl,
+          ),
         }
       : currentMark
         ? {
@@ -1789,9 +1798,10 @@ export function prepareStyles(
         fold && ['icon', 'box', 'outline'].includes(props.toggle as string)
           ? (props.toggle as string)
           : undefined
+      const turned = !!fold && (!!listed || declsOf(st).some(d => d.direction))
       more.push({
-        key: `${fold ? `dropdown|${fold}` : 'dropdown'}${toggle ? `|${toggle}` : ''}`,
-        rules: dropdownRules(fold, toggle),
+        key: `${fold ? `dropdown|${fold}` : 'dropdown'}${toggle ? `|${toggle}` : ''}${turned ? '|turned' : ''}`,
+        rules: dropdownRules(fold, toggle, turned),
       })
     }
     // `divide`: a line where the items touch, laid out as each layer lays the container out
@@ -2088,7 +2098,8 @@ export function prepareStyles(
         : schemes ||
             props.pressed !== undefined ||
             w.action?.moves ||
-            w.on?.some(t => 'filter' in t.do || 'dir' in t.do)
+            w.on?.some(t => 'filter' in t.do || 'dir' in t.do) ||
+            (st.current && ctx.chosen?.().has(w.id))
           ? PRESSED_SEL
           : tabsOf(w) === 'tab'
             ? SELECTED_SEL

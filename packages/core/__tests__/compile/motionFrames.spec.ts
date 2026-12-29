@@ -11,6 +11,7 @@ import {
   type SiteStyles,
   type Step,
 } from '../../src/index.ts'
+import { prepareTracks } from '../../src/compile/motionTracks.ts'
 import { DEMO_PLUGIN, node, sampleRegistry, siteWith, text } from '../kit.ts'
 
 const reg = sampleRegistry()
@@ -283,4 +284,24 @@ test('rtl_wipe: a wipe changes sides on a right-to-left page, unless physical', 
     frames({ ...kept, languages: [AR] })[0]!,
     /inset\(0% 100% 0% 0%\)/,
   )
+})
+
+test('each block stands at the start of its own line until its first step along one', () => {
+  const step: Step = {
+    target: 'self',
+    from: { along: 0 },
+    to: { along: 1 },
+    durationMs: 100,
+  }
+  const fills = (...targets: number[][]) =>
+    prepareTracks(
+      targets.map(t => ({ step, targets: t, line: 9 })),
+      new Set(),
+    ).tracks.map(([refs, , timing]) => [refs, timing.fill])
+  assert.deepEqual(fills([1], [2], [1, 3]), [
+    [[[1, 0]], 'both'],
+    [[[2, 100]], 'both'],
+    [[[1, 200]], 'forwards'],
+    [[[3, 200]], 'both'],
+  ])
 })

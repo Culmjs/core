@@ -603,6 +603,54 @@ test('a menu that folds on a phone keeps its gap on a wide screen, and one with 
   assert.equal(await r.p.evaluate(`document.querySelectorAll('nav').length`), 1)
 })
 
+test('a menu that runs down does so too where its fold is open', async t => {
+  const home = siteWith().pages[0]!
+  const menu = (id: string, props: object, style = {}): Node =>
+    ({ id, kind: 'menu', name: id, slot: {}, props, style }) as Node
+  const heading = (id: string): Node =>
+    ({
+      ...text(id, id),
+      props: { level: 'h2', anchor: id, runs: [{ text: id }] },
+    }) as Node
+  const children = [
+    menu('p', { which: 'page', foldOn: 'phone' }),
+    menu('g', { which: 'groups', foldOn: 'phone' }),
+    menu(
+      'm',
+      { which: 'menu', foldOn: 'phone' },
+      { base: { direction: 'column' } },
+    ),
+    heading('one'),
+  ]
+  const r = await open(t, children, {
+    doc: {
+      pages: [
+        {
+          ...home,
+          inMenu: true,
+          group: 'First',
+          root: { ...home.root, children },
+        },
+        {
+          ...home,
+          id: 'two',
+          slug: '/two',
+          inMenu: true,
+          group: 'Second',
+          root: { ...home.root, id: 'root2', children: [] },
+        },
+      ],
+    },
+  })
+  for (const n of [1, 2, 3])
+    assert.equal(
+      await r.p.evaluate(
+        css(`nav:nth-of-type(${n}) details > div`, 'flex-direction'),
+      ),
+      'column',
+    )
+})
+
 test('the line under the current breadcrumb leaves out the slash before it', async t => {
   const r = await open(t, [
     {

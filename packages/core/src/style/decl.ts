@@ -1695,7 +1695,8 @@ export const PROPS = {
         : { lines, ...(c && { color: c }), ...(font && { font }) }
     },
     css: (v: NonNullable<Decl['dropCap']>, ctx: StyleCtx): string => {
-      if (v === 'none') return '--s-di:initial;--s-df:none'
+      if (v === 'none')
+        return '--s-di:initial;--s-df:none;--s-dc:initial;--s-dt:initial'
       const font = v.font && ctx.fontFamily(v.font)
       return `--s-di:${v.lines};--s-df:inline-start${v.color === undefined ? '' : `;--s-dc:${colorCss(v.color)}`}${font ? `;--s-dt:${font}` : ''}`
     },

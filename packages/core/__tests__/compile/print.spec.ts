@@ -374,6 +374,47 @@ test('a pinned block says its own padding again, which WebKit does not work out 
   )
 })
 
+test('a line of several strokes that is drawn in part prints its dashes on the copies alone', () => {
+  const css = (draw: number) => {
+    const r = compilePage(
+      siteWith(
+        [
+          {
+            ...node('l', 'shape'),
+            props: {
+              geometry: {
+                type: 'path',
+                d: 'M0 5 H40 M60 5 H100',
+                view: [100, 10],
+              },
+              stroke: { width: 2, color: 'ink' },
+            },
+            motion: {
+              trigger: 'scroll',
+              steps: [
+                {
+                  target: 'path',
+                  from: { draw: 0 },
+                  to: { draw },
+                  durationMs: 300,
+                },
+              ],
+            },
+          } as Node,
+        ],
+        { print: true },
+      ),
+      'home',
+      { registry: sampleRegistry() },
+    )
+    assert.ok(r.ok, JSON.stringify(r))
+    return r.css
+  }
+  assert.match(css(0.5), /\.cm-p1>g\{stroke-dasharray:0\.5 0\.5!important\}/)
+  assert.doesNotMatch(css(0.5), /\.cm-p1\{/)
+  assert.match(css(1), /\.cm-p1\{stroke-dasharray:1 0!important\}/)
+})
+
 test('the drawing of a shader is not printed', () => {
   const doc = siteWith(
     [

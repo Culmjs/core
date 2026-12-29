@@ -1,7 +1,7 @@
 // `features.feed`: feed.xml, one item for each row of a data source.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compileSite, type Feed } from '../../src/compile/index.ts'
+import { compileSite, type Feed, type Links } from '../../src/compile/index.ts'
 import { createRegistry } from '../../src/index.ts'
 import { API_VERSION } from '../../src/registry/index.ts'
 import { siteWith } from '../kit.ts'
@@ -35,7 +35,12 @@ const row = (slug: string, date = '', more: object = {}) => ({
   dek: '',
   ...more,
 })
-const write = (rows: object[], ask: Feed = feed, site: object = {}) => {
+const write = (
+  rows: object[],
+  ask: Feed = feed,
+  site: object = {},
+  links?: Links,
+) => {
   const doc = siteWith([], { url: 'https://example.org', ...site })
   doc.pages.push({
     ...structuredClone(doc.pages[0]!),
@@ -47,7 +52,7 @@ const write = (rows: object[], ask: Feed = feed, site: object = {}) => {
   })
   const r = compileSite(
     doc,
-    { registry: reg, data: { rows: { articles: rows as never } } },
+    { registry: reg, links, data: { rows: { articles: rows as never } } },
     { feed: ask },
   )
   return {
@@ -133,7 +138,11 @@ test('a date is a real day, or a time with its zone: nothing is read loosely', (
       ['features.feed.date'],
       date,
     )
-  for (const date of ['2028-02-29', '2026-12-26T09:00Z'])
+  for (const date of [
+    '2028-02-29',
+    '2026-12-26T09:00Z',
+    '2026-12-26T09:00:00.123456Z',
+  ])
     assert.deepEqual(write([row('a', date)]).paths, [], date)
 })
 
@@ -163,6 +172,31 @@ test('a page that is not there is told with a slash, a part or a query after it 
 })
 
 test('a character XML cannot hold is left out', () => {
-  const { xml } = write([row('a', '', { title: 'A\ufffe\uffffB' })])
+  const { xml } = write([row('a', '', { title: 'A\ufffe\uffff\ud83dB' })])
   assert.match(xml!, /<title>AB<\/title>/)
+})
+
+test('a page is linked at the address the site writes it at, its part with it', () => {
+  const at = (link: string) =>
+    write(
+      [row('a')],
+      { ...feed, link },
+      {},
+      {
+        page: s => `/base${s === '/' ? '/' : `${s}.html`}`,
+        file: () => undefined,
+      },
+    ).xml!
+  assert.match(
+    at('/articles/{slug}'),
+    /<guid>https:\/\/example\.org\/base\/articles\/a\.html</,
+  )
+  assert.match(
+    at('/articles/{slug}/#x'),
+    /<guid>https:\/\/example\.org\/base\/articles\/a\.html#x</,
+  )
+  assert.match(
+    at('/articles/{slug}'),
+    /<link>https:\/\/example\.org\/base\/<\/link>/,
+  )
 })

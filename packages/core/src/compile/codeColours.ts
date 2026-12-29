@@ -1,5 +1,6 @@
 import type { Color, Look, Node, Run, SiteStyles } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
+import { walk } from '../document/tree.ts'
 import {
   codeLanguage,
   type CodeLanguage,
@@ -108,7 +109,7 @@ const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
   yaml: lang({
     comment: '(?<!\\S)#[^\\n]*',
     // a key at the start of its line, and nothing after a colon: an address has one too
-    name: `(?<=^[ \\t]{0,40}(?:- {1,4}){0,4})(?:"[^"\\n]*"|'[^'\\n]*'|[^\\s"'#:-][^\\n:#]*)(?=:(?:\\s|$))`,
+    name: `(?<=^[ \\t]{0,40}(?:- {1,4}){0,4})(?:"[^"\\n]*"|'[^'\\n]*'|[^\\s"'#:-][^\\n\\r\\u2028\\u2029:#]*)(?=:(?:\\s|$))`,
     string: `"(?:\\\\.|[^"\\\\\\n])*"|(?<!\\S)'[^'\\n]*'`,
     keyword: '(?<=[:-] {1,4})(?:true|false|null|yes|no)(?=\\s|$)',
     number: '(?<=[:-] {1,4})-?\\d[\\d.]*(?=\\s|$)',
@@ -126,7 +127,8 @@ const HTML = lang({
 })
 const TAG = lang({
   string: `"[^"]*"|'[^']*'`,
-  name: '[^\\s"\'<>/=]+(?=\\s*=)',
+  // from its first letter only: a long name with no value would be read again from each letter
+  name: '(?<![^\\s"\'<>/=])[^\\s"\'<>/=]+(?=\\s*=)',
   keyword: '/?>',
 })
 
@@ -239,18 +241,28 @@ function groundOf(
 
 /**
  * Colours the code texts that name a `language`, as runs with a light and a dark colour: `styles.code` where the site has a part's
- * colour, else the default set that has 4.5:1 on the ground of the block, in each scheme. Where neither has, or the ground is a
- * picture or a gradient, those parts stay in the colour of the text.
+ * colour, else the default set that has 4.5:1 on the ground of the block, in each scheme a visitor can see. Where neither has, or the
+ * ground is a picture or a gradient, those parts stay in the colour of the text.
  */
 export function colourCode(root: Node, look: Look, styles: SiteStyles): void {
   const bg = siteColors(look)
+  // the one scheme there is; a button may turn a fixed one, and so may the code of an island
+  let only = look.dark === 'auto' ? undefined : look.dark
+  walk(root, w => {
+    if (w.kind === 'island' || w.on?.some(t => isObj(t.do) && 'scheme' in t.do))
+      only = undefined
+  })
   const visit = (w: Node, above: Record<Theme, string | undefined>) => {
     const { base, dark } = w.style ?? {}
-    const pictured = !!(base?.bgImage ?? base?.gradient)
     const ground = { ...above }
     for (const t of ['light', 'dark'] as const) {
       const c = (t === 'dark' ? dark?.bg : undefined) ?? base?.bg
-      if (pictured) ground[t] = undefined
+      if (
+        [base, t === 'dark' ? dark : undefined].some(
+          d => d?.bgImage ?? d?.gradient,
+        )
+      )
+        ground[t] = undefined
       else if (c !== undefined)
         ground[t] = groundOf(c, above[t], look, styles, t)
     }
@@ -280,11 +292,12 @@ export function colourCode(root: Node, look: Look, styles: SiteStyles): void {
           hex6.test(ground[t]) &&
           Object.values(s).every(x => contrast(x, ground[t]!) >= 4.5),
       )
-    const [light, dark] = [set('light'), set('dark')]
+    const seen = only && set(only)
+    const [light, dark] = [set('light') ?? seen, set('dark') ?? seen]
     const run = ([text, part]: Piece): Run => {
       const own = part && styles.code?.[part]
       if (own) return { text, style: { color: own } }
-      return part && light && dark
+      return part && light && dark && (!only || seen)
         ? {
             text,
             style: { color: light[part] },

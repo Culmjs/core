@@ -689,6 +689,9 @@ test('the key of a page holds each thing its compile reads', () => {
   }
   for (const [what, change] of Object.entries(changes))
     assert.notEqual(key(change), key(), what)
+  const second = (code: string) =>
+    key(answers('toolScript', () => ({ code: '1', more: { code } })))
+  assert.notEqual(second('1'), second('2'))
   // what it does not read leaves it: the blocks of another page, and rows no block of it names
   assert.equal(
     key(k => void (k[0].pages[2]!.root.children = [])),

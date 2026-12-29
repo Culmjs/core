@@ -244,3 +244,24 @@ test('a shader gives words no ground on a printed page, alone or in a list after
   assert.deepEqual(rules([rise, shader]), rules(shader))
   assert.equal(rules(rise), undefined)
 })
+
+test('code of a dark site is judged by the colour it has in dark', () => {
+  const code = (dark: string) =>
+    inks(
+      styled(
+        node('band', 'box', [
+          {
+            ...text('t', ''),
+            props: {
+              level: 'code',
+              runs: [{ text: 'const', style: { color: '#8a2482' }, dark }],
+            },
+          },
+        ]),
+        LOST,
+      ),
+      { dark: 'dark', ink: '#111111', bg: '#ffffff', darkInk: '#111111' },
+    ).t
+  assert.deepEqual(code('#eeabe6')?.at(-1), [' *', 'color:inherit!important'])
+  assert.equal(code('#8a2482'), undefined)
+})

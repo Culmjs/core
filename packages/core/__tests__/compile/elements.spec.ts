@@ -1643,6 +1643,8 @@ test("a row's picture named by its file is drawn, as assetId is; an address that
   const img = (src: string) => html(n('t', 'image', { src, alt: 'A' }))
   assert.match(img('bannai.svg'), /<img[^>]*src="\/f\/bannai\.svg"/)
   assert.match(img('rooms/bannai 2.svg'), /src="\/f\/rooms\/bannai 2\.svg"/)
+  assert.match(img('عکس.png'), /src="\/f\/عکس\.png"/)
+  assert.match(img('Café (1)@2x.jpg'), /src="\/f\/Café \(1\)@2x\.jpg"/)
   for (const bad of [
     'javascript:alert(1).js',
     '//evil.example/a.png',

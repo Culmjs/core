@@ -128,12 +128,16 @@ export function readFront(text: string): Front {
 
 /** The file with these keys of its front matter changed, each on its own line; `undefined` takes a key away. Every other line stays as it is. */
 export function editFront(text: string, change: Raw): string {
-  const eol = text.includes('\r\n') ? '\r\n' : '\n'
-  const lines = text.split(eol)
+  // each line keeps the end it has, as `linesOf` reads them
+  const eol = /\r\n|\r|\n/.exec(text)?.[0] ?? '\n'
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : ''
+  const lines = text.slice(bom.length).split(/(?<=\r\n|\r(?!\n)|\n)/)
+  // a page with no front matter gets one
+  if (!isRule(lines[0])) lines.unshift(`---${eol}`, `---${eol}`)
   for (const [key, v] of Object.entries(change)) {
     const end = lines.findIndex((l, i) => i > 0 && isRule(l))
     const at = lines.findIndex(
-      (l, i) => i > 0 && i < end && KEY_LINE.exec(l)?.[1] === key,
+      (l, i) => i > 0 && i < end && KEY_LINE.exec(l.trimEnd())?.[1] === key,
     )
     let shown = JSON.stringify(v)
     if (typeof v === 'string' && v === v.trim() && !/[\r\n]/.test(v))
@@ -142,11 +146,11 @@ export function editFront(text: string, change: Raw): string {
       } catch {
         // it would read as broken JSON, so it stays in quotes
       }
-    const line = v === undefined ? [] : [`${key}: ${shown}`]
+    const line = v === undefined ? [] : [`${key}: ${shown}${eol}`]
     if (at > 0) lines.splice(at, 1, ...line)
     else lines.splice(end, 0, ...line)
   }
-  return lines.join(eol)
+  return bom + lines.join('')
 }
 
 // ---------------------------------------------------------------- the page

@@ -305,8 +305,13 @@ test('a set of tabs has the roles and the state of Culm, and adds no script of i
     ':::tabs\n```bash npm\nnpm i\n```\n\n```bash title="x" pnpm\npnpm i\n```\n:::\n\nAfter\n'
   const l = await load({ pages: { 'a.md': T + md + '\n' + md } })
   assert.deepEqual(l.problems, [])
-  const r = compileSite(l.doc!, { registry: l.registry })
+  const r = compileSite(l.doc!, { registry: l.registry }, { llms: true })
   assert.deepEqual(r.problems, [])
+  // the open panel is read, as on the page
+  const twin = r.files.find(f => /^a(\/index)?\.html\.md$/.test(f.path))!
+    .content as string
+  assert.match(twin, /npm i/)
+  assert.doesNotMatch(twin, /pnpm i/)
   const html = r.files.find(
     f => f.path === 'a.html' || f.path === 'a/index.html',
   )!.content as string
@@ -1309,6 +1314,22 @@ test('a line of the front matter is edited in place, and reads back as what was 
     assert.ok(!/[^\r]\n/.test(out))
   }
   assert.equal(editFront(md, { title: 'New' }), md.replace('Old', 'New'))
+  // every end of a line a page may have, and more than one of them
+  for (const own of [
+    md.replaceAll('\r\n', '\r'),
+    md.replace('G\r\n', 'G\n'),
+    `\uFEFF${md}`,
+  ])
+    assert.equal(editFront(own, { title: 'New' }), own.replace('Old', 'New'))
+})
+
+test('a page with no front matter gets one, and its words stay as they are', () => {
+  for (const body of ['# x\n\nWords.\n', '# x', '# x\r\n\r\n---\r\ny\r\n']) {
+    const f = readFront(editFront(body, { title: 'New' }))
+    assert.deepEqual(f.problems, [])
+    assert.equal(f.fields.get('title')?.value, 'New')
+    assert.equal(f.body, body.replaceAll('\r\n', '\n'))
+  }
 })
 
 async function store(s: Site) {
