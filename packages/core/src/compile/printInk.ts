@@ -274,7 +274,11 @@ export function printInk(
                 ]
               : [color]),
             ...(d.textStroke ? [paint(d.textStroke.color)] : []),
-            ...(code ? list.map(r => paint(r?.style?.color)) : []),
+            ...(code
+              ? list.map(r =>
+                  paint(dark && r?.dark ? (r.dark as Color) : r?.style?.color),
+                )
+              : []),
           ])
       if (c)
         rules.push([

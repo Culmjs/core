@@ -258,6 +258,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- Code of a dark site that prints on a light ground is printed in a colour that reads there.
 - Code with a `language` on a dark block has its colours on a site that is only light, and on a light block of a site that is only dark. A gradient or a picture of the `dark` layer counts as the ground in dark.
 - **The open panel of a set of tabs is in the Markdown twin and in the search index.** Everything a state, a site value or a field of the row shows as the page loads was left out of both, the first panel of `:::tabs` too ([reading.md](docs/app/reading.md#what-a-twin-leaves-out)).
 - **Security: a long code text in `html` with a `language` could hold a build for many seconds.** The time now grows with its length.
