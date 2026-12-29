@@ -10,7 +10,7 @@ import {
   surfaceRegistry,
 } from '../../core/__tests__/surfaceKit.ts'
 import { fullState } from '../__tests__/kit.ts'
-import type { Patch, PatchElement } from '../src/index.ts'
+import type { Patch } from '../src/index.ts'
 import {
   openBrowser,
   type Browser,
@@ -100,27 +100,26 @@ const compiled = (): Patch & { css: string } => {
   return fullState(c)
 }
 
-/** The patch as the style attributes it replaced: each `s-at<hash>` class is its rule's declarations as a `style`, and the rule is gone. */
-const restyled = (state: Patch & { css: string }): Patch => {
-  const styles = new Map<string, string>()
+/** What each `s-at<hash>` class stands for, and the patch without those rules. */
+const restyled = (state: Patch & { css: string }) => {
+  const styles: Record<string, string> = {}
   const css = state.css.replace(/\.(s-at[\w-]+)\{([^}]*)\}/g, (_, c, body) => {
-    styles.set(c, body.replaceAll('!important', ''))
+    styles[c] = body.replaceAll('!important', '')
     return ''
   })
-  const nodes = structuredClone(state.nodes)
-  const put = (e: PatchElement) => {
-    const own = (e.attrs.class ?? '').split(' ')
-    const at = own.filter(c => styles.has(c))
-    if (at.length) {
-      e.attrs.style = at.map(c => styles.get(c)).join(';')
-      e.attrs.class = own.filter(c => !styles.has(c)).join(' ')
-      if (!e.attrs.class) delete e.attrs.class
-    }
-    for (const c of e.content) if (typeof c === 'object' && 'tag' in c) put(c)
-  }
-  Object.values(nodes).forEach(put)
-  return { ...state, css, nodes }
+  return { patch: { ...state, css }, styles }
 }
+/** Puts the declarations in place of the classes, as the style attributes they replaced: a patch cannot hold one. */
+const putBack = (styles: Record<string, string>) => `(() => {
+  const styles = ${lit(styles)}
+  for (const e of document.getElementById('host').shadowRoot.querySelectorAll('[class]')) {
+    const own = [...e.classList]
+    const at = own.filter(c => Object.hasOwn(styles, c))
+    if (!at.length) continue
+    e.setAttribute('style', at.map(c => styles[c]).join(';'))
+    e.setAttribute('class', own.filter(c => !at.includes(c)).join(' '))
+  }
+})()`
 
 const computed = () =>
   page.evaluate<
@@ -147,19 +146,17 @@ test('a compiled surface draws the same with each class put back as a style attr
   )
 
   await load()
-  await page.evaluate(`window.view.patch(${lit(restyled(state))})`)
+  const { patch, styles } = restyled(state)
+  await page.evaluate(`window.view.patch(${lit(patch)})`)
+  // the control: the classes with no rules draw differently
+  assert.notDeepEqual(await computed(), asClasses)
+  await page.evaluate(putBack(styles))
   assert.ok(
     (await page.evaluate<number>(
       `document.getElementById('host').shadowRoot.querySelectorAll('[style]:not([role=status])').length`,
     )) >= 8,
   )
   assert.deepEqual(await computed(), asClasses)
-  // the control: the classes with no rules draw differently
-  await load()
-  await page.evaluate(
-    `window.view.patch(${lit({ ...state, css: state.css.replace(/\.s-at[\w-]+\{[^}]*\}/g, '') })})`,
-  )
-  assert.notDeepEqual(await computed(), asClasses)
   // the comparison reads something: the stroked path and the gradient stops are painted
   const flat = JSON.stringify(asClasses)
   assert.match(flat, /stroke-width=2px/)

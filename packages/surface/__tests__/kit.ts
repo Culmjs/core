@@ -702,6 +702,7 @@ export const HOSTILE_PATCHES: {
     'action',
     'xlink:href',
     'srcset',
+    'style',
   ].map(name => ({
     name: `attribute ${name}`,
     patch: withAttr(name, 'x'),
