@@ -51,7 +51,13 @@ function blendsThatReach(trees: readonly Node[], regions: readonly Node[]) {
       d => d.grain !== undefined || d.spotlight !== undefined,
     ) ||
     !!n.children?.some(c => floating(c) || floating(c, true))
-  const out: { id: string; path: string; region: string }[] = []
+  const out: {
+    id: string
+    path: string
+    region: string
+    /** it is a popover or a dialog, which no layer holds */
+    top: boolean
+  }[] = []
   for (const tree of trees) {
     const chain: Node[] = []
     walk(tree, (w, _parent, depth) => {
@@ -61,11 +67,21 @@ function blendsThatReach(trees: readonly Node[], regions: readonly Node[]) {
         ([k, d]) => d.blend !== undefined && k !== 'style.print',
       )?.[0]
       if (!path) return
+      // an open popover or dialog is painted above the page, out of every layer around it
+      const from = chain
+        .slice(0, depth + 1)
+        .findLastIndex(n => n.props?.layer !== undefined)
+      const around = chain.slice(Math.max(0, from), depth)
       const region = regions.find(
-        r => !chain.slice(0, depth).some(n => layer(n) && !holds(n, r)),
+        r => !around.some(n => layer(n) && !holds(n, r)),
       )
       if (region)
-        out.push({ id: w.id, path: path + '.blend', region: region.id })
+        out.push({
+          id: w.id,
+          path: path + '.blend',
+          region: region.id,
+          top: from === depth,
+        })
     })
   }
   return out

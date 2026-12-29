@@ -750,6 +750,32 @@ test('the build names a blend that can reach a shader, and passes one that a lay
   )
   const names = (...a: Parameters<typeof notices>) =>
     notices(...a).map(([id]) => id)
+  const grainy = {
+    ...node('row', 'row', [light]),
+    style: { base: { grain: 0.2 } },
+  }
+  // an open popover or dialog lies above every layer around it; a layer in it still holds
+  const over = (more: Partial<Node>, kids: Node[] = []): Node => ({
+    ...node('row', 'row', [
+      {
+        ...node('over', 'box', [text('title', 'More'), ...kids]),
+        props: { layer: 'popover-manual' },
+        ...more,
+      },
+    ]),
+    style: { base: { grain: 0.2 } },
+  })
+  const [[topId, topSaid]] = notices([over(blend)]) as [string[]]
+  assert.equal(topId, 'over')
+  assert.match(
+    topSaid!,
+    /can reach the shader of "hero".* Take the blend off: an open popover or dialog /,
+  )
+  assert.deepEqual(names([over({}, [light])]), ['light'])
+  assert.deepEqual(
+    names([over({}, [grainy])].map(o => ({ ...o, id: 'out' }))),
+    [],
+  )
   assert.deepEqual(names([node('row', 'row', [light])]), ['light'])
   assert.deepEqual(names([], light), ['light'])
   assert.deepEqual(names([{ ...light, style: { hover: blend.style.base } }]), [

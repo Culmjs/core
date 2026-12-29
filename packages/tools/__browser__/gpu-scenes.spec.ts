@@ -276,3 +276,39 @@ for (const ms of [300, 1000, 2500])
     t.diagnostic(`drawn in ${Math.round(share * 100)}% of the pictures`)
     assert.ok(share > 0.05 && share < 1, String(share))
   })
+
+// The block with grain is a layer, and an open popover or dialog in it is not in that layer.
+for (const [layer, command] of [
+  ['popover-auto', 'toggle-popover'],
+  ['dialog', 'show-modal'],
+] as const)
+  test(`a ${layer} with a blend, in a block with grain, stops the shader while it is open`, async () => {
+    const p = await open([
+      hero(),
+      box('grainy', { grain: 0.1 }, [
+        {
+          ...node('go', 'button'),
+          props: { label: 'More', command, opens: 'over' },
+        } as Node,
+        box(
+          'over',
+          { blend: 'difference', bg: '#e6e6e6' },
+          [text('title', 'More about it')],
+          {
+            props: {
+              layer,
+              ...(layer === 'dialog' && { labelledBy: 'title' }),
+            },
+          },
+        ),
+      ]),
+    ])
+    assert.ok(await until(p, painted + '===1'))
+    await p.evaluate(`document.querySelector('button').click()`)
+    assert.ok(await until(p, painted + '===0'), 'open')
+    await p.evaluate(
+      `{const o=document.querySelector(':modal,:popover-open');o.close?o.close():o.hidePopover()}`,
+    )
+    assert.ok(await until(p, painted + '===1'), 'closed')
+    await p.close()
+  })

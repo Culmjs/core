@@ -145,6 +145,11 @@ test('culm check names a blend that reaches a region from outside its own box, a
       },
     },
   }
+  const offer: Node = {
+    ...node('offer', 'box', [text('o', 'An offer')]),
+    props: { layer: 'popover-manual' },
+    style: { base: { blend: 'difference', bg: '#e6e6e6' } },
+  }
   const hero = region('hero', [text('a', 'Field notes')])
   for (const [nodes, more, reason] of [
     [[hero, none], {}, ['blend none']],
@@ -152,6 +157,9 @@ test('culm check names a blend that reaches a region from outside its own box, a
     [[hero], { footer: none }, ['blend none']],
     [[hero, held(none)], {}, []],
     [[hero, held(shade)], {}, []],
+    // closed as the page loads, and out of the layer around it once it is open
+    [[hero, held(offer)], {}, ['blend offer']],
+    [[hero, held({ ...offer, style: {} })], {}, []],
   ] as const) {
     const found = await check([...nodes], [1280], more)
     assert.deepEqual(
@@ -163,7 +171,7 @@ test('culm check names a blend that reaches a region from outside its own box, a
     for (const f of found)
       assert.match(
         f.fix!,
-        /put the blend in a block that is a layer of its own.* In Chrome and Edge .* in Safari and Firefox /,
+        /put the blend in a block that is a layer of its own.* In Chrome and Edge .* in Safari and Firefox .* popover or dialog: take that one off\.$/,
       )
   }
 })

@@ -139,7 +139,11 @@ export function hostGpu(
       let layer: Node | null | undefined
       if (s.mixBlendMode !== 'normal' && n.checkVisibility()) {
         layer = n
-        do layer = layer.parentNode
+        // an open popover or modal dialog is painted above the page, out of every layer around it
+        do
+          layer = (layer as Element).matches(':modal,:popover-open')
+            ? doc
+            : layer.parentNode
         while (layer && layer !== doc && !holds(layer as Element))
       }
       if (layer || under || odd(s.filter)) mixers.push([n, under, layer])

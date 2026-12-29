@@ -187,7 +187,7 @@ export const CLASS: Record<CheckId, 1 | 2 | 3> = {
 const REFUSED: Record<string, [cause: string, fix: string]> = {
   blend: [
     'a filter on it, around it or in it, a filter of what lies behind over it, or a blend mode that can reach it could turn a small change of light into a flash',
-    'Take the filter, the blend mode or the grain off, or put the blend in a block that is a layer of its own and does not hold the shader: one of kind `free` or with `grain`. In Chrome and Edge that keeps both; in Safari and Firefox the shader then shows its own background all the same.',
+    'Take the filter, the blend mode or the grain off, or put the blend in a block that is a layer of its own and does not hold the shader: one of kind `free` or with `grain`. In Chrome and Edge that keeps both; in Safari and Firefox the shader then shows its own background all the same. No block holds the blend of an open popover or dialog: take that one off.',
   ],
   pair: [
     'another block with a shader lies over it or under it, and the two could add up to a faster change of light than one may make',

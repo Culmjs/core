@@ -755,6 +755,31 @@ for (const [name, without] of [
     const held = name === 'both signs'
     assert.deepEqual(await p.evaluate(marked), [held, held])
   })
+// The browser paints these above the page, out of every layer around them.
+for (const [tag, show] of [
+  ['div popover=manual', 'showPopover'],
+  ['dialog', 'showModal'],
+] as const)
+  test(`a blend in the browser's top layer is in no other layer: ${show}`, async t => {
+    const { p, start, tick } = await setup(t, middle)
+    await start()
+    await tick(3, 16)
+    await p.evaluate(
+      `{const over=document.createElement('div');over.style.cssText='position:relative;isolation:isolate';over.innerHTML='<${tag} style="inset:0 auto auto 0;margin:0;border:0;padding:0;width:320px;height:200px;${light};${BLEND}"></${tag.split(' ')[0]}>';document.querySelector('main').append(over);window.mixer=over.firstChild}`,
+    )
+    await tick(3, 16)
+    // closed, it is not there
+    assert.deepEqual(await p.evaluate(marked), [true, true])
+    await p.evaluate(`mixer.${show}()`)
+    await tick(3, 16)
+    assert.deepEqual(await p.evaluate(marked), [false, false])
+    // a layer inside it still keeps a blend, as nothing takes that one out
+    await p.evaluate(
+      `mixer.style.mixBlendMode='normal';mixer.innerHTML='<div style="isolation:isolate"><div style="height:40px;${light};${BLEND}"></div></div>';skip(500)`,
+    )
+    await tick(3, 16)
+    assert.deepEqual(await p.evaluate(marked), [true, true])
+  })
 test('a region that leaves the window, or a hidden tab, stops no other', async t => {
   const { p, start, tick } = await setup(t, middle)
   await start()

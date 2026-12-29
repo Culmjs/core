@@ -233,6 +233,18 @@ for(const el of document.querySelectorAll('main [data-gpu-run],[data-culm-motion
     const [reason,by]=el.dataset.gpuRefused?.split(' ')??(document.body.querySelectorAll('*').length+document.querySelectorAll('[data-gpu-run]').length>2000?['page']:[])
     if(reason)out.push({id,reason,by})
   }
+  // a popover or a dialog with a blend is closed as the page loads, and reaches the shader once it is open
+  else if(gpu)for(const l of document.querySelectorAll('[popover],dialog')){
+    if(l.matches(':popover-open,:modal')||![l,...l.querySelectorAll('*')].some(n=>getComputedStyle(n).mixBlendMode!=='normal'))continue
+    if(l.popover)l.showPopover();else l.showModal()
+    // it still shows its drawing until the host looks at the page again
+    for(const from=performance.now();el.matches('[data-gpu-painted]')&&performance.now()<from+500;)await frame()
+    await look(el)
+    const [reason,by]=el.matches('[data-gpu-painted]')?[]:el.dataset.gpuRefused?.split(' ')??[]
+    if(reason)out.push({id,reason,by})
+    if(l.popover)l.hidePopover();else l.close()
+    if(reason)break
+  }
   if(el.matches('[data-cm-refused]')){
     const text=el.textContent,rtl=/[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufeff]/
     const against=getComputedStyle(el).direction==='rtl'?/\\p{Script=Latin}/u:rtl
