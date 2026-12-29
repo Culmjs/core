@@ -400,6 +400,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A button that a `when` entry disables at the start plays its `hover` or `press` motion once it is switched on. The motion was left out of the page. One that is disabled later, or by its row, no longer plays it while it is off.
 - In Safari a motion of a block's opacity counts beside `appearAfter`, as in Chrome: the block came in at full opacity. The reveal and the motion each move a part of their own, and the page multiplies them.
 - **A text field and a tick box follow the server again after a reset.** They ignored the next `value` or `checked` that a patch gave them to start with.
+- **The parts of a motion keep one clock in a slow browser.** A staggered motion, a split text or a loop is paused until it is seen, and Chrome under load could start one part up to 350 ms before the others. Each time the motion comes into view all its parts now go on from one place at one time. A motion whose state a script switches on just as its tab is shown again starts at its beginning; it had counted the time the tab was hidden.
 
 ### Compatibility
 

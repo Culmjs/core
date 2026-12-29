@@ -253,8 +253,9 @@ export function hostMotion(
                 fx.updateTiming(timing)
               }
               if (interactive && !id && timing.id) shifts.push(fx)
-              if (origin != null) a.startTime = origin
+              // a paused part gets its start in `syncView`: one set here would count the time until the pause is settled
               if (scrub || !visible) a.pause()
+              else if (origin != null) a.startTime = origin
               keep(a, parts && !member && ref)
             })
           })
@@ -480,13 +481,21 @@ export function hostMotion(
           if (tr === 'enter-view' && animations.length && !s.loop)
             entered = true
         }
-        animations.forEach(
-          a =>
-            a.playState === (visible ? 'paused' : 'running') &&
-            a[visible ? 'play' : 'pause'](),
-        )
+        const turn = animations.filter(
+            a => a.playState === (visible ? 'paused' : 'running'),
+          ),
+          // The browser settles each pause and each start when it can, on a slow page not all in one frame. So all go on from the one that is least far, on one start.
+          from = doc.timeline.currentTime,
+          at = min(...turn.map(a => +(a.currentTime as number)))
+        turn.forEach(a => {
+          a[visible ? 'play' : 'pause']()
+          if (visible && from != null) a.startTime = +from - at
+        })
       }
-      on(doc, 'visibilitychange', syncView)
+      // Shown again, the page's timeline has the time it was left at until the next picture: a start set before that would jump ahead by all the time away.
+      on(doc, 'visibilitychange', () =>
+        doc.hidden ? syncView() : schedule(syncView),
+      )
       const io = new IO(syncView)
       io.observe(owner)
       abort(scope, () => {
