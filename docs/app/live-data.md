@@ -144,7 +144,7 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 
 | Script                                                    | Bytes |
 | --------------------------------------------------------- | ----: |
-| live                                                      | 5,096 |
+| live                                                      | 5,108 |
 | navigation                                                | 2,496 |
 | islands (+broker)                                         | 2,852 |
 | pointer (`track`)                                         | 1,036 |
@@ -157,8 +157,8 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 
 `rows.js` ([lists and rows](../lists.md)) is outside `appScripts`, as the states script is.
 
-The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,158 before any module; each further frame adds 714 and its module. In the sample application the items page is 10,853 with navigation (5,096 + 2,496 + 2,852 + 409 for its chart module). With a `more` list button it is 10,931 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 10,112.
+The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,170 before any module; each further frame adds 714 and its module. In the sample application the items page is 10,865 with navigation (5,108 + 2,496 + 2,852 + 409 for its chart module). With a `more` list button it is 10,943 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 10,124.
 
-A page with live data, an island and a scheme button has 2,370 bytes for the island's module (5,096 + 2,852 + 1,480 + 275 are the rest). Live, islands and `tools.js` leave 432, and 157 with a scheme button. Such a page is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when it adds more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
+A page with live data, an island and a scheme button has 2,358 bytes for the island's module (5,108 + 2,852 + 1,480 + 275 are the rest). Live, islands and `tools.js` leave 420, and 145 with a scheme button. Such a page is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when it adds more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,456 bytes, outside `appScripts`. The second one, `_culm/agent-tools.js`, has the same ceiling, and the one of a [surface](surface-in-a-page.md#page-tools), `_culm/surface-tools.js`, 4,000. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling (three with the second script): the tool table and the scripts' tags.

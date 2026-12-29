@@ -49,15 +49,18 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       (w as J)[({ tab: 'session', visits: 'local' } as J)[v[2]] + 'Storage']
 
   // a value is mirrored on <html> (a secret only as set or unset) and in each element that shows it
-  const mirror = (x: J, n: string) => {
-    const v = C.v[n]
-    x += ''
-    d.documentElement.setAttribute('data-v-' + n, pub(v, x))
+  // `all`: a new look at each of them. The same mark again would say that a person changed, which a surface in the page listens for
+  const mirror = (x: J, n: string, all?: unknown) => {
+    const v = C.v[n],
+      h = d.documentElement,
+      a = 'data-v-' + n,
+      y = pub(v, (x += ''))
+    if (!(all && h.getAttribute(a) == y)) h.setAttribute(a, y)
     if (!v[3])
-      d.querySelectorAll('[data-v-text=' + n + ']').forEach(e => {
+      d.querySelectorAll('[data-v-text=' + n + ']').forEach(
         // the same words again would be read again
-        if (e.textContent != x) e.textContent = x
-      })
+        e => e.textContent != x && (e.textContent = x),
+      )
   }
   // `by`: the block that sets it by an answer whose rows it has just drawn
   const set = (n: string, x: J, by?: J) => {
@@ -134,19 +137,19 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   /** One request to a source of this page: a secret goes only as Authorization, only to its own backend. */
   const call = async (s: string, p: J, signal?: AbortSignal): Promise<J> => {
     // a source the page does not have throws here
-    const a = own(C.s, s),
-      get = a[2] == 'GET',
+    const [b, path, method, cookies] = own(C.s, s),
+      get = method == 'GET',
       h: Record<string, string> = get
         ? {}
         : { 'Content-Type': 'application/json' },
       q = '' + new URLSearchParams(p)
     V.forEach(
-      (t, k) => C.v[k][3] == a[0] && t && (h.Authorization = 'Bearer ' + t),
+      (t, k) => C.v[k][3] == b && t && (h.Authorization = 'Bearer ' + t),
     )
-    const r = await w.fetch(C.b[a[0]] + a[1] + (get && q ? '?' + q : ''), {
-      method: a[2],
+    const r = await w.fetch(C.b[b] + path + (get && q ? '?' + q : ''), {
+      method,
       headers: h,
-      credentials: a[3] ? 'same-origin' : 'omit',
+      credentials: cookies ? 'same-origin' : 'omit',
       signal,
       body: get ? null : JSON.stringify(p),
       // a write of a block (it has a signal) goes on when the page is left. A browser refuses such a request above 64 KiB, all of a page together, so only a small one asks for it (`q` is ASCII and about as long as the body; an island may send objects, which it does not measure)
@@ -381,20 +384,14 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   // A press whose write is still on its way is refused whole, before any other script sees it: the page goes on naming what was sent.
   w.addEventListener(
     'click',
-    e => {
-      if (
-        L.some(
-          x =>
-            x._L &&
-            (e.target as Element).closest(
-              '[data-l-on~="click:load:' + cm(x, 'getAttribute', 'id') + '"]',
-            ),
-        )
-      ) {
-        e.preventDefault()
-        e.stopImmediatePropagation()
-      }
-    },
+    e =>
+      L.some(
+        x =>
+          x._L &&
+          (e.target as Element).closest(
+            '[data-l-on~="click:load:' + cm(x, 'getAttribute', 'id') + '"]',
+          ),
+      ) && (e.preventDefault(), e.stopImmediatePropagation()),
     true,
   )
   ;(w as unknown as { __culm: unknown }).__culm = {
