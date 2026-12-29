@@ -1473,6 +1473,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           'features',
           'limits',
           'favicon',
+          'forms',
           'analytics',
           'head',
           'packages',
@@ -1681,6 +1682,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         { required: ['features'] },
         { required: ['limits'] },
         { required: ['favicon'] },
+        { required: ['forms'] },
         { required: ['analytics'] },
         { required: ['head'] },
         { required: ['packages'] },
@@ -1821,6 +1823,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
     island: {
       type: 'object',
       properties: {
+        $schema: str,
         module: {
           description:
             'A surface in the page, in place of a module in islands/<name>.js; it takes one source and no budget.',

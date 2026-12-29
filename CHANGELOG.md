@@ -261,6 +261,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- An editor no longer underlines `forms` in `culm.json` when it checks the file by the schema of that file alone.
+- A `redirects` entry to an address with letters outside ASCII in its host name (`https://münchen.example`) leads there. The build wrote a host no browser finds.
+- A mail address written in another case in the words of its link than in the link (`Ada@example.org`) is hidden as well. It stood in the page. The visitor sees it in the case of the link.
+- `pressed` is refused on a `sort` button with a `dir`, as on a filter button: the list marks it, and `pressed` was overwritten.
 - Validation told less of a piece than of the same blocks written on the page. A button whose use says what it opens is refused where that would open an empty sheet (`each`) or a layer of another row, a `close` reply in a piece is refused where no dialog or popover is around the use, and a sheet in the header or the footer needs a button in a row too. A sheet inside another sheet is refused: the outer one filled it from the wrong row.
 - A use of a piece within a piece may say in `overrides` what a button opens (`"in.go"`). It was refused, and a part that only shared the button's id was taken for it.
 - `culm check` names a button whose words come from data by the words it shows, `Button "HLY-4801" (id "shpick")`, and `crowded-phone-row` names its blocks as the other findings do, not by their ids.

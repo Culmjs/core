@@ -130,6 +130,10 @@ export function linkProps(
   mail.used = true
   return {
     props: { href: '#', 'data-u': m.u, 'data-d': m.d },
-    text: text === `${m.u}@${m.d}` ? `${m.u} [at] ${m.d}` : text,
+    // the page script puts back the words as the link has them, so these take its case
+    text:
+      text?.toLowerCase() === `${m.u}@${m.d}`.toLowerCase()
+        ? `${m.u} [at] ${m.d}`
+        : text,
   }
 }
