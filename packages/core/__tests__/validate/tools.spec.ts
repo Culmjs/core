@@ -2834,6 +2834,62 @@ test('a field of a waiting form cannot sign the visitor out', () => {
   assert.match(doc('token').join(), /clears a sign-in/)
 })
 
+test('a field of a waiting form asks nothing whose reply signs the visitor out, but for an ended session', () => {
+  const said = (does: object, live: object) => {
+    const f = waiting([], false)
+    f.children![0]!.on = [{ on: 'change', do: does }] as never
+    const doc = app([f, block('blk', 'read', live)])
+    const token = {
+      name: 'token',
+      type: 'text',
+      initial: '',
+      keep: 'tab',
+      secret: { backend: 'api' },
+    }
+    doc.values = [...doc.values!, token] as never
+    return problems(doc)
+  }
+  const out = { clear: 'token' }
+  const cases: [string, object, boolean][] = [
+    ['clears it', { then: [out] }, true],
+    ['at any refusal', { else: [out] }, true],
+    ['at another refusal', { else: [{ ...out, status: 422 }] }, true],
+    ['with no answer', { else: [{ ...out, status: 0 }] }, true],
+    [
+      'at a 401 and at another',
+      {
+        else: [
+          { ...out, status: 401 },
+          { ...out, status: 403 },
+        ],
+      },
+      true,
+    ],
+    ['the session has ended', { else: [{ ...out, status: 401 }] }, false],
+    ['clears another value', { then: [{ clear: 'other' }] }, false],
+    // a renewed key signs nobody out
+    ['renews it', { then: [{ store: 'token', field: 'token' }] }, false],
+    [
+      'signs in over it',
+      { then: [out, { store: 'token', field: 'token' }] },
+      true,
+    ],
+  ]
+  for (const [what, live, bad] of cases)
+    for (const [how, does, more] of [
+      ['loads', { load: 'blk' }, {}],
+      [
+        'sets what it sends',
+        { value: 'code', from: 'a' },
+        { load: 'view', send: { c: { value: 'code' } } },
+      ],
+    ] as const) {
+      const all = said(does, { ...more, ...live }).join()
+      if (bad) assert.match(all, /clears a sign-in/, `${how}: ${what}`)
+      else assert.equal(all, '', `${how}: ${what}`)
+    }
+})
+
 test('a motion that can leave the text faded, moved or scaled is no proof, and an entrance is', () => {
   const ms = { durationMs: 300 }
   const step = (to: object, from: object = {}, target: unknown = 'self') => ({

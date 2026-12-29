@@ -161,16 +161,22 @@ export const stirs = (on: On) =>
 
 /**
  * Whether a trigger's action leads to a `POST` with no press, of the block it loads or of one that sends a value it changes, or signs the
- * visitor out (`clear` of a secret; a `GET` whose reply clears one after a 401 does not count). Unlike `quiet`
+ * visitor out: it, or a reply of such a block, clears a secret. A reply for a 401 alone does not count, as the session is over then, nor one
+ * that stores a secret, which renews it. Unlike `quiet`
  * it leaves islands out, on purpose: one that hears of a value is the site's own code, and must not send it while a form waits (a written
  * limit). To refuse every waiting form beside an island would hit ordinary sites.
  */
 export function sendsAlone(d: unknown, { doc, spots }: On): boolean {
   const all = lives(doc)
   const seen = new Set<unknown>()
+  const secret = (name: string) =>
+    doc.values?.find(v => v.name === name)?.secret !== undefined
   const answer = (live: Live) =>
     replies(live).some(r =>
-      'store' in r ? value(r.store) : 'clear' in r && value(r.clear),
+      'store' in r
+        ? value(r.store)
+        : 'clear' in r &&
+          ((r.status !== 401 && secret(r.clear)) || value(r.clear)),
     )
   const value = (name: string): boolean => {
     if (seen.has(name)) return false
@@ -198,7 +204,6 @@ export function sendsAlone(d: unknown, { doc, spots }: On): boolean {
   return (
     typeof name === 'string' &&
     // a secret signs in or out with no request at all
-    (doc.values?.find(v => v.name === name)?.secret !== undefined ||
-      value(name))
+    (secret(name) || value(name))
   )
 }

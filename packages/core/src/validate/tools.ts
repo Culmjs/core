@@ -79,7 +79,7 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   unconfirmed:
     'It asks the visitor to confirm, but it can be sent without their press: a trigger other than a click loads it. Remove that trigger, or tool.confirm.',
   fieldSends:
-    'It asks the visitor to confirm, but a call that fills this field would already send: its change trigger loads a block that writes, sets a value that such a block sends, or clears a sign-in. Do that with a button, or remove the trigger',
+    'It asks the visitor to confirm, but a call that fills this field would already send: its change trigger loads a block that writes, sets a value that such a block sends, or clears a sign-in, itself or by a reply. Do that with a button, or remove the trigger',
 }
 
 const RETURNS =
