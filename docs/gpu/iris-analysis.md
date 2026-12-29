@@ -37,9 +37,9 @@ Each clip has 360 pictures at 60 a second (`scripts/gpu-flash-scenes.ts`, `scrip
 
 <!-- /scenes -->
 
-IRIS warns, and does not fail, from four changes in a second: a region that is stopped again and again makes up to four. In light the same stops change too little to count, with or without the wait, so that control passes too. [All results](evidence/iris/host-7923950e0eca48eb/scenes/summary.json).
+IRIS warns, and does not fail, from four changes in a second: a region that is stopped again and again makes up to four. So red `stop` passes with a warning: four changes are two flashes, and three are allowed; a longer wait would leave a visitor with a still picture for longer. The grey controls of `stop` and `stops` pass too and prove nothing about the wait: from white, a change that counts takes about 12 codes, or 0.43 s, so the loop makes under five in a second even without it. The red controls show what the wait does. [All results](evidence/iris/host-7923950e0eca48eb/scenes/summary.json).
 
-In `scroll` a detailed picture moves under the window, which by itself changes a few pixels more than six times a second. So that page is captured a third time with a shader that never starts, and what ships must not be over the limit in more pixels than that; the control must.
+In `scroll` a detailed picture moves under the window, which by itself changes a few pixels more than six times a second. So that page is captured a third time with a shader that never starts. What ships must not have more changes at any one pixel than that, nor be over the limit in more of the window; the control must be.
 
 Not captured: a real GPU, a real display, Firefox and Safari.
 

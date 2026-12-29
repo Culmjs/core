@@ -245,8 +245,10 @@ test('the hover motion of a button in a live row plays only while its row has it
       },
     ],
   }
-  assert.match(
-    page(live([choose({ motion })]), LIVE_SITE).html,
-    /:not\(:disabled\):is\(:hover,:focus-visible\)/,
-  )
+  // by its `disabled`, or because the row lacks the value it sends
+  for (const bind of [{ disabled: item('full') }, undefined])
+    assert.match(
+      page(live([choose({ motion, bind })]), LIVE_SITE).html,
+      /:not\(:disabled\):is\(:hover,:focus-visible\)/,
+    )
 })

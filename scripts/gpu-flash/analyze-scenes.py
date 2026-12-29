@@ -34,7 +34,7 @@ MOST = 6
 JUMPS = {"scroll", "stop", "stops"}
 # IRIS warns from four changes in a second, and a wait of half a second after each stop leaves up to four
 WARNS = {"stop", "stops"}
-# light: what a region gains between two stops is under 0.1, with or without the wait, so this control holds too
+# grey: from white, a change of 0.1 in light takes about 12 codes, or 0.43 s, so a loop makes under five changes a second even without the wait: these controls hold and prove nothing about it, the red ones do
 HOLDS = {"stop-grey-control", "stops-grey-control"}
 
 
@@ -222,6 +222,8 @@ def main(app, settings, captures, out):
         elif role == "limited":
             r["asExpected"] = (scene in JUMPS or r["largestStepInARegion"] <= 1) and all(
                 most[axis] <= max(MOST, still["changesAtOnePixel"][axis]["most"] if still else 0)
+                and r["changesAtOnePixel"][axis]["partOverTheLimit"]
+                <= (still["changesAtOnePixel"][axis]["partOverTheLimit"] if still else 0)
                 and count(r, axis, k) <= (count(still, axis, k) if still else 0)
                 for axis in most
                 for k in ([2, 3] if scene in WARNS else [1, 2, 3])
