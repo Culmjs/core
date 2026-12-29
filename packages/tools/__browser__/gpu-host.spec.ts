@@ -536,15 +536,15 @@ test('two linked block heroes share one worker context behind the unchanged fore
         await verifySample(120, 150)
         await p.setViewport(2800, 320, 2)
         await p.evaluate('tall.scrollIntoView()')
-        // two regions of 6.4 million CSS pixels share what a page may take: 1.41 pixels for each of 2,800, the next step below 2
+        // two regions of 6.4 million CSS pixels share the 8,388,608 of a page: one pixel for each of 2,800, two steps below 2
         const drawn = `[...document.querySelectorAll('canvas')].map(c=>c.width*c.height)`
-        await wait(p, `tall.querySelector('canvas').width===3959`)
+        await wait(p, `tall.querySelector('canvas').width===2800`)
         await p.evaluate(`scrollBy(0,1700)`)
         await wait(
           p,
-          `[...document.querySelectorAll('canvas')].every(c=>c.width===3959)`,
+          `[...document.querySelectorAll('canvas')].every(c=>c.width===2800)`,
         )
-        assert.ok(await p.evaluate(`${drawn}.reduce((a,b)=>a+b)<=4096*4096`))
+        assert.ok(await p.evaluate(`${drawn}.reduce((a,b)=>a+b)<=2**23`))
         assert.equal(await p.evaluate('obs.contexts.length'), 1)
       } finally {
         await p.setViewport(1280, 900)
@@ -967,7 +967,7 @@ test('the real mixed page pays for one host for builtin and checked custom owner
     inline + host,
   )
   // 9,513 B when all regions shared one canvas of the window's size (0.0.1-beta.11, before)
-  assert.equal(host, 7974)
+  assert.equal(host, 7978)
   // 19,337 + 83: STATES_SCRIPT grew 3,122 to 3,205 B in Task 1.32
   // and 248 more, 3,205 to 3,453 B, in Task 2.7; the page's timeline grew 5,121 to 5,848 B (727) in Task 1.46
   // and 223 more in beta.11: STATES_SCRIPT keeps `aria-pressed` at what the state is
@@ -976,7 +976,7 @@ test('the real mixed page pays for one host for builtin and checked custom owner
   // and 120 more: the page has a hidden mail address, and EMAIL_SCRIPT, now 397 B, writes it as the page loads
   // and 114 more: the timeline text for motions that play once grew 5,963 to 6,077 B
   // and 304 fewer: the pattern script and its separator, on a page with no pattern field
-  assert.equal(host + inline, 19395)
+  assert.equal(host + inline, 19399)
   assert.equal(c.html.match(/"builtin":/g)?.length, 1)
   assert.deepEqual(
     [...c.html.matchAll(/ data-gpu-run="([^"]+)"/g)].map(m => m[1]),

@@ -183,14 +183,14 @@ export function hostGpu(
         area = 0
       let draws: Region[] = []
       const boxes = rows.map(([el]) => {
-          const b = el.getBoundingClientRect()
-          area += b.width * b.height
-          return b
+          // as large as it is drawn, whatever a scale around it shows
+          area += el.clientWidth * el.clientHeight
+          return el.getBoundingClientRect()
         }),
         // In steps, and never up again: a region that grows bit by bit would else have all of them drawn on a new grid each time.
         grid = min(
           fine ? min(2, w.devicePixelRatio) : 1,
-          (most = min(most, 2 ** (floor(24 - log2(area)) / 2))),
+          (most = min(most, 2 ** (floor(23 - log2(area)) / 2))),
         )
       mix()
       rows.map((row, i) => {

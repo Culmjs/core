@@ -743,6 +743,24 @@ test('a drawing that is on its way when another region stops waits half a second
   await tick(3, 16)
   assert.deepEqual(await p.evaluate(marked), [true, true])
 })
+test('the page’s pixels are counted in the size a region is drawn at, not the one a scale shows', async t => {
+  const { p, start, tick } = await setup(t, middle, false, 2560)
+  await p.evaluate(
+    `window.grid=0;{const post=Worker.prototype.postMessage;Worker.prototype.postMessage=function(m,...a){grid=m[0][0][3];return post.call(this,m,...a)}}`,
+  )
+  await start()
+  await tick(2, 16)
+  await p.evaluate(
+    `owners[1].style.visibility='hidden';owners[0].style.transform='scale(9)';grid=0`,
+  )
+  await tick(2, 16)
+  assert.equal(await p.evaluate('grid'), 1)
+  await p.evaluate(
+    `grid=0;owners[0].style.transform='';owners[1].style.visibility='';owners[1].style.height='8000px';document.querySelector('main').style.cssText+=';transform:scale(.05);transform-origin:0 0'`,
+  )
+  await tick(2, 16)
+  assert.equal(await p.evaluate('grid'), 0.5)
+})
 test('a region that changes size has the others drawn on a new grid only a few times, and never on a finer one again', async t => {
   const { p, start } = await setup(t, middle, false, 2560)
   await p.evaluate(
@@ -752,10 +770,10 @@ test('a region that changes size has the others drawn on a new grid only a few t
   await p.evaluate(
     `(async()=>{for(let i=0;i<=600;i++){owners[1].style.height=320+(i>300?600-i:i)*40+'px';if(i%6===0)await ticks(1,16)}})()`,
   )
-  // 2,560 pixels wide: 4,096 x 4,096 pixels are full at a height of 6,553 and, on a grid of half of that, at 13,107
+  // 2,560 pixels wide: 8,388,608 pixels are full at a height of 3,276 and, on a grid of half of that, at 6,553
   assert.deepEqual(
     (await p.evaluate<number[]>('grids')).map(g => +g.toFixed(3)),
-    [1, 0.707],
+    [1, 0.707, 0.5],
   )
 })
 test('the pointer and the size are the region’s own: 0 to 1 from its bottom left, and CSS pixels at any quality', async t => {
@@ -780,24 +798,24 @@ test('the pointer and the size are the region’s own: 0 to 1 from its bottom le
   // outside the first region it goes below 0
   assert.ok(inFirst![0]! < 5, String(inFirst))
 })
-test('a region of 2560 x 1440 on a screen of scale 2 is drawn at every pixel of it, until the page was too slow once', async t => {
-  const { p, start, tick } = await setup(t, middle, false, 2560)
-  await p.setViewport(2560, 1440, 2)
+test('a region of 1440 x 900 on a screen of scale 2 is drawn at every pixel of it, until the page was too slow once', async t => {
+  const { p, start, tick } = await setup(t, middle, false, 1440)
+  await p.setViewport(1440, 900, 2)
   await p.evaluate(
-    `(()=>{const wait=setTimeout;window.setTimeout=(f,ms)=>ms===1500?1e9:wait(f,ms);owners[0].style.height='1440px';owners[1].remove()})()`,
+    `(()=>{const wait=setTimeout;window.setTimeout=(f,ms)=>ms===1500?1e9:wait(f,ms);owners[0].style.height='900px';owners[1].remove()})()`,
   )
   const size = `(e=>[e.width,e.height])(document.querySelector('canvas'))`
   await start()
   await tick(2, 16)
   // the second owner, no longer on the page, has no size and takes no part of the pixels
-  assert.deepEqual(await p.evaluate(size), [5120, 2880])
+  assert.deepEqual(await p.evaluate(size), [2880, 1800])
   await tick(20, 40)
   assert.equal(await p.evaluate(`document.querySelector('canvas')`), null)
   await p.evaluate(
     `window.later=Date.now()+15000;Date.now=()=>later;new Promise(r=>setTimeout(r,600))`,
   )
   await tick(2, 16)
-  assert.deepEqual(await p.evaluate(size), [2560, 1440])
+  assert.deepEqual(await p.evaluate(size), [1440, 900])
 })
 // A stop throws the slow climb of the limiter away, so it is the one change of light that may be large. A loop that passes over a region every 217 ms would make ten of them in a second.
 for (const where of [
