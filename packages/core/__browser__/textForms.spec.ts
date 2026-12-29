@@ -416,6 +416,9 @@ test('centreMaxWidth all: in a column and in a box, a picture and a button keep 
     [node('c', 'column', two('col')), node('x', 'box', two('box'))],
     { centre: 'all' },
     async p => {
+      await p.evaluate(
+        '(async () => { while (![...document.images].every(i => i.naturalWidth)) await new Promise(r => setTimeout(r, 20)); return 0 })()',
+      )
       for (const id of ['col', 'box']) {
         const a = `a[href="#${id}"]`,
           img = `img[alt="${id}"]`
