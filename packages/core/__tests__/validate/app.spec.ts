@@ -479,6 +479,9 @@ test('a pattern is refused where the check cannot follow it', () => {
     R`(?s:(?i:([\p{Lt}1]|[\p{Lu}2])+)z)`,
     R`((?i:[a-z])|\W)+z`,
     R`((?i:µ)|[\p{Lu}2])+z`,
+    '((?i:µ)|[ΰ-π])+z',
+    // a line break in both classes
+    '(?i:([\n\u017a-\u0184]|[\r\u0240-\u0245])+)z',
     R`(\u0061|\u0061\u0061)+z`,
   ])
     assert.equal(slowPattern(p), true, p)

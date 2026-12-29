@@ -147,6 +147,7 @@ export function slowPattern(pattern: string): boolean {
   const list = [...atoms.keys()],
     tests = list.map(a => new RegExp(`^${a}$`, 'u')),
     ascii = Array.from({ length: 95 }, (_, k) => String.fromCharCode(32 + k))
+  const near = named(pattern)
   // one character for each set of atoms that take it
   const tries = new Map<string, boolean[]>()
   const put = (takes: boolean[]) => {
@@ -156,11 +157,20 @@ export function slowPattern(pattern: string): boolean {
   for (const c of [
     ...ascii,
     ...'éÜñжЖ漢一あ한שمی۳٣ก€“😀\ue000',
-    // what s, k and ß take too where the case does not count
-    ...'ſ\u212aẞ',
+    // what s and k take too where the case does not count
+    ...'ſ\u212a',
     // all that \s takes
     ...'\t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff',
-    ...named(pattern).flatMap(c => [c, c.toUpperCase(), c.toLowerCase()]),
+    ...near,
+    // all that are the same letter as one of them where the case does not count
+    ...(list.some(a => /^\(\?s?i/.test(a))
+      ? (wide().match(
+          new RegExp(
+            `(?i:[${near.map(c => `\\u{${c.codePointAt(0)!.toString(16)}}`).join('')}])`,
+            'gu',
+          ),
+        ) ?? [])
+      : []),
   ])
     tryOut(c)
   // a class by property has characters that no list here names
@@ -168,7 +178,7 @@ export function slowPattern(pattern: string): boolean {
     /^(\(\?[a-z]+:)?(\[|\\[pdws]|\.\)?$)/i.test(a) ? [k] : [],
   )
   // under (?i:…) a range takes the other case of its letters too, which can stand far from its ends
-  const broad = (a: string) => /\\p|^\(\?s?i.*([^\0-\x7f]|\\[ux])/i.test(a)
+  const broad = (a: string) => /\\p|^\(\?s?i.*([^\0-\x7f]|\\[ux])/is.test(a)
   let pairs = 0
   for (const a of classes)
     for (const b of classes) {
