@@ -2210,6 +2210,145 @@ test('the words of a Persian date and a link to it go to its first list, and a n
   )
 })
 
+/** A field `city` that shows the value `city` and sets it. */
+const city = {
+  ...node('city', 'field'),
+  props: { label: 'city', key: 'city' },
+  bind: { value: { from: 'value', field: 'city' } },
+  on: [{ on: 'change', do: { value: 'city', from: 'city' } }],
+} as Node
+const cityNow = `[document.querySelector('[data-key=city]').value, __culm.get('city')]`
+const typeCity = (v: string) =>
+  `(e => { e.value = '${v}'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })) })(document.querySelector('[data-key=city]'))`
+const resetForm = `document.querySelector('form').reset()`
+
+test('a reset after a save gives the saved value, and after a failed one the value before', async () => {
+  for (const then of [[{ store: 'city', field: 'city' }], []])
+    await openDoc(
+      browser,
+      [
+        {
+          ...node('fm', 'form', [
+            city,
+            button('go', { label: 'Send', type: 'submit' }),
+          ]),
+          props: {},
+          required: false,
+          live: {
+            source: 'save',
+            load: 'submit',
+            send: { city: { field: 'city' } },
+            ...(then.length && { then }),
+          },
+        } as Node,
+      ],
+      {
+        site: {
+          backends: [{ name: 'api', url: 'https://api.example' }],
+          liveSources: [
+            { name: 'save', backend: 'api', path: '/save', method: 'POST' },
+          ],
+          values: [
+            { name: 'city', type: 'text', initial: 'Oslo', keep: 'view' },
+          ],
+        },
+      },
+      async p => {
+        const what = JSON.stringify(then)
+        const send = (status: number, answer: string, wait = 0) =>
+          p.evaluate(
+            `(window.fetch = async () => (await new Promise(r => setTimeout(r, ${wait})), new Response('{"city":"${answer}"}', { status: ${status} })), document.querySelector('[type=submit]').click())`,
+          )
+        const is = async (v: string, why: string) =>
+          assert.deepEqual(await p.evaluate(cityNow), [v, v], `${why} ${what}`)
+        await settled(p, typeCity('Rome'))
+        await send(500, '')
+        await settled(p, `0`)
+        await settled(p, resetForm)
+        await is('Oslo', 'refused')
+        await settled(p, typeCity('Rome'))
+        await send(200, 'Rome')
+        await settled(p, `0`)
+        await settled(p, resetForm)
+        await is('Rome', 'saved')
+        // changed again after the save, with no reset between
+        await settled(p, typeCity('Bonn'))
+        await send(200, 'Bonn')
+        await settled(p, `0`)
+        await settled(p, typeCity('Kyiv'))
+        await settled(p, resetForm)
+        await is('Bonn', 'changed after the save')
+        if (then.length) return
+        // changed while the save was on its way
+        await settled(p, typeCity('Lima'))
+        await send(200, 'Lima', 60)
+        await settled(p, typeCity('Kyiv'))
+        await p.evaluate(`new Promise(r => setTimeout(r, 100))`)
+        await settled(p, resetForm)
+        await is('Lima', 'changed during the save')
+      },
+    )
+})
+
+test('after Back a reset gives a kept value back, and the history entry holds none that is not kept', async () => {
+  for (const keep of ['view', 'tab', 'visits'] as const)
+    await openDoc(
+      browser,
+      [
+        {
+          ...node('fm', 'form', [city]),
+          props: { formId: 'F' },
+          required: false,
+        } as Node,
+      ],
+      {
+        site: {
+          values: [{ name: 'city', type: 'text', initial: 'Oslo', keep }],
+        },
+      },
+      async p => {
+        await settled(p, typeCity('Rome'))
+        assert.equal(
+          JSON.stringify(await p.evaluate(`history.state`)).includes('Oslo'),
+          keep !== 'view',
+          keep,
+        )
+        for (const n of [1, 2]) {
+          await goBack(p, `window.__culm && ${loaded}`)
+          await settled(p, `0`)
+          assert.deepEqual(
+            await p.evaluate(cityNow),
+            ['Rome', keep === 'view' ? 'Oslo' : 'Rome'],
+            `${keep} Back ${n}`,
+          )
+        }
+        await settled(p, resetForm)
+        assert.deepEqual(await p.evaluate(cityNow), ['Oslo', 'Oslo'], keep)
+        if (keep === 'tab') {
+          // back to the text it starts with, which the browser does not keep
+          await settled(p, typeCity('Rome'))
+          await settled(p, `__culm.set('city', 'Bonn')`)
+          await settled(p, resetForm)
+          await settled(p, typeCity('Oslo'))
+          await goBack(p, `window.__culm && ${loaded}`)
+          await settled(p, resetForm)
+          assert.deepEqual(await p.evaluate(cityNow), ['Bonn', 'Bonn'])
+        }
+        if (keep !== 'visits') return
+        // what another tab has set while the page was away stays
+        await settled(p, typeCity('Rome'))
+        await p.evaluate(
+          `addEventListener('pagehide', () => localStorage.setItem('culm-v-city', '"Kyiv"'))`,
+        )
+        await goBack(p, `window.__culm && ${loaded}`)
+        await settled(p, `0`)
+        await settled(p, resetForm)
+        assert.deepEqual(await p.evaluate(cityNow), ['Kyiv', 'Kyiv'])
+        await p.evaluate(`localStorage.clear()`)
+      },
+    )
+})
+
 test('after Back a field that asks for no autocomplete follows its value, and one with no name is known beside a Persian date', async () => {
   const bound = (id: string, props: object = {}) =>
     ({

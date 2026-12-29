@@ -191,11 +191,12 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
  * Where the field sets that value too, a reset gives the value back what it held before the visitor's first change (`_fo`), unless something else has set it since the last one (`_fn`, read in the bubble phase, once the live script has heard the field).
+ * A form that was saved starts from there: what was sent (`_fs`), or what the answer set, is what the next reset gives back.
  * `put` empties a control twice: a date emptied once by a script holds its form in Safari's engine, with no message.
  * `_B`: a tool's call was refused and its fields put back. It gives each control with its mark (`_fu`) from before the call, so a field follows again unless the visitor had changed it. A choice made in advance that the call uncovered is made again when its question next shows (`_fp`): on a control nobody changed that alters nothing else.
  * `_K` is the days part: it judges a date before the date is read here, whichever of the two hears the event first.
  * The history entry leaves out a form or a field with `autocomplete` off, which the browser gives nothing back; a tool's call can switch it off.
- * It keeps which fields the visitor changed (`f`: its name, or its key in a live form, and its place among those of the same), never what is in them. The lists of a calendar (`_cs`) are not counted: they are not there yet when the page is read again. On a page they come back to, those fields hold what the browser gives back, also when that is empty
+ * It keeps which fields the visitor changed (`f`: its name, or its key in a live form, and its place among those of the same), never what is in them, but beside a field that sets a value what that value held before (`_fo`), where the browser keeps the value anyway. The lists of a calendar (`_cs`) are not counted: they are not there yet when the page is read again. On a page they come back to, those fields hold what the browser gives back, also when that is empty
  * or not ticked, and the script writes to none of them. Each change saves at once, and so does each step over a `#` link: its entry has a state of its own, empty or with an older list. A page nobody changed writes nothing, and a state that is no object is another script's and stays. As the page goes it saves again only where another script has taken the entry's state since: in WebKit a write at that time can fall on the entry the visitor steps to, always on `pagehide`, and on `beforeunload` when they step on at once. An iPhone fires no `beforeunload`, so there, and only where another script has replaced the state after the last change, the list is lost. The browser knows a changed field by its default, so `put` leaves the default alone and a reset puts value and choice again.
  * Chrome gives the text back after the scripts have run, and never to a control that is switched off: until `pageshow` a hidden one is marked only (`soft`). A press or a send ends that at once, so a hidden answer is never sent.
  * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
@@ -208,7 +209,13 @@ mark=i=>i.name||A(i,"data-key"),
 like=k=>[...E.querySelectorAll.call(d.documentElement,C)].filter(i=>!i._cs&&mark(i)==k),
 save=e=>{
 var f=[],s=history.state||{};
-all(C,i=>{if(i._fu&&i.autocomplete!="off"&&(i.form||0).autocomplete!="off")f.push([mark(i),like(mark(i)).indexOf(i)])});
+all(C,i=>{
+if(i._fu&&i.autocomplete!="off"&&(i.form||0).autocomplete!="off"){
+var v=up(i,"[data-vf]"),x=[mark(i),like(mark(i)).indexOf(i)],n=v&&"culm-v-"+A(v,"data-vf");
+try{if(n&&(v._fk=v._fk||sessionStorage[n]||localStorage[n])&&v._fo!=null&&v._fo!=v._fn)x[2]=v._fo}catch(e){}
+f.push(x)
+}
+});
 if(typeof s!="object"||e&&(s.f?e.type<"c":!f[0]))return;
 try{history.replaceState(Object.assign({},history.state,{f:f}),"")}catch(e){}
 },
@@ -284,7 +291,17 @@ if(A(c,"data-req")!=null)c.required=!no
 M.takeRecords()
 },
 M=new MutationObserver(l=>{
-if(l.some(m=>m.attributeName=="autocomplete"))save();
+l.forEach(m=>{
+var t=m.target,s=m.attributeName;
+if(s=="autocomplete")save();
+if(s!="data-s-live")return;
+s=A(t,s);
+all("[data-vf]",x=>{
+if(s!="sending"&&s!="error"&&x._fs!=null)x._fo=at(x)==x._fn?x._fs:at(x);
+x._fs=s=="sending"?at(x):null
+},up(t,"form")||t);
+save({type:"x"})
+});
 if(l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName)))run()
 });
 ["input","change"].map(n=>{
@@ -293,14 +310,14 @@ var i=e.target,v;
 if(i.localName&&!(i=first(i))._fu){i._fu=1;save();if(v=up(i,"[data-vf]"))v._fo=at(v)}
 run()
 });
-EventTarget.prototype.addEventListener.call(d,n,e=>{var v=e.target.localName&&up(e.target,"[data-vf]");if(v)v._fn=at(v)})
+EventTarget.prototype.addEventListener.call(d,n,e=>{var v=e.target.localName&&up(e.target,"[data-vf]");if(v){v._fn=at(v);if(n<"d")save()}})
 });
 on("reset",e=>setTimeout(()=>{
 all(C,i=>i._fu=i._fp=0,e.target);
 all("[data-vf]",x=>{
 x._fv=null;
 if(x._fo!=null&&x._fo!=x._fn&&at(x)==x._fn)window.__culm.set(A(x,"data-vf"),x._fo);
-x._fo=null
+x._fo=x._fn=null
 },e.target);
 save();run()
 }));
@@ -310,12 +327,18 @@ on("click",hard);
 on("submit",hard);
 addEventListener("beforeunload",save);
 addEventListener("hashchange",save);
-if(back)try{history.state.f.forEach(x=>(like(x[0])[x[1]]||{})._fu=1)}catch(e){}
+if(back)try{history.state.f.forEach(x=>{
+var i=like(x[0])[x[1]];
+if(i){i._fu=1;if(x[2]!=null&&(i=up(i,"[data-vf]")))i._fo=x[2]}
+})}catch(e){}
 M.observe(d.documentElement,{attributes:true,subtree:true,childList:true});
 try{run()}catch(e){}
 addEventListener("pageshow",()=>{
 soft=0;
-if(back)all("[data-vf]",e=>e._fv=null);
+if(back)all("[data-vf]",e=>{
+e._fv=null;
+if(e._fo!=null&&e._fn==null)all(C,i=>{if((i.type=="checkbox"?""+i.checked:i.type!="radio"||i.checked?i.value:null)==at(e))e._fn=at(e)},e)
+});
 run()
 });
 })())`
