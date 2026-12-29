@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { accessSync, constants, readdirSync, statSync } from 'node:fs'
-import { rmSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { Problem } from '@culmjs/core'
@@ -274,7 +274,8 @@ export async function openBrowser(
 > {
   const found = findChrome(o)
   if ('problem' in found) return { ok: false, problems: [found.problem] }
-  const profile = await mkdtemp(join(tmpdir(), 'culm-chrome-'))
+  // sync: a signal during a wait would end the process before the `exit` handler below, which removes the folder, is there
+  const profile = mkdtempSync(join(tmpdir(), 'culm-chrome-'))
   const args = launchArgs(o, found.path, profile)
   let child: ChildProcess | undefined
   let gone: Promise<void> = Promise.resolve()

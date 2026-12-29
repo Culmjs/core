@@ -1698,6 +1698,39 @@ for (const [command, args] of [
     },
   )
 
+test(
+  'check: SIGTERM right after the folder of the Chrome profile is made ends with 143 and leaves no folder',
+  { skip: process.platform === 'win32' },
+  async () => {
+    const dir = await copyFixture('site-basic')
+    const chrome = join(dir, 'slow-chrome')
+    await writeFile(chrome, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 })
+    const tmp = await mkdtemp(join(tmpdir(), 'culm-sig-'))
+    try {
+      const p = spawn(
+        process.execPath,
+        [
+          '--import',
+          new URL('./signal-at-profile.mjs', import.meta.url).href,
+          ...childArgs('check'),
+        ],
+        {
+          cwd: dir,
+          env: { ...process.env, TMPDIR: tmp, CULM_CHROME: chrome },
+          stdio: 'ignore',
+        },
+      )
+      assert.equal(await new Promise(r => p.on('close', r)), 143)
+      assert.deepEqual(
+        (await readdir(tmp)).filter(d => d.startsWith('culm-chrome-')),
+        [],
+      )
+    } finally {
+      await rm(tmp, { recursive: true, force: true })
+    }
+  },
+)
+
 test('--version prints the version of @culmjs/tools and needs no project', async () => {
   const empty = await mkdtemp(join(tmpdir(), 'culm-version-'))
   made.push(empty)

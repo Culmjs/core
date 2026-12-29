@@ -398,6 +398,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A shader that something stops again and again, such as a block that moves over it in a loop, no longer flashes: it waits half a second after each stop before it starts again. The wait held only when no other shader on the page was drawing.
 - A button that a `when` entry disables at the start plays its `hover` or `press` motion once it is switched on. The motion was left out of the page. One that is disabled later, or by its row, no longer plays it while it is off.
 - In Safari a motion of a block's opacity counts beside `appearAfter`, as in Chrome: the block came in at full opacity. The reveal and the motion each move a part of their own, and the page multiplies them.
+- A stop (Ctrl+C, or a signal) at the very start of `culm check` or `culm render` could leave an empty browser profile, a folder `culm-chrome-…`, in the temporary folder. It is removed now.
 
 ### Compatibility
 
