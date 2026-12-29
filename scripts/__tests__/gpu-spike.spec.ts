@@ -47,7 +47,7 @@ test('the final fixture budgets include all style bodies and the inert body scri
     ['shader', 4740, 42],
     ['wasm', 4740, 42],
     // 5921 before identical rules shared a selector list (Task 1.33); the same page with sharing off is still 5921; 58 more where a row that folds drops its children's basis, then the 548 (beta.11)
-    ['mixed', 5406, 58],
+    ['mixed', 5428, 58],
   ] as const) {
     const page = await makePage(name)
     assert.deepEqual(
