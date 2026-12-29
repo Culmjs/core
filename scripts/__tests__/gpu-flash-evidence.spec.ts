@@ -67,7 +67,7 @@ test('the scenes that move, stop, overlap and mix have reports for the same rend
   assert.equal(report.hostSha256, host)
   assert.equal(report.passed, true)
   // the control of these goes without a rule of the host, and keeps the limiter
-  const stops = ['stop', 'stops', 'turns']
+  const stops = ['burst', 'stop', 'stops', 'turns']
   const mixes = ['child', 'footer', 'shadow', 'shadows']
   const moves = ['resize', 'scroll', 'sticky', 'turn']
   const names = [

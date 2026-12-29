@@ -7,7 +7,7 @@
  *   node --conditions=@culmjs/source --import tsx scripts/gpu-flash-scenes.ts <scene> <control|limited|still> [--red]
  *
  * `control` takes away what the scene is about, by one substitution: the limiter in the worker, or in the host the wait after a
- * stop or the rule that a blend stops the regions it can reach; `still` never starts the shader. As in
+ * stop, the rule that all regions stop together, or the rule that a blend stops the regions it can reach; `still` never starts the shader. As in
  * gpu-flash-capture.ts, no script is in the page on disk and nothing listens on a port.
  */
 import assert from 'node:assert/strict'
@@ -65,7 +65,7 @@ interface Scene {
   /** beside `main`, and painted over it */
   footer?: Node
   /** what the control goes without; the limiter, if it is not said. With the rule, no region may draw */
-  without?: 'wait' | 'rule'
+  without?: 'wait' | 'rule' | 'together'
   /** the script that moves the page before each picture; `n` is the picture */
   move?: string
   /** how many pictures a tick stays on the screen: a slow frame is seen for longer */
@@ -141,10 +141,18 @@ const SCENES: Record<string, Scene> = {
   pair: { on: [`${phase}%2`, `(${phase}+1)%2`], height: 384 },
   // the shader is one light colour, so only the stops and the starts change much
   stop: { on: ['1'], height: 768, ...stops(14, 1) },
-  // beside a region that is never stopped
+  // beside a region that nothing passes over: it stops with the first
   stops: { on: ['1', '1'], height: 384, ...stops(14, 1) },
   // over another region, which draws while the first one cannot
   turns: { on: ['1', '1'], height: 768, ...stops(40, 20) },
+  // six cards that slide over a panel, 900 px a second: each stops as it gets there, at the same place on the screen
+  burst: {
+    on: Array(7).fill('1'),
+    height: 700,
+    bg: '#101010',
+    without: 'together',
+    move: `document.querySelectorAll('[data-culm-gpu]').forEach((e,i)=>{if(i)e.style.transform='translateX('+-15*Math.max(0,n-240)+'px)'})`,
+  },
   // one lit and one dark screen pixel in turn, which change places
   stripes: {
     on: [`(int(uv.x*u_resolution.x*2.0)+${phase})%2`],
@@ -280,6 +288,11 @@ const regions = scene.on.map((_, i): Node => ({
       height: px(scene.height),
       ...(name === 'sticky' && { width: { n: 50, unit: '%' } }),
       ...(name === 'three' && { width: { n: 33.3333, unit: '%' } }),
+      ...(name === 'burst' && {
+        position: 'absolute',
+        inset: { top: px(0), left: px(i && 170 + 150 * i) },
+        width: px(i ? 150 : 300),
+      }),
       ...(over &&
         i && {
           position: 'absolute',
@@ -355,6 +368,8 @@ const code =
 const PARTS = {
   // `Date.now() + 500`, in the line that a stop runs
   wait: [/Date\.now\(\)\+500/g, '0'],
+  // `row[2] ? rows : [row]`
+  together: [/(\w+)\[2\]\?\w+:\[\1\]/g, '[$1]'],
   // `layer && layer.contains(el) ||`
   rule: [/(\w+)&&\1\[\w+\]\(\w+\)\|\|/g, ''],
 } as const
@@ -370,7 +385,9 @@ const drawn =
     : // of two regions that overlap, the host draws the first; the second of `grow` is out of sight
       over || name === 'grow'
       ? 1
-      : scene.on.length
+      : name === 'burst'
+        ? 6 // the last card is still out of the window
+        : scene.on.length
 const out = join(
   '.superpowers/gpu-flash',
   'host-' + sha(host).slice(0, 16),

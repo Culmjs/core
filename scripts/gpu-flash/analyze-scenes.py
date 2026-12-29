@@ -37,9 +37,9 @@ ROUND = {"tilt": 290, "turn": 215}
 # three flashes in a second
 MOST = 6
 # a stop shows the background again: these may change by more than one code
-JUMPS = {"stop", "stops", "turns"}
+JUMPS = {"stop", "stops", "turns", "burst"}
 # IRIS warns from four changes in a second, and a wait of half a second after each stop leaves up to four
-WARNS = {"stop", "stops", "turns"}
+WARNS = {"stop", "stops", "turns", "burst"}
 # grey: from white, a change of 0.1 in light takes about 12 codes, or 0.43 s, so a loop makes under five changes a second even without the wait: these controls hold and prove nothing about it, the red ones do
 # `turns`: without the wait each of the two gains too little in its turn, 4 red changes at most
 HOLDS = {"stop-grey-control", "stops-grey-control", "turns-grey-control", "turns-red-control"}
