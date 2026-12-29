@@ -325,7 +325,7 @@ type Input = {
   loaded: { fonts: boolean; assets: boolean }
   /** the fonts the folder holds, as `readHeld` reads them; without them no held font is known to cover a script */
   fonts?: SiteFonts
-  /** the scheme the layouts were measured in; default light */
+  /** the scheme the layouts were measured in, unless one says its own; default light */
   theme?: 'light' | 'dark'
   /** the page's compile problems: each becomes one class 1 finding, check 'invalid' */
   problems?: Problem[]
@@ -368,11 +368,16 @@ type Assert<T extends true> = T
 /**
  * The design checks over one page in one direction (one call, its three layouts). The outline gives the structure; `root` is read only for
  * what the outline leaves out: a Free child's front/behind layering, a row's direction and a heading's words.
- * Geometry is measured in one theme only, `theme`; contrast findings carry the theme and width they were measured at.
+ * Geometry is measured in one theme only, `theme` or the layout's own; contrast findings carry the theme and width they were measured at.
  */
 export function runChecks(input: Input): Finding[] {
   const { layouts, contrast, doc, revision, page, dir, loaded } = input
   const theme = input.theme ?? 'light'
+  /** The width and scheme a layout was measured at. */
+  const cellOf = (layout: Layout) => ({
+    width: WIDTH_OF[layout],
+    theme: layouts.find(l => l.layout === layout)?.theme ?? theme,
+  })
   const out: Finding[] = []
   const trees = unrolledTrees(doc, page, input.registry)
   // A page that is not in the document has no tree of its own: an empty one stands in, so the header and footer are still read.
@@ -752,7 +757,7 @@ export function runChecks(input: Input): Finding[] {
 
   for (const r of input.refused ?? []) {
     const [cause, fix] = REFUSED[r.reason]!
-    const text = r.reason === 'split'
+    const text = ['split', 'joined', 'against'].includes(r.reason)
     push(
       'motion-refused',
       2,
@@ -785,7 +790,7 @@ export function runChecks(input: Input): Finding[] {
   const byPosition = new Set<string>()
   for (const L of layouts) {
     const on = `on ${L.layout}${state ? ` ${state.words}` : ''}`
-    const cell = { width: WIDTH_OF[L.layout], theme }
+    const cell = cellOf(L.layout)
     const add = (
       check: CheckId,
       nodes: string[],
@@ -1786,7 +1791,7 @@ export function runChecks(input: Input): Finding[] {
           push(
             'phone-order',
             3,
-            { width: WIDTH_OF.phone, theme },
+            cellOf('phone'),
             [h.id, content.id],
             next('phone')?.id ?? 'none',
             `the block after the heading on desktop (${content.id}) follows it on phone`,
@@ -1823,7 +1828,7 @@ export function runChecks(input: Input): Finding[] {
         push(
           'heading-order',
           CLASS['heading-order'],
-          { width: WIDTH_OF.desktop, theme },
+          cellOf('desktop'),
           [prev.id, h.id],
           `${a} then ${b} in page order`,
           'a heading is at most one level below the one before it',

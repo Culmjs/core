@@ -96,9 +96,11 @@ export async function openProject(
   const packages = await readPackages(dir)
   if (!unreadable) {
     const fp = `${folderFingerprint(files, refused)}:${packages.key}`
+    // the blocks of blocks/ are judged by the styles of site.json
+    const reads = (file: string) => readByPlugins(file) || file === 'site.json'
     const pluginFp = `${folderFingerprint(
-      filterBy(files, readByPlugins),
-      filterBy(refused, readByPlugins),
+      filterBy(files, reads),
+      filterBy(refused, reads),
     )}:${packages.key}`
     const cached = useCache ? projectCache.get(abs) : undefined
     const hasCustomPlugin = (cached?.config.plugins.length ?? 0) > 0

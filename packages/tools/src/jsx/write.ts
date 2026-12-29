@@ -20,7 +20,7 @@ import { JsxError, type El } from './parse.ts'
 import { safeData, sourceElements, start, type Source } from './formats.ts'
 import { KINDS } from '@culmjs/core'
 import { treesOf } from './find.ts'
-import { reconcile, want, type Plan, type Want } from './tree.ts'
+import { inJson, reconcile, want, type Plan, type Want } from './tree.ts'
 import {
   colour,
   firstFamily,
@@ -573,7 +573,18 @@ export function italicFonts(ops: Obj[], doc: SiteDocument): void {
       )
 }
 
-export function buildWrite(
+export function buildWrite(...args: Parameters<typeof build>): Built {
+  const b = build(...args)
+  if (args[2].json === undefined) return b
+  const say = <T extends { message: string }>(x: T): T => ({
+    ...x,
+    message: inJson(x.message),
+  })
+  return b.ok
+    ? { ...b, errors: b.errors.map(say), warnings: b.warnings.map(say) }
+    : { ok: false, problems: b.problems.map(say) }
+}
+function build(
   doc: SiteDocument,
   registry: Registry,
   a: Source & {
@@ -1256,8 +1267,7 @@ export function locate(b: Extract<Built, { ok: true }>, p: Problem): Problem {
           : `<${nameOfKind(kind!)}> takes these styles: ${spec.styles.join(', ')}.`
   }
   if (p.path?.endsWith('.font') && !x.fix)
-    x.fix =
-      'Set a Google family once in <Site fonts={{ heading: "google:Name", body: "google:Name" }} /> and write it in a style as font: "up:name-in-lower-case-dashes"; sys:sans, sys:serif and sys:mono need nothing.'
+    x.fix = `Set a Google family once in ${w?.path.startsWith('json') ? 'the theme, {headingFont:"google:Name",bodyFont:"google:Name"},' : '<Site fonts={{ heading: "google:Name", body: "google:Name" }} />'} and write it in a style as font: "up:name-in-lower-case-dashes"; sys:sans, sys:serif and sys:mono need nothing.`
   if (p.path === 'look' && b.siteAt)
     x.jsx = { path: 'Site[0]', line: b.siteAt.line, column: b.siteAt.col }
   else if (w) x.jsx = { path: w.path, line: w.at.line, column: w.at.col }
@@ -1272,6 +1282,7 @@ export function locate(b: Extract<Built, { ok: true }>, p: Problem): Problem {
   if (/cannot hold other nodes/.test(p.message))
     x.fix =
       'A Text, Image, Icon, Divider, Menu or Field holds no elements; put them beside it.'
+  if (x.fix && w?.path.startsWith('json')) x.fix = inJson(x.fix)
   // Core/veto paths remain canonical. Validation of the projected document
   // belongs to the compact item that emitted the failing operation.
   return {

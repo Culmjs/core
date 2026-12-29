@@ -849,7 +849,7 @@ export function createMcpServer(o: McpOptions): Server {
                 ? {
                     ...t,
                     description:
-                      'Authoring guide, revision, pages, display range and the section outline (as find with no filters). Optional, one of: kind or style (a kind of block, or a style key, looked up), example (state, figure, group, phone-row, display, motion, tabs, dialog, chart, diagram or poster).',
+                      'Authoring guide, revision, pages, display range and section outline (as find with no filters). Optional, one of: kind or style (looks one up), look, languages (true or a code), example (state, figure, group, phone-row, display, motion, tabs, dialog, chart, diagram or poster).',
                   }
                 : t.name === 'find'
                   ? {
@@ -1154,12 +1154,12 @@ export function createMcpServer(o: McpOptions): Server {
     async describe(a) {
       const h = await headOf(true)
       if ('content' in h) return h
-      const asked = (['kind', 'style', 'example', 'look'] as const).filter(
-        k => a[k] !== undefined,
-      )
+      const asked = (
+        ['kind', 'style', 'example', 'look', 'languages'] as const
+      ).filter(k => a[k] !== undefined)
       if (asked.length > 1)
         return fail([
-          bad('Give one of kind, style, example or look.', asked[1]),
+          bad('Give one of kind, style, example, look or languages.', asked[1]),
         ])
       const what = asked[0]
       if (what === 'kind' || what === 'style') {
@@ -1609,6 +1609,12 @@ export function createMcpServer(o: McpOptions): Server {
             ),
           ])
       }
+      if (a.draft !== undefined || a.edits !== undefined) {
+        const amended = drafts.amend(a)
+        if ('error' in amended) return fail([bad(amended.error, 'draft')])
+        a = amended.input
+        if (writesProject(a.ops)) return writeProject(a)
+      }
       if (
         o.sections &&
         a.ops !== undefined &&
@@ -1625,11 +1631,6 @@ export function createMcpServer(o: McpOptions): Server {
             'ops',
           ),
         ])
-      if (a.draft !== undefined || a.edits !== undefined) {
-        const amended = drafts.amend(a)
-        if ('error' in amended) return fail([bad(amended.error, 'draft')])
-        a = amended.input
-      }
       if (a.append !== undefined && typeof a.append !== 'boolean')
         return fail([bad('append must be true or false.', 'append')])
       for (const k of ['page', 'key', 'title', 'path', 'target'])
@@ -1798,6 +1799,8 @@ export function createMcpServer(o: McpOptions): Server {
                 addedPage?.page ??
                 (addedPage?.slug &&
                   committed?.pages.find(p => p.slug === addedPage.slug)?.id) ??
+                (b.ops.find(op => op.op === 'setPage')?.page as
+                  string | undefined) ??
                 'home'
               const treeRoot =
                 pageId === 'header'
@@ -1992,7 +1995,7 @@ export function createMcpServer(o: McpOptions): Server {
         : new Map<string, string>()
       if (docAtRevision) sum.index = indexOf(docAtRevision)
       sum.hint =
-        'Nothing needs a read: index lists what exists, findings name the node id and JSX path. Fix with write {target: id, jsx}; to find another part use find.'
+        'Nothing needs a read: index lists what exists, findings name the node id and its path. Fix with write {target: id, jsx or json}; to find another part use find.'
       const body: Obj = mr.isError
         ? { ...sum, measure: 'failed', problems: m.problems, complete: false }
         : {

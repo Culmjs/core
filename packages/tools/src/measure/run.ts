@@ -364,8 +364,7 @@ async function lookAtStates(
           }
           looks.set(s, look)
           for (const id of set.inside) look.inside.add(id)
-          if (scheme === probeTheme)
-            look.layouts.push(await probeAt(page, width))
+          look.layouts.push({ ...(await probeAt(page, width)), theme: scheme })
           for (const theme of on) {
             look.cells.push({ width, theme })
             if (theme !== scheme) {

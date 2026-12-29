@@ -603,6 +603,12 @@ function pointOf(v: string): string | undefined {
 }
 
 /** The value of one style key in Culm's form: a new value, DROP, or undefined for "leave it". */
+/** How the bare name of a site colour is written, when `v` is one. */
+const siteColour = (doc: SiteDocument, v: unknown) =>
+  doc.styles?.colors.some(s => s.id === v)
+    ? `: for the site colour of that name write { style: ${quote(v)} }`
+    : ''
+
 function fix(x: Ctx, k: string, v: unknown): Out {
   if (SIZE_KEYS.has(k)) return sizeValue(x, k, v)
   switch (k) {
@@ -825,11 +831,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       const c = colour(v)
       if (c === undefined) {
         return x.lose(
-          `${k} ${quote(v)} is not a colour Culm can read${
-            x.c.doc.styles?.colors.some(s => s.id === v)
-              ? `: for the site colour of that name write { style: ${quote(v)} }`
-              : ''
-          }`,
+          `${k} ${quote(v)} is not a colour Culm can read${siteColour(x.c.doc, v)}`,
         )
       }
       return c === v ? undefined : c
@@ -1045,7 +1047,9 @@ function layer(
       typeof v === 'string' &&
       colour(v) === undefined
     ) {
-      x.lose(`background ${JSON.stringify(v).slice(0, 30)} is not a colour`)
+      x.lose(
+        `background ${JSON.stringify(v).slice(0, 30)} is not a colour${siteColour(c.doc, v)}`,
+      )
       continue
     }
     if (k === 'flex') {
@@ -1110,7 +1114,7 @@ function layer(
         const r = fix(x, k, v)
         if (r !== DROP) w.props[k] = r ?? v
         x.note(
-          `${k} is a setting of <${w.kind}>, not a style; set as the ${k} setting`,
+          `${k} is a setting of a ${w.kind}, not a style; set as the ${k} setting`,
         )
       } else if (
         (k === 'span' || k === 'colSpan' || k === 'rowSpan') &&
