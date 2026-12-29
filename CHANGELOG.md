@@ -168,6 +168,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **An island's tools change while the page is open.** One declared act with `changes: true` stands for the acts of the moment, which the module writes in `data-acts` on its element: a quiz can offer `quiz.pick_vega` now and other answers a question later. Each has the hints of its own `class`, or of the declared act when it says none. `culm agents`, `culm check` and `culm approve` say that they change.
 - **A second tool script, `_culm/agent-tools.js`,** only on a page with a tool that needs it; an existing tool with `returns: "text"` is one, and so is an existing form with `confirm: "visitor"`. A plug-in of your own that has no `more` stops the build of a site with one of them, and the message names the page. `Plugin.toolScript` takes it as `more`, with the ceiling of the first, 3,456 bytes. It is outside `appScripts`, and `culm build` prints its size.
 - **A tool's answer names what it kept.** When an agent leaves out a field that does not hold what it starts with, such as a visitor's draft or the value of an earlier call, the field is sent as before and the answer has `kept: ["note"]`. The schema of a slider with no value says where the slider starts.
+- **A visiting agent can use a surface in a page.** An island with `"module": "@culmjs/surface/page"` takes one act with `"changes": true` and `"class": "send"`; offered on the page, the forms, fields and buttons on show become tools, `practice.next`, beside `practice.read`. Each call is a press that your server hears as a person's, and answers with the words the surface then shows. A call that began on the surface of one person gives nothing of the next one's: it answers `not-ready`. The script is `_culm/surface-tools.js`, 3,984 bytes under a ceiling of its own of 4,000, only on a page that offers the act and outside `appScripts` ([surface-in-a-page.md](docs/app/surface-in-a-page.md#page-tools)).
 
 ### Changed
 
@@ -398,6 +399,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A shader that something stops again and again, such as a block that moves over it in a loop, no longer flashes: it waits half a second after each stop before it starts again. The wait held only when no other shader on the page was drawing.
 - A button that a `when` entry disables at the start plays its `hover` or `press` motion once it is switched on. The motion was left out of the page. One that is disabled later, or by its row, no longer plays it while it is off.
 - In Safari a motion of a block's opacity counts beside `appearAfter`, as in Chrome: the block came in at full opacity. The reveal and the motion each move a part of their own, and the page multiplies them.
+- **A text field and a tick box follow the server again after a reset.** They ignored the next `value` or `checked` that a patch gave them to start with.
 
 ### Compatibility
 

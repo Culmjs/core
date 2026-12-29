@@ -42,16 +42,6 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
   const layout = () =>
     ctx.size.w < 600 ? 'phone' : ctx.size.w < 900 ? 'tablet' : 'desktop'
 
-  /**
-   * For the script of tools, which a page loads before the islands: the view when it is drawn and when another surface takes its place, and none
-   * when it goes. The view of the next surface is the same object, so whoever makes tools of a surface drops all its old ones each time it hears this,
-   * before it makes new ones. On `document`, as an island that has left the page has nothing above it.
-   */
-  const tell = (view?: SurfaceView) =>
-    document.dispatchEvent(
-      new CustomEvent('culm:surface', { detail: { el, view } }),
-    )
-
   /** The surface of one person: `leave` when its island goes, `end` when the person does. */
   const start = () => {
     const host = document.createElement('div')
@@ -70,6 +60,19 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
     // sent, with no answer: the same press again is the same event, which the server may have done
     let lost: SurfaceEvent | undefined
     const tried = new Set<string | undefined>()
+
+    /**
+     * For the script of tools, which a page loads before the islands: the view when it is drawn and when another surface takes its place, and none
+     * when it goes. The view of the next surface is the same object, so whoever makes tools of a surface drops all its old ones each time it hears this,
+     * before it makes new ones. On `document`, as an island that has left the page has nothing above it. `asks`, for the script of this package alone:
+     * whether a request is on its way, the events that wait for their answer, and the ids of those that were answered or are on their way.
+     */
+    const tell = (view?: SurfaceView) =>
+      document.dispatchEvent(
+        new CustomEvent('culm:surface', {
+          detail: { el, view, asks: () => [busy, waiting, tried] },
+        }),
+      )
 
     const ask = async (event?: SurfaceEvent) => {
       shown = layout()
@@ -136,6 +139,8 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
             (settings.failed as string) ||
             'This part of the page could not reach the server. Try again.'
           lost = waiting.find(x => x && !stands(x) && tried.has(x.id)) ?? lost
+          // lost, or to be sent again
+          for (const x of waiting) tried.delete(x?.id)
           waiting = waiting.filter(stands)
           if (!over) break
           // no answer will be drawn: each is tried once, and then it is lost

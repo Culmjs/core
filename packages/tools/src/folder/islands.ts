@@ -46,13 +46,18 @@ const KEYS = [
 ]
 /** The one module an island can name in place of a file of its own. */
 const SURFACE_PAGE = '@culmjs/surface/page'
+/** The script that makes page tools of a surface. */
+const SURFACE_TOOLS = '@culmjs/surface/page-tools'
 /** What the module decides itself, or has no use for. */
-const NOT_SURFACE = ['budget', 'keep', 'fetch', 'acts']
-/** The text of the page module as the project has it installed, read and never run; undefined when it is not. */
-export function surfacePage(dir: string): string | undefined {
+const NOT_SURFACE = ['budget', 'keep', 'fetch']
+/** The text of the page module as the project has it installed, read and never run; undefined when it is not. `name`: another file of the package. */
+export function surfacePage(
+  dir: string,
+  name = SURFACE_PAGE,
+): string | undefined {
   try {
     return readFileSync(
-      createRequire(join(dir, 'culm.json')).resolve(SURFACE_PAGE),
+      createRequire(join(dir, 'culm.json')).resolve(name),
       'utf8',
     ).replace(/^\/\/ Generated .*\n/, '')
   } catch {
@@ -165,7 +170,7 @@ export function loadIslands(
   problems: Located[],
   notices?: Located[],
   // the project's own islands alone: one of a package runs in a frame, where no surface can
-  page?: () => string | undefined,
+  page?: (name?: string) => string | undefined,
 ): IslandDef[] {
   const names = new Set<string>()
   for (const f of files.keys())
@@ -240,6 +245,22 @@ export function loadIslands(
           `"${SURFACE_PAGE}" needs one live source in sources.`,
           value.sources === undefined ? [] : ['sources'],
         )
+      // each act is a press on the server: one that said it only reads would be let through while a form waits for the visitor
+      const { acts } = value
+      if (
+        acts !== undefined &&
+        !(
+          Array.isArray(acts) &&
+          acts.length === 1 &&
+          acts[0]?.changes === true &&
+          acts[0].class === 'send'
+        )
+      )
+        bad(
+          'INVALID_DOCUMENT',
+          `"${SURFACE_PAGE}" has one act, with "changes": true and "class": "send": it stands for what the surface offers now.`,
+          ['acts'],
+        )
       for (const k of NOT_SURFACE)
         if (Object.hasOwn(value, k))
           bad(
@@ -266,6 +287,20 @@ export function loadIslands(
       )
       continue
     }
+    const tools = named && value.acts ? page!(SURFACE_TOOLS) : undefined
+    // another version of the package has none, or one that is not made for this Culm
+    if (
+      named &&
+      value.acts &&
+      !(tools && Buffer.byteLength(tools) <= BUDGETS.surfaceTools)
+    ) {
+      bad(
+        'INVALID_DOCUMENT',
+        'Its acts need the @culmjs/surface of the same version as Culm.',
+        ['acts'],
+      )
+      continue
+    }
     delete own.$schema // the editor's pointer to culm.schema.json, as in a page or data file
     const def = {
       ...own,
@@ -278,6 +313,7 @@ export function loadIslands(
             // its children show until the server has answered
             keep: true,
             surface: true,
+            ...(tools && { tools }),
           }),
     } as IslandDef
     for (const p of islandProblems(def)) {
@@ -300,19 +336,21 @@ export async function islandHashes(
   registry: Pick<Registry, 'islands'>,
 ) {
   const { files } = await walkFiles(dir, ['islands'], islandModule, true)
-  const page = registry.islands().find(i => i.surface)?.module
+  const surfaces = registry.islands().filter(i => i.surface)
   const own = await Promise.all(
     [...files]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(async ([path, real]) => ({ path, sha256: await fileDigest(real) })),
   )
-  return page === undefined
-    ? own
-    : [
-        ...own,
-        {
-          path: SURFACE_PAGE,
-          sha256: createHash('sha256').update(page).digest('hex'),
-        },
-      ]
+  return [
+    ...own,
+    ...[
+      { path: SURFACE_PAGE, text: surfaces[0]?.module },
+      { path: SURFACE_TOOLS, text: surfaces.find(i => i.tools)?.tools },
+    ].flatMap(({ path, text }) =>
+      text === undefined
+        ? []
+        : { path, sha256: createHash('sha256').update(text).digest('hex') },
+    ),
+  ]
 }

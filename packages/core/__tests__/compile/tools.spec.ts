@@ -1027,3 +1027,66 @@ test('a tool of a row button stands on the list once, and names up to 50 rows th
   lowerTools(root, [plan('other')])
   assert.ok(!writeHtml(root).includes('data-r-tool'))
 })
+
+test('the script for the tools of a surface is on a page that offers its act, after the others and outside appScripts', async () => {
+  const TOOLS = 'void 2'
+  const acts = [
+    { name: 'counter', description: 'Now', class: 'send', changes: true },
+  ] as const
+  const reg = (tools = TOOLS) =>
+    registryWith(
+      counter({ surface: true, acts: [...acts], tools }),
+      'in-page',
+      {
+        runs: ['build', 'browser'],
+        toolScript: { code: SCRIPT, more: 'void 1', table: 2 },
+      },
+    )
+  const doc = (props = {}) => {
+    const d = toolSite([
+      island('a', props, { acts: ['counter'] } as Partial<Node>),
+    ])
+    d.pages[1]!.root.children!.push(island('b'))
+    return d
+  }
+  const s = site(doc(), reg())
+  assert.deepEqual(s.problems, [])
+  const srcs = (html: string) =>
+    [...html.matchAll(/<script defer src="\/_culm\/([^"]+)"/g)].map(m => m[1])
+  const tools = srcs(file(s, 'index.html'))
+  assert.deepEqual(
+    tools.filter(x => /agent|surface-tools/.test(x!)),
+    ['agent-tools.js', 'agent.js', 'surface-tools.js'],
+  )
+  assert.equal(file(s, '_culm/surface-tools.js'), TOOLS)
+  const hash = integrityOf(new TextEncoder().encode(TOOLS))
+  assert.ok(s.policy.includes(`'${hash}'`))
+  // a page may be changed to in place, so each knows the hash
+  assert.ok(file(s, 'about/index.html').includes(hash))
+  assert.ok(!file(s, 'about/index.html').includes('surface-tools.js'))
+  assert.deepEqual(s.surface!.tools, { bytes: 6, limit: 4_000 })
+
+  const sizes = (r: ReturnType<typeof reg>) => {
+    const one = compilePage(doc(), 'home', { registry: r, links })
+    assert.ok(one.ok)
+    return one.stats.scriptBytes
+  }
+  assert.equal(sizes(reg(TOOLS + ';')).tool! - sizes(reg()).tool!, 1)
+  assert.deepEqual(
+    { ...sizes(reg(TOOLS + ';')), tool: 0 },
+    { ...sizes(reg()), tool: 0 },
+  )
+  const id = (r: ReturnType<typeof reg>) =>
+    buildIdentity(doc(), { rows: {} }, r)
+  assert.notEqual(await id(reg()), await id(reg('void 3')))
+
+  // no tools on the site, or a surface in a frame: no script
+  assert.ok(
+    !site(off(doc()), reg()).files.some(f => /surface-tools/.test(f.path)),
+  )
+  assert.ok(
+    !site(doc({ run: 'framed' }), reg()).files.some(f =>
+      /surface-tools/.test(f.path),
+    ),
+  )
+})

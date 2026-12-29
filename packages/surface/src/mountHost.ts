@@ -89,6 +89,12 @@ const givenOf = (x: Element) =>
     : valueOf(x, true)
 /** The controls that hold what the person did, not what the document or a reset put there. */
 const byHand = new WeakSet<Element>()
+/** What was last told of the control of a field with an action. On the control, as `pageToolsHost.ts` has a change that was lost told again. */
+type Known = Element & { _st?: string | number | boolean | null }
+const toldOf = (x: Element) => (x as Known)._st
+const setTold = (x: Element, v?: Known['_st']) => {
+  ;(x as Known)._st = v
+}
 const setValue = (x: Element, v: string | boolean) => {
   byHand.delete(x)
   const c = x as HTMLInputElement
@@ -302,7 +308,7 @@ export function mountSurface(
           if (taken.has(old)) taken.add(c)
           if (byHand.has(old)) byHand.add(c)
           // what waited to be told of the old one is told of this one
-          if (told.has(old)) told.set(c, told.get(old)!)
+          setTold(c, toldOf(old))
           const f = to.closest(FIELD)
           const was = old.closest(FIELD)!
           if (f && due.has(was)) {
@@ -520,7 +526,7 @@ export function mountSurface(
     for (const [x, v, start] of was) {
       if (taken.has(x) && givenOf(x) !== start) {
         setValue(x, valueOf(x, true))
-        told.delete(x)
+        setTold(x)
       }
       // the choices were written again: the person's pick stays while it is still one of them
       else if (
@@ -538,8 +544,7 @@ export function mountSurface(
     const v = valueOf(c, start)
     return typeof v === 'string' ? (typedValue(attr(c, 'type'), v) ?? null) : v
   }
-  // fields with an action: what was last told of each control, and the ones whose change waits for a rest
-  const told = new WeakMap<Element, ReturnType<typeof typed>>()
+  // fields with an action whose change waits for a rest
   const due = new Map<
     Element,
     { rest: ReturnType<typeof setTimeout>; at: State }
@@ -559,8 +564,9 @@ export function mountSurface(
     const c = controls(f)[0]
     if (!c) return
     const value = typed(c)
-    if (value === (told.has(c) ? told.get(c) : typed(c, true))) return
-    told.set(c, value)
+    const last = toldOf(c)
+    if (value === (last === undefined ? typed(c, true) : last)) return
+    setTold(c, value)
     taken.add(c)
     const key = f.querySelector('[data-key]')?.getAttribute('data-key')
     report(
@@ -808,8 +814,9 @@ export function mountSurface(
           if (x.contains(note)) note.remove()
           for (const c of controls(x)) {
             setValue(c, valueOf(c, true))
-            taken.delete(c)
-            told.delete(c)
+            // the mount wrote it, so a later start of the server's is written too
+            taken.add(c)
+            setTold(c)
             const f = c.closest(FIELD)
             if (f) drop(f)
           }

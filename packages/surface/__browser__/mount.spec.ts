@@ -908,6 +908,167 @@ test("a text field's value is drawn, a patch changes it on a control nobody type
   assert.deepEqual(await shown(), ['typed', 'World'])
 })
 
+/** The input of the last event. */
+const lastInput = async () =>
+  (await p.events()).map(e => (e as { input?: object }).input).at(-1)
+const control = (id: string) =>
+  `window.root.querySelector('[data-id=${id}] [data-key]')`
+const setProps = (id: string, props: object) => ({
+  op: 'setProps' as const,
+  tree: home,
+  id,
+  props,
+})
+/** A form in a `details`, which starts closed. */
+const folded = (...children: object[]) => {
+  const add = formNode(children, 'save')
+  return {
+    ...add,
+    node: {
+      id: 'more',
+      kind: 'details',
+      props: { summary: 'More' },
+      children: [add.node],
+    },
+  }
+}
+const fold = (open: boolean) =>
+  p.page.evaluate(`window.root.querySelector('[data-id=more]').open = ${open}`)
+
+test('a control that a patch draws again keeps that the person ticked it, and that it was sent', async () => {
+  const side = { id: 'side', kind: 'column', children: [] }
+  const s = make()
+  ok(
+    s.apply([
+      folded(
+        field('note', 'note', { value: 'a' }),
+        field('box', 'box', { input: 'checkbox' }),
+        side,
+        send,
+      ),
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  /** Moves the field, which has the focus, so that it is drawn again. */
+  const again = async (id: string) => {
+    await p.page.evaluate(`window.old = ${control(id)}, old.focus()`)
+    await p.send(
+      ok(
+        s.apply([
+          { op: 'move', tree: home, id, parent: 'side', index: 0 },
+        ] as never),
+      ).patch,
+    )
+    assert.equal(await p.page.evaluate(`old === ${control(id)}`), false)
+  }
+  await fold(true)
+  await p.page.evaluate(`${control('box')}.focus(), ${control('box')}.click()`)
+  await again('box')
+  await fold(false)
+  await setValue('note', 'typed')
+  await p.page.evaluate(
+    `${control('note')}.dispatchEvent(new Event('input', { bubbles: true }))`,
+  )
+  await click('send')
+  assert.deepEqual(await lastInput(), { note: 'typed', box: true })
+  await fold(true)
+  await again('note')
+  assert.equal(await p.page.evaluate(`${control('note')}.value`), 'typed')
+  await p.send(ok(s.apply([setProps('note', { value: 'b' })] as never)).patch)
+  assert.equal(await p.page.evaluate(`${control('note')}.value`), 'b')
+})
+
+test('a reset forgets that the person ticked a box: folded away, it is no tick of theirs', async () => {
+  const s = make()
+  ok(
+    s.apply([
+      folded(field('box', 'box', { input: 'checkbox', checked: true }), send),
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await fold(true)
+  await p.page.evaluate(`${control('box')}.click(), ${control('box')}.click()`)
+  await fold(false)
+  await click('send')
+  assert.deepEqual(await lastInput(), { box: true })
+  await p.send(ok(s.apply([{ op: 'reset', id: 'fm' }] as never)).patch)
+  await fold(false)
+  await click('send')
+  assert.deepEqual(await lastInput(), {})
+})
+
+test('after a reset a text and a box follow what the server says they start with', async () => {
+  const s = make()
+  ok(
+    s.apply([
+      formNode(
+        [
+          field('note', 'note', { value: 'a' }),
+          field('box', 'box', { input: 'checkbox' }),
+          send,
+        ],
+        'save',
+      ),
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await setValue('note', 'typed')
+  await p.page.evaluate(
+    `${control('note')}.dispatchEvent(new Event('input', { bubbles: true })), ${control('box')}.click()`,
+  )
+  await p.send(ok(s.apply([{ op: 'reset', id: 'fm' }] as never)).patch)
+  await p.send(
+    ok(
+      s.apply([
+        setProps('note', { value: 'b' }),
+        setProps('box', { checked: true }),
+      ] as never),
+    ).patch,
+  )
+  assert.deepEqual(
+    await p.page.evaluate(
+      `[${control('note')}.value, ${control('box')}.checked]`,
+    ),
+    ['b', true],
+  )
+})
+
+test('a choice made after a form was sent is kept when the server changes the one it starts with', async () => {
+  const s = make()
+  const options = ['a', 'b', 'c'].map(value => ({ value, label: value }))
+  ok(
+    s.apply([
+      formNode(
+        [field('one', 'one', { input: 'radio', options, value: 'a' }), send],
+        'save',
+      ),
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const pick = (v: string) =>
+    p.page.evaluate(
+      `window.root.querySelector('[data-id=one] [value=${v}]').click()`,
+    )
+  const picked = () =>
+    p.page.evaluate(`window.root.querySelector('[data-id=one] :checked').value`)
+  await click('send')
+  await pick('c')
+  await p.send(ok(s.apply([setProps('one', { value: 'b' })] as never)).patch)
+  assert.equal(await picked(), 'c')
+  // sent, it follows the server again
+  await click('send')
+  await p.send(ok(s.apply([setProps('one', { value: 'a' })] as never)).patch)
+  assert.equal(await picked(), 'a')
+})
+
 test('every submit is cancelled; a form with no action reports nothing', async () => {
   const s = make()
   ok(s.apply([formNode([field('note', 'note'), send], 'save')] as never))

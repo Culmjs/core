@@ -46,7 +46,7 @@ Install the package beside the site: `npm install @culmjs/surface@beta`.
 }
 ```
 
-It takes `persistent` and `guide` as any [island](islands.md) does, and no `budget`, `keep`, `fetch` or `acts`. An agent cannot write it: `islands/` is out of its reach.
+It takes `persistent` and `guide` as any [island](islands.md) does, and no `budget`, `keep` or `fetch`. It may have one act, for [page tools](#page-tools). An agent cannot write it: `islands/` is out of its reach.
 
 ## On the page
 
@@ -177,14 +177,39 @@ Signing out in another tab changes nothing in this one, with a key or a cookie: 
 - **A 401 ends the surface**, as a sign-in key that goes does: what was typed and what waits are gone and the children of the island show, until the key changes or the page is loaded again. So answer 401 when the session is over, and another status, such as 403, when only this press is not allowed.
 - **A surface belongs to the person it was made for.** When the sign-in key for the server changes or goes, the surface is taken away with all that was typed in it, what waits is dropped, and the children of the island show again. Then the page asks for a new surface with the key of now, or with none, and `open` decides. A page the browser shows again on Back, with a key that is no longer the one of the tab, loads again. With `persistent` the surface stays over a change of page, with the settings of the first, but not over a change of key. With a cookie the page cannot see who is signed in: see [below](#who-a-surface-belongs-to).
 - When an answer holds something the page's module does not know, since the server is newer than the page, the page loads again, once in a tab. A page kept open over an update so gets the new module; what was typed in it is lost.
-- A script of the page that makes tools of a surface listens to `culm:surface` on `document`. Its `detail` is `{ el, view }`: the element of the island, and the view when the surface is drawn or another has taken its place, or no `view` when it goes. **Each time it hears one, it drops all the tools it made for that `el` before it makes new ones.** After a restart, or a change of person the page cannot see, the view is the same object with the surface of the next person in it, so an old tool would act on that one.
+- A script of the page that makes tools of a surface listens to `culm:surface` on `document`. Its `detail` is `{ el, view }`: the element of the island, and the view when the surface is drawn or another has taken its place, or no `view` when it goes. **Each time it hears one, it drops all the tools it made for that `el` before it makes new ones.** After a restart, or a change of person the page cannot see, the view is the same object with the surface of the next person in it, so an old tool would act on that one. The script of [page tools](#page-tools) does this for you.
+
+## Page tools
+
+A visiting agent can use the surface as a person does. Give its island one act, and offer it on the page, on a site with [tools on](actions.md):
+
+```json fragment
+"acts": [{ "name": "practice", "description": "What the practice panel can do now.", "class": "send", "changes": true }]
+```
+
+The page's island node then has `"acts": ["practice"]`. The act has `"changes": true` and the class `"send"`, as each call is a press that your server hears. What the surface offers now becomes the tools:
+
+| On the surface                                                    | Tool                                                                                                   |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| A form, a field or a button with an `action`                      | `practice.<action name>`, with the action's description and input                                      |
+| The same one in the rows of a list                                | One tool with a required `row`, whose description gives the first words of each row                    |
+| Buttons outside a list with one name, each with its own value     | One tool, with all the values                                                                          |
+| Other blocks with one name, such as a button in each of two lists | One tool each, `practice.<name>.<block id>`                                                            |
+| Always                                                            | `practice.read`: the words it shows, 4,000 characters at most. It is `read_` where an action is `read` |
+
+- **A call is a press.** It fills the form and presses its button, so your server gets the same event as from a person, and checks it the same way. It waits for the answer of the server and says `{ "ok": true, "text": "…" }` with the words the surface then shows, and `kept`, the fields the agent left out that hold something, which were sent too.
+- **What it does not do** it says in `reason`. `invalid`: with the `field`, or because there was nothing to send. `busy`: another call is on its way, or a form of the page waits for the visitor. `not-ready`: what it was for is no longer on show. `failed`: the server did not take it. `timeout`: no answer in 10 seconds. A call is judged before anything on the page is touched, so one that is refused changes no field and tells your server nothing. Two cases are left: a listener of your own page that stops the press, and a number field that the agent left out and in which the visitor typed something that is no number, such as `1e`. Then the answer is `invalid` too, nothing is sent, the fields hold what the agent gave, and a field with an action of its own has told its change. After `failed`, `timeout`, or a `not-ready` because the surface went during the call, your server may have heard the press. A change of a field with an action of its own that `failed` may still arrive with the next press, as a visitor's does; the same call again takes its place, so it arrives once.
+- A question that does not show is not asked for, and a box in a closed `details` is not ticked. A form or a field with a required tick box has no tool: only the visitor ticks it.
+- **No words of one person reach the call of another.** A call that began on a surface which another has taken the place of, or that is gone, answers `not-ready` and gives no text. In each tool's schema `$comment` is the number of the surface on this page, 1 for the first: it is how a tool of an earlier surface is known, and says nothing else.
+- If a script of yours replaces `window._culmTool` and does not call the function that was there, the tools of the surface answer `not-ready`.
+- It is `_culm/surface-tools.js`, 3,984 bytes, with a ceiling of its own of 4,000, only on a page that offers the act. It counts in `scriptBytes.tool` and not in `appScripts`. Every browser runs it, as the page does not know which has an agent: on a surface of 134 elements with 60 buttons in rows it took 4.5 ms at each change.
 
 ## Size
 
-The module is 29,506 bytes (11,876 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. `culm build` and `culm check` print its size when a page has a surface, and the `measure` tool returns it as `surface`. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
+The module is 29,440 bytes (11,842 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. `culm build` and `culm check` print its size when a page has a surface, and the `measure` tool returns it as `surface`. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
 
 ## Not possible
 
 - An answer is drawn when it is whole, not while the server still writes it.
-- The actions of the surface are not offered as page tools to a visiting agent.
+- A visiting agent does not get a tool for a tick that only the visitor gives, a move of a row, a tab or a `details`.
 - An island with `drawn: "host"` in such a surface shows its children: the page has no code of yours to draw it.
