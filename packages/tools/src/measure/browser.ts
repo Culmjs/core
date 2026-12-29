@@ -65,7 +65,7 @@ export type Page = {
   errors: string[]
   /** Scripts on or off for the next navigation and after (on by default). */
   setScripts(on: boolean): Promise<void>
-  /** For a page that reaches a local server: the page keeps `EventSource`, `WebSocket` and `window.open` (the next navigation on). Call it instead of `answer`, which would intercept every request; a page with no `answer` reaches the network. */
+  /** For a page that reaches a local server: the page, not its workers, keeps `EventSource`, `WebSocket` and `window.open` (the next navigation on). Call it instead of `answer`, which would intercept every request; a page with no `answer` reaches the network. */
   unblock(): Promise<void>
   /** Every request goes to `fn`; `undefined` fails the request and records its address in `blocked`. Nothing reaches the network. */
   answer(fn: (url: string) => Promise<Answer | undefined>): Promise<void>
@@ -497,6 +497,12 @@ type Hub = {
   /** The page that answered last: a shared or service worker has no opener to ask. ponytail: pages are measured one at a time. */
   last?: Owner
 }
+/** Sockets and WebRTC are not requests the interception sees: no page, frame or worker has them. */
+const SOCKETS =
+  "for (const k of ['RTCPeerConnection','webkitRTCPeerConnection','WebSocket','WebSocketStream','WebTransport','EventSource'])"
+const NO_SOCKETS = `${SOCKETS} delete self[k];`
+/** In a worker Chrome adds some of them after this has run, and never over a property that is fixed. */
+const NO_WORKER_SOCKETS = `${SOCKETS} Object.defineProperty(self, k, { value: undefined, configurable: false });`
 const AUTO = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }
 
 /**
@@ -563,6 +569,22 @@ function watch(cdp: Cdp): Hub {
         await hub.adopt(owner, sessionId)
         covered = true
       }
+      if (t.type === 'iframe') {
+        await cdp.send('Page.enable', {}, sessionId)
+        await cdp.send(
+          'Page.addScriptToEvaluateOnNewDocument',
+          { source: NO_SOCKETS },
+          sessionId,
+        )
+      } else
+        // not waited for: a service worker answers only once it runs, and takes this first, as it was sent first
+        cdp
+          .send(
+            'Runtime.evaluate',
+            { expression: NO_WORKER_SOCKETS },
+            sessionId,
+          )
+          .catch(() => {})
       await resume()
     } catch {
       // a target that went away, or one that could not be covered
@@ -707,7 +729,7 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       if (entry.level === 'error')
         errors.push(`${entry.text}${entry.url ? ` ${entry.url}` : ''}`)
     })
-    // Sockets and WebRTC are not requests the interception sees: the page has none. A window the page opens is not made; the address is listed.
+    // A window the page opens is not made; the address is listed.
     await s('Runtime.enable')
     await s('Runtime.addBinding', { name: 'culmBlocked' })
     cdp.on(sessionId, 'Runtime.bindingCalled', ({ name, payload }: Json) => {
@@ -715,7 +737,7 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
     })
     guard = await s('Page.addScriptToEvaluateOnNewDocument', {
       source:
-        "for (const k of ['RTCPeerConnection','webkitRTCPeerConnection','WebSocket','WebSocketStream','EventSource']) delete window[k];" +
+        NO_SOCKETS +
         'window.open = u => { window.culmBlocked(String(u)); return null }',
     })
     if (initScript)

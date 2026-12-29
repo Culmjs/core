@@ -252,6 +252,46 @@ test('a dedicated worker runs, and what it fetches outside is listed and never c
   }
 })
 
+test('no worker or frame has a socket, which the interception would not see', async () => {
+  const names = [
+    'WebSocket',
+    'WebSocketStream',
+    'WebTransport',
+    'EventSource',
+    'RTCPeerConnection',
+  ]
+  const told = `new BroadcastChannel('told').postMessage([self.constructor.name, ...${JSON.stringify(names)}.filter(k => typeof self[k] !== 'undefined')])`
+  // an origin of its own: the service worker stays for the pages after it
+  const page = await browser.newPage()
+  try {
+    await page.answer(async url =>
+      url.endsWith('/d')
+        ? HTML(
+            `<iframe src="/f"></iframe><script>window.told=[];new BroadcastChannel('told').onmessage=e=>told.push(e.data.join());const code=${JSON.stringify(told)},blob=URL.createObjectURL(new Blob([code]));new Worker(blob);new Worker('/w.js');new SharedWorker(blob);navigator.serviceWorker.register('/w.js')</script>`,
+          )
+        : url.endsWith('/f')
+          ? HTML(`<script>${told}</script>`)
+          : url.endsWith('/w.js')
+            ? { type: 'text/javascript', body: told }
+            : undefined,
+    )
+    await page.goto('https://sockets.culm.invalid/d', 5000)
+    for (let i = 0; i < 50; i++) {
+      if ((await page.evaluate<string[]>('told')).length >= 5) break
+      await new Promise(r => setTimeout(r, 100))
+    }
+    assert.deepEqual((await page.evaluate<string[]>('told')).sort(), [
+      'DedicatedWorkerGlobalScope',
+      'DedicatedWorkerGlobalScope',
+      'ServiceWorkerGlobalScope',
+      'SharedWorkerGlobalScope',
+      'Window',
+    ])
+  } finally {
+    await page.close()
+  }
+})
+
 test('a popup that keeps its opener (a named target) does not freeze the page, and is listed', async () => {
   const out = await counting()
   const page = await browser.newPage()
