@@ -110,21 +110,26 @@ export function prepareTracks(
     )
       ? ''
       : ' cm-room'
+    // A text that ends in its own place is whole again once all of it has arrived; one that ends elsewhere, turned or in another size stays cut off.
+    const ends: Record<string, boolean> = {}
+    for (const { part, step } of bound)
+      if (part && part !== 'path')
+        for (const [k, v] of Object.entries(step.to))
+          if (/^([xy]P|rot|scale)/.test(k))
+            ends[part + k] = v === (k.startsWith('scale') ? 1 : 0)
+    const rests = Object.values(ends).every(Boolean)
     for (const { part, step } of bound)
       if (part && part !== 'path')
         text[part] ||= !step.mask
           ? ''
-          : bound.every(b => b.part === part && b.step.mask)
+          : !rests && bound.every(b => b.part === part && b.step.mask)
             ? 'cm-clip' + room
             : 'cm-' + part + room
     const endpoints = new Map<string, string>()
     const seen = new Set<string>()
     let clipped = new Set<Part>()
-    return {
-      duration: 0,
-      tracks: [],
-      text,
-      parts: bound.map(({ step: s, targets, part, line }, i) => {
+    const parts: NonNullable<Scene['parts']> = bound.map(
+      ({ step: s, targets, part, line }, i) => {
         const unit = part === 'path' ? undefined : part
         // A fixed block already includes all of its child offsets. For text,
         // stamp the prepared local track once per measured group at i * stagger.
@@ -158,8 +163,20 @@ export function prepareTracks(
           ...(s.mask && { mask: true }),
           ...(clip && { clip }),
         }
-      }),
+      },
+    )
+    if (rests && clipped.size) {
+      const f = Object.fromEntries(
+        [...clipped].map(u => ['--cm-' + u, 'visible']),
+      )
+      parts.push({
+        duration: 0,
+        delay: 0,
+        tracks: [],
+        clip: [[[[0, 0]], [f, f], { duration: 0, fill: 'forwards' }]],
+      })
     }
+    return { duration: 0, tracks: [], text, parts }
   }
   return fixedTracks(bound, reveals, () => true)
 }

@@ -454,7 +454,9 @@ for (const width of [1280, 390])
           widths: number[]
           tops: number[]
         }>(`(async()=>{
-      const aa=tracks();await Promise.all(aa.map(a=>a.ready));
+      const all=tracks();await Promise.all(all.map(a=>a.ready));
+      // the block's own two switch the mask on and off
+      const aa=all.filter(a=>a.effect.target!==h()||(a.pause(),a.currentTime=100,0));
       const el=aa.map(a=>a.effect.target), box=e=>e.getBoundingClientRect(), masks=el.map(e=>e.parentElement);
       const read=ms=>{aa.forEach(a=>{a.pause();a.currentTime=ms});return el.map((e,i)=>(box(e).left-box(masks[i]).left)/box(e).width)};
       const starts=new Set(aa.map(a=>a.startTime)).size;
@@ -515,7 +517,8 @@ test('public groups/restore and preview abort keep the original nodes even with 
           [['C'], ['a'], ['f'], ['e\u0301'], ['👩‍🚀']],
           [['Cafe\u0301'], ['👩‍🚀']],
           [['Cafe\u0301 👩‍🚀']],
-          5,
+          // five letters, and the mask on and off
+          7,
           true,
           0,
           0,
@@ -690,7 +693,8 @@ test('two owners compete for the actual page cap, including stationary masks; ex
     t.diagnostic(
       JSON.stringify({ addedElements: result[0], pageElements: result[1] }),
     )
-    assert.deepEqual(result.slice(1), [2000, 10, 0])
+    // ten letters, and the mask on and off
+    assert.deepEqual(result.slice(1), [2000, 12, 0])
   })
 })
 
@@ -925,45 +929,52 @@ test('a balanced heading with words of another size is split and keeps its lines
       }
 })
 
-test('a mask cuts no letter once a text with tight letters has risen, and moves nothing', async () => {
-  for (const target of ['lines', 'words', 'letters'] as const) {
-    const up = {
-      ...reveal,
-      target,
-      mask: true,
-      staggerMs: 0,
-      durationMs: 50,
-      from: { yPercent: 100 },
-      to: { yPercent: 0 },
+test('a mask cuts nothing off a tight text once it has risen, and keeps cutting one that waits or leaves', async () => {
+  for (const target of ['lines', 'words', 'letters'] as const)
+    for (const leaves of [false, true]) {
+      const step = {
+        ...reveal,
+        target,
+        mask: true,
+        staggerMs: 20,
+        durationMs: 200,
+        from: { yPercent: leaves ? 0 : 110 },
+        to: { yPercent: leaves ? -110 : 0 },
+      }
+      const h = heading('Fewer output tokens', [step])
+      ;(h.motion as Motion).trigger = 'load'
+      await fixture(
+        [h],
+        async p => {
+          let boxes = 0
+          for (let n = 0; n < 40 && !boxes; n++) {
+            await p.evaluate('tick()')
+            boxes = await p.evaluate(`h().querySelectorAll('.cm-room').length`)
+          }
+          assert.ok(boxes, target)
+          const cut = (at: number) =>
+            p.evaluate(
+              `(document.getAnimations().forEach(a=>{a.pause();a.currentTime=${at}}),[...new Set([...h().querySelectorAll('.cm-room')].map(e=>getComputedStyle(e).overflowY))].join())`,
+            )
+          assert.equal(await cut(0), 'hidden', target)
+          assert.equal(await cut(150), 'hidden', target)
+          assert.equal(await cut(1e4), leaves ? 'hidden' : 'visible', target)
+          assert.equal(await cut(150), 'hidden', target)
+          if (leaves) return
+          await cut(1e4)
+          const shown = await p.screenshot()
+          await p.evaluate(
+            `(h().querySelectorAll('.cm-room').forEach(e=>e.style.setProperty('overflow','visible','important')),tick())`,
+          )
+          assert.ok(
+            Buffer.from(shown).equals(Buffer.from(await p.screenshot())),
+            target,
+          )
+        },
+        {
+          width: 1280,
+          css: 'h2{font:800 64px/.9 Arial!important;letter-spacing:-.1em}',
+        },
+      )
     }
-    const h = heading('Fewer output tokens', [up])
-    ;(h.motion as Motion).trigger = 'load'
-    await fixture(
-      [h],
-      async p => {
-        let boxes = 0
-        for (let n = 0; n < 40 && !boxes; n++) {
-          await p.evaluate('tick()')
-          boxes = await p.evaluate(`h().querySelectorAll('.cm-clip').length`)
-        }
-        assert.ok(boxes, target)
-        await p.evaluate(
-          `Promise.all(document.getAnimations().map(a => (a.finish(), a.finished))).then(tick)`,
-        )
-        const cut = await p.screenshot()
-        // the same boxes with nothing cut are what the visitor should see
-        await p.evaluate(
-          `document.head.append(Object.assign(document.createElement('style'),{textContent:'.cm-clip{overflow:visible!important}'})),tick()`,
-        )
-        assert.ok(
-          Buffer.from(cut).equals(Buffer.from(await p.screenshot())),
-          target,
-        )
-      },
-      {
-        width: 1280,
-        css: 'h2{font:800 64px/1.3 Arial!important;letter-spacing:-.1em}',
-      },
-    )
-  }
 })

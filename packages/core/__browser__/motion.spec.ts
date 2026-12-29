@@ -326,7 +326,7 @@ const placed = (original: string) => `(()=>{
     drift=Math.max(drift,Math.abs(a.left-b.left),Math.abs(a.top-b.top))
     lines.add(Math.round(b.top))
     for(let p=leaf.parentElement;p&&p!==h;p=p.parentElement){
-      if(getComputedStyle(p).overflow==='hidden'){clippers++;const o=p.getBoundingClientRect()
+      if(/cm-(clip|lines|words|letters)/.test(p.className)){clippers++;const o=p.getBoundingClientRect()
         clip=Math.max(clip,o.left-b.left,b.right-o.right,o.top-b.top,b.bottom-o.bottom)}}
   }
   const cloneTops=new Set()
@@ -356,7 +356,7 @@ for (const [name, target, count, mask] of [
       assert.ok(r.count >= count, `${r.count} leaves`)
       assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
       if (mask) {
-        assert.ok(r.clippers > 0, 'no clipping parent found')
+        assert.ok(r.clippers > 0, 'no box of a mask found')
         assert.ok(r.clip <= 0.5, `clip ${r.clip}`)
       }
     })
@@ -457,7 +457,7 @@ for (const mask of [false, true])
       assert.ok(r.count >= 1, `${r.count} leaves`)
       assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
       assert.equal(r.lines, r.cloneLines)
-      if (mask) assert.ok(r.clippers > 0, 'no clipping parent found')
+      if (mask) assert.ok(r.clippers > 0, 'no box of a mask found')
       assert.ok(r.clip <= 0.5, `clip ${r.clip}`)
     })
   })
