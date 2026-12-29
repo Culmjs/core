@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Plugin } from '@culmjs/core'
@@ -15,10 +15,26 @@ export type PluginFolder = {
   name: string
   version: unknown
   root: string
-  /** Of the code it was loaded from: another one after an edit. */
+  /** Of the code it was loaded from and the files beside it, which it may read: another one after an edit. */
   hash: string
   /** What the module exports as its default: not judged yet. */
   plugin: Plugin
+}
+
+/** The path, size and time of each file under a folder, without `node_modules` and what starts with a dot. */
+async function stampOf(dir: string): Promise<string[]> {
+  const list = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  const parts = await Promise.all(
+    list
+      .filter(e => e.name !== 'node_modules' && !e.name.startsWith('.'))
+      .map(async e => {
+        const path = join(dir, e.name)
+        if (e.isDirectory()) return stampOf(path)
+        const s = await stat(path).catch(() => undefined)
+        return [`${path} ${s?.size} ${s?.mtimeMs}`]
+      }),
+  )
+  return parts.flat().sort()
 }
 
 /**
@@ -71,7 +87,11 @@ export async function loadPluginFolder(
       logLevel: 'silent',
     })
     const code = outputFiles[0]!.contents
-    const hash = createHash('sha256').update(code).digest('hex').slice(0, 16)
+    const hash = createHash('sha256')
+      .update(code)
+      .update((await stampOf(found.root)).join('\n'))
+      .digest('hex')
+      .slice(0, 16)
     const cache = join(dir, 'node_modules/.cache/culm')
     // one file for each folder; the query makes an edited one a new module
     const file = join(

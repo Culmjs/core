@@ -158,9 +158,13 @@ test('culm dev loads the plug-in again on a save; with a mistake in it the last 
   put('plugin/word.ts', "export const word: string = 'Second '")
   await until(/event: reload/)
   assert.match(await about(), />Second beside</)
+  // a file the plug-in reads itself is part of no bundle
+  put('plugin/beside.txt', 'the data')
+  await until(/event: reload/)
+  assert.match(await about(), />Second the data</)
   put('plugin/word.ts', 'export const word: string =')
   await until(/event: problems[\s\S]*The plug-in in \.\/plugin was refused/)
-  assert.match(await about(), />Second beside</)
+  assert.match(await about(), />Second the data</)
 })
 
 /** A folder with nothing but a plug-in in it: one block, whose size setting reads the size of its text. */
