@@ -340,6 +340,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **Security: a form that waits for the visitor stays held while a call writes into it anew.** After a refused call there was a moment in which a press could send words the visitor had not seen, and with two submit buttons a hidden field could be filled without a word. A form that is emptied meanwhile is not filled again.
 - **Security: the description of a tool holds no invisible characters**, and at most 9,000 characters. A surface writes the words of its rows there.
 - A call on a waiting form while the visitor's press is on its way is `busy`, also where the form only asks. Once that is answered, the visitor's next press no longer counts as the agent's form.
+- A double click, or Enter twice, on a form that waits for the visitor and is slow to send no longer leaves the call without its answer and the other tools `busy`.
 - A form with every word seen that the visitor closes with Escape no longer keeps other forms from waiting.
 - In a browser without `document.modelContext` the scripts for tools do nothing: no timer, and no work at each change of a surface. A surface that is drawn anew leaves no observers behind.
 - A surface's tool names the value it needs as `required`, and does not name as `kept` a choice that was there from the start. An island that stays through a change of page gets its tools on the page that offers them.

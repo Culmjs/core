@@ -49,24 +49,28 @@ export function hostMore(d: Document, w: Window) {
     w.addEventListener(
       type,
       (ev: any) => {
-        const me = wait
-        if (ev.target == me.x && !me.z)
+        const me = wait,
+          x = me.x
+        if (ev.target == x && !me.z)
           if (type < 's') {
             // its words are gone, as in a sheet that another row opens: nothing waits any more, and the next look ends an open call
-            me.x._X = 0
+            x._X = 0
             wait = { j: me.j }
-          } else if ((look(1), me.c && !me.x._X)) {
+          } else if ((look(1), me.c && !x._X)) {
             // while it is 0 the live script says that it sends. A later listener may stop the press; a live form is always stopped
-            me.z = 0
+            // `_L`: the live script is still writing, so it passes over this press, as the second of a double click
+            if (!x._L) me.z = 0
             setTimeout(
-              () => me.z === 0 && (me.z = ev.defaultPrevented ? undefined : 1),
+              // nothing is given to it: `none` is undefined
+              (none: any) =>
+                me.z === 0 && (me.z = ev.defaultPrevented ? none : 1),
             )
           } else {
             me.y = true
             ev.preventDefault()
             ev.stopImmediatePropagation()
             // as for a wrong field, the page opens the step that hides it
-            const c = me.at(me.x._X)
+            const c = me.at(x._X)
             c?.parentNode.dispatchEvent(new Event('invalid'))
             c?.focus()
           }
@@ -226,17 +230,18 @@ export function hostMore(d: Document, w: Window) {
       list = own.filter(e => e.k != 'm')
     own.map(e => {
       // only an act that stands for others is marked so
-      const data: any =
+      const pre = e.n + '.',
+        data: any =
           (d.querySelector('[data-tm~="' + e.n + '"]') as any)?.dataset || {},
         names = (data.t || '')
           .split(' ')
           // the acts it always has, as they stand: one that a `when` took off stays off
-          .filter((n: string) => !n.startsWith(e.n + '.'))
+          .filter((n: string) => !n.startsWith(pre))
       try {
         JSON.parse(data.acts).map((offer: any) => {
           const { name, description, input, class: c } = Object(offer)
           const { properties: p = {}, required = [] } = Object(input),
-            n = e.n + '.' + name,
+            n = pre + name,
             // an act of the moment says its own class, or has the one its island declares; with another word it is none
             h =
               c == null

@@ -3284,6 +3284,42 @@ test('a site value that changes while a form waits is no press: the call never s
   assert.deepEqual(saves(site), [{ password: 'R-1', code: 'B' }])
 })
 
+for (const twice of ['a double click', 'Enter twice'])
+  test(`${twice} on a slow send is one press: the call hears its answer, and the tools are free after it`, async t => {
+    const site = await serveSite(t, {
+      delay: { '/save': 1500 },
+      prepare: returning({ confirm: 'visitor' }),
+    })
+    const p = await openPage(t, site.origin + '/account/', MINUTES)
+    await p.evaluate(
+      `window.first = null; ${calling('book', { password: 'R-1' })}.then(r => { window.first = r }); 0`,
+    )
+    await untilTrue(p, `opened.length === 1`)
+    await p.evaluate(
+      `document.querySelector('[data-t=book] [data-key=password]').focus()`,
+    )
+    for (let n = 0; n < 2; n++) {
+      if (twice === 'Enter twice') {
+        await p.key('Enter', true)
+        await p.key('Enter', false)
+      } else await p.evaluate(send)
+      await sleep(80)
+    }
+    assert.equal(await p.evaluate(`window.first`), null)
+    assert.deepEqual(await call(p, 'book', { password: 'x' }), failed('busy'))
+    await untilTrue(p, `window.first !== null`)
+    assert.deepEqual(parse(await p.evaluate<string>(`window.first`)), {
+      state: 'ready',
+      values: { ref: 'R-1' },
+    })
+    assert.deepEqual(saves(site), [{ password: 'R-1' }])
+    assert.notDeepEqual(await call(p, 'saveAccount', { title: '' }), BUSY)
+    assert.equal(
+      await p.evaluate(`document.querySelector('[data-t=book]')._s`),
+      false,
+    )
+  })
+
 for (const [what, source, inSheet] of [
   ['an error, the form in the sheet of the row', 'save', true],
   ['an error, the form on the page', 'save', false],
