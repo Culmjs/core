@@ -3762,3 +3762,79 @@ test('a select that starts on an order does not show the rest of a list before t
   )
   assert.match(await seen(p), / 1 of 3$/)
 })
+
+test('a layer left open in a sheet closes when another row opens the sheet', async t => {
+  const head = (id: string, field: string) => ({
+    ...said(id, field),
+    props: { ...said(id, field).props, level: 'h2' },
+  })
+  for (const outer of ['dialog', 'popover-manual'] as const)
+    for (const inner of ['dialog', 'popover-manual'] as const) {
+      const list: Node = {
+        ...node('list2', 'list', [
+          node('row2', 'column', [
+            details({
+              id: 'more',
+              props: {
+                label: 'More',
+                opens: 'two',
+                command: inner === 'dialog' ? 'show-modal' : 'show-popover',
+              },
+            }),
+          ]),
+        ]),
+        repeat: { source: 'trains' },
+        ...LIVE,
+      }
+      const two = sheet([head('t2', 'to')], {
+        id: 'two',
+        props: { layer: inner },
+      })
+      const { p } = await open(t, [
+        trains([
+          details({
+            props: {
+              label: 'Details',
+              opens: 'sheet',
+              command: outer === 'dialog' ? 'show-modal' : 'show-popover',
+            },
+          }),
+        ]),
+        sheet([head('t1', 'code'), list, two], { props: { layer: outer } }),
+      ])
+      const what = `${inner} in ${outer}`
+      const press = (words: string, i: number) =>
+        p.evaluate(
+          `[...document.querySelectorAll('button')].filter(b => b.textContent === '${words}')[${i}].click()`,
+        )
+      const layers = () =>
+        p.evaluate(
+          `[...document.querySelectorAll('h2')].map(h => [h.textContent, h.closest('dialog,[popover]').matches(':popover-open,[open]')])`,
+        )
+      const more = `[...document.querySelectorAll('button')].filter(b => b.textContent === 'More').length === 3`
+      await press('Details', 0)
+      await until(p, more)
+      await press('More', 1)
+      assert.deepEqual(
+        await layers(),
+        [
+          ['N1', true],
+          ['Århus', true],
+        ],
+        what,
+      )
+      // the sheet is closed over the layer in it, or the button of another row is pressed beside it
+      if (outer === 'dialog')
+        await p.evaluate(`document.querySelector('dialog').close()`)
+      await press('Details', 2)
+      assert.deepEqual(
+        await layers(),
+        [
+          ['N3', true],
+          ['Århus', false],
+        ],
+        what,
+      )
+      assert.deepEqual(p.errors, [])
+    }
+})

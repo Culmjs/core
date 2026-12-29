@@ -668,7 +668,13 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         else live.set(a[0], to.get(a[0]))
     if (sheet) fill(sheet, o, b.closest('[data-r]'))
     // open for another row: it closes, so the button opens it at its own place, and one that toggles does not shut it
-    if (other && sheet.matches(':popover-open')) sheet.hidePopover()
+    // So does a layer in it, which shows what the row before opened and else stands there again
+    if (other) {
+      sheet
+        .querySelectorAll(':popover-open,dialog[open]')
+        .forEach((x: J) => x[x.close ? 'close' : 'hidePopover']())
+      if (sheet.matches(':popover-open')) sheet.hidePopover()
+    }
   }
   for (const k of ['click', 'auxclick']) d.addEventListener(k, press, true)
   new MutationObserver(ms => {

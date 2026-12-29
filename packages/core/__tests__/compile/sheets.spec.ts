@@ -345,6 +345,32 @@ test('a sheet may stand in a sheet, of the same source or another', () => {
   assert.deepEqual(problems([trains([details()]), sheet([title, inner])]), [])
 })
 
+test('a sheet in a sheet does not read the row of the one around it, which would stay empty', () => {
+  const out = (field: string) => ({ ...item(field), outer: 1 })
+  const nested = (inner: Node) =>
+    problems([
+      trains([details()]),
+      sheet([title, sheet([{ ...title, id: 'sh2' }, inner], { id: 'two' })]),
+    ])
+  const refused = [
+    'This sheet stands in another, whose row is not known when the page is written, so a field of that row would stay empty. Return the field with the rows that open this sheet, and read it without outer.',
+  ]
+  const words = { text: '', bind: out('code') }
+  assert.deepEqual(
+    nested({ ...node('w', 'text'), props: { level: 'p', runs: [words] } }),
+    refused,
+  )
+  assert.deepEqual(
+    nested({
+      ...node('i', 'image'),
+      props: { alt: 'A' },
+      bind: { src: out('photo') },
+    }),
+    refused,
+  )
+  assert.deepEqual(nested(said('w', 'code')), [])
+})
+
 test('a use that names what a button deep in a piece opens names it by its whole path', () => {
   const go: Node = {
     ...details({ id: 'go' }),

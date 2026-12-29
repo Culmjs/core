@@ -136,6 +136,8 @@ const SHEET_CODE =
   'This code block shows a field of the row, but a sheet fills only paragraph text, so the code would stay empty. Use a paragraph for the field.'
 const SHEET_OUTER =
   "A live list's row reads the row of the sheet around it, which is not known when the list is written. Return the field with the list's own rows."
+const SHEET_SHEET =
+  'This sheet stands in another, whose row is not known when the page is written, so a field of that row would stay empty. Return the field with the rows that open this sheet, and read it without outer.'
 const sheetBind = (k: string) =>
   `This block binds "${k}" to a field of the row, but a sheet fills only the words of a paragraph, a button's label, the link of a button, an image, a row, a column or a box, an image's source and alt, and a tip, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
 const ROW_OPENING =
@@ -528,8 +530,14 @@ export function checkComposedRows(
             )
               say(w, sheetBind(k), `bind.${k}`, `sheet-bind.${k}`)
         }
-        if (sheet && row !== undefined && itemRefs(w).some(r => r.outer === 1))
-          say(w, SHEET_OUTER, 'bind', 'sheet-outer')
+        // every row around it, at any distance, is one that the browser fills
+        if (sheet && itemRefs(w).some(r => r.outer))
+          say(
+            w,
+            row === undefined ? SHEET_SHEET : SHEET_OUTER,
+            'bind',
+            'sheet-outer',
+          )
         const list = w.live !== undefined && w.repeat !== undefined
         const tpl = list ? w.children?.[templateIndex(w)] : undefined
         for (const k of w.children ?? [])
