@@ -50,10 +50,28 @@ export function checkDialogName(
 export const CLOSEDBY_TRAP =
   'A dialog with closedBy none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden or disabled (a button whose command is close, pointing at the dialog), or use closerequest.'
 
-/** Whether a button that is not disabled closes the dialog `id`, the two ways the compiler writes the native command (`commandOf`, `nativeCommand`): its own command, or a click trigger that closes it. */
+/**
+ * Whether data or a state can switch the button off: a bound `disabled`, a `when` entry with it, or a click that sends a word of its row,
+ * which the rows script switches off where the row has none. Not one that is off while its form is `sending`: it comes back with the answer, or after a minute without one.
+ */
+const mayDisable = (k: Node): boolean =>
+  k.bind?.disabled !== undefined ||
+  (Array.isArray(k.style?.when) &&
+    k.style.when.some(
+      x =>
+        x?.props?.disabled === true &&
+        !(x.state === 'live' && x.is === 'sending'),
+    )) ||
+  (Array.isArray(k.on) &&
+    k.on.some(
+      t => t.on === 'click' && isObj(t.do) && 'to' in t.do && isObj(t.do.to),
+    ))
+
+/** Whether a button that is never disabled closes the dialog `id`, the two ways the compiler writes the native command (`commandOf`, `nativeCommand`): its own command, or a click trigger that closes it. */
 const closes = (k: Node, id: string) =>
   k.kind === 'button' &&
   !isOff(k) &&
+  !mayDisable(k) &&
   // a close button with a link closes only while a script runs, and one with `type: "submit"` only when its form is valid: neither is a sure way out
   ((isObj(k.props) &&
     k.props.command === 'close' &&

@@ -1107,7 +1107,11 @@ async function built(culm?: string) {
 // beta.10 Task 1.33: rules of one body in one layer share a selector list, so each page's CSS, and the style sizes in the manifest, moved.
 // beta.11: the email and hover scripts changed and the reading script came, so the digest moved `build`, and nothing else in the manifest.
 // beta.11: the script a field that follows a value runs puts it back after a refused tool call; with the digest of before, the hash is the one of before.
+<<<<<<< HEAD
 // beta.11: the live, rows and search scripts changed; with the digest of before, the hash is the one of before.
+=======
+// beta.11: the date, follow, form, film and rows scripts changed, so the digest moved `build` and nothing else in the manifest.
+>>>>>>> beta11-r3-forms
 const BEFORE = JSON.parse(
   readFileSync(
     new URL('./fixtures/site-basic.hashes.json', import.meta.url),

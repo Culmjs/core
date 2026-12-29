@@ -667,6 +667,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         if (typeof a == 'string') act(b, a)
         else live.set(a[0], to.get(a[0]))
     if (sheet) fill(sheet, o, b.closest('[data-r]'))
+    // open for another row: it closes, so the button opens it at its own place, and one that toggles does not shut it
+    if (other && sheet.matches(':popover-open')) sheet.hidePopover()
   }
   for (const k of ['click', 'auxclick']) d.addEventListener(k, press, true)
   new MutationObserver(ms => {

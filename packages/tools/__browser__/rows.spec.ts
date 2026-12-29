@@ -2416,6 +2416,34 @@ test('what was typed in the form of a sheet for one row is gone when another row
   }
 })
 
+test('a popover that is open for one row opens for another at the first press, and closes at the second', async t => {
+  for (const layer of ['popover-manual', 'popover-auto']) {
+    const { p } = await open(t, [
+      trains([
+        details({
+          props: {
+            label: 'Details',
+            opens: 'sheet',
+            command: 'toggle-popover',
+          },
+        }),
+      ]),
+      sheet([heading], { props: { layer } }),
+    ])
+    const press = async (row: number) => {
+      const [x, y] = await p.evaluate<[number, number]>(
+        `(r => [r.x + 5, r.y + 5])(${inRow(row, 'Details')}.getBoundingClientRect())`,
+      )
+      await p.pointer(x, y, true)
+      return all(p, '[popover]:popover-open', 'e.textContent')
+    }
+    assert.deepEqual(await press(0), ['N1'], layer)
+    assert.deepEqual(await press(2), ['N3'], layer)
+    assert.deepEqual(await press(2), [], layer)
+    assert.deepEqual(p.errors, [])
+  }
+})
+
 test('two rows of the page that say the same are two rows to the form of a sheet', async t => {
   const rows = [TRAINS[0]!, { ...TRAINS[0]! }, TRAINS[2]!]
   const { p } = await open(
