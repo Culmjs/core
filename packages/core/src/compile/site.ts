@@ -9,7 +9,7 @@ import { pageUrl, sitemap } from './pageHead.ts'
 import { redirectProblems } from '../validate/redirects.ts'
 import { sectionsAsked } from '../document/sections.ts'
 import { walk, type Problem, type SiteDocument } from '../document/index.ts'
-import { fileHref, llmsFull, llmsIndex, twinPath } from './llms.ts'
+import { llmsFull, llmsIndex, twinHref, twinPath } from './llms.ts'
 import { writeMarkdown } from './markdown.ts'
 import type { HtmlNode } from './html.ts'
 import { GPU_HOST_PATH } from '../scripts/index.ts'
@@ -95,8 +95,8 @@ export type CompiledSite = {
 
 type WasmModule = NonNullable<Manifest['wasmModules']>[number]
 
-/** An index of more bytes than this is advised about. */
-const SEARCH_ADVISED = 1_000_000
+/** A search index or an `llms-full.txt` of more bytes than this is advised about. */
+const FILE_ADVISED = 1_000_000
 
 const cacheControl = (c: boolean | number) =>
   c === false
@@ -127,7 +127,7 @@ export function compileOne(
 ): Omit<KeptPage, 'page'> & { page: CompiledPage } {
   const keep: { tree?: HtmlNode; twin?: string } =
     also.llms && !page.notFound
-      ? { twin: fileHref(twinPath(htmlPath(page)), doc.url) }
+      ? { twin: twinHref(resolve(doc, options).links.page(page.slug), doc.url) }
       : {}
   const hashes = new Set<string>()
   const modules = new Map<string, WasmModule>()
@@ -174,8 +174,8 @@ export function compileSite(
 ): CompiledSite {
   const files: { path: string; content: string }[] = []
   const search: NonNullable<CompiledSite['search']> = []
-  const titled: { title: string; path: string; description?: string }[] = []
-  const twins: { path: string; content: string }[] = []
+  const titled: Parameters<typeof llmsIndex>[0]['pages'] = []
+  const twins: { path: string; href: string; content: string }[] = []
   const manifest: Manifest = {
     schemaVersion: 1,
     pages: [],
@@ -334,9 +334,15 @@ export function compileSite(
     if (r.fullLoad) full.push({ title: page.title, why: r.fullLoad })
     files.push({ path, content: r.html })
     if (!page.notFound) {
+      const at = twinHref(links.page(page.slug), doc.url)
       if (one.twin !== undefined)
-        twins.push({ path: twinPath(path), content: one.twin })
-      titled.push({ title: page.title, path, description: page.description })
+        twins.push({ path: twinPath(path), href: at, content: one.twin })
+      titled.push({
+        title: page.title,
+        path,
+        href: at,
+        description: page.description,
+      })
     }
     manifest.pages.push({ id: page.id, path })
     const kept = page.cache ?? doc.cache
@@ -440,12 +446,12 @@ export function compileSite(
       const bytes = byteLength(file.content)
       files.push(file)
       search.push({ path: file.path, bytes, sections: entries.length })
-      if (bytes > SEARCH_ADVISED)
+      if (bytes > FILE_ADVISED)
         notices.push({
           code: 'RESOURCE_LIMIT_EXCEEDED',
           path: 'search',
           measured: bytes,
-          limit: SEARCH_ADVISED,
+          limit: FILE_ADVISED,
           message: `The search index ${file.path} is ${bytes} bytes, which each visitor who searches loads. Give the pages nobody searches for "search": false.`,
         })
     }
@@ -459,15 +465,24 @@ export function compileSite(
     if (more?.llms) {
       const about = {
         name: doc.name,
-        url: doc.url,
         summary: titled.find(p => p.path === 'index.html')?.description,
       }
-      files.push(...twins)
+      files.push(...twins.map(({ path, content }) => ({ path, content })))
       files.push({
         path: 'llms.txt',
         content: llmsIndex({ ...about, pages: titled }),
       })
-      files.push({ path: 'llms-full.txt', content: llmsFull(about, twins) })
+      const full = { path: 'llms-full.txt', content: llmsFull(about, twins) }
+      const bytes = byteLength(full.content)
+      files.push(full)
+      if (bytes > FILE_ADVISED)
+        notices.push({
+          code: 'RESOURCE_LIMIT_EXCEEDED',
+          path: 'llms',
+          measured: bytes,
+          limit: FILE_ADVISED,
+          message: `llms-full.txt is ${bytes} bytes, which a reader that asks for it loads whole. The file of each page, listed in llms.txt, has the same words.`,
+        })
     }
   }
   if (!doc.pages.some(p => p.on && p.slug === '/'))

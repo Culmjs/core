@@ -211,6 +211,50 @@ test('with llms on, each page names its Markdown twin, and llms.txt and llms-ful
   }
 })
 
+test('a twin is named beside the address the host gives its page, and a long llms-full.txt is advised about', () => {
+  const doc = site({ description: 'Who' }, { url: URL })
+  const at = (page: (slug: string) => string) => {
+    const r = compileSite(
+      doc,
+      { registry: sampleRegistry(), links: { page, file: id => `/f/${id}` } },
+      { llms: true },
+    )
+    assert.deepEqual([...r.problems, ...(r.notices ?? [])], [])
+    const get = (path: string) => r.files.find(f => f.path === path)!.content
+    const href =
+      /<link rel="alternate" type="text\/markdown" href="([^"]*)">/.exec(
+        get('about/index.html'),
+      )![1]!
+    assert.ok(get('llms.txt').includes(`](${href}): Who`), get('llms.txt'))
+    assert.ok(get('llms-full.txt').includes(`<!-- ${href} -->`))
+    return href
+  }
+  assert.equal(
+    at(s => s),
+    `${URL}/about/index.html.md`,
+  )
+  assert.equal(
+    at(s => `/docs${s}`),
+    `${URL}/docs/about/index.html.md`,
+  )
+  assert.equal(
+    at(s => `/docs${s}/`),
+    `${URL}/docs/about/index.html.md`,
+  )
+  assert.equal(
+    at(s => `/docs${s}/index.html`),
+    `${URL}/docs/about/index.html.md`,
+  )
+  const long = site()
+  long.pages[0]!.root.children = Array.from({ length: 210 }, (_, i) =>
+    text(`p${i}`, 'word '.repeat(990)),
+  )
+  const r = compileSite(long, { registry: sampleRegistry() }, { llms: true })
+  const n = (r.notices ?? []).filter(n => n.path === 'llms')
+  assert.equal(n.length, 1, JSON.stringify(r.problems.slice(0, 2)))
+  assert.match(n[0]!.message, /^llms-full\.txt is \d+ bytes, /)
+})
+
 test('nothing links to the not-found page, and a link to it is reported', () => {
   const doc = site({ notFound: true, inMenu: true })
   doc.pages[0]!.root.children!.push(node('m', 'menu'), {

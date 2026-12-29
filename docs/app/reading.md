@@ -41,7 +41,9 @@ For each page that builds, the twin has the page's html path with `.md` added:
 
 A page with no `description` has none in the list, and with none on the home page there is no quote. Links are full addresses when `site.json` has a `url`, else root-relative paths; so is the one in a page's head. Characters that would end a link target (whitespace, parentheses, `<`, `>`, backslash) are percent-encoded. A page that fails to compile has no twin and no line in `llms.txt`.
 
-`llms-full.txt` starts with the same name and quote. Then comes each twin as it is, in page order, under a comment with its address: `<!-- https://example.org/about/index.html.md -->`.
+`llms-full.txt` starts with the same name and quote. Then comes each twin as it is, in page order, under a comment with its address: `<!-- https://example.org/about/index.html.md -->`. Past 1,000,000 bytes a build says so in a notice.
+
+A host that calls `compileSite` with its own `links.page` gets each twin named beside the address that gives its page: `/docs/about` has `/docs/about/index.html.md`.
 
 Culm writes no `robots.txt`: a folder site has no place for one of its own that would win over it, and without the file every crawler may read everything. Add yours to the output folder after `culm build`.
 

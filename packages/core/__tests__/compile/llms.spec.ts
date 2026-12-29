@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { escapeMarkdown } from '../../src/compile/markdown.ts'
-import { llmsFull, llmsIndex, twinPath } from '../../src/compile/llms.ts'
+import {
+  llmsFull,
+  llmsIndex,
+  twinHref,
+  twinPath,
+} from '../../src/compile/llms.ts'
 
 const site = {
   name: 'A # [b](c)',
@@ -35,11 +40,19 @@ test('llmsIndex takes the link rule and gives the same text for the same input',
 test('with an address, a summary and descriptions, llms.txt says them, as text', () => {
   const full = {
     name: 'S',
-    url: 'https://example.org',
     summary: '# What [we](x) do\n> now',
     pages: [
-      { title: 'Home', path: 'index.html' },
-      { title: 'A', path: 'a/index.html', description: 'One *b*\n- two' },
+      {
+        title: 'Home',
+        path: 'index.html',
+        href: twinHref('/', 'https://example.org'),
+      },
+      {
+        title: 'A',
+        path: 'a/index.html',
+        href: twinHref('/a', 'https://example.org'),
+        description: 'One *b*\n- two',
+      },
     ],
   }
   assert.equal(
@@ -48,8 +61,8 @@ test('with an address, a summary and descriptions, llms.txt says them, as text',
   )
   assert.equal(
     llmsFull({ name: 'S' }, [
-      { path: 'index.html.md', content: '# Home\n\nHi\n' },
-      { path: 'a/index.html.md', content: '# A\n' },
+      { href: twinHref('/'), content: '# Home\n\nHi\n' },
+      { href: twinHref('/a'), content: '# A\n' },
     ]),
     '# S\n\n<!-- /index.html.md -->\n\n# Home\n\nHi\n\n<!-- /a/index.html.md -->\n\n# A\n',
   )
