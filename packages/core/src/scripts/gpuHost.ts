@@ -145,11 +145,14 @@ export function hostGpu(
       if (layer || under || odd(s.filter)) mixers.push([n, under, layer])
     }
   }
-  /** Whether a blend stays in this layer. WebKit lets one out of a layer that is empty, off screen, hidden or has grain, and Firefox was not measured. So a layer counts only where there is `navigator.userAgentData`: Chromium on a secure page. Every browser on an iPhone is WebKit and has none, whatever it calls itself. */
+  /** Whether a blend stays in this layer. WebKit lets one out of a layer that is empty, off screen, hidden or has grain, and Firefox was not measured. So a layer counts only in Chromium, by two signs: its brand, which it gives on a secure page only, and a CSS property that WebKit does not know. A stand-in may fool one, and another browser may learn the other: both must hold. */
   function holds(n: Element) {
     const s = getComputedStyle(n)
     return (
-      'userAgentData' in w.navigator &&
+      (
+        w.navigator as { userAgentData?: { brands?: { brand: string }[] } }
+      ).userAgentData?.brands?.some(b => b.brand === 'Chromium') &&
+      CSS.supports('-webkit-app-region', 'drag') &&
       s.isolation === 'isolate' &&
       s.display !== 'contents'
     )

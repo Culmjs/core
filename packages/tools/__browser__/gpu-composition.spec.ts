@@ -728,6 +728,33 @@ for (const [name, holder] of [
     await tick(3, 16)
     assert.deepEqual(await p.evaluate(marked), [false, false])
   })
+// A layer counts only where the browser is Chromium by both signs: its brand, and a CSS property that no other browser knows. A stand-in for one is not enough.
+for (const [name, without] of [
+  [
+    'another brand',
+    `Object.defineProperty(navigator,'userAgentData',{value:{brands:[{brand:'Safari',version:'30'}]}})`,
+  ],
+  [
+    'a brand list that is not there',
+    `Object.defineProperty(navigator,'userAgentData',{value:undefined})`,
+  ],
+  [
+    'no such CSS property',
+    `{const can=CSS.supports.bind(CSS);CSS.supports=(...a)=>!/app-region/.test(a[0])&&can(...a)}`,
+  ],
+  ['both signs', ''],
+] as const)
+  test(`a blend held in a layer, in a browser with ${name}`, async t => {
+    const { p, start, tick } = await setup(t, middle)
+    await p.evaluate(`{${without}}`)
+    await p.evaluate(
+      `{const over=document.createElement('div');over.style.cssText='position:relative;isolation:isolate';over.innerHTML='<div style="height:40px;${light};${BLEND}"></div>';document.querySelector('main').append(over)}`,
+    )
+    await start()
+    await tick(3, 16)
+    const held = name === 'both signs'
+    assert.deepEqual(await p.evaluate(marked), [held, held])
+  })
 test('a region that leaves the window, or a hidden tab, stops no other', async t => {
   const { p, start, tick } = await setup(t, middle)
   await start()

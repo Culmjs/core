@@ -2,7 +2,7 @@
 
 **Stage 4 is complete (`host-c3f76b6df86ca585`).** Culm now supports GPU shader regions (`contours`), custom GLSL effects (`customEffects` via `addCustomEffect` / `effects/*.json`), and the bounded WebAssembly `field-v1` simulation tier (`ripple_field`), all running in a worker `OffscreenCanvas` plane under generated strict Content Security Policies and verified temporal/spatial-frequency limits.
 
-**Since 0.0.1-beta.11 (`host-ca2ee93c3c534fec`)** each region has a canvas of its own, as its last child and behind its content; one worker with one WebGL context draws them in turn. The limiter and its rate are the same, and it counts the pixels of the drawing. That holds on the screen while the drawing is only moved, clipped, scaled, faded or covered, so a region with a filter (other than a blur) on, around or in it, a backdrop filter over it, or a blend that can reach it stays at its background. The script sizes below are those of Stage 4. [The captures of an earlier build](iris-analysis.md); those of this one are still to be made.
+**Since 0.0.1-beta.11 (`host-7a195c4dd3c23198`)** each region has a canvas of its own, as its last child and behind its content; one worker with one WebGL context draws them in turn. The limiter and its rate are the same, and it counts the pixels of the drawing. That holds on the screen while the drawing is only moved, clipped, scaled, faded or covered, so a region with a filter (other than a blur) on, around or in it, a backdrop filter over it, or a blend that can reach it stays at its background. The script sizes below are those of Stage 4. [The captures of an earlier build](iris-analysis.md); those of this one are still to be made.
 
 ## Architecture & guarantees
 
