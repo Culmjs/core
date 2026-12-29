@@ -54,10 +54,10 @@ For frame `n`, time is `n/30` seconds; `floor(n/3) % 2` requests black or white.
 
 ## What counts as a flash
 
-The thresholds are those of [WCAG 2.2](https://www.w3.org/TR/WCAG22/#dfn-general-flash-and-red-flash-thresholds) (W3C, October 2023), "general flash and red flash thresholds". A flash is a pair of opposing changes, and more than three in one second fail.
+The thresholds are those of [WCAG 2.2](https://www.w3.org/TR/WCAG22/#dfn-general-flash-and-red-flash-thresholds) (W3C, the edition of 12 December 2024), "general flash and red flash thresholds"; they were read on its page [Understanding 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html). A flash is a pair of opposing changes, and more than three in one second fail.
 
 - **Light**: a change of 0.1 or more of relative luminance, where the darker side is under 0.8.
-- **Red**: a change to or from a saturated red, which is a red with `R / (R + G + B) >= 0.8` in linear light. WCAG 2.2 counts such a change when it is more than 0.2 in the CIE 1976 diagram. IRIS, and the count at single pixels here, use the older working definition, which stood in WCAG 2.0 (W3C, 2008) and 2.1 (2018): `(R - G - B) x 320 > 20`, which small changes of a bright red reach sooner.
+- **Red**: a change to or from a saturated red, which is a red with `R / (R + G + B) >= 0.8` in linear light. WCAG 2.2 counts such a change when it is more than 0.2 in the CIE 1976 diagram. IRIS, and the count at single pixels here, use an older working definition, `(R - G - B) x 320 > 20`, which current editions of WCAG no longer give. Small changes of a bright red reach it sooner.
 
 IRIS also sets every pixel that is not a saturated red to 0. So for IRIS a step of one code across that line is a full change of red.
 

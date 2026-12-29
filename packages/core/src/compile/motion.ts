@@ -1208,6 +1208,7 @@ export function motionCss(
       const turns =
         w.kind === 'button' &&
         (w.bind?.disabled ||
+          owner.attrs?.['data-r-set'] !== undefined ||
           w.style?.when?.some(x => x.props?.disabled !== undefined))
       // a disabled block answers no visitor: its hover or press motion is not written, and adds no tab stop
       if (

@@ -763,6 +763,49 @@ test('the build names a blend that can reach a shader, and passes one that a lay
     names([{ ...light, style: { print: blend.style.base } }]),
     [],
   )
+  // each other block that is a layer of its own keeps the blend in, until the shader is in it too
+  const placed = { ...light, placement: { mode: 'front' as const, x: 0, y: 0 } }
+  const slot = { x: 0, y: 0, w: 12, h: 8, z: 0 }
+  for (const [name, layer, child] of [
+    ['free', node('row', 'free'), { ...light, slot }],
+    [
+      'pattern',
+      {
+        ...node('row', 'row'),
+        props: { pattern: { tile: 'dots', color: 'brand', strength: 20 } },
+      },
+      light,
+    ],
+    ['a floating child', node('row', 'row'), placed],
+    [
+      'spotlight',
+      {
+        ...node('row', 'row'),
+        style: {
+          base: {
+            spotlight: { size: 200, color: 'brand', strength: 0.2 },
+          },
+        },
+      },
+      light,
+    ],
+  ] as [string, Node, Node][]) {
+    assert.deepEqual(names([{ ...layer, children: [child] }]), [], name)
+    const both = {
+      ...layer,
+      children: [
+        { ...owner('hero'), ...(layer.kind === 'free' && { slot }) },
+        child,
+      ],
+    }
+    assert.deepEqual(
+      (page(siteWith([both], { customEffects: [def] })).notices ?? []).map(
+        n => n.nodeId,
+      ),
+      ['light'],
+      `${name}, with the shader in it`,
+    )
+  }
   assert.deepEqual(names([node('plain', 'box')]), [])
   // a region is a layer too: a blend in it reaches its own shader, and not the one before it
   const inner = owner('inner')

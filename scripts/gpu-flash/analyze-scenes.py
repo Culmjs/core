@@ -40,7 +40,7 @@ MOST = 6
 JUMPS = {"stop", "stops", "turns"}
 # IRIS warns from four changes in a second, and a wait of half a second after each stop leaves up to four
 WARNS = {"stop", "stops", "turns"}
-# light: what a region gains between two stops is under 0.1, with or without the wait, so this control holds too
+# grey: from white, a change of 0.1 in light takes about 12 codes, or 0.43 s, so a loop makes under five changes a second even without the wait: these controls hold and prove nothing about it, the red ones do
 # `turns`: without the wait each of the two gains too little in its turn, 4 red changes at most
 HOLDS = {"stop-grey-control", "stops-grey-control", "turns-grey-control", "turns-red-control"}
 
