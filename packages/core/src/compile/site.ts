@@ -312,7 +312,8 @@ export function compileSite(
     const url = page.notFound ? undefined : pageUrl(doc, page, links)
     if (url) urls.push(url)
     if (searches) {
-      const lang = langOf(doc, page)
+      // the language each page asks its index in
+      const lang = options.lang ?? langOf(doc, page)
       if (r.scripts.some(s => s.name === 'search')) searched.add(lang)
       if (one.search)
         index.set(lang, [...(index.get(lang) ?? []), ...one.search])

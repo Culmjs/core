@@ -369,6 +369,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A stop (Ctrl+C, or a signal) at the very start of `culm check` or `culm render` could leave an empty browser profile, a folder `culm-chrome-…`, in the temporary folder. It is removed now.
 - Security: after a sign-out, a refusal of a request that was sent before it stores nothing in a site value any more, so no text about the person before comes back. A sign-out that is itself refused still says why.
 - A refused form or block no longer keeps the reason of an earlier refusal of another `status`, and the same reason twice does not empty and reload the lists that send it.
+- Search finds digits in any of the three forms: `1404`, `۱۴۰۴` and `١٤٠٤` are one word, and so are `ß` and `ss`, `ø` and `o`, `ł` and `l`, and a Persian or Arabic word with or without its joining line.
+- Search works on a list that also has an action of its own, on a page compiled alone with `compilePage` (its policy blocked the index), with the `lang` a host gives to `compileSite`, and with `under` where addresses end in `index.html` or `.html`. A hit goes to the `anchor` its author gave the heading, also where a button scrolls to it.
+- Search: Enter in an empty field sends no form, a hit opened in a new tab leaves the dialog open, and a shortcut opens the search that the width shows. Only `http`, `https`, `mailto` and relative addresses are set in a hit.
 
 ### Compatibility
 

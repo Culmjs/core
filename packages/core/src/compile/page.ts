@@ -1790,7 +1790,7 @@ export function build(
         sitePolicy({
           scriptHashes: hashes,
           navigation: swaps,
-          fetchSelf,
+          fetchSelf: fetchSelf || search,
           worker: gpu?.worker,
           wasm: gpu?.usesWasm,
           backends: doc.backends,

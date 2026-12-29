@@ -27,17 +27,18 @@ export const searchPath = (lang: string): string => `_culm/search.${lang}.json`
 /** The rows a search list shows before anything is typed, and with scripts off: the first pages it keeps to, in the language of the open one. */
 export const searchRows =
   (doc: SiteDocument, links: Links, lang: string) =>
-  (s: Search): Row[] =>
-    searchPages(
-      { ...doc, pages: doc.pages.filter(p => langOf(doc, p) === lang) },
-      s,
-    ).map(p => ({
+  (s: Search): Row[] => {
+    // a host may give the language of a site whose pages name none
+    const many = doc.pages.some(p => p.lang !== undefined)
+    const pages = doc.pages.filter(p => !many || langOf(doc, p) === lang)
+    return searchPages({ ...doc, pages }, s).map(p => ({
       title: p.title,
       page: p.title,
       group: p.group ?? '',
       text: p.description ?? '',
       url: href({ page: p.slug }, doc, links) ?? '',
     }))
+  }
 
 /** What the row template holds in place of each field: an address too, so it may stand in a link. */
 export const SEARCH_SLOTS: Record<string, string> = Object.fromEntries(
@@ -50,7 +51,10 @@ export function searchAttr(s: Search, ctx: ElementCtx): string {
     f: domId(s.field),
     m: s.max ?? SEARCH_MAX,
     ...(s.under !== undefined && {
-      u: [s.under].flat().map(u => ctx.links.page(u).replace(/\/+$/, '')),
+      // the script takes the same end off the address of a hit
+      u: [s.under]
+        .flat()
+        .map(u => ctx.links.page(u).replace(/(\/index)?\.html?$|\/+$/, '')),
     }),
     ...(s.keys && { k: s.keys }),
     s: `/${searchPath(ctx.lang ?? 'en')}`,

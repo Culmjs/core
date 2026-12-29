@@ -8,14 +8,28 @@ type J = any
  * (none) and `e` (the index did not load). The index is fetched when the field first gets the focus, and again after a failure.
  */
 export function hostSearch(d: Document, w: Window): void {
-  // marks go, and the Arabic letters yeh and kaf are read as the Persian ones; a joiner between two letters is not typed by everyone
+  // letters that hold no mark that could go
+  const plain: Record<string, string> = {
+    ß: 'ss',
+    æ: 'ae',
+    œ: 'oe',
+    ø: 'o',
+    ł: 'l',
+    ı: 'i',
+    '\u0671': '\u0627',
+  }
+  // marks go, and the Arabic letters yeh and kaf are read as the Persian ones, and the digits of both as 0 to 9; a joiner between two letters is not typed by everyone
   const fold = (s: string) =>
     s
       .toLowerCase()
       .normalize('NFKD')
-      .replace(/[\p{M}\u200c]/gu, '')
+      .replace(/[\p{M}\u200c\u0640]/gu, '')
       .replace(/[\u064a\u0649]/g, '\u06cc')
       .replace(/\u0643/g, '\u06a9')
+      .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, c =>
+        String(c.charCodeAt(0) & 15),
+      )
+      .replace(/[ßæœøłı\u0671]/g, c => plain[c]!)
   const held: Record<string, J> = {}
   const load = (at: string) =>
     (held[at] ||= w
@@ -36,8 +50,8 @@ export function hostSearch(d: Document, w: Window): void {
       const o = JSON.parse(list.dataset.q)
       const field = d.getElementById(o.f) as J
       const row = list.querySelector('template')
-      if (list._u || !field || !row) return
-      list._u = o
+      if (list._qo || !field || !row) return
+      list._qo = o
       const first = [...list.children]
       const said = d.createElement('p')
       said.setAttribute('role', 'status')
@@ -48,7 +62,8 @@ export function hostSearch(d: Document, w: Window): void {
           (r: J) => r.querySelector('a[href]') || (r.matches('a') ? r : []),
         )
       const draw = async () => {
-        const all = await load(o.s)
+        // an emptied field asks for nothing
+        const all = field.value.trim() && (await load(o.s))
         const words = fold(field.value).split(/\s+/).filter(Boolean)
         // the last key pressed draws, whatever finished loading before it
         if (!words.length) {
@@ -65,7 +80,9 @@ export function hostSearch(d: Document, w: Window): void {
             (e: J) =>
               (!o.u ||
                 o.u.some((u: string) =>
-                  (e.u.split('#')[0] + '/').startsWith(u + '/'),
+                  (
+                    e.u.split('#')[0].replace(/(\/index)?\.html?$/, '') + '/'
+                  ).startsWith(u + '/'),
                 )) &&
               words.every(x => (e.a + ' ' + e.b + ' ' + e.z).includes(x)),
           )
@@ -109,8 +126,16 @@ export function hostSearch(d: Document, w: Window): void {
             const walk = (n: J) => {
               if (n.nodeType == 3) n.data = put(n.data)
               else
-                for (const a of n.attributes || [])
-                  if (a.value.includes('/_culm/-')) a.value = put(a.value)
+                for (const a of [...(n.attributes || [])])
+                  if (a.value.includes('/_culm/-')) {
+                    a.value = put(a.value)
+                    // an address of another scheme than these is not set
+                    if (
+                      /^(href|src)$/.test(a.name) &&
+                      /^(?!https?:|mailto:)[^/?#]*:/i.test(a.value)
+                    )
+                      n.removeAttribute(a.name)
+                  }
               n.childNodes.forEach(walk)
             }
             walk(copy)
@@ -126,7 +151,8 @@ export function hostSearch(d: Document, w: Window): void {
       field.addEventListener('input', draw)
       field.addEventListener('keydown', (e: J) => {
         if (e.isComposing) return
-        if (e.key == 'Enter' && field.value) {
+        // with nothing typed it sends no form around the field either
+        if (e.key == 'Enter') {
           e.preventDefault()
           // the hits of what is typed now, however fast it was typed
           draw().then(n => n && links()[0]?.click())
@@ -148,7 +174,9 @@ export function hostSearch(d: Document, w: Window): void {
       // a hit on the open page moves no page, so what holds the list closes by itself
       list.addEventListener('click', (e: J) => {
         const l = layerOf(list)
-        if (l && e.target.closest('a[href]'))
+        // one that opens in a new tab leaves the page as it is
+        const away = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
+        if (l && !away && e.target.closest('a[href]'))
           if (l.close) l.close()
           else l.hidePopover()
       })
@@ -157,7 +185,8 @@ export function hostSearch(d: Document, w: Window): void {
   d.addEventListener('keydown', (e: J) => {
     const key =
       e.key == '/' &&
-      !e.target.closest('input,textarea,select,[contenteditable]')
+      // a key pressed with nothing focused may come from the document, which has no `closest`
+      !e.target.closest?.('input,textarea,select,[contenteditable]')
         ? '/'
         : (e.metaKey || e.ctrlKey) &&
             !e.altKey &&
@@ -165,14 +194,20 @@ export function hostSearch(d: Document, w: Window): void {
             e.key.toLowerCase() == 'k'
           ? 'mod+k'
           : 0
-    const list: J =
-      key &&
-      [...d.querySelectorAll('[data-q]')].find((l: J) => l._u?.k?.includes(key))
-    if (!list || e.defaultPrevented) return
+    if (!key || e.defaultPrevented) return
+    // the first that this width shows, or whose closed layer can open
+    const shut = (f: J) => {
+      const l = layerOf(f)
+      return l && !l.matches('[open],:popover-open') && l
+    }
+    const field = [...d.querySelectorAll('[data-q]')]
+      .filter((l: J) => l._qo?.k?.includes(key))
+      .map((l: J) => d.getElementById(l._qo.f) as J)
+      .find(f => f && (shut(f)?.parentElement || f).getClientRects().length)
+    if (!field) return
     e.preventDefault()
-    const field = d.getElementById(list._u.f)!
-    const l = layerOf(field)
-    if (l && !l.matches('[open],:popover-open'))
+    const l = shut(field)
+    if (l)
       if (l.showModal) l.showModal()
       else l.showPopover()
     field.focus()

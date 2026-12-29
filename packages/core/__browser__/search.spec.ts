@@ -119,6 +119,10 @@ function site() {
     ...EXCERPTS.map(([id, , , around, end]) =>
       page(id, id, [text(`${id}1`, around.repeat(80) + end)]),
     ),
+    page('letters', 'Letters', [
+      text('l1', 'Die Straße, Oslo sjø, سـلام, سال ۱۴۰۴'),
+    ]),
+    page('unsafe', 'data:text/html,unsafe', [text('u1', 'x')]),
     { ...page('blog', 'Blog', [text('b1', 'a conflict')]), slug: '/blog' },
   ]
   return doc
@@ -316,4 +320,83 @@ test('the excerpt shows the word that was found, whatever folding does to the te
       assert.doesNotMatch(first[2]!, /^…\p{M}/u)
     }
     assert.deepEqual(wrong, [])
+  }))
+
+test('digits of Persian and Arabic, letters that hold no mark and a joining line are found', () =>
+  open(async p => {
+    await chord(p, '/')
+    for (const typed of ['۱۴۰۴', '١٤٠٤', '1404', 'strasse', 'oslo sjo', 'سلام'])
+      assert.deepEqual(
+        (await type(p, typed), (await hits(p)).map(h => h[0])),
+        ['Letters'],
+        typed,
+      )
+  }))
+
+test('an emptied field asks for no index, Enter in it sends no form, and a hit opened in a new tab leaves the dialog open', async () => {
+  const broken = { on: true }
+  await open(async (p, asked) => {
+    const times = () => asked.filter(u => u.includes('.json')).length
+    await chord(p, '/')
+    await type(p, 'merge')
+    const before = times()
+    await type(p, '')
+    assert.equal(times(), before)
+    assert.equal(
+      await js(
+        p,
+        `!${Q}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`,
+      ),
+      true,
+    )
+    broken.on = false
+    await type(p, 'merge')
+    const click = (more: string) =>
+      js(
+        p,
+        `document.querySelector('[data-q] a').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ${more} })), ${Q}.closest('dialog').open`,
+      )
+    await js(p, `addEventListener('click', e => e.preventDefault(), true)`)
+    assert.equal(await click('metaKey: true'), true)
+    assert.equal(await click('ctrlKey: true'), true)
+    assert.equal(await click(''), false)
+  }, broken)
+})
+
+test('the key opens the search that this width shows, and a key pressed on the document does no harm', () =>
+  open(async p => {
+    // a copy that a narrow screen hides, before the one that shows
+    await js(
+      p,
+      `(() => { const b = document.createElement('div'), l = document.querySelector('[data-q]'); b.style.display = 'none'; b.innerHTML = '<input id="w-other"><ul><template><li><a href="/_culm/-u-">x</a></li></template></ul>'; b.lastChild.dataset.q = JSON.stringify({ ...JSON.parse(l.dataset.q), f: 'w-other' }); document.body.prepend(b); document.dispatchEvent(new Event('culm:nav')) })()`,
+    )
+    await js(
+      p,
+      `document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }))`,
+    )
+    await until(
+      p,
+      `${Q}.closest('dialog').open && document.activeElement === ${Q}`,
+    )
+  }))
+
+test('a list that has an action of its own is searched too, and only an address of the web is set', () =>
+  open(async p => {
+    // what the list tools leave on every element with an action
+    await js(
+      p,
+      `(() => { const l = document.querySelector('[data-q]').cloneNode(true); l._u = 1; l.querySelector('template').innerHTML = '<li><a href="/_culm/-t-">go</a><a href="/_culm/-u-">ok</a></li>'; const i = document.createElement('input'); i.id = 'w-two'; l.dataset.q = JSON.stringify({ ...JSON.parse(l.dataset.q), f: 'w-two', k: [], u: undefined }); document.body.append(i, l); document.dispatchEvent(new Event('culm:nav')) })()`,
+    )
+    await js(
+      p,
+      `(i => { i.value = 'unsafe'; i.dispatchEvent(new Event('input')) })(document.getElementById('w-two'))`,
+    )
+    await until(p, `document.querySelectorAll('body > ul a').length === 2`)
+    assert.deepEqual(
+      await js(
+        p,
+        `[...document.querySelectorAll('body > ul a')].map(a => a.getAttribute('href'))`,
+      ),
+      [null, '/docs/unsafe'],
+    )
   }))

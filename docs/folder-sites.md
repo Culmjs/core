@@ -389,7 +389,7 @@ A `list` with `search` lists the pages that hold the words typed in a field. The
 
 - The list has one child, the row. It reads five fields with `from: "item"`: `title` (the heading of the section), `page` (the title of its page), `group`, `text` (140 characters round the first hit) and `url`. Link a part of the row to `url`.
 - A page is split at each heading of level 2 to 6 that has an `anchor`, so a hit goes to that section. The header, the footer, menus and what is hidden are not read, as in the Markdown twins.
-- Every word has to match, and a hit in a title comes first. Capitals, accents, and the Arabic and Persian forms of yeh and kaf make no difference.
+- Every word has to match, and a hit in a title comes first. Capitals, accents, the Arabic and Persian forms of yeh and kaf, and the digits of either (`۱۲` is `12`) make no difference.
 - Enter opens the first hit, and the arrows move through the hits and back to the field. A line with `role="status"` says how many there are. Its words are `searchCount`, `searchNone` and `searchFailed` in a language's `labels`.
 - Before anything is typed, and with scripts off, the list shows the first `max` pages as links.
 - `"search": false` in a page's file keeps the page out. The not-found page is always out.
