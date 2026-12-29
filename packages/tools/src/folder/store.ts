@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
 import {
   access,
   link,
@@ -644,9 +645,24 @@ export async function fileStore(
   /** The loader skips a folder that is a symbolic link, so the store never writes or removes through one, wherever it points. A folder not there yet is made as a real one. */
   const realFolders = async (path: string) =>
     !(await linkedFolder(dir, dirname(path)))
-  /** A file's text as it is now: null when it is not there, undefined when it is a shader the loader would refuse. */
+  /** The text at `p` now, through a link too: null when nothing can be read there, undefined when it is no file. A pipe or a device is opened without waiting and never read. */
+  async function textAt(p: string) {
+    const f = await open(
+      join(dir, p),
+      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0),
+    ).catch(() => undefined)
+    if (!f) return null
+    try {
+      return (await f.stat()).isFile() ? await f.readFile('utf8') : undefined
+    } catch {
+      return null
+    } finally {
+      await f.close()
+    }
+  }
+  /** A file's text as it is now: null when it is not there, undefined when it is no file, or a shader the loader would refuse. */
   async function current(p: string) {
-    if (!shaderPath(p)) return readFile(join(dir, p), 'utf8').catch(() => null)
+    if (!shaderPath(p)) return textAt(p)
     const r = await shaderInput(dir, p)
     return r && 'why' in r ? undefined : (r?.text ?? null)
   }
@@ -903,6 +919,7 @@ export async function fileStore(
   /**
    * Rolls back a half-written commit. The caller holds the lock. `only`: the paths a commit refused during its renames had renamed already.
    * A journal this account did not sign writes nothing: when it would change a file it stays, and the problem returned names the files.
+   * So does one of ours that names what is no file now.
    */
   async function undo(only?: Set<string>): Promise<Located | undefined> {
     const now2 = await state()
@@ -939,11 +956,16 @@ export async function fileStore(
         const cfg = await isCulmJson(p)
         // culm.json is the person's (it says which plugins run): recovery never removes it, and a journal with no sums never puts it back
         if (cfg && (p !== 'culm.json' || !h)) continue
+        const held = await textAt(p)
+        if (held === undefined) {
+          if (await realFolders(p)) left.push(p)
+          continue
+        }
         // a file is put back only while it holds what the commit wrote (sums: its hash, or null for a removal), so a save since is kept
         if (
           typeof sums === 'object' && sums !== null
             ? (sums as Record<string, unknown>)[p] !==
-              (await readFile(join(dir, p), 'utf8').then(sha, () => null))
+              (held === null ? null : sha(held))
             : cfg
         )
           continue
@@ -959,12 +981,20 @@ export async function fileStore(
         if (own) await projectFile(p, text, cfg)
         else if ((await current(p)) !== (text ?? null)) left.push(p)
       }
-      if (left.length)
+      if (left.length) {
+        // the names are the folder's own text
+        const names = left.slice(0, 5).map(p => JSON.stringify(p.slice(0, 200)))
+        const more = left.length > 5 ? ` and ${left.length - 5} more` : ''
         return {
           code: 'INVALID_DOCUMENT',
           file: '.culm/journal.json',
-          message: `.culm/journal.json says that a write stopped halfway, and nothing shows that Culm wrote it for this account: it may have come with the folder, be of an older Culm, or be written where ~/.cache/culm cannot be. Nothing was changed. It would change ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}. Check that these files are as you want them (.culm/revisions/${now2.revision}.json names the text in .culm/blobs/ that each had before), then delete .culm/journal.json.`,
+          message: `${
+            own
+              ? `.culm/journal.json is of a write that stopped halfway, and not all of it could be undone: no plain file is at ${names.join(', ')}${more}.`
+              : `.culm/journal.json says that a write stopped halfway, and nothing shows that Culm wrote it for this account: it may have come with the folder, be of an older Culm, or be written where ~/.cache/culm cannot be. Nothing was changed. It would change ${names.join(', ')}${more}.`
+          } Check that these files are as you want them, then delete .culm/journal.json. If the write was yours, a restore of revision ${now2.revision} after that brings back what was there before it.`,
         }
+      }
       await rm(journalPath, { force: true })
     }
     await sweep()
