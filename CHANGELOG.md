@@ -269,7 +269,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A motion that sends several blocks along lines, one after the other, shows each at the start of its line until it goes; the later ones jumped there.
 - Code of a dark site that prints on a light ground is printed in a colour that reads there.
 - Code with a `language` on a dark block has its colours on a site that is only light, and on a light block of a site that is only dark. A gradient or a picture of the `dark` layer counts as the ground in dark.
-- **The open panel of a set of tabs is in the Markdown twin and in the search index.** Everything a state, a site value or a field of the row shows as the page loads was left out of both, the first panel of `:::tabs` too ([reading.md](docs/app/reading.md#what-a-twin-leaves-out)).
+- **The open panel of a set of tabs is in the Markdown twin and in the search index.** Everything a state, a site value or a field of the row shows as the page loads was left out of both, the first panel of `:::tabs` too; and what a `when` entry alone hides as the page loads, such as a later step of a form, is no longer in them ([reading.md](docs/app/reading.md#what-a-twin-leaves-out)).
 - **Security: a long code text in `html` with a `language` could hold a build for many seconds.** The time now grows with its length.
 - `culm check` names a button whose words come from data by the words it shows, `Button "HLY-4801" (id "shpick")`, and `crowded-phone-row` names its blocks as the other findings do, not by their ids.
 - `culm check`: a menu button of a side header (`side`) that folds to a bar on a tablet is no longer reported as `stretched-button`.

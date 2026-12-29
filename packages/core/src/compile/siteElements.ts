@@ -725,18 +725,18 @@ export const startsOf = (w: Node, around: ReadonlySet<string> = new Set()) =>
     ? new Set([...around, ...w.state.map(s => `${s.name}=${s.initial}`)])
     : around
 
-/** Whether the style hides a node at every width while each state has its first value: no width layer shows it, and nor does the last `when` entry that holds then. */
+/** Whether the style hides a node at every width while each state has its first value. The last `when` entry that holds then decides at every width; without one, the base does, unless a width layer shows the node. */
 export const startsHidden = (
   w: Node,
   starts: ReadonlySet<string> = new Set(),
 ): boolean =>
-  w.style?.base?.hidden === true &&
-  WIDTH_LAYERS.every(l => w.style![l]?.hidden !== false) &&
-  (w.style.when ?? []).findLast(
+  w.style?.when?.findLast(
     (x, i) =>
       x.decl?.hidden !== undefined &&
       (w.rowLayers?.includes(i) || starts.has(`${x.state}=${x.is}`)),
-  )?.decl?.hidden !== false
+  )?.decl?.hidden ??
+  (w.style?.base?.hidden === true &&
+    WIDTH_LAYERS.every(l => w.style![l]?.hidden !== false))
 
 /** `startsOf` for the page round a root: the site's values, and the states of the header, which the whole page reads. */
 export const siteStarts = (doc: Inner['doc'], node: Node) =>
