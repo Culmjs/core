@@ -10,7 +10,8 @@ import {
   type Node,
 } from '@culmjs/core'
 import { DEMO_PLUGIN, node, siteWith, text } from '../../core/__tests__/kit.ts'
-import { openBrowser, type Page } from '../src/measure/browser.ts'
+import type { Page } from '../src/measure/browser.ts'
+import { openGpu } from './fixtures/gpu.ts'
 
 const owner = (id: string, gpu: string): Node => ({
   ...node(id, 'column', [text(`${id}title`, 'Real static content')]),
@@ -101,7 +102,7 @@ test('ripple_field renders live R8 field animation in WebGL2 under emitted _head
   assert.deepEqual(site.problems, [])
   const origin = await serveCompiled(site.files, t)
 
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
   const p = await b.browser.newPage()
@@ -154,7 +155,7 @@ test('bad WASM modules isolate cleanly to static fallback while sibling contours
     ],
   ]
 
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
 
@@ -219,7 +220,7 @@ test('browser CSP permits WebAssembly on ripple_field pages and blocks it on con
   const wasmOrigin = await serveCompiled(wasmSite.files, t)
   const shaderOrigin = await serveCompiled(shaderSite.files, t)
 
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
 

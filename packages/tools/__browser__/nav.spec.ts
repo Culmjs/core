@@ -1,3 +1,4 @@
+import { GPU_BROWSER } from './fixtures/gpu.ts'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -201,9 +202,9 @@ async function open(
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows',
-      // without a graphics card the headless shell draws WebGL in software, and from Chrome 159 only if told to
-      '--enable-unsafe-swiftshader',
+      ...GPU_BROWSER.addArgs,
     ],
+    initScript: `if(location.pathname==='/gpu/'){${GPU_BROWSER.initScript}}`,
   })
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
@@ -309,13 +310,14 @@ test('address_gives_value: the first request has the value of the address, once,
     },
   } as Node)
   const { p, origin } = await open(t, doc, '/about/?n=PW-4471', reg)
-  const asked = async () => {
+  // the browser lists a request once it is answered: wait for all that are due, then look whether more come
+  const asked = async (due: number) => {
+    const list = `performance.getEntriesByType('resource').map(e => e.name).filter(n => n.includes('/api/')).map(n => new URL(n).search)`
+    await until(p, `${list}.length>=${due}`)
     await sleep(600)
-    return p.evaluate<string[]>(
-      `performance.getEntriesByType('resource').map(e => e.name).filter(n => n.includes('/api/')).map(n => new URL(n).search)`,
-    )
+    return p.evaluate<string[]>(list)
   }
-  assert.deepEqual(await asked(), ['?n=PW-4471'])
+  assert.deepEqual(await asked(1), ['?n=PW-4471'])
   await visit(p, '/', 'Home page')
   await mark(p)
   await p.evaluate(
@@ -323,9 +325,9 @@ test('address_gives_value: the first request has the value of the address, once,
   )
   await until(p, `document.querySelector('main').textContent.includes('About')`)
   assert.ok(await same(p))
-  assert.deepEqual(await asked(), ['?n=PW-4471', '?n=PW-2085'])
+  assert.deepEqual(await asked(2), ['?n=PW-4471', '?n=PW-2085'])
   assert.ok((await p.goto(origin + '/about/?n=PW-1<b>', 10000)).ok)
-  assert.deepEqual(await asked(), ['?n=PW-2085'])
+  assert.deepEqual(await asked(1), ['?n=PW-2085'])
 })
 
 test('go_to_keeps_view_value: a sign-in that stores a view key and goes to a page arrives signed in, with no new document', async t => {

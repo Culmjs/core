@@ -18,7 +18,8 @@ import { buildSite } from '../src/build/bundle.ts'
 import { startDev } from '../src/dev/server.ts'
 import { openProject } from '../src/folder/project.ts'
 import { media, readAsset } from '../src/folder/files.ts'
-import { openBrowser, type Page } from '../src/measure/browser.ts'
+import type { Page } from '../src/measure/browser.ts'
+import { openGpu } from './fixtures/gpu.ts'
 import { untilPage as wait } from './fixtures/until.ts'
 import { measureAnswers, runMeasure } from '../src/measure/run.ts'
 import { copyFixture } from '../__tests__/fixtures.ts'
@@ -99,7 +100,7 @@ test('the published, dev and isolated measurement pages deliver the SRI host und
       }),
   )
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
   const scroll = `document.querySelector('[data-culm-gpu]').scrollIntoView()`
@@ -352,7 +353,7 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
   await t.test(
     'actual runMeasure uses all published routes even when probing just home',
     async () => {
-      const b = await openBrowser()
+      const b = await openGpu()
       assert.ok(b.ok)
       const seen: {
         meta: string
@@ -437,7 +438,7 @@ test('memory measurement distinguishes an omitted inventory from a known empty i
   hero.motion = { trigger: 'enter-view', gpu: 'contours', poster: 'cover.svg' }
   const doc = siteWith([hero])
   const registry = createRegistry({ gpu: { enabled: true } })
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   t.after(() => b.browser.close())
   for (const files of [undefined, []]) {
@@ -493,7 +494,7 @@ test('an explicitly measured draft runs its own joined state script under its pa
     .digest('base64')
   const expected = sitePolicy({ scriptHashes: [`sha256-${hash}`] })
   assert.ok(!deployed.includes(hash))
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   const seen: {
     before: string

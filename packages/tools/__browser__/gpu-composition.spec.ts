@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { compilePage, createRegistry } from '@culmjs/core'
 import { node, siteWith, text } from '../../core/__tests__/kit.ts'
-import { openBrowser, type Page } from '../src/measure/browser.ts'
+import type { Page } from '../src/measure/browser.ts'
+import { openGpu } from './fixtures/gpu.ts'
 import { contours } from '../../core/src/registry/gpuBuiltins.ts'
 
 const setup = async (
@@ -68,7 +69,7 @@ const setup = async (
   assert.ok(c.ok, JSON.stringify(c.problems))
   const file = join(dir, 'scene.html')
   await writeFile(file, c.html.replace(/<script>[^]*?<\/script>/g, ''))
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   t.after(() => b.browser.close())
   const p = await b.browser.newPage()

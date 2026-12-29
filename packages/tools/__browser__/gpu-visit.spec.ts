@@ -4,12 +4,13 @@ import type { AddressInfo } from 'node:net'
 import test, { after, before } from 'node:test'
 import { compilePage, createRegistry, type Node, type Size } from '@culmjs/core'
 import { node, siteWith, text } from '../../core/__tests__/kit.ts'
-import { openBrowser, type Browser, type Page } from '../src/measure/browser.ts'
+import type { Browser, Page } from '../src/measure/browser.ts'
+import { openGpu } from './fixtures/gpu.ts'
 
 // A visit to a page with a custom shader as it is served: the loader, the host and the real clock.
 let browser: Browser
 before(async () => {
-  const r = await openBrowser()
+  const r = await openGpu()
   assert.ok(r.ok, JSON.stringify(r))
   browser = r.browser
 })

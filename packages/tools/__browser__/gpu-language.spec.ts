@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { checkShader } from '@culmjs/core'
-import { openBrowser } from '../src/measure/browser.ts'
+import { openGpu } from './fixtures/gpu.ts'
 
 const source = `float all(vec2 p){
   float v = 0.0;
@@ -23,7 +23,7 @@ test('a shader with every function and compound assignment compiles in WebGL 2',
     true,
     JSON.stringify(checkShader(source, {})),
   )
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   t.after(() => b.browser.close())
   const p = await b.browser.newPage()

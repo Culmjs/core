@@ -17,7 +17,7 @@ import { resolve, join } from 'node:path'
 import { build } from 'esbuild'
 import { compileSite, createRegistry, GPU_HOST_INTEGRITY } from '@culmjs/core'
 import { node, siteWith, text } from '../../core/__tests__/kit.ts'
-import { openBrowser } from '../src/measure/browser.ts'
+import { openGpu } from './fixtures/gpu.ts'
 
 test('source and installed defaults deploy the same SRI host: contours and limited custom paint together under CSP', async t => {
   const root = resolve(import.meta.dirname, '../../..')
@@ -131,7 +131,7 @@ test('source and installed defaults deploy the same SRI host: contours and limit
       }),
   )
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   t.after(() => b.browser.close())
   for (const [resolveDir, conditions] of [
