@@ -150,7 +150,8 @@ const hangMark = (list: (HtmlNode | string)[]): (HtmlNode | string)[] => {
     : list
 }
 
-export const FILE_NAME = /^\w[\w./ -]*\.\w+$/
+/** The name of a file of the site, in any script; an address that is refused is none. */
+export const FILE_NAME = /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_./ (),'&+@-]*\.\w+$/u
 
 /** The kinds that draw their own content: text, image, icon, video and button. */
 export function textElement(b: Build): HtmlNode | null {

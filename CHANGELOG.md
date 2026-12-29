@@ -258,6 +258,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- A row's picture may be named by a file with letters of any script, brackets, or `@2x` in its name; it was left out of the page before.
 - `feed.xml` links a page at the address the build writes it at (`links.page`), and takes a time with more than three digits after the second.
 - A `has` entry with `child` counts a child as the child's own `has` entries leave it: one that they hide is no longer counted, and one that they show is.
 - A menu of `which: "page"` names a heading by its own words, not by those of its `when` entries as well, and leaves out the headings of a dialog, a popover or the row a live list copies. A menu that runs down (`groups`, `page`, or a `direction` of its own) does so too where its `foldOn` is open.
