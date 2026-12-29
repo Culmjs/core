@@ -1,6 +1,7 @@
 /** What a call sets off beside its own request: by the triggers of the fields it fills, and by the blocks that move when its rows are drawn. */
 import { walk, type Node, type SiteDocument } from '../document/index.ts'
 import { flatReplies, type Live, type Reply } from '../document/app.ts'
+import { DARK_STATE_STYLES } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 
 /** A node of a composed page, with what is around it. */
@@ -159,11 +160,25 @@ export const stirs = (on: On) =>
 
 const PRESSES = ['click', 'submit']
 
+/** Whether a node has a layer for the state that does more than paint: it may hide the block, show it, move it or change its size. */
+const moves = ({ style }: Node, state: string) =>
+  Array.isArray(style?.when) &&
+  style.when.some(
+    x =>
+      x.state === state &&
+      [x.decl, x.hover, x.dark, x.darkHover].some(d =>
+        Object.keys(d ?? {}).some(
+          k => !(DARK_STATE_STYLES as readonly string[]).includes(k),
+        ),
+      ),
+  )
+
 /**
  * What goes off with no press, followed from one place to the next: a value to the blocks that ask with it, to the fields that follow it and to
- * the triggers that copy those, and a value or a state to the blocks its `when` layers bring into sight. True where that ends in a `POST`,
- * or signs the visitor in or out: a trigger or a reply sets or clears a secret. A store in `else` clears too: the page empties the value before
- * it writes it. A reply for a 401 of the secret's own backend does not count, as the session is over then, nor a store in `then`, which renews it.
+ * the triggers that copy those, a value or a state to the blocks its `when` layers bring into sight, an answer or a filter to the rows it shows.
+ * True where that ends in a `POST`, in another page (`goTo`), with which a form that waits is lost, or signs the visitor in or out: a trigger or
+ * a reply sets or clears a secret. A store in `else` clears too: the page empties the value before it writes it. A reply for a 401 of the
+ * secret's own backend does not count, as the session is over then, nor a store in `then`, which renews it.
  *
  * Unlike `quiet` it leaves islands out, on purpose: one that hears of a value is the site's own code, and must not send it while a form waits
  * (a written limit). To refuse every waiting form beside an island would hit ordinary sites. A block that is in sight whatever the field holds
@@ -194,9 +209,21 @@ function unpressed({ doc, spots }: On) {
     const backend = doc.liveSources?.find(s => s.name === live!.source)?.backend
     return (
       shown('live', id) ||
+      // an answer draws its rows
+      within(id) ||
       (['then', 'else'] as const).some(key =>
         flat(live![key]).some(r => {
           if ('show' in r) return shown(r.show)
+          if ('close' in r) {
+            const at = spots.find(s => s.node.id === id)
+            const layer = at && chain(at).find(s => s.node.props?.layer)
+            return !!layer && within(layer.node.id)
+          }
+          if ('goTo' in r)
+            return !(
+              r.status === 401 &&
+              doc.values?.some(v => v.secret && v.secret.backend === backend)
+            )
           const name =
             'store' in r ? r.store : 'clear' in r ? r.clear : undefined
           if (name === undefined) return false
@@ -223,20 +250,23 @@ function unpressed({ doc, spots }: On) {
     ) ||
       shown(`site.${name}`) ||
       spots.some(s => followed(s.node) === name && holds(s)))
+  /** What a block does by itself as it comes into sight, leaves it or comes under the mouse. */
+  const stirred = ({ node }: Spot) =>
+    triggers(node).some(t => MOVED.includes(t.on) && does(t.do)) ||
+    (node.live?.load === 'enter-view' && asks(node))
+  /** What stands in the node comes into sight, or leaves it. */
+  const within = (id: string): boolean =>
+    first(`within ${id}`) &&
+    spots.some(s => chain(s.up).some(a => a.node.id === id) && stirred(s))
   /** A state changes, below the node `under` if it is that one's: what it dresses may come into sight, leave it or come under the mouse. */
   const shown = (state: string, under?: string): boolean =>
     first(`state ${state} ${under}`) &&
     spots.some(s => {
       const up = chain(s)
       return (
-        up.some(
-          a =>
-            Array.isArray(a.node.style?.when) &&
-            a.node.style.when.some(x => x.state === state),
-        ) &&
+        up.some(a => moves(a.node, state)) &&
         (under === undefined || up.some(a => a.node.id === under)) &&
-        (triggers(s.node).some(t => MOVED.includes(t.on) && does(t.do)) ||
-          (s.node.live?.load === 'enter-view' && asks(s.node)))
+        stirred(s)
       )
     })
   /** A field holds other words: the states that follow it, its form where that goes alone, and the triggers that copy it. */
@@ -286,7 +316,15 @@ function unpressed({ doc, spots }: On) {
       // a secret signs in or out with no request at all
       return secret(name) !== undefined || value(name)
     const state = d.set ?? d.toggle ?? d.step
-    return typeof state === 'string' && shown(state)
+    if (typeof state === 'string') return shown(state)
+    const { scrollTo: to } = d
+    if (typeof to === 'string')
+      return (
+        first(`to ${to}`) &&
+        (within(to) || spots.some(s => s.node.id === to && stirred(s)))
+      )
+    const list = d.filter ?? d.sort
+    return typeof list === 'string' && within(list)
   }
   return { does, holds }
 }

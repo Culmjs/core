@@ -2923,7 +2923,24 @@ test('no change of a field of a waiting form leads, with no press, to a request 
   }
   const saved = (doc: SiteDocument) => {
     doc.values = [...doc.values!, token] as never
-    return problems(doc).join()
+    doc.backends = [
+      ...doc.backends!,
+      { name: 'maps', url: 'https://maps.example.com' },
+    ]
+    doc.liveSources = [
+      ...doc.liveSources!,
+      { name: 'far', backend: 'maps', path: '/r' },
+    ]
+    doc.pages.push({
+      ...doc.pages[0]!,
+      id: 'two',
+      slug: '/two',
+      title: 'Two',
+      root: node('tworoot', 'column', [text('tt', 'Two')]),
+    })
+    return validateSite(doc, known)
+      .map(p => p.message)
+      .join()
   }
   const off = (state: string, is: string): Partial<Node> => ({
     style: { when: [{ state, is, decl: { hidden: true } }] },
@@ -2937,6 +2954,7 @@ test('no change of a field of a waiting form leads, with no press, to a request 
   const around = (inside: Node[], more: Node[], does?: object) => {
     const f = waiting(inside, false)
     if (does) f.children![0]!.on = [{ on: 'change', do: does }] as never
+    if (does && 'filter' in does) f.children![0]!.props!.input = 'search'
     return saved(
       app([
         {
@@ -2969,7 +2987,91 @@ test('no change of a field of a waiting form leads, with no press, to a request 
   )
   const posts = (value: string) =>
     block('p', 'save', { load: 'view', send: { o: { value } } })
+  const asks = (live: object, source = 'read') =>
+    around([], [block('q', source, live)], { load: 'q' })
+  const two = { goTo: 'two' }
+  const tint = (decl: object): Partial<Node> => ({
+    style: { when: [{ state: 's', is: 'on', decl }] },
+  })
+  const rows = (does: object): Node => ({
+    ...node('rows', 'list', [comes(does, { id: 'row' })]),
+    repeat: { source: 'projects' },
+  })
   const bad: Record<string, string> = {
+    // the form that waits is lost with its page
+    'a reply goes to another page': asks({ then: [two] }),
+    'a refusal does': asks({ else: [two] }),
+    'one refusal does': asks({ else: [{ ...two, status: 403 }] }),
+    'a 401 of another backend does': asks(
+      { else: [{ ...two, status: 401 }] },
+      'far',
+    ),
+    'a block that asks again does': around(
+      [],
+      [
+        block('q', 'read', {
+          load: 'view',
+          send: { c: { value: 'code' } },
+          then: [two],
+        }),
+      ],
+      keep,
+    ),
+    'a filter shows rows that clear the key': around(
+      [],
+      [rows({ clear: 'token' })],
+      { filter: 'rows', field: 'title' },
+    ),
+    'an answer draws rows that clear the key': around(
+      [],
+      [
+        {
+          ...rows({ clear: 'token' }),
+          live: { source: 'read', load: 'trigger' },
+        } as Node,
+      ],
+      { load: 'rows' },
+    ),
+    'a reply closes the dialog, and a block that leaves clears the key': around(
+      [],
+      [
+        {
+          ...node('dlg', 'column', [
+            {
+              ...text('dh', 'Dialog'),
+              props: { level: 'h2', runs: [{ text: 'Dialog' }] },
+            } as Node,
+            block('q', 'read', { then: [{ close: true }] }),
+            {
+              ...node('lv', 'column', [text('lvt', 'x')]),
+              on: [{ on: 'leave-view', do: { clear: 'token' } }],
+            } as Node,
+          ]),
+          props: { layer: 'dialog' },
+        },
+      ],
+      { load: 'q' },
+    ),
+    'a shown block scrolls to one that clears the key': around(
+      [],
+      [
+        comes({ scrollTo: 'far' }, hid),
+        comes({ clear: 'token' }, { id: 'far', children: [] }),
+      ],
+    ),
+    'a layer moves the block': around(
+      [],
+      [
+        comes(
+          { clear: 'token' },
+          tint({ move: { x: { n: 0, unit: 'px' }, y: { n: 20, unit: 'px' } } }),
+        ),
+      ],
+    ),
+    'a layer makes room for it': around(
+      [],
+      [comes({ clear: 'token' }, tint({ bg: '#eeeeee', maxHeight: 'none' }))],
+    ),
     'a field that follows the value, in a form a shown block loads': around(
       [],
       [second, comes({ load: 'g' }, hid)],
@@ -3022,6 +3124,29 @@ test('no change of a field of a waiting form leads, with no press, to a request 
   for (const [what, all] of Object.entries(bad))
     assert.match(all, /sets or clears a sign-in/, what)
   const fine: Record<string, string> = {
+    'a session that has ended goes to sign in': asks({
+      else: [{ ...two, status: 401 }],
+    }),
+    'a layer only paints the block': around(
+      [],
+      [comes({ clear: 'token' }, tint({ bg: '#eeeeee', color: '#112233' }))],
+    ),
+    'a layer only paints what is around it': around(
+      [],
+      [
+        {
+          ...node('card', 'column', [
+            block('q', 'save', { load: 'enter-view' }),
+          ]),
+          ...tint({ border: { width: 1, color: '#112233' }, shadow: 'soft' }),
+        },
+      ],
+    ),
+    'a filter of rows that only show': around(
+      [],
+      [rows({ value: 'other', to: 'x' })],
+      { filter: 'rows', field: 'title' },
+    ),
     'a shown block reads': around(
       [],
       [{ ...block('q', 'read', { load: 'enter-view' }), ...hid }],
