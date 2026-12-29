@@ -1,22 +1,20 @@
-import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import {
   mkdir,
   mkdtemp,
   readdir,
   readFile,
-  realpath,
   rename,
   rm,
   writeFile,
 } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { KeptPage, PageReuse } from '@culmjs/core'
-import { inside } from '../folder/files.ts'
 import { linkedFolder } from '../folder/links.ts'
 import type { Project } from '../folder/project.ts'
+import { signingKey } from '../folder/signingKey.ts'
 
 const sha256 = (s: string | Buffer) =>
   createHash('sha256').update(s).digest('hex')
@@ -57,33 +55,6 @@ export async function coreHash(
     .sort()
   const texts = await Promise.all(names.map(n => readFile(join(root, n))))
   return sha256(texts.map((t, i) => `${names[i]} ${sha256(t)}`).join('\n'))
-}
-
-/**
- * The key this account signs kept pages with, made at the first use, in `~/.cache/culm/`: never in the project, whose files may come
- * from somebody else. Undefined when the home folder cannot be written, or is the project or lies in it.
- */
-async function signingKey(project: string): Promise<string | undefined> {
-  try {
-    const home = await realpath(homedir())
-    const root = await realpath(project)
-    if (home === root || inside(root, home)) return undefined
-    const file = join(home, '.cache', 'culm', 'pages.key')
-    const held = await readFile(file, 'utf8').catch(() => '')
-    if (/^[0-9a-f]{64}$/.test(held)) return held
-    await mkdir(dirname(file), { recursive: true })
-    const key = randomBytes(32).toString('hex')
-    const tmp = `${file}.${randomUUID()}`
-    try {
-      await writeFile(tmp, key, { flag: 'wx', mode: 0o600 })
-      await rename(tmp, file)
-    } finally {
-      await rm(tmp, { force: true })
-    }
-    return key
-  } catch {
-    return undefined
-  }
 }
 
 /**

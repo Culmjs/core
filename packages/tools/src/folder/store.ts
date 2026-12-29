@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import {
   access,
@@ -31,6 +31,7 @@ import { isObj } from '../shared.ts'
 import { shaderInput, shaderParentOk, shaderPath } from './shaders.ts'
 import { inside, resolveFile } from './files.ts'
 import { linkedFolder, linkedHistory, refuseLinkedHistory } from './links.ts'
+import { signingKey } from './signingKey.ts'
 
 // After a look change the loader re-derives the look-derived `fonts` and site `styles` from the new look (load.ts:731-735, siteStyles.ts:50-55) and the plan keeps the old ones, so only then are those two left out; an unchanged look compares everything.
 // The blocks of a Markdown page follow its file: a new title is its heading too, and a new address is in the links of other pages. `fileEdits` has refused every other change of them, so they are left out as well.
@@ -74,7 +75,7 @@ export const commitMark = async (dir: string) =>
 export const journalDamaged = async (dir: string) => {
   let text: string
   try {
-    text = await readFile(journalFile(dir), 'utf8')
+    text = await plainText(journalFile(dir))
   } catch (e) {
     return code(e) !== 'ENOENT' && code(e) !== 'ENOTDIR'
   }
@@ -85,6 +86,26 @@ export const journalDamaged = async (dir: string) => {
     return true
   }
 }
+
+/** What a commit is about to write: the hash of each file after it (`sums`) and before it (`back`), null for no file. */
+type Journal = {
+  paths: string[]
+  sums: Record<string, string | null>
+  back: Record<string, string | null>
+}
+/** The signature of a journal, made with a key outside the project: a `.culm/` may come with a folder from somebody else. Undefined when this account can keep no key. */
+const journalMac = async (dir: string, j: Record<keyof Journal, unknown>) => {
+  const key = await signingKey(dir)
+  return (
+    key &&
+    createHmac('sha256', key)
+      .update(`journal\n${JSON.stringify([j.paths, j.sums, j.back])}`)
+      .digest('hex')
+  )
+}
+/** The text of `.culm/journal.json`. */
+export const journalText = async (dir: string, j: Journal) =>
+  JSON.stringify({ ...j, mac: await journalMac(dir, j) })
 
 /** The format of a revision record. A record with no `v` was written before the number, and is 1. */
 const REC_VERSION = 1
@@ -136,7 +157,8 @@ const isPlain = (path: string) =>
   )
 /** The text of a file Culm keeps in `.culm/`: never what a link there names. */
 async function plainText(path: string) {
-  if (!(await isPlain(path))) throw new Error(`${path} is not a plain file.`)
+  if (!(await lstat(path)).isFile())
+    throw new Error(`${path} is not a plain file.`)
   // Windows has no such flag, and 0 is none
   return readFile(path, {
     encoding: 'utf8',
@@ -571,6 +593,8 @@ export async function fileStore(
     ],
   }
   const seen = (n: number) => (last = Math.max(last, n))
+  /** The journal this store wrote last: its own, also where no key can be kept. */
+  let wrote: string | undefined
   /**
    * The number of a folder with no history: when its files last changed, so two servers that read the same files name them alike.
    * The change time, not the modified time: a copy or a restore can bring an old modified time. A folder's own tells of a file removed from it.
@@ -734,7 +758,7 @@ export async function fileStore(
     if (linked) return { kind: 'bad', problem: linked }
     let text: string
     try {
-      text = await readFile(join(culm, 'head'), 'utf8')
+      text = await plainText(join(culm, 'head'))
     } catch (e) {
       if (code(e) !== 'ENOENT') return bad('.culm/head', 'cannot be read')
       // no history, or a history that lost its head: the second is damage, never a new start
@@ -832,7 +856,7 @@ export async function fileStore(
   // ---------------------------------------------------------------- recovery
   /**
    * On open, and when `head` or `commit` finds a journal: records numbered above `head` are deleted, and the files a journal names are put back from the head revision's blobs.
-   * This is the one place besides `commit` that writes to `.culm/`. A corrupt `.culm/` is left as it is.
+   * This is the one place besides `commit` that writes to `.culm/`. A corrupt `.culm/` is left as it is. Returns what `undo` leaves to a person.
    */
   const clear = async () => {
     for (const [d, form] of [
@@ -844,7 +868,7 @@ export async function fileStore(
     }
     await sweep()
   }
-  async function recover() {
+  async function recover(): Promise<Located | undefined> {
     const st = await state()
     if (st.kind === 'fresh' && st.stale) {
       const release = await takeLock()
@@ -862,7 +886,7 @@ export async function fileStore(
     if (!(await pending())) return
     const release = await takeLock()
     try {
-      await undo()
+      return await undo()
     } finally {
       await release()
     }
@@ -876,21 +900,31 @@ export async function fileStore(
       fold(parent) === fold(await realpath(dir))
     )
   }
-  /** Rolls back a half-written commit. The caller holds the lock. `only`: the paths a commit refused during its renames had renamed already. */
-  async function undo(only?: Set<string>) {
+  /**
+   * Rolls back a half-written commit. The caller holds the lock. `only`: the paths a commit refused during its renames had renamed already.
+   * A journal this account did not sign writes nothing: when it would change a file it stays, and the problem returned names the files.
+   */
+  async function undo(only?: Set<string>): Promise<Located | undefined> {
     const now2 = await state()
     if (now2.kind !== 'ok') return
     for (const n of await numbers())
       if (n > now2.revision) await drop(recPath(n))
     if (await exists(journalPath)) {
       let raw: unknown
+      let own: boolean
       try {
-        raw = JSON.parse(await readFile(journalPath, 'utf8'))
+        const text = await plainText(journalPath)
+        raw = JSON.parse(text)
+        own = text === wrote
       } catch {
         return // a journal that does not parse is not guessed at
       }
       if (!isObj(raw) || !Array.isArray(raw.paths)) return
-      const { paths, sums } = raw
+      const { paths, sums, back, mac } = raw
+      own ||=
+        typeof mac === 'string' &&
+        mac === (await journalMac(dir, { paths, sums, back }))
+      const left: string[] = []
       if (
         paths.some(p => typeof p === 'string' && shaderPath(p)) &&
         !(await shaderParentOk(dir))
@@ -914,14 +948,23 @@ export async function fileStore(
         )
           continue
         if (!(await realFolders(p))) continue
+        // the signature covers what each file held: a history changed since names another text, and one whose head moved on has nothing to put back
+        if (own && (h ?? null) !== (back as Journal['back'])[p]) continue
         const text = h ? await blobText(h) : undefined
         // .culm/ may come with the folder, from somebody else: it never says which plug-ins run, who is trusted or what an agent may do
         if (cfg) {
           const now = personsPart((await current(p)) ?? '')
           if (!now || !isDeepStrictEqual(now, personsPart(text!))) continue
         }
-        await projectFile(p, text, cfg)
+        if (own) await projectFile(p, text, cfg)
+        else if ((await current(p)) !== (text ?? null)) left.push(p)
       }
+      if (left.length)
+        return {
+          code: 'INVALID_DOCUMENT',
+          file: '.culm/journal.json',
+          message: `.culm/journal.json says that a write stopped halfway, and nothing shows that Culm wrote it for this account: it may have come with the folder, be of an older Culm, or be written where ~/.cache/culm cannot be. Nothing was changed. It would change ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}. Check that these files are as you want them (.culm/revisions/${now2.revision}.json names the text in .culm/blobs/ that each had before), then delete .culm/journal.json.`,
+        }
       await rm(journalPath, { force: true })
     }
     await sweep()
@@ -987,7 +1030,10 @@ export async function fileStore(
   // ------------------------------------------------------------------- store
   const store: FileStore = {
     async head() {
-      if (await exists(journalPath)) await recover() // another process's half-written commit
+      if (await exists(journalPath)) {
+        const stuck = await recover() // another process's half-written commit
+        if (stuck) return { problems: [stuck] }
+      }
       const st = await state()
       if (st.kind === 'bad') return { problems: [st.problem] }
       const loaded = await loadFolder(dir, registry)
@@ -1138,7 +1184,13 @@ export async function fileStore(
       /** Step 9's hook for a commit that ends early, then the lock is released. */
       const end = <T>(r: T): T => (hook(9), r)
       try {
-        if (await exists(journalPath)) await undo()
+        const stuck = (await exists(journalPath)) && (await undo())
+        if (stuck)
+          return end<Refusal>({
+            ok: false,
+            code: 'REVISION_CONFLICT',
+            problems: [stuck],
+          })
         const st = await state()
         if (st.kind === 'bad')
           return end<Refusal>({
@@ -1347,7 +1399,12 @@ export async function fileStore(
           const sums = Object.fromEntries(
             steps.map(([p, t]) => [p, t === undefined ? null : sha(t)]),
           )
-          await put(journalPath, JSON.stringify({ paths, sums }))
+          const before = hashes(mine)
+          const back = Object.fromEntries(
+            paths.map(p => [p, before[p] ?? null]),
+          )
+          wrote = await journalText(dir, { paths, sums, back })
+          await put(journalPath, wrote)
           hook(5)
           // 6. blobs, then each file through a temporary name and a rename
           await blobs(next)

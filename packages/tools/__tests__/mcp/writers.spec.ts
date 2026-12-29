@@ -21,7 +21,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { folderMcpOptions } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
-import { fileStore } from '../../src/folder/store.ts'
+import { fileStore, journalText } from '../../src/folder/store.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { addPackage, runProcess } from '../../src/packages/add.ts'
 import { copyFixture } from '../fixtures.ts'
@@ -482,17 +482,31 @@ for (const tool of Object.keys(TOOLS))
     await writeFile(page, `${good}\n`)
     // pieces/up is a folder link to the project, so pieces/up/culm.json is culm.json; the loader skips a folder link
     await symlink('..', join(dir, 'pieces/up'), 'dir')
+    const paths = [
+      'culm.json',
+      'Culm.json',
+      'culm.jſon',
+      'pieces/up/culm.json',
+      'pieces/up/Culm.json',
+      'pages/home.json',
+    ]
+    const rec = JSON.parse(
+      await readFile(join(dir, `.culm/revisions/${n}.json`), 'utf8'),
+    ) as { files: Record<string, string> }
+    const sum = (p: string) =>
+      readFile(join(dir, p)).then(
+        b => createHash('sha256').update(b).digest('hex'),
+        () => null,
+      )
+    // signed: the worst a journal can hold is one this account wrote
     await writeFile(
       join(dir, '.culm/journal.json'),
-      JSON.stringify({
-        paths: [
-          'culm.json',
-          'Culm.json',
-          'culm.jſon',
-          'pieces/up/culm.json',
-          'pieces/up/Culm.json',
-          'pages/home.json',
-        ],
+      await journalText(dir, {
+        paths,
+        sums: Object.fromEntries(
+          await Promise.all(paths.map(async p => [p, await sum(p)] as const)),
+        ),
+        back: Object.fromEntries(paths.map(p => [p, rec.files[p] ?? null])),
       }),
     )
     const was = await snapshot(dir, linked)
