@@ -2138,6 +2138,32 @@ test('a field that follows a site value in a form that waits is itself the proof
   })
   assert.deepEqual(form_([card(low)]), [])
   assert.equal(form_([card({ ...low, overflow: 'clip' })]).length, 1)
+  assert.deepEqual(form_([card({ aspect: 4 })]), [])
+  // the words of a tick or a choice stand beside its box and run out of a low one
+  const options = [{ value: 'x', label: 'X' }]
+  for (const [props, prop] of [
+    [{ input: 'radio', options }, 'value'],
+    [{ input: 'checkbox' }, 'checked'],
+    [{ input: 'switch' }, 'checked'],
+  ] as const)
+    for (const [style, cut] of [
+      [{ height: { n: 10, unit: 'px' } }, true],
+      [{ maxHeight: { n: 10, unit: 'px' } }, true],
+      [{}, false],
+    ] as const) {
+      const b = card(style)
+      const f = b.children![0]!
+      f.props = { ...f.props, ...props } as never
+      f.bind = {
+        [prop]: { from: 'value', field: prop === 'value' ? 'code' : 'flag' },
+      } as never
+      const said = form_([b]).filter(m => m.startsWith('b bind '))
+      assert.equal(
+        said.length,
+        Number(cut),
+        `${props.input} ${JSON.stringify(style)}`,
+      )
+    }
   // a static form posts every field, a live one those it names
   assert.match(
     form_([inStep(follower())], { live: undefined }).at(-1)!,

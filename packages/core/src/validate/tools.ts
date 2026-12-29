@@ -314,7 +314,7 @@ const FORM_OWN: ReadonlySet<string> = new Set(
     'form website action method elements submit reset requestSubmit checkValidity reportValidity addEventListener removeEventListener ' +
     'dispatchEvent click focus closest contains matches checkVisibility getAttribute setAttribute hasAttribute removeAttribute querySelector ' +
     'querySelectorAll tagName textContent innerText isConnected parentNode firstElementChild children className hidden cloneNode remove ' +
-    'replaceWith append insertBefore scrollIntoView getBoundingClientRect toString valueOf hasOwnProperty'
+    'replaceWith append insertBefore scrollIntoView getBoundingClientRect toString valueOf hasOwnProperty oninput'
   ).split(' '),
 )
 
