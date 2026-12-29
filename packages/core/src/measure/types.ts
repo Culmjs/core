@@ -47,6 +47,8 @@ export type NodeRaw = {
 
 export type LayoutRaw = {
   layout: Layout
+  /** the scheme it was measured in, where that is not the one of the run */
+  theme?: 'light' | 'dark'
   width: number
   docWidth: number
   nodes: NodeRaw[]

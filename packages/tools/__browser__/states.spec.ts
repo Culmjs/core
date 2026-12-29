@@ -476,6 +476,26 @@ test('a layer is opened only where a visitor can press what opens it', async () 
     night.findings.filter(f => f.state !== 'default').map(f => f.theme),
     ['dark'],
   )
+  // the scheme of a finding is that of its own width: light opens it on the desktop, and only dark on the phone
+  const mixed = await measure(
+    [
+      dialog('m', [low('small')]),
+      hidden({ base: { minHeight: px(48) }, phone: { hidden: true } }),
+      styled(opener('o2', 'm'), {
+        base: { hidden: true, minHeight: px(48) },
+        dark: { hidden: false },
+      }),
+    ],
+    {},
+    { themes: ['light', 'dark'], widths: [1280, 390] },
+  )
+  assert.deepEqual(cells(mixed), ['1280 light', '1280 dark', '390 dark'])
+  assert.deepEqual(
+    mixed.findings
+      .filter(f => f.state !== 'default')
+      .map(f => `${f.check} ${f.width} ${f.theme} ${f.key.includes('|dark|')}`),
+    ['tap-target 390 dark true'],
+  )
   // hidden as the page opens for want of a state, not of a width; and in a menu that is shut
   const tab = structuredClone(TAB)
   tab.children![1] = styled(node('two', 'column', [opener('o', 'm')]), {
