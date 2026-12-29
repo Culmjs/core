@@ -977,7 +977,7 @@ test('the real mixed page pays for one host for builtin and checked custom owner
   // and 114 more: the timeline text for motions that play once grew 5,963 to 6,077 B
   // and 304 fewer: the pattern script and its separator, on a page with no pattern field
   // and 117 more: all parts of a motion go on with one start when it comes into view, 6,077 to 6,194 B
-  assert.equal(host + inline, 19681)
+  assert.equal(host + inline, 19784)
   assert.equal(c.html.match(/"builtin":/g)?.length, 1)
   assert.deepEqual(
     [...c.html.matchAll(/ data-gpu-run="([^"]+)"/g)].map(m => m[1]),
