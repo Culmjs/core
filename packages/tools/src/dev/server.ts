@@ -181,7 +181,7 @@ export async function startDev(
         found = [
           ...slugProblems(loaded.doc, loaded),
           ...cacheProblems(loaded.doc, loaded, project.config.host),
-          ...redirectFileProblems(loaded.doc, loaded, project.config.host),
+          ...redirectFileProblems(loaded.doc, loaded, project.config),
           ...site.problems.map(p => loaded.map.locateProblem(p)),
           ...[...files.refused].map(([rel, why]) => refusal(rel, why)),
           ...fontProblems(site.files, files.hashes, loaded, project.held.fonts),
@@ -364,6 +364,7 @@ export async function startDev(
     }
     if (
       path === '/llms.txt' ||
+      path === '/llms-full.txt' ||
       path === '/sitemap.xml' ||
       path === '/feed.xml' ||
       path.endsWith('.md')

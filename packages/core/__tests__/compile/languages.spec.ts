@@ -59,6 +59,27 @@ const alternates = (html: string) =>
 const said = (doc: SiteDocument) =>
   build(doc).problems.map(p => `${p.path}: ${p.message}`)
 
+test('the sitemap names a page in each of its languages, as its head does, and is as before without any', () => {
+  const map = (doc: SiteDocument) =>
+    build(doc).files.find(f => f.path === 'sitemap.xml')!.content
+  const url = 'https://a.example'
+  const both =
+    '<xhtml:link rel="alternate" hreflang="en" href="https://a.example/about"/>' +
+    '<xhtml:link rel="alternate" hreflang="fa" href="https://a.example/fa/about"/>'
+  const said = map(site({ url }))
+  assert.match(
+    said,
+    /<urlset [^>]*xmlns:xhtml="http:\/\/www\.w3\.org\/1999\/xhtml">/,
+  )
+  assert.ok(said.includes(`<url><loc>${url}/about</loc>${both}</url>`), said)
+  assert.ok(said.includes(`<url><loc>${url}/fa/about</loc>${both}</url>`))
+  // in one language only
+  assert.ok(said.includes(`<url><loc>${url}/fa/news</loc></url>`))
+  const one = site({ url })
+  for (const p of one.pages) delete p.translationOf
+  assert.doesNotMatch(map(one), /xhtml/)
+})
+
 test('a page is written in its own language, direction and labels', () => {
   const fa = page(site(), 'fa/index.html')
   assert.match(fa.open, /lang="fa" dir="rtl"/)

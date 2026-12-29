@@ -143,6 +143,74 @@ test('sitemap.xml lists the pages that are on, but not the not-found page', () =
   assert.equal(file(doc, 'lost/index.html'), undefined)
 })
 
+test('with llms on, each page names its Markdown twin, and llms.txt and llms-full.txt hold what the pages say of themselves', () => {
+  const doc = (url?: string) => {
+    const d = site({ description: 'Who we are' }, url ? { url } : {})
+    d.pages[0]!.description = 'Bread, *daily*'
+    d.pages.push({
+      ...d.pages[1]!,
+      id: 'lost',
+      slug: '/lost',
+      notFound: true,
+      root: node('lroot', 'column', [text('l', 'Lost')]),
+    })
+    return d
+  }
+  const twins = (html: string) =>
+    [
+      ...html.matchAll(
+        /<link rel="alternate" type="text\/markdown" href="([^"]*)">/g,
+      ),
+    ].map(m => m[1])
+  for (const [url, at] of [
+    [undefined, '/'],
+    [URL, `${URL}/`],
+  ] as const) {
+    const on = compileSite(
+      doc(url),
+      { registry: sampleRegistry() },
+      { llms: true },
+    )
+    assert.deepEqual(on.problems, [])
+    const get = (path: string) => on.files.find(f => f.path === path)!.content
+    assert.deepEqual(twins(get('index.html')), [`${at}index.html.md`])
+    assert.deepEqual(twins(get('about/index.html')), [
+      `${at}about/index.html.md`,
+    ])
+    // it has no twin
+    assert.deepEqual(twins(get('404.html')), [])
+    const llms = get('llms.txt')
+    assert.match(llms, /^# [^\n]*\n\n> Bread, \\\*daily\\\*\n\n## Pages\n/)
+    assert.ok(
+      llms.includes(`- [About us](${at}about/index.html.md): Who we are\n`),
+      llms,
+    )
+    const full = get('llms-full.txt')
+    for (const f of on.files.filter(f => f.path.endsWith('.md')))
+      assert.ok(full.includes(`<!-- ${at}${f.path} -->\n\n${f.content}`), full)
+    assert.ok(full.indexOf('# Home') < full.indexOf('# About us'))
+    assert.ok(!full.includes('Lost'))
+    // with it off, a page is what it is without that link
+    const off = build(doc(url))
+    assert.deepEqual(
+      off.files,
+      on.files.flatMap(f =>
+        /\.md$|^llms/.test(f.path)
+          ? []
+          : [
+              {
+                ...f,
+                content: f.content.replace(
+                  /<link rel="alternate" type="text\/markdown"[^>]*>/,
+                  '',
+                ),
+              },
+            ],
+      ),
+    )
+  }
+})
+
 test('nothing links to the not-found page, and a link to it is reported', () => {
   const doc = site({ notFound: true, inMenu: true })
   doc.pages[0]!.root.children!.push(node('m', 'menu'), {

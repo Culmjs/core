@@ -1,6 +1,6 @@
 # Reading: Markdown twins and `llms.txt`
 
-This page is the behaviour reference for the `features.llms` setting. It makes the build write, beside each page, a plain Markdown file of that page's text, and one `llms.txt` at the site root that lists them. A reader that does not run a browser (a program fetching the page, a model given the page as text) can read the twin and not the HTML.
+This page is the behaviour reference for the `features.llms` setting. It makes the build write, beside each page, a plain Markdown file of that page's text, and at the site root `llms.txt`, which lists them, and `llms-full.txt`, which holds them all. A reader that does not run a browser (a program fetching the page, a model given the page as text) can read the twin and not the HTML.
 
 ## The setting
 
@@ -13,8 +13,9 @@ This page is the behaviour reference for the `features.llms` setting. It makes t
 - **New projects have it on.** `culm init` writes `"features": { "llms": true }` into `culm.json` (owner ruling 20).
 - **Existing projects stay off.** A `culm.json` without the key is the same as `false`.
 - **With it off, the build output is byte-equal to a build before the setting existed.** `packages/tools/__tests__/build/bundle.spec.ts` checks every file of the `site-basic` build against a recorded set of hashes, for no `features`, `{ "llms": false }` and `{ "llms": false, "gpu": false }`.
-- With it on, the build adds files and changes none: `culm-manifest.json` and every other file are byte-equal to the off build (same test file, "llms on").
-- `culm dev` and `culm check` do not write them (`measure/run.ts` compiles the site without them). This is a known gap.
+- With it on, the build adds files, and each page with a twin has one tag more in its head, `<link rel="alternate" type="text/markdown" href="/about/index.html.md">`. `culm-manifest.json` and all else are byte-equal to the off build (same test file, "llms on").
+- `culm dev` serves them. `culm check` measures the pages without them (`measure/run.ts`).
+- A [redirect](../folder-sites.md) may not start at `/llms-full.txt` while it is on.
 
 ## The files
 
@@ -25,18 +26,24 @@ For each page that builds, the twin has the page's html path with `.md` added:
 | `index.html`       | `index.html.md`       |
 | `about/index.html` | `about/index.html.md` |
 
-`llms.txt` is at the site root. It is an H1 with the site's name, a `## Pages` heading, and one list item per page, in page order, each a link to the page's twin by a root-relative path:
+`llms.txt` is at the site root. It is an H1 with the site's name, the `description` of the home page as a quote, a `## Pages` heading, and one list item per page, in page order: a link to the page's twin, and the page's `description` after it:
 
 ```md
 # Basic
 
+> A small bakery in Leeds.
+
 ## Pages
 
-- [Home](/index.html.md)
-- [About](/about/index.html.md)
+- [Home](https://example.org/index.html.md): A small bakery in Leeds.
+- [About](https://example.org/about/index.html.md)
 ```
 
-Links are root-relative because no setting names the site's address. Characters that would end a link target (whitespace, parentheses, `<`, `>`, backslash) are percent-encoded. There is no summary line. A page that fails to compile has no twin and no line in `llms.txt`.
+A page with no `description` has none in the list, and with none on the home page there is no quote. Links are full addresses when `site.json` has a `url`, else root-relative paths; so is the one in a page's head. Characters that would end a link target (whitespace, parentheses, `<`, `>`, backslash) are percent-encoded. A page that fails to compile has no twin and no line in `llms.txt`.
+
+`llms-full.txt` starts with the same name and quote. Then comes each twin as it is, in page order, under a comment with its address: `<!-- https://example.org/about/index.html.md -->`.
+
+Culm writes no `robots.txt`: a folder site has no place for one of its own that would win over it, and without the file every crawler may read everything. Add yours to the output folder after `culm build`.
 
 **The twin path rule is Culm's choice.** The llms.txt convention (llmstxt.org, read on 2026-12-05 through a web-fetch summary, not as raw text; the commit of the convention's repository was not confirmed) says a page's Markdown version is its address with `.md` added, or its extension replaced by `.md`. For an address with no file name it was not confirmed what the rule gives: the fetched text was garbled. Culm therefore does not claim to follow the convention there. It appends `.md` to the html path, so a twin is a file the build writes at a path nobody has to guess. The owner is to confirm this rule.
 

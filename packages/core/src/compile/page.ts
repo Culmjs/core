@@ -589,7 +589,7 @@ const isObjLimit = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** The page in the site's other languages, from what each page says of itself. */
-function alternatesOf(
+export function alternatesOf(
   doc: SiteDocument,
   page: SiteDocument['pages'][number],
   o: CompileOptions,
@@ -1038,7 +1038,8 @@ export function build(
       pages: string[]
     }
   >,
-  keep?: { tree?: HtmlNode },
+  /** `tree` is given back; `twin` is the address of the page's Markdown twin, when the build writes one. */
+  keep?: { tree?: HtmlNode; twin?: string },
   others: OtherPages = {
     asked: sectionsAsked(doc, options.data?.rows).get(page.slug),
     states: statesOf(doc),
@@ -1451,6 +1452,11 @@ export function build(
       path: 'image',
     })
   const about = pageTags(doc, page, p.links, options.head, p.availableMedia)
+  if (keep?.twin)
+    about.push({
+      tag: 'link',
+      attrs: { rel: 'alternate', type: 'text/markdown', href: keep.twin },
+    })
   // before the live script's own reading: its template is marked here, also on a measured page, whose rows a measure fills
   const marked = mode === 'live' && lowerRows(site)
   const rows = !p.ids && (marked || (mode === 'live' && !!tools?.rows))

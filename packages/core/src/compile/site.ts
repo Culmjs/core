@@ -9,7 +9,7 @@ import { pageUrl, sitemap } from './pageHead.ts'
 import { redirectProblems } from '../validate/redirects.ts'
 import { sectionsAsked } from '../document/sections.ts'
 import { walk, type Problem, type SiteDocument } from '../document/index.ts'
-import { llmsIndex, twinPath } from './llms.ts'
+import { fileHref, llmsFull, llmsIndex, twinPath } from './llms.ts'
 import { writeMarkdown } from './markdown.ts'
 import type { HtmlNode } from './html.ts'
 import { GPU_HOST_PATH } from '../scripts/index.ts'
@@ -20,6 +20,7 @@ import { vendorsOf } from './vendors.ts'
 import { withPolicy } from './gpuPolicy.ts'
 import { formSource, policyHeader, sitePolicy } from './policy.ts'
 import {
+  alternatesOf,
   build,
   failed,
   checkedInput,
@@ -104,6 +105,14 @@ const cacheControl = (c: boolean | number) =>
       ? 'public, max-age=0, must-revalidate'
       : `public, max-age=${c}`
 
+/** The file a page is built to: a slug is a validated site path, so distinct slugs are distinct files. */
+const htmlPath = (page: Pick<BuiltPage, 'slug' | 'notFound'>) =>
+  page.notFound
+    ? '404.html'
+    : page.slug === '/'
+      ? 'index.html'
+      : `${page.slug.slice(1)}/index.html`
+
 /**
  * One page and what the site takes of it, all of which is kept for the next build. It stands outside `compileSite`, so that it reads
  * nothing but what it is given: each argument is in the key of the page (`pageKeys`), and a new one belongs there too.
@@ -116,7 +125,10 @@ export function compileOne(
   others: OtherPages,
   also: { llms: boolean; searches: boolean },
 ): Omit<KeptPage, 'page'> & { page: CompiledPage } {
-  const keep: { tree?: HtmlNode } = {}
+  const keep: { tree?: HtmlNode; twin?: string } =
+    also.llms && !page.notFound
+      ? { twin: fileHref(twinPath(htmlPath(page)), doc.url) }
+      : {}
   const hashes = new Set<string>()
   const modules = new Map<string, WasmModule>()
   const r = build(
@@ -162,7 +174,7 @@ export function compileSite(
 ): CompiledSite {
   const files: { path: string; content: string }[] = []
   const search: NonNullable<CompiledSite['search']> = []
-  const titled: { title: string; path: string }[] = []
+  const titled: { title: string; path: string; description?: string }[] = []
   const twins: { path: string; content: string }[] = []
   const manifest: Manifest = {
     schemaVersion: 1,
@@ -225,7 +237,7 @@ export function compileSite(
     const key = `${both ? '' : pageSource(id)} ${p.code} ${p.nodeId} ${p.path} ${p.message}`
     return !said.has(key) && !!said.add(key)
   }
-  const urls: string[] = []
+  const urls: Parameters<typeof sitemap>[0] = []
   const { links } = resolve(doc, options)
   // the index is written only for a site with a search list
   let searches = false
@@ -303,14 +315,16 @@ export function compileSite(
     loadedNav ||= r.scripts.some(s => s.name === 'nav')
     r.embeds.forEach(e => embeds.add(e))
     r.formTo.forEach(f => formTo.add(f))
-    // a slug is a validated site path, so distinct slugs are distinct files
-    const path = page.notFound
-      ? '404.html'
-      : page.slug === '/'
-        ? 'index.html'
-        : `${page.slug.slice(1)}/index.html`
+    const path = htmlPath(page)
     const url = page.notFound ? undefined : pageUrl(doc, page, links)
-    if (url) urls.push(url)
+    if (url) {
+      // as the page's own head has them
+      const alternates = (
+        options.alternates ??
+        (doc.languages && alternatesOf(doc, page, options))
+      )?.map(a => ({ code: a.code, href: new URL(a.href, doc.url).href }))
+      urls.push({ url, ...(alternates && { alternates }) })
+    }
     if (searches) {
       const lang = langOf(doc, page)
       if (r.scripts.some(s => s.name === 'search')) searched.add(lang)
@@ -322,7 +336,7 @@ export function compileSite(
     if (!page.notFound) {
       if (one.twin !== undefined)
         twins.push({ path: twinPath(path), content: one.twin })
-      titled.push({ title: page.title, path })
+      titled.push({ title: page.title, path, description: page.description })
     }
     manifest.pages.push({ id: page.id, path })
     const kept = page.cache ?? doc.cache
@@ -443,11 +457,17 @@ export function compileSite(
     if (feed?.content !== undefined)
       files.push({ path: FEED_PATH, content: feed.content })
     if (more?.llms) {
+      const about = {
+        name: doc.name,
+        url: doc.url,
+        summary: titled.find(p => p.path === 'index.html')?.description,
+      }
       files.push(...twins)
       files.push({
         path: 'llms.txt',
-        content: llmsIndex({ name: doc.name, pages: titled }),
+        content: llmsIndex({ ...about, pages: titled }),
       })
+      files.push({ path: 'llms-full.txt', content: llmsFull(about, twins) })
     }
   }
   if (!doc.pages.some(p => p.on && p.slug === '/'))

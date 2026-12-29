@@ -109,6 +109,19 @@ export const xml = (s: string) =>
         "'": '&apos;',
       })[c]!,
   )
-/** The site's `sitemap.xml`: the full address of every page a visitor can open. */
-export const sitemap = (urls: string[]): string =>
-  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u => `  <url><loc>${xml(u)}</loc></url>\n`).join('')}</urlset>\n`
+/** The site's `sitemap.xml`: the full address of every page a visitor can open, with the page in each language where there are several. */
+export function sitemap(
+  pages: { url: string; alternates?: { code: string; href: string }[] }[],
+): string {
+  const ns = pages.some(p => p.alternates)
+    ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"'
+    : ''
+  const entry = (p: (typeof pages)[number]) =>
+    `  <url><loc>${xml(p.url)}</loc>${(p.alternates ?? [])
+      .map(
+        a =>
+          `<xhtml:link rel="alternate" hreflang="${xml(a.code)}" href="${xml(a.href)}"/>`,
+      )
+      .join('')}</url>\n`
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${ns}>\n${pages.map(entry).join('')}</urlset>\n`
+}
