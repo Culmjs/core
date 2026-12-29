@@ -1791,9 +1791,11 @@ export function prepareStyles(
         fold && ['icon', 'box', 'outline'].includes(props.toggle as string)
           ? (props.toggle as string)
           : undefined
+      const turned =
+        !!fold && (!!listed || declsOf(st).some(d => d.direction))
       more.push({
-        key: `${fold ? `dropdown|${fold}` : 'dropdown'}${toggle ? `|${toggle}` : ''}`,
-        rules: dropdownRules(fold, toggle),
+        key: `${fold ? `dropdown|${fold}` : 'dropdown'}${toggle ? `|${toggle}` : ''}${turned ? '|turned' : ''}`,
+        rules: dropdownRules(fold, toggle, turned),
       })
     }
     // `divide`: a line where the items touch, laid out as each layer lays the container out

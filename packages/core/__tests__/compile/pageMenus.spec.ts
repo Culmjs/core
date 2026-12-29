@@ -181,6 +181,26 @@ test('page: the headings with an anchor, nested by level, those of a component a
   )
 })
 
+test('page: a heading is named by its own words, and one in a dialog is left out', () => {
+  const d = site(DOCS, [menu({ which: 'page' })])
+  d.pages[0]!.root.children = [
+    heading('one', 'h2', 'Monthly', {
+      style: {
+        when: [{ state: 'v', is: 'b', props: { runs: [{ text: 'Yearly' }] } }],
+      },
+    }),
+    {
+      ...node('dlg', 'box', [heading('two', 'h2', 'In a dialog')]),
+      props: { layer: 'dialog' },
+    },
+  ]
+  d.pages[0]!.root.state = [{ name: 'v', values: ['a', 'b'], initial: 'a' }]
+  assert.equal(
+    nav(d, 'p0').nav,
+    '<nav aria-label="On this page"><ul><li><a href="#one">Monthly</a></li></ul></nav>',
+  )
+})
+
 test('a menu is refused where its settings do not fit it, and where no page has a group', () => {
   const bad = (props: object, pages = DOCS) => said(site(pages, [menu(props)]))
   assert.deepEqual(bad({ which: 'groups', under: '/doc' }), [

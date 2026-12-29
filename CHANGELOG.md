@@ -258,6 +258,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- A menu of `which: "page"` names a heading by its own words, not by those of its `when` entries as well, and leaves out the headings of a dialog, a popover or the row a live list copies. A menu that runs down (`groups`, `page`, or a `direction` of its own) does so too where its `foldOn` is open.
 - The `current` layer dresses the chosen one of buttons side by side that set a state or a site value, as it does a button with `pressed`.
 - A motion that sends several blocks along lines, one after the other, shows each at the start of its line until it goes; the later ones jumped there.
 - Code of a dark site that prints on a light ground is printed in a colour that reads there.
