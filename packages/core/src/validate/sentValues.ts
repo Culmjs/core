@@ -11,6 +11,7 @@ import { isObj } from '../document/rules.ts'
 import { stepMotions } from '../document/tree.ts'
 import { resolveEffect } from '../registry/effect.ts'
 import type { Registry } from '../registry/index.ts'
+import { tickOf } from '../style/openingPlan.ts'
 import { chain, followed, waits, type Spot } from './effects.ts'
 import { compose } from './origins.ts'
 
@@ -153,10 +154,12 @@ const cutOff = (up: Spot[]) =>
           held(own) ||
           up
             .slice(0, i + 1)
-            // a control holds its words itself, however low it is
+            // a text control holds its words itself, however low it is; those of a tick or a choice run out of its box
             .some(
               a =>
-                (a.node.kind !== 'field' || a.node === node) &&
+                (a.node.kind !== 'field' ||
+                  a.node === node ||
+                  tickOf(a.node.props, a.node.style).tick) &&
                 declsOf(a.node.style).some(limits),
             ) ||
           up.slice(0, i).some(a => declsOf(a.node.style).some(loose))))
