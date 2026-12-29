@@ -461,6 +461,21 @@ test('a layer is opened only where a visitor can press what opens it', async () 
     { themes: ['light', 'dark'] },
   )
   assert.deepEqual(cells(dark), ['390 light'])
+  // and a layer only the dark scheme can open has its layout looked at too
+  const night = await measure(
+    [
+      dialog('m', [low('small')]),
+      hidden({ base: { hidden: true }, dark: { hidden: false } }),
+    ],
+    {},
+    { themes: ['light', 'dark'] },
+  )
+  assert.deepEqual(cells(night), ['390 dark'])
+  assert.deepEqual(others(night), ['tap-target open:m small'])
+  assert.deepEqual(
+    night.findings.filter(f => f.state !== 'default').map(f => f.theme),
+    ['dark'],
+  )
   // hidden as the page opens for want of a state, not of a width; and in a menu that is shut
   const tab = structuredClone(TAB)
   tab.children![1] = styled(node('two', 'column', [opener('o', 'm')]), {

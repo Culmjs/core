@@ -364,8 +364,7 @@ async function lookAtStates(
           }
           looks.set(s, look)
           for (const id of set.inside) look.inside.add(id)
-          if (scheme === probeTheme)
-            look.layouts.push(await probeAt(page, width))
+          look.layouts.push(await probeAt(page, width))
           for (const theme of on) {
             look.cells.push({ width, theme })
             if (theme !== scheme) {
@@ -729,6 +728,10 @@ async function measurePage(
           for (const f of checks([], look.layouts, look.contrast, loaded, {
             covered: look.covered,
             refused: [],
+            // a layer only the other scheme can open was looked at in that one
+            theme: look.cells.some(c => c.theme === probeTheme)
+              ? probeTheme
+              : look.cells[0]!.theme,
             state: { token: s.token, words: s.words },
           })) {
             if (f.class > 2 || f.advice) continue
