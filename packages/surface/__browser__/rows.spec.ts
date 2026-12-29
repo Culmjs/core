@@ -627,6 +627,30 @@ test('the message goes when another surface is drawn in its place', async () => 
   ])
 })
 
+test('the message goes with what was typed when the form is reset, and stays when another field is', async () => {
+  const s = make({
+    look: undefined,
+    document: heldForm({ missing: 'Answer:' }),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const typed = `window.root.querySelector('[data-key=q]').value`
+  for (const [id, left] of [
+    ['q', 1],
+    ['fm', 0],
+  ] as const) {
+    await p.page.evaluate(`${typed} = 'Ann'`)
+    await by('b')
+    assert.equal(((await alert()) as unknown[]).length, 1)
+    const reset = s.apply([{ op: 'reset', id }])
+    assert.ok(reset.ok, JSON.stringify(reset))
+    await p.send(reset.patch)
+    assert.equal(await p.page.evaluate(typed), '')
+    assert.equal(((await alert()) as unknown[]).length, left, id)
+  }
+})
+
 test("a box that was ticked and then hidden, or is disabled, has the browser's message too", async () => {
   for (const how of ['checked', 'disabled']) {
     const s = make({ look: undefined, document: heldForm() })

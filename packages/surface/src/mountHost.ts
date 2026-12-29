@@ -188,7 +188,7 @@ export function mountSurface(
   const status =
     options.announce === false ? undefined : doc.createElement('div')
   if (status) {
-    status.role = 'status'
+    status.setAttribute('role', 'status')
     status.style.cssText =
       'position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)'
   }
@@ -603,7 +603,7 @@ export function mountSurface(
 
   // says at the end of a form that a box nobody sees holds it back, and that box
   const note = doc.createElement('div')
-  note.role = 'alert'
+  note.setAttribute('role', 'alert')
   let unseen = note as Partial<HTMLInputElement> & Element
   // by a click, a key or a pause of the states script, and the open mark of a details
   const watch = new MutationObserver(() => {
@@ -803,7 +803,9 @@ export function mountSurface(
         const x = els.get(id)
         if (!x || at <= before) continue
         const { attrs } = held.get(id)!
-        if (x.matches('form,label,fieldset'))
+        if (x.matches('form,label,fieldset')) {
+          // the message goes with what was typed
+          if (x.contains(note)) note.remove()
           for (const c of controls(x)) {
             setValue(c, valueOf(c, true))
             taken.delete(c)
@@ -811,6 +813,7 @@ export function mountSurface(
             const f = c.closest(FIELD)
             if (f) drop(f)
           }
+        }
         for (const k of Object.keys(attrs))
           if (isState(k)) page._P?.(x, k, attrs[k]!)
         if (x.localName === 'details')
