@@ -33,10 +33,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   const isA = Array.isArray,
     F = (w as J).HTMLFormElement,
     // call through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods or getters
-    cm = (e: J, k?: string, ...a: J[]): J => {
-      const p = F && e instanceof F ? F.prototype : e
-      return k ? p[k].apply(e, a) : Reflect.get(p, 'isConnected', e)
-    },
+    // without a method: whether it is still in the page
+    cm = (e: J, k?: string, ...a: J[]): J =>
+      k ? (e instanceof F ? F.prototype : e)[k].apply(e, a) : d.contains(e),
     // a field of an answer: its own, never one of the prototype's
     own = (o: J, k: string): J => (o && Object.hasOwn(o, k) ? o[k] : undefined),
     // nothing that can be shown or kept: null, undefined or an object
@@ -95,7 +94,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
           // Where there is no mark the key only changed, as by a refresh, and the mark is no number
           if (x) e._a.z *= e._a.n ** 2
           else {
-            e._a.z = e._a.n
+            // the key of another backend may go after that: the mark stays
+            if (!(e._a.z > 2)) e._a.z = e._a.n
             if (C.s[e._c.source]?.[0] == v[3]) {
               wipe(e)
               e._t = e._t || -1
@@ -219,7 +219,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
                     else {
                       // an address from an answer: a link may be http, https or mailto, an image http or https; anything else is not set.
                       // Anything but a text has no trim to call, and is no address
-                      const u = v.trim() && new URL(v, d.URL).href
+                      const u = v.trim() && '' + new URL(v, d.URL)
                       if (u.match('^https?:' + (at < 's' ? '|^mailto:' : '')))
                         a.setAttribute(at, u)
                     }
@@ -250,7 +250,13 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       // the replies, in their order, with the `goTo` last
       const said = (c[bad ? 'else' : 'then'] || []).filter(
           // `z`: a key went, in the press that sent this (1) or later (2), and another was set since (above 2)
-          (r: J) => !(me[r.store + 0] || me.z > (r.store ? !!bad : 2)),
+          // a 401 to a key that was replaced since, or to none before a sign-in, says nothing of the new one
+          (r: J) =>
+            !(
+              (no == 401 && me.z != me.z) ||
+              me[r.store + 0] ||
+              me.z > (r.store ? !!bad : 2)
+            ),
         ),
         all = said.filter((r: J) => (r.status ?? no) == no)
       // the reason of an earlier refusal, of another status too, does not stand for this one; the same one again is no change

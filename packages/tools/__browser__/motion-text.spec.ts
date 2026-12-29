@@ -867,3 +867,60 @@ test('a balanced heading keeps its measured lines when it is split, at each widt
     },
   )
 })
+
+test('a balanced heading with words of another size is split and keeps its lines', async () => {
+  const words = {
+    ...reveal,
+    target: 'words' as const,
+    mask: false,
+    from: { yPx: 20 },
+    to: { yPx: 0 },
+  }
+  const sizes = [
+    [40, 72],
+    [24, 48],
+    [40, 48],
+  ] as const
+  for (const lineHeight of [0.9, 1, 1.2])
+    for (const pair of sizes)
+      for (const [size, other] of [pair, [pair[1], pair[0]]]) {
+        const node = heading('', [words])
+        node.motion = { trigger: 'load', steps: [words] }
+        node.props = {
+          level: 'h2',
+          runs: [
+            { text: 'Faster ' },
+            { text: 'builds', style: { size: other } },
+            { text: ' and fewer ' },
+            { text: 'output', style: { size: other } },
+            { text: ' tokens. The same functional checks.' },
+          ],
+        } as Node['props']
+        await fixture(
+          [node],
+          async p => {
+            for (const width of [1280, 768, 390]) {
+              await p.setViewport(width, 900)
+              let now: unknown
+              for (let n = 0; n < 20; n++) {
+                await p.evaluate('tick()')
+                now = await p.evaluate(
+                  `[h().hasAttribute('data-cm-refused'), h().querySelectorAll('.cm-frag').length]`,
+                )
+                // not before the split of the width before is gone
+                if (n > 3 && JSON.stringify(now) === '[false,12]') break
+              }
+              assert.deepEqual(
+                now,
+                [false, 12],
+                `${size} and ${other} px, line height ${lineHeight}, ${width} wide`,
+              )
+            }
+          },
+          {
+            width: 1440,
+            css: `h2{font:800 ${size}px/${lineHeight} Arial!important;text-wrap:balance}`,
+          },
+        )
+      }
+})

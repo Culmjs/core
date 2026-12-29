@@ -85,7 +85,8 @@ export function measureLayers(
     const walk = doc.createTreeWalker(root, 5),
       checks: [HTMLElement, DOMRect][] = []
     let joined: boolean | undefined,
-      last = 1e9
+      last = 1e9,
+      home: HTMLElement | undefined
     for (let n; (n = walk.nextNode() as Text | Element | null);) {
       if (n.nodeType !== 3) {
         rejectMeasurement((n as Element).matches('math,svg,.cm-run'))
@@ -152,9 +153,11 @@ export function measureLayers(
               fragment = 0 as unknown as HTMLElement | undefined
             }
             ;(fragment || visual).append(space)
-            if (balance && orig.top - last > orig.height / 2)
-              (fragment || visual).append(doc.createElement('br'))
-            last = orig.top
+            // words of two sizes on one line share its foot, not its top. The break stands with the word before it: in larger text it would make that line higher
+            if (balance && b - last > orig.height / 2)
+              (fragment || home!).append(doc.createElement('br'))
+            last = b
+            home = visual
             if (!fragment)
               fragment = 'lines' in plan ? member(visual, 'lines', row) : visual
             space = ''

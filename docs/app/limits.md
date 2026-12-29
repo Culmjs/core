@@ -579,9 +579,9 @@ Later in the same release a block took several motions, a block could go along a
 
 | Text                       | Pages                        | Before |  After |
 | -------------------------- | ---------------------------- | -----: | -----: |
-| `PLAYBACK_TIMELINE_SCRIPT` | `load` and `enter-view` only |  5,963 |  6,300 |
-| `TRIGGERS_TIMELINE_SCRIPT` | the other triggers           |  8,754 |  8,523 |
-| `TIMELINE_SCRIPT`          | a pin or an `along`          |  8,754 | 10,361 |
+| `PLAYBACK_TIMELINE_SCRIPT` | `load` and `enter-view` only |  5,963 |  6,297 |
+| `TRIGGERS_TIMELINE_SCRIPT` | the other triggers           |  8,754 |  8,525 |
+| `TIMELINE_SCRIPT`          | a pin or an `along`          |  8,754 | 10,368 |
 
 The last 117 to 134 bytes of each keep the parts of a motion on one clock each time it comes into view, also in a slow browser and after another tab.
 
