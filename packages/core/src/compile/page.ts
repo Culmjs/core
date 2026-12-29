@@ -147,7 +147,13 @@ import {
   type ElementCtx,
 } from './elements.ts'
 import { writeHtml, type HtmlNode } from './html.ts'
-import { href, knownMedia, type Alternate, type Links } from './links.ts'
+import {
+  dotFile,
+  href,
+  knownMedia,
+  type Alternate,
+  type Links,
+} from './links.ts'
 import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
 import { SEARCH_CSS, TOOLS_CSS, type classNames } from './stylesRules.ts'
@@ -423,7 +429,7 @@ export function optionProblems(o: CompileOptions): Problem[] {
       ? []
       : [
           bad(
-            'favicon must name a file the site holds, at a local address.',
+            `favicon must name a file the site holds, at a local address. ${dotFile(o.favicon)}`.trim(),
             'favicon',
           ),
         ]),
@@ -1433,7 +1439,7 @@ export function build(
   if (!shareImage(doc, page, p.links, p.availableMedia).known)
     missingMedia.set('share image', {
       code: 'INVALID_DOCUMENT',
-      message: `The file "${page.image}" is not among the site's files. A file name matches letter for letter: capitals and accents count.`,
+      message: `The file "${page.image}" is not among the site's files. ${dotFile(page.image) || 'A file name matches letter for letter: capitals and accents count.'}`,
       path: 'image',
     })
   const about = pageTags(doc, page, p.links, options.head, p.availableMedia)

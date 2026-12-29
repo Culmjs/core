@@ -615,7 +615,8 @@ export async function publicAddresses(
     )
   )
     throw new Error(
-      'an agent fetches only from a host with a public address; a person adds a package from any other',
+      // one reason for a private host and for a name with no answer, or an agent could ask which names this network knows
+      'an agent fetches only from a host for which this computer finds public addresses, and no others. A private host has none, and behind a proxy or a VPN a public one may have none here either: then a person adds it with culm add',
     )
   return found.map(f => f.address)
 }

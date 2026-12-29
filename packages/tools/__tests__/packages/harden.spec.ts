@@ -702,7 +702,7 @@ test('an agent fetches from no host inside the network, and is not told what git
     await assert.rejects(says(...bad), /public address/, bad.join())
   await assert.rejects(
     publicAddresses('git.example', () => Promise.reject(new Error('no dns'))),
-    /public address/,
+    /behind a proxy .* a person adds it/,
   )
 
   // the connection goes to the address that was judged, for a name no resolver knows

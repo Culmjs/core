@@ -664,6 +664,9 @@ test('dotfiles and picture prompts are 404 however the address is written, and t
         assert.ok(!r.body.includes('SECRET'), p)
       }
       assert.equal((await get(dev, '/assets/gen/same.txt')).body, 'in')
+      // an ordinary file of a dot folder, by the name a link gives it
+      assert.equal((await get(dev, '/assets/logo.txt')).body, 'in')
+      assert.equal((await get(dev, '/assets/.src/logo.txt')).status, 404)
     },
     async dir => {
       await mkdir(join(dir, 'assets/gen'), { recursive: true })
@@ -676,6 +679,9 @@ test('dotfiles and picture prompts are 404 however the address is written, and t
       await symlink('env.txt', join(dir, 'assets/twice.txt'))
       await symlink('.lock-x', join(dir, 'fonts/lock.woff2'))
       await symlink('../inside.txt', join(dir, 'assets/gen/same.txt'))
+      await mkdir(join(dir, 'assets/.src'))
+      await writeFile(join(dir, 'assets/.src/logo.txt'), 'in')
+      await symlink('.src/logo.txt', join(dir, 'assets/logo.txt'))
     },
   )
 })

@@ -801,7 +801,7 @@ A problem names its block: `Block "acme.note" with its default settings: "size" 
 
 ### `culm dev`
 
-The server binds `127.0.0.1` only and has no option to bind elsewhere. It refuses a request whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>`. It serves `assets/` and `fonts/` (as `/_fonts/`) from the project and nothing outside them, including through a symbolic link. A file under `assets/` or `fonts/` is used (served, copied, hashed, measured) only when its real path lies inside that same folder; a link to a file elsewhere in the project, such as `site.json`, is refused by build and `check` with its file named (`check` stops with exit 1 before it opens a browser), and is a 404 in dev. So is a link to a file that is not published: a dotfile, or the prompt of a generated picture. A link to a folder that stays inside its own folder is skipped; one that leaves it, or the project, is refused like a file link, and a folder that cannot be read is a problem.
+The server binds `127.0.0.1` only and has no option to bind elsewhere. It refuses a request whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>`. It serves `assets/` and `fonts/` (as `/_fonts/`) from the project and nothing outside them, including through a symbolic link. A file under `assets/` or `fonts/` is used (served, copied, hashed, measured) only when its real path lies inside that same folder; a link to a file elsewhere in the project, such as `site.json`, is refused by build and `check` with its file named (`check` stops with exit 1 before it opens a browser), and is a 404 in dev. So is a link to a dotfile, to a file in `.git`, `.culm` or `.env`, or to the prompt of a generated picture; a link to an ordinary file of another dot folder (`assets/logo.svg` to `assets/.src/logo.svg`) is used under its own name. A link to a folder that stays inside its own folder is skipped; one that leaves it, or the project, is refused like a file link, and a folder that cannot be read is a problem.
 
 On a save, the server waits 50 ms for the burst of file events to end, reloads the folder, compiles, and swaps the new pages in whole. It then sends a `reload` event and the page reloads itself.
 
@@ -874,7 +874,7 @@ A finding has no state in its `key`, so a block that accepts it accepts it in ev
 .culm/
   head                current revision number
   blobs/<sha256>      file contents, stored once each
-  replaced/           copies of data and drawings an agent wrote over: <path>.<sha256>
+  replaced/           copies of files an agent or a render wrote over: <path>.<sha256>; <path>.drawn is the hash of the last render
   revisions/<n>.json  { v: 1, files: { path: sha256 }, by: "culm" | "outside", key?, request?, result?, time }
   journal.json        present while a batch is being written, and left when its file is damaged
   lock                present only while a process is writing

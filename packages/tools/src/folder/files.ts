@@ -19,15 +19,25 @@ export const inside = (root: string, real: string) => {
   return r !== '' && !(r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r))
 }
 
-/**
- * True for a file of assets/ or fonts/ that is no part of the site: a dotfile, or one in a dot folder, and the prompt kept beside a generated picture.
- * Asked of the name and of the real path: a link, or another spelling of an address, gives the file another name.
- */
+const PROMPT = /^assets\/gen\/[^/]+\.json$/i
+const posixPath = (root: string, abs: string) =>
+  relative(root, abs).split(sep).join('/')
+
+/** True for a name in assets/ or fonts/ that is no part of the site: a dotfile, one in a dot folder, and the prompt kept beside a generated picture. */
 const notServed = (root: string, abs: string) => {
-  const rel = relative(root, abs).split(sep).join('/')
+  const rel = posixPath(root, abs)
+  return /^(assets|fonts)\/(.*\/)?\./i.test(rel) || PROMPT.test(rel)
+}
+
+/**
+ * True for a real file that no other name makes part of the site, be it a link or another spelling of an address: a dotfile, a prompt, and what
+ * is in `.git`, `.culm` or `.env`. An ordinary file of another dot folder is published by the name a link gives it.
+ */
+const secret = (root: string, real: string) => {
+  const rel = posixPath(root, real)
   return (
-    /^(assets|fonts)\/(.*\/)?\./i.test(rel) ||
-    /^assets\/gen\/[^/]+\.json$/i.test(rel)
+    /^(assets|fonts)\/(.*\/)?\.([^/]*$|(git|culm|env)\/)/i.test(rel) ||
+    PROMPT.test(rel)
   )
 }
 
@@ -84,10 +94,10 @@ export async function walkFiles(
         )
         return
       }
-      if (own && !notServed(dir, abs) && notServed(root, real)) {
+      if (own && !notServed(dir, abs) && secret(root, real)) {
         refused.set(
           rel,
-          'it is a symbolic link to a file that is not published',
+          'it is a symbolic link to a file that is not published (a dotfile, a file in .git, .culm or .env, or the prompt of a generated picture). Remove the link, or put a copy of the file there under an ordinary name',
         )
         return
       }
@@ -169,7 +179,7 @@ export async function resolveFile(
     const real = await realpath(abs)
     if (
       !inside(realFrom, real) ||
-      notServed(dirname(realFrom), real) ||
+      secret(dirname(realFrom), real) ||
       !(await stat(real)).isFile()
     )
       return undefined

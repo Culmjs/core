@@ -822,6 +822,44 @@ test('an asset or font linked to a project source file is refused by build, whic
   assert.ok(!(await exists(join(dir, 'dist'))))
 })
 
+test('a link to an ordinary file of a dot folder is published under its own name; the file named by itself is refused for its dot', async () => {
+  const dir = await site()
+  await mkdir(join(dir, 'assets/.src'))
+  await writeFile(join(dir, 'assets/.src/logo.svg'), SVG)
+  await symlink('.src/logo.svg', join(dir, 'assets/logo.svg'))
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.equal(await readFile(join(r.out, 'assets/logo.svg'), 'utf8'), SVG)
+  assert.ok(!(await exists(join(r.out, 'assets/.src'))))
+
+  const about = join(dir, 'pages/about.json')
+  const text = await readFile(about, 'utf8')
+  for (const id of ['.src/logo.svg', '.logo.svg']) {
+    await writeFile(about, text.replace('"loaf.svg"', JSON.stringify(id)))
+    const no = await buildSite(await openProject(dir))
+    assert.ok(!no.ok)
+    assert.match(no.problems[0]!.message, /starts with a dot. Rename it/, id)
+  }
+  await writeFile(about, text)
+  for (const [f, key, value] of [
+    ['culm.json', 'favicon', 'assets/.src/logo.svg'],
+    ['pages/about.json', 'image', '.src/logo.svg'],
+  ] as const) {
+    const was = await readFile(join(dir, f), 'utf8')
+    await writeFile(
+      join(dir, f),
+      was.replace('{', `{ "${key}": ${JSON.stringify(value)},`),
+    )
+    const no = await buildSite(await openProject(dir))
+    assert.ok(!no.ok, f)
+    assert.ok(
+      no.problems.some(p => /starts with a dot. Rename it/.test(p.message)),
+      JSON.stringify(no.problems),
+    )
+    await writeFile(join(dir, f), was)
+  }
+})
+
 test('a link to a dotfile or to the prompt of a picture is refused by build, which writes nothing', async () => {
   const dir = await site()
   await mkdir(join(dir, 'assets/gen'))
@@ -830,11 +868,21 @@ test('a link to a dotfile or to the prompt of a picture is refused by build, whi
   await symlink('.env', join(dir, 'assets/x.txt'))
   await symlink('x.txt', join(dir, 'assets/twice.txt'))
   await symlink('gen/kiln.json', join(dir, 'assets/kiln.txt'))
+  for (const d of ['.git', '.src/.culm']) {
+    await mkdir(join(dir, 'assets', d), { recursive: true })
+    await writeFile(join(dir, 'assets', d, 'config'), 'SECRET')
+  }
+  await symlink('.git/config', join(dir, 'assets/git.txt'))
+  await symlink('.src/.culm/config', join(dir, 'assets/culm.txt'))
   const r = await buildSite(await openProject(dir))
   assert.ok(!r.ok)
-  for (const f of ['x.txt', 'twice.txt', 'kiln.txt'])
+  for (const f of ['x.txt', 'twice.txt', 'kiln.txt', 'git.txt', 'culm.txt'])
     assert.ok(
-      r.problems.some(p => p.file === `assets/${f}`),
+      r.problems.some(
+        p =>
+          p.file === `assets/${f}` &&
+          /Remove the link, or put a copy/.test(p.message),
+      ),
       f,
     )
   assert.ok(!(await exists(join(dir, 'dist'))))
