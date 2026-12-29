@@ -27,11 +27,17 @@ const NEAR = { px: 24, '%': 10, ch: 2, vw: 2, vh: 2 }
 const SIDE = { ...NEAR, px: 40 }
 /** How far in from an edge an `inset` may put it: further in, it is out again on a small window. */
 const INSIDE = { px: 200, '%': 50, ch: 20, vw: 50, vh: 50 }
+/** How much room at a side may push it in: with more, a phone shows none of it, as the page cuts what stands out at its side. */
+const ROOM = { px: 300, '%': 70 }
+/** How wide a clip and the blocks around it have to be, at least, to show a value, and how wide a field, which cuts its words itself. */
+const WIDE = { px: 120, '%': 20, ch: 8, vw: 20, vh: 20 }
+const FIELD = { px: 48, '%': 10, ch: 4, vw: 10, vh: 10 }
 /** A text as wide as the page turns and grows from its middle, so its first letters go furthest. */
 const TURN = 5
 const SMALLEST = 0.75
 const LARGEST = 1.05
 const FAINTEST = 0.5
+const BRIGHTEST = 1.5
 
 const turned = (deg = 0) => Math.abs(deg - 360 * Math.round(deg / 360)) > TURN
 const sized = (x = 1) => x < SMALLEST || x > LARGEST
@@ -48,6 +54,13 @@ const far = (
   }
   return n !== undefined && (n < -back[unit!] || (!!max && n > max[unit!]!))
 }
+/** Whether a width leaves less than `least`. */
+const narrow = (d: Decl, least: Record<string, number>) =>
+  [d.width, d.maxWidth].some(
+    x =>
+      isObj(x) &&
+      ('fillLess' in x ? x.fillLess > ROOM.px : x.n < least[x.unit]!),
+  )
 /** What a block only names: the effects of the registry, and the styles of the site. */
 type Site = { registry: Registry; styles: SiteStyles }
 const hexAlpha = (hex = '') =>
@@ -77,18 +90,32 @@ const displaced = (d: Decl, site: Site) =>
   [d.margin ?? 0]
     .flat()
     .some((x, i) => far(x, undefined, i % 2 ? SIDE : NEAR)) ||
+  [d.margin, d.padding].some(x =>
+    (Array.isArray(x) ? [x[1], x[3]] : [x ?? 0]).some(side =>
+      far(side, ROOM, SIDE),
+    ),
+  ) ||
   turned(d.rotate) ||
   turned(d.skew?.x) ||
   turned(d.skew?.y) ||
   sized(d.scale) ||
   d.flip ||
   (d.z ?? 0) < 0 ||
+  // a full turn, again and again
+  d.animate === 'spin' ||
+  // whether words are left depends on what is behind them
+  d.blend !== undefined ||
   (d.filter?.brightness ?? 1) < FAINTEST ||
+  (d.filter?.brightness ?? 1) > BRIGHTEST ||
   (d.filter?.contrast ?? 1) < FAINTEST ||
   faint(d.color, site) ||
   // the words in a field, and the first letter of a text
   faint(d.input?.color, site) ||
   (isObj(d.dropCap) && faint(d.dropCap.color, site)) ||
+  // hollow letters are their outline
+  (d.textStroke &&
+    d.textStroke.hollow !== false &&
+    faint(d.textStroke.color, site)) ||
   (d.textFill &&
     (faint(d.textFill.from, site, d.textFill.fromAlpha) ||
       faint(d.textFill.to, site, d.textFill.toAlpha)))
@@ -167,16 +194,23 @@ const held = (own: Decl[]) =>
   own.some(d => d.inset?.bottom !== undefined)
 
 /**
- * Whether the text, the form or any block around them can cut the text off while the button still shows: by a shape, or by a clip whose own height, or that
- * of a block between it and the text, has a limit, or that has such a block out of the flow. The clipping block itself may be, unless it is `held`: it grows with its words. What hides or folds the form hides the button too, and what scrolls can be scrolled.
+ * Whether the text, the form or any block around them can cut the text off while the button still shows: by a shape, or by a clip that is narrow or stands in a
+ * narrow block, or whose own height, or that of a block between it and the text, has a limit, or that has such a block out of the flow. The clipping block itself may be, unless it is `held`: it grows with its words. What hides or folds the form hides the button too, and what scrolls can be scrolled.
  */
-const cutOff = (up: Spot[]) =>
-  up.some(({ node }, i) => {
+const cutOff = (up: Spot[]) => {
+  const [{ node: said }] = up as [Spot]
+  const control = said.kind === 'field' && !tickOf(said.props, said.style).tick
+  const slim = (from: number, least: Record<string, number>) =>
+    up.slice(from).some(a => declsOf(a.node.style).some(d => narrow(d, least)))
+  if (control && slim(0, FIELD)) return true
+  return up.some(({ node }, i) => {
     const own = declsOf(node.style)
     return (
       own.some(cropped) ||
       (own.some(d => d.overflow === 'clip') &&
         (own.some(d => d.height === 'fill') ||
+          // words that stand out of a narrow block in a wide clip are still seen
+          (!control && slim(i, WIDE)) ||
           held(own) ||
           up
             .slice(0, i + 1)
@@ -191,6 +225,7 @@ const cutOff = (up: Spot[]) =>
           up.slice(0, i).some(a => declsOf(a.node.style).some(loose))))
     )
   })
+}
 
 /**
  * Where a motion can leave the text, the form or a block between them, each with its place in `up`. One that plays once leaves it where it

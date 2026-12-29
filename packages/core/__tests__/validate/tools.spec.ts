@@ -2679,6 +2679,24 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     { filter: { brightness: 0 } },
     { opacity: 0.05 },
     { flip: { x: true, blur: 20 } },
+    { animate: 'spin' },
+    { filter: { brightness: 2 } },
+    ...['multiply', 'screen', 'overlay', 'darken', 'color-dodge'].map(
+      blend => ({ blend }),
+    ),
+    // the page cuts what stands out at its side
+    { margin: [0, 0, 0, 400] },
+    { margin: 400 },
+    { padding: [0, 400, 0, 0] },
+    { padding: len(100, '%') },
+    ...[0.5, 4].map(width => ({ textStroke: { width, color: '#00000000' } })),
+    { textStroke: { width: 1, color: '#11223340', hollow: true } },
+    // a clip too narrow for the value
+    ...[len(0), len(40), len(0, '%'), len(1, 'ch'), len(0, 'vw')].flatMap(n => [
+      { overflow: 'clip', width: n },
+      { overflow: 'clip', maxWidth: n },
+    ]),
+    { overflow: 'clip', maxWidth: { fillLess: 2000 } },
   ]
   const near: object[] = [
     { position: 'absolute', inset: { top: len(8), right: len(8) } },
@@ -2699,6 +2717,21 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     { color: '#112233cc' },
     { filter: { brightness: 0.9 } },
     { opacity: 0.5 },
+    { animate: 'pulse' },
+    { filter: { brightness: 1.2, contrast: 1.5 } },
+    { padding: [400, 24, 400, 24] },
+    { padding: [0, 0, 0, 200], margin: [400, 0, 400, 200] },
+    { padding: [350, 0, 0, 0] },
+    { padding: { step: '2xl' } },
+    { textStroke: { width: 1, color: 'ink' } },
+    // the letters themselves are still painted
+    { textStroke: { width: 1, color: '#00000000', hollow: false } },
+    // words that stand out of a narrow block are not cut
+    { width: len(0) },
+    { maxWidth: len(40) },
+    { overflow: 'clip', width: len(320) },
+    { overflow: 'clip', width: 'fill', maxWidth: 'none' },
+    { overflow: 'clip', width: len(25, '%'), maxWidth: { fillLess: 48 } },
   ]
   const onText = (style: object) => ({ ...says('code'), style: style as never })
   const onBox = (style: object, inner: Node = says('code')): Node => ({
@@ -2706,7 +2739,7 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     style: style as never,
   })
   // these are a text's own
-  const textOnly = (d: object) => 'textFill' in d
+  const textOnly = (d: object) => 'textFill' in d || 'textStroke' in d
   for (const [list, hides] of [
     [away, true],
     [near, false],
@@ -2730,6 +2763,32 @@ test('a style that takes the text out of sight is no proof, and a small one is',
   assert.ok(onRun({ color: '#11223300' }))
   assert.ok(onRun({ nowrap: true }))
   assert.ok(!onRun({ color: '#112233cc', weight: 700 }))
+  // a narrow block round a clip, and one in it
+  const [slim, clip] = [{ width: len(20) }, { overflow: 'clip' }]
+  const nest = (out: object, inside: object) =>
+    unseen(app([waiting([onBox({ base: out }, onText({ base: inside }))])]))
+  assert.ok(nest(slim, clip))
+  assert.ok(!nest(clip, slim))
+  // a control cuts its words itself
+  const control = (base: object, around: object = {}) =>
+    problems(
+      app([
+        waiting(
+          [
+            onBox(
+              { base: around },
+              follower('b', { style: { base } } as never),
+            ),
+          ],
+          false,
+          sending(B),
+        ),
+      ]),
+    ).length
+  assert.equal(control(slim), 1)
+  assert.equal(control({}, slim), 1)
+  assert.equal(control({ width: len(72) }), 0)
+  assert.equal(control({ width: len(72) }, clip), 0)
   // in one width or scheme only
   assert.ok(unseen(app([waiting([onText({ phone: { opacity: 0.05 } })])])))
   assert.ok(unseen(app([waiting([onText({ dark: { rotate: 90 } })])])))
