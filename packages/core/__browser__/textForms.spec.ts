@@ -433,3 +433,28 @@ test('centreMaxWidth all: in a column and in a box, a picture and a button keep 
     },
   )
 })
+
+test('a form adds nothing to scroll to at the side of its dialog, whichever way the page reads', async () => {
+  for (const dir of [undefined, 'rtl'] as const)
+    await openDoc(
+      browser,
+      [
+        {
+          ...node('d', 'box', [
+            text('h', 'Write', { props: { level: 'h2' } }),
+            { ...node('f', 'form'), props: { formId: 'Contact' } },
+          ]),
+          props: { layer: 'dialog' },
+          style: { base: { width: px(400) } },
+        },
+      ],
+      { site: { languages: [{ code: 'fa', name: 'x', ...(dir && { dir }) }] } },
+      async p => {
+        const [wide, seen] = await p.evaluate<[number, number]>(
+          "(() => { const d = document.querySelector('.s-trap').closest('dialog'); d.showModal(); return [d.scrollWidth, d.clientWidth] })()",
+        )
+        assert.ok(seen > 300, String(seen))
+        assert.equal(wide, seen, dir)
+      },
+    )
+})
