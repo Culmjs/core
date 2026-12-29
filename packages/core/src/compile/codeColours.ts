@@ -108,7 +108,7 @@ const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
   yaml: lang({
     comment: '(?<!\\S)#[^\\n]*',
     // a key at the start of its line, and nothing after a colon: an address has one too
-    name: `(?<=^[ \\t]{0,40}(?:- {1,4}){0,4})(?:"[^"\\n]*"|'[^'\\n]*'|[^\\s"'#:-][^\\n:#]*)(?=:(?:\\s|$))`,
+    name: `(?<=^[ \\t]{0,40}(?:- {1,4}){0,4})(?:"[^"\\n]*"|'[^'\\n]*'|[^\\s"'#:-][^\\n\\r\\u2028\\u2029:#]*)(?=:(?:\\s|$))`,
     string: `"(?:\\\\.|[^"\\\\\\n])*"|(?<!\\S)'[^'\\n]*'`,
     keyword: '(?<=[:-] {1,4})(?:true|false|null|yes|no)(?=\\s|$)',
     number: '(?<=[:-] {1,4})-?\\d[\\d.]*(?=\\s|$)',
@@ -126,7 +126,8 @@ const HTML = lang({
 })
 const TAG = lang({
   string: `"[^"]*"|'[^']*'`,
-  name: '[^\\s"\'<>/=]+(?=\\s*=)',
+  // from its first letter only: a long name with no value would be read again from each letter
+  name: '(?<![^\\s"\'<>/=])[^\\s"\'<>/=]+(?=\\s*=)',
   keyword: '/?>',
 })
 

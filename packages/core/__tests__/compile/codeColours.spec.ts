@@ -162,6 +162,8 @@ test('a hostile text is read in time that grows with its length', () => {
       '1.',
       '\n ',
       'é',
+      // lines that end the old way
+      '\ra',
     ]) {
       const time = (n: number) => {
         const from = performance.now()
@@ -173,6 +175,10 @@ test('a hostile text is read in time that grows with its length', () => {
       // a second look before it fails: the computer may be busy
       if (took > 400) assert.ok(time(50_000) < 1500, `${l} ${unit} ${took}`)
     }
+  // one long name in a tag
+  const from = performance.now()
+  codePieces(`<a ${'a'.repeat(100_000)}`, 'html')
+  assert.ok(performance.now() - from < 1500)
 })
 
 test('both sets have 4.5:1 on their grounds, with room for a tinted one', () => {
