@@ -1230,7 +1230,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 
 | Script    | Size             | Included when                                                     |
 | --------- | ---------------- | ----------------------------------------------------------------- |
-| base      | 105–25,176 bytes | only the parts the page uses: keys, hover, forms, layers, tabs, … |
+| base      | 105–26,731 bytes | only the parts the page uses: keys, hover, forms, layers, tabs, … |
 | states    | 3,947 bytes      | a node on the page uses states or triggers                        |
 | pictures  | 1,383 bytes      | a picture waits in a block that scrolls, a layer or a tab         |
 | timeline  | 6,194–10,261 B   | the rendered page needs the motion host                           |
