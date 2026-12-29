@@ -624,7 +624,8 @@ function listMissed(cdp: Cdp, owner: Owner, session: string) {
       )
         return
       // an address the page answers is no request to the outside
-      if (!(await owner.fn?.(url))) owner.blocked.push(url)
+      const answer = await owner.fn?.(url).catch(() => undefined)
+      if (!answer) owner.blocked.push(url)
     },
   )
   // not waited for: it is sent before the worker is let run

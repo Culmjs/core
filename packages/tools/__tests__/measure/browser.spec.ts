@@ -11,6 +11,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   launchArgs,
   openBrowser,
@@ -291,4 +292,25 @@ test('on Linux an empty PATH names no candidate', () => {
       .length,
     6,
   )
+})
+
+test('every Chrome the product starts is sealed: only a test measures a real address', async () => {
+  const packages = fileURLToPath(new URL('../../../', import.meta.url))
+  const calls: string[] = []
+  for (const name of await readdir(packages))
+    for (const f of await readdir(join(packages, name, 'src'), {
+      recursive: true,
+    }).catch(() => [])) {
+      if (!/\.tsx?$/.test(f)) continue
+      const text = await readFile(join(packages, name, 'src', f), 'utf8')
+      for (const m of text.matchAll(/(?<!function )\bopenBrowser\(/g)) {
+        calls.push(f)
+        assert.match(
+          text.slice(m.index, m.index + 200),
+          /^openBrowser\(\s*\{\s*addArgs: SEALED,/,
+          `${name}/src/${f} starts Chrome without addArgs: SEALED`,
+        )
+      }
+    }
+  assert.ok(calls.length >= 3, 'the calls are found')
 })

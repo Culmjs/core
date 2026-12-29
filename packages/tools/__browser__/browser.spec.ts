@@ -435,6 +435,31 @@ test('a shared worker that fetches an outside address is answered by the page, l
   }
 })
 
+test('an answer that throws for what a shared worker asks lists the address and does not end the process', async () => {
+  const o = await openBrowser({ addArgs: SEALED })
+  assert.ok(o.ok)
+  const outside = 'http://127.0.0.1:8765/o'
+  const ended: unknown[] = []
+  const on = (e: unknown) => void ended.push(e)
+  process.on('unhandledRejection', on)
+  try {
+    const page = await o.browser.newPage()
+    await page.answer(async url => {
+      if (url === outside) throw new Error('no answer')
+      return HTML(
+        `<script>new SharedWorker(URL.createObjectURL(new Blob(['fetch(${JSON.stringify(outside)}).catch(()=>{})'])))</script>`,
+      )
+    })
+    await page.goto('https://site.culm.invalid/w', 5000)
+    await listedThenSettle(page, b => b === outside)
+    assert.deepEqual(ended, [])
+    assert.deepEqual(page.blocked, [outside])
+  } finally {
+    process.off('unhandledRejection', on)
+    await o.browser.close()
+  }
+})
+
 test('a sealed Chrome reaches no address, with no interception and every way a page has', async () => {
   const out = await counting()
   const at = new URL(out.url).host
