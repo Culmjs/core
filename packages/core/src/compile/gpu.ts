@@ -47,7 +47,9 @@ function blendsThatReach(trees: readonly Node[], regions: readonly Node[]) {
   const layer = (n: Node) =>
     n.kind === 'free' ||
     n.props?.pattern !== undefined ||
-    declsOf(n.style).some(d => d.grain !== undefined) ||
+    declsOf(n.style).some(
+      d => d.grain !== undefined || d.spotlight !== undefined,
+    ) ||
     !!n.children?.some(c => floating(c) || floating(c, true))
   const out: { id: string; path: string; region: string }[] = []
   for (const tree of trees) {
