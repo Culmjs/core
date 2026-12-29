@@ -669,6 +669,93 @@ test('a box that is folded away is not ticked by a call, nor a ticked one by a r
   assert.deepEqual(inputs(got), [{ name: '', news: false }])
 })
 
+for (const [name, byHand] of [
+  ['the document ticked', false],
+  ['the visitor ticked', true],
+] as const)
+  test(`a box that ${name} is that again after a refused call, also once it is folded away`, async t => {
+    const { p, got } = await order(t, [
+      n('f', 'form', {
+        action: act('order'),
+        children: [
+          field('mail', { input: 'email' }),
+          n('out', 'box', {
+            children: [
+              n('d', 'details', {
+                props: { summary: 'More', open: true },
+                children: [
+                  n('in', 'box', {
+                    children: [
+                      field('news', { input: 'checkbox', checked: !byHand }),
+                    ],
+                  }),
+                ],
+              }),
+            ],
+          }),
+          button('fb', 'Order'),
+        ],
+      }),
+    ])
+    const box = inside('[data-key=news]')
+    const details = inside('details')
+    await p.evaluate(`void (${details}.open = true)`)
+    if (byHand) await p.evaluate(`${box}.click()`)
+    assert.equal(await p.evaluate(`${box}.checked`), true)
+    assert.deepEqual(await call(p, 'order', { mail: 'no', news: false }), {
+      ok: false,
+      reason: 'invalid',
+      field: 'mail',
+    })
+    assert.equal(await p.evaluate(`${box}.checked`), true)
+    assert.deepEqual(got, [])
+    await p.evaluate(`void (${details}.open = false)`)
+    await p.evaluate(press('fb'))
+    await sleep(400)
+    assert.deepEqual(inputs(got), [{ mail: '', ...(byHand && { news: true }) }])
+  })
+
+for (const refused of [false, true])
+  test(`a field that was sent still follows the server${refused ? ' after a refused call' : ''}`, async t => {
+    const { p, got } = await order(
+      t,
+      [
+        n('f', 'form', {
+          action: act('order'),
+          children: [
+            field('name', {}),
+            field('mail', { input: 'email' }),
+            button('fb', 'Order'),
+          ],
+        }),
+        button('b', 'Next', { action: act('next') }),
+      ],
+      {
+        onEvent: (s: Surface, e: SurfaceEvent) => {
+          if (e.kind === 'submit') return
+          const r = s.apply([
+            {
+              op: 'setProps',
+              id: 'name',
+              props: { label: 'name', key: 'name', value: 'Zed' },
+            },
+          ] as never)
+          assert.ok(r.ok, JSON.stringify(r))
+        },
+      },
+    )
+    assert.equal((await call(p, 'order', { name: 'Ann' })).ok, true)
+    if (refused)
+      assert.equal(
+        (await call(p, 'order', { name: 'Bob', mail: 'no' })).ok,
+        false,
+      )
+    assert.equal(await p.evaluate(value('name')), 'Ann')
+    assert.equal((await call(p, 'next')).ok, true)
+    assert.equal(got.length, 2)
+    assert.equal(await p.evaluate(value('name')), 'Zed')
+  })
+
 test('a call that sends nothing does not say that it did', async t => {
   const { api, p, got } = await order(t, [
     n('f', 'form', {

@@ -13,7 +13,7 @@ import { nodeOf } from './nodeOf.ts'
 export function hostPageTools(d: any, w: any) {
   const was = w._culmTool
   if (!was) return
-  // by island: the number `n`, the `view`, what it `asks` its server, its `root`, the observer `o`, and `b` while a call acts
+  // by island: the number `n`, the `view`, what it `asks` its server, its `root`, and `b` while a call acts
   const on = new Map<any, any>()
   let count = 0
   let pass: unknown
@@ -28,10 +28,9 @@ export function hostPageTools(d: any, w: any) {
   const tick = (c: any) => /kb|di/.test(c.type)
   /** The controls of a form's field, or of one that stands alone. A question with no box does not show, so it is not asked. */
   const asked = ({ x }: any, k?: string) =>
-    [...x.querySelectorAll('input,select,textarea')].filter(
+    [...x.querySelectorAll(':is(input,select,textarea):enabled')].filter(
       c =>
         c.getClientRects()[0] &&
-        !c.matches(':disabled') &&
         (!k || x.localName != 'form' || attr(c, 'data-key') == k),
     )
 
@@ -101,7 +100,10 @@ export function hostPageTools(d: any, w: any) {
     out.set(read, {
       d: { description: 'The words it shows now', class: 'read' },
     })
-    for (const { d } of out.values()) d.input = { ...d.input, $comment: n }
+    for (const [name, { d }] of out) {
+      d.name = name
+      d.input = { ...d.input, $comment: n }
+    }
     return out
   }
 
@@ -123,19 +125,24 @@ export function hostPageTools(d: any, w: any) {
       let back: any = no
       if (x.localName == 'button') x.click()
       else {
-        const old = asked(a).map(c => [c, c.value, c.checked])
+        // `_sm`: what the mount knows of a control. A group comes after its radios, as an event of one clears the mark of the group
+        const old = [x, ...x.querySelectorAll('*')]
+          .map(c => [c, c.value, c.checked, c._sm])
+          .reverse()
         const tell = (c: any) =>
           ['input', 'change'].map(t =>
             c.dispatchEvent(new Event(t, { bubbles: true })),
           )
         // nothing is waited for before this, so no change of the visitor's can lie between
         back = (why: string, field?: string) => {
-          for (const [c, value, checked] of old)
+          for (const [c, value, checked, mark] of old) {
             if (c.value != value || c.checked != checked) {
               c.value = value
               c.checked = checked
               tell(c)
             }
+            c._sm = mark
+          }
           return no(why, field)
         }
         // of a radio group, the choice with the value given, or the one made
@@ -150,20 +157,18 @@ export function hostPageTools(d: any, w: any) {
             ? c.checked == (c.type == 'radio' || v)
             : c.value == ('' + v).replace(/\r\n?/g, '\n')
         const given = Object.keys(input).filter(k => k != t.row)
-        // an answer may open the question of another: once for each is enough for a chain of them
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars -- counted only
-        for (const _ of given)
-          for (const k of given) {
-            const c = one(k)
-            if (!c || holds(c, input[k])) continue
-            // folded away, the visitor would not see the tick that is sent as theirs
-            if (tick(c)) {
-              if (c.checkVisibility()) c.click()
-            } else {
-              c.value = input[k]
-              tell(c)
-            }
+        // once: a surface has no state that follows a field, so no answer opens another question
+        for (const k of given) {
+          const c = one(k)
+          if (!c || holds(c, input[k])) continue
+          // folded away, the visitor would not see the tick that is sent as theirs
+          if (tick(c)) {
+            if (c.checkVisibility()) c.click()
+          } else {
+            c.value = input[k]
+            tell(c)
           }
+        }
         for (const [k, p] of Object.entries<any>(a.input.properties)) {
           const c = one(k)
           if (given.includes(k)) {
@@ -175,11 +180,8 @@ export function hostPageTools(d: any, w: any) {
         if (bad) return back('invalid', form ? attr(bad, 'data-key') : 'value')
         if (form) {
           // the button, as the mount judges a form by itself only after a press on it
-          const b = [...x.elements].find(
-            b =>
-              b.type == 'submit' &&
-              b.checkVisibility() &&
-              !b.matches(':disabled'),
+          const b = [...x.querySelectorAll('[type=submit]:enabled')].find(b =>
+            b.checkVisibility(),
           )
           if (!b) return back('not-ready')
           b.click()
@@ -229,26 +231,24 @@ export function hostPageTools(d: any, w: any) {
     true,
   )
   d.addEventListener('culm:surface', ({ detail: { el, view, asks } }: any) => {
-    on.get(el)?.o.disconnect()
     on.delete(el)
-    if (!view || !el.dataset.tm) return el.removeAttribute('data-acts')
+    if (!view || !el.dataset.tm) return delete el.dataset.acts
     const root = el.firstChild.shadowRoot
+    const s: any = { n: `${++count}`, view, asks, root }
     const draw = () => {
-      const text = JSON.stringify(
-        [...tools(s)].map(([name, t]) => ({ name, ...t.d })),
-      )
+      if (on.get(el) != s) return
+      const text = JSON.stringify([...tools(s).values()].map(t => t.d))
       if (el.dataset.acts != text) el.dataset.acts = text
     }
-    const s: any = {
-      n: `${++count}`,
-      view,
-      asks,
-      root,
-      // a patch, and a tab or a menu the visitor opens, change what is on show
-      o: new MutationObserver(draw),
-    }
     on.set(el, s)
-    s.o.observe(root, { attributes: true, childList: true, subtree: true })
+    // a patch, and a tab or a menu the visitor opens, change what is on show
+    new MutationObserver(draw).observe(root, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    })
+    // so can another width. It draws after the first layout too: until then WebKit has a box for what is hidden
+    new ResizeObserver(draw).observe(root.firstChild)
     draw()
   })
 }
