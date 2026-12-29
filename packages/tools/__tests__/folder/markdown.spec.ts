@@ -814,6 +814,44 @@ test('a comment that starts inside a line is left out to its end, over empty lin
   assert.ok(performance.now() - from < 10_000, `${performance.now() - from}`)
 })
 
+test('a comment with an end is never refused, however many each hide a fence, and code between them keeps its own', async () => {
+  const site = {
+    text: {},
+    slugOf: () => undefined,
+    hasPage: () => false,
+    answers: () => false,
+  }
+  const read = (md: string) =>
+    readMarkdown('pages/a.md', readFront(T + md), site)
+  for (const hidden of [
+    '`SECRET\n\nSECRET',
+    'SECRET\n\n```\nSECRET',
+    'SECRET\n\n- SECRET',
+  ])
+    for (const [times, pad] of [
+      [40, 2500],
+      [160, 170],
+      [900, 500],
+    ] as const) {
+      const from = performance.now()
+      const r = read(
+        Array.from(
+          { length: times },
+          (_, i) =>
+            `a${i} <!-- ${hidden} --> z${i}\n\n${i % 9 ? '' : `\`\`\`html\nkept${i} <!-- k -->\n\`\`\`\n\n`}${'word '.repeat(pad / 5)}\n\n`,
+        ).join(''),
+      )
+      assert.deepEqual(r.problems, [])
+      const said = JSON.stringify(r.parsed.value)
+      assert.doesNotMatch(said, /SECRET/)
+      for (const i of [0, 9, 36])
+        assert.ok(said.includes(`kept${i} <!-- k -->`))
+      for (let i = 0; i < times; i++)
+        assert.ok(said.includes(`"z${i}"`), `z${i}`)
+      assert.ok(performance.now() - from < 5000, `${performance.now() - from}`)
+    }
+})
+
 test('the comments of a page are found in a time that grows with its length', () => {
   const site = {
     text: {},

@@ -255,6 +255,30 @@ test('a twin is named beside the address the host gives its page, and a long llm
   assert.match(n[0]!.message, /^llms-full\.txt is \d+ bytes, /)
 })
 
+test('a page whose address the host does not give, or gives with a query or a part, has no twin link and is built', () => {
+  for (const to of [undefined, '/view?p=/about', '/#about'])
+    for (const url of [undefined, URL]) {
+      const r = compileSite(
+        site({}, url ? { url } : {}),
+        {
+          registry: sampleRegistry(),
+          links: {
+            page: slug => (slug === '/about' ? to : slug) as string,
+            file: id => `/f/${id}`,
+          },
+        },
+        { llms: true },
+      )
+      assert.deepEqual(r.problems, [])
+      const get = (path: string) => r.files.find(f => f.path === path)!.content
+      assert.doesNotMatch(get('about/index.html'), /text\/markdown/)
+      assert.match(get('index.html'), /text\/markdown/)
+      // the lists name the file itself
+      assert.match(get('llms.txt'), /\]\(\/about\/index\.html\.md\)/)
+      assert.match(get('llms-full.txt'), /<!-- \/about\/index\.html\.md -->/)
+    }
+})
+
 test('nothing links to the not-found page, and a link to it is reported', () => {
   const doc = site({ notFound: true, inMenu: true })
   doc.pages[0]!.root.children!.push(node('m', 'menu'), {

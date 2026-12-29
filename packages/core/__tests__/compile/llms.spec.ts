@@ -61,8 +61,8 @@ test('with an address, a summary and descriptions, llms.txt says them, as text',
   )
   assert.equal(
     llmsFull({ name: 'S' }, [
-      { href: twinHref('/'), content: '# Home\n\nHi\n' },
-      { href: twinHref('/a'), content: '# A\n' },
+      { path: 'index.html.md', content: '# Home\n\nHi\n' },
+      { path: 'a/index.html.md', content: '# A\n' },
     ]),
     '# S\n\n<!-- /index.html.md -->\n\n# Home\n\nHi\n\n<!-- /a/index.html.md -->\n\n# A\n',
   )

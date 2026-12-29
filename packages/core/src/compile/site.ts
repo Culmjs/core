@@ -175,7 +175,7 @@ export function compileSite(
   const files: { path: string; content: string }[] = []
   const search: NonNullable<CompiledSite['search']> = []
   const titled: Parameters<typeof llmsIndex>[0]['pages'] = []
-  const twins: { path: string; href: string; content: string }[] = []
+  const twins: Parameters<typeof llmsFull>[1] = []
   const manifest: Manifest = {
     schemaVersion: 1,
     pages: [],

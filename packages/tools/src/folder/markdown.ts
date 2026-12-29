@@ -294,32 +294,62 @@ function readAsWords(t: Token): boolean[] {
   while (found.length < here) found.push(!inner && t.type === 'text')
   return found
 }
-/** The tokens of a page without the comments that start inside a line, whatever they hold: a writer does not see where Markdown ends one. The lines keep their numbers. */
+/**
+ * The tokens of a page without the comments that start inside a line, whatever they hold: a writer does not see where Markdown ends one. The
+ * lines keep their numbers. A comment may hide a fence, so what stands below one is read again once it is gone, in a piece that starts at the
+ * block it is in and grows only while nothing is taken out.
+ */
 function lexed(body: string): TokensList {
-  // shortcut: a comment that may hide a fence takes a round of its own, up to five times the longest file in all; what is left then is refused
-  for (let round = 0; ; round++) {
-    const tokens = new Reader(0).lex(body)
-    if (round * body.length > 5 * MD_LIMITS.file || !body.includes('<!--'))
+  /** where the block being read starts, and up to where each comment is known */
+  let from = 0
+  let known = 0
+  let work = 0
+  for (let size = PIECE; body.includes('<!--', known); size *= 2) {
+    // a piece ends at an empty line, where no words are cut
+    EMPTY.lastIndex = body.indexOf('<!--', known) + size
+    const cut = EMPTY.exec(body) ? EMPTY.lastIndex : body.length
+    const piece = body.slice(from, cut)
+    // shortcut: many comments in one long list or quote, each read with all of it; make the piece start at its item when a page needs it
+    if ((work += piece.length) > 20 * MD_LIMITS.file) {
+      const tokens = new Reader(0).lex(body.slice(0, from))
+      tokens.push(unread(body.slice(from), TOO_MANY))
       return tokens
+    }
+    const tokens = new Reader(0).lex(piece)
     const words = tokens.flatMap(readAsWords)
-    const starts = commentsIn(body)
-    let out = ''
-    let at = 0
-    if (words.length === starts.length)
-      for (const [i, start] of starts.entries()) {
-        if (!words[i] || start < at) continue
-        const end = body.indexOf('-->', start + 2) + 3
-        if (end < 3) break
-        const gone = body.slice(start, end)
-        out += body.slice(at, start) + gone.replace(/[^\n]+/g, '')
-        at = end + /^[ \t]*/.exec(body.slice(end, end + 1000))![0].length
-        // it may have changed what is code below it
-        if (/[`~]|\n[ \t>]*(?:[*+-]|\d+[.)])[ \t]/.test(gone)) break
-      }
-    if (!at) return tokens
-    body = out + body.slice(at)
+    const starts = commentsIn(piece)
+    // a piece that is not understood is left as it is, and refused where a comment shows
+    const at = starts.findIndex(
+      (s, i) => words.length === starts.length && words[i] && from + s >= known,
+    )
+    const block = from
+    let next = known
+    if (at < 0) next = cut
+    else {
+      const start = from + starts[at]!
+      const end = body.indexOf('-->', start + 2) + 3
+      if (end < 3) break
+      const gone = body.slice(start, end).replace(/[^\n]+/g, '')
+      const after = end + /^[ \t]*/.exec(body.slice(end, end + 1000))![0].length
+      body = body.slice(0, start) + gone + body.slice(after)
+      next = start + gone.length
+      size = PIECE / 2
+    }
+    // what is above the block it is in is read; with none, the last block may go on below
+    const till = at < 0 ? cut : block + starts[at]!
+    let start = block
+    for (const t of tokens) {
+      if (start < till && t.type !== 'space') from = start
+      start += t.raw.length
+    }
+    known = next
   }
+  return new Reader(0).lex(body)
 }
+const PIECE = 500
+const EMPTY = /\n[ \t]*\n/g
+const TOO_MANY =
+  'From here on this page has too many comments that start inside a line. Put them on lines of their own, or make two pages of it.'
 
 /** A letter that is not Latin, or a digit that is not 0 to 9. */
 const OTHER_SCRIPT =
