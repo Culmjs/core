@@ -254,6 +254,7 @@ export async function writeFolderFile(
       return { ok: false, problems: [await notPlain(dir, barred, 'folder')] }
     if (!same) {
       const staged = `.culm/tmp/${randomUUID()}`
+      const hold = join(dir, `${staged}.old`)
       try {
         // all that takes time comes first, so that nearly nothing is between the last look at the file and the write
         if (text !== null) await writeAtomic(dir, staged, text)
@@ -261,7 +262,7 @@ export async function writeFolderFile(
         if (old) await writeAtomic(dir, kept, old)
         else await mkdir(dirname(abs), { recursive: true })
         if (await linkedFolder(dir, dirname(path))) return through()
-        // shortcut: a save between this look and the rename over the file is still lost, as in the store, since a rename cannot compare and swap
+        // shortcut: a save that puts a new file in this place just before the rename over it is still lost, since a rename cannot compare and swap
         const now = await look(abs)
         if (now === 'odd') return odd()
         if (old ? !now?.equals(old) : now)
@@ -284,10 +285,19 @@ export async function writeFolderFile(
             })
             return changed(moved)
           }
-        } else if (old) await rename(join(dir, staged), abs)
-        else await copyFile(join(dir, staged), abs, constants.COPYFILE_EXCL)
+        } else if (old) {
+          // a second name for the old file: a save into it after the last look is still found there, and is put back
+          await link(abs, hold).catch(() => {})
+          await rename(join(dir, staged), abs)
+          const late = await look(hold)
+          if (late instanceof Buffer && !late.equals(old)) {
+            await rename(hold, abs)
+            return changed(late)
+          }
+        } else await copyFile(join(dir, staged), abs, constants.COPYFILE_EXCL)
       } finally {
-        await rm(join(dir, staged), { force: true }).catch(() => {})
+        for (const f of [join(dir, staged), hold])
+          await rm(f, { force: true }).catch(() => {})
       }
     }
     const oldText = old?.toString('utf8')
