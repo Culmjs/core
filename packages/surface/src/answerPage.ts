@@ -13,12 +13,17 @@ export type AnswerPageOptions = {
   }): Surface | Promise<Surface>
   /** Does what the visitor asked for, by changing the surface, once for each event: one the page sends again after a lost answer (`event.id`) is not given to it again. The event has the shape of its kind and is otherwise the visitor's word: check it. */
   onEvent(surface: Surface, event: SurfaceEvent): void | Promise<void>
-  /** How many surfaces stay in memory, the last used. 500 when left out. */
+  /**
+   * How many surfaces stay in memory, the last used. 500 when left out. When they are too many, one person who has more than a tenth of
+   * them, or the visitors with no `person`, together, more than half, lose their own first.
+   */
   keep?: number
 }
 
 /** An `onEvent` that takes longer than this no longer holds up the next request. */
 const STUCK = 60_000
+/** The most requests about one surface that wait. A page sends one at a time. */
+const WAITING = 20
 const isPlain = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v: unknown) => typeof v === 'string'
@@ -76,11 +81,25 @@ export function answerPage({
     layout: Layout
     person: string | undefined
     queue: Promise<unknown>
+    waiting: number
     /** The ids of the last events that were done, or are being done. */
     done: Set<string>
   }
   // the last used is last
   const held = new Map<string, Held>()
+  /** The surface to give up: nobody can push out everyone else's by opening many. */
+  const extra = () => {
+    const counts = new Map<string | undefined, number>()
+    for (const { person } of held.values())
+      counts.set(person, (counts.get(person) ?? 0) + 1)
+    for (const [id, { person }] of held)
+      if (
+        counts.get(person)! >
+        Math.max(1, keep / (person === undefined ? 2 : 10))
+      )
+        return id
+    return held.keys().next().value!
+  }
 
   return async (body, person) => {
     if (
@@ -112,12 +131,16 @@ export function answerPage({
         layout,
         person,
         queue: Promise.resolve(),
+        waiting: 0,
         done: new Set(),
       })
-      if (held.size > keep) held.delete(held.keys().next().value!)
+      if (held.size > keep) held.delete(extra())
       // a surface nobody knows any more may have been another person's too
       return [id === undefined ? surface.snapshot() : cleared(surface)]
     }
+    if (known.waiting >= WAITING)
+      throw new Error('Too many requests about one surface wait for an answer.')
+    known.waiting++
     held.delete(id!)
     held.set(id!, known)
     const work = async () => {
@@ -128,10 +151,9 @@ export function answerPage({
       const other = event?.surface !== undefined && event.surface !== id
       const stop = listen(surface, p => patches.push(p))
       try {
-        if (layout !== known.layout) {
-          surface.setLayout(layout)
+        // one that is refused now may fit later
+        if (layout !== known.layout && surface.setLayout(layout).ok)
           known.layout = layout
-        }
         if (event && !other && !(event.id && done.has(event.id))) {
           if (event.id) done.add(event.id)
           if (done.size > 100) done.delete(done.values().next().value!)
@@ -147,8 +169,10 @@ export function answerPage({
         stop()
       }
       if (other) return [cleared(surface)]
-      // the page drew another state than the one these start from
-      return current ? patches : [surface.snapshot()]
+      // the page drew another state than the one these start from, or the request after this one, which did not wait any longer, has the rest
+      return current && (patches.at(-1)?.v ?? body.v) === surface.v
+        ? patches
+        : [surface.snapshot()]
     }
     return new Promise<Patch[]>((yes, no) => {
       known.queue = known.queue.then(async () => {
@@ -160,6 +184,7 @@ export function answerPage({
           new Promise(r => (timer = setTimeout(r, STUCK))),
         ])
         clearTimeout(timer!)
+        known.waiting--
       })
     })
   }
