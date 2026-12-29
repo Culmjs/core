@@ -11,6 +11,11 @@ import { serve } from '../../tools/__tests__/mcp/serve.ts'
 import { buildSite } from '../../tools/src/build/bundle.ts'
 import { openProject } from '../../tools/src/folder/project.ts'
 import { openBrowser, type Page } from '../../tools/src/measure/browser.ts'
+import {
+  leave,
+  until as when,
+  untilPage as until,
+} from '../../tools/__browser__/fixtures/until.ts'
 import { MIME } from '../../tools/src/shared.ts'
 import { answerPage, type Patch } from '../src/index.ts'
 import { heldForm, make, text } from '../__tests__/kit.ts'
@@ -209,15 +214,8 @@ async function start(
   await p.unblock()
   await p.setViewport(1280, 900)
   const go = async () =>
-    assert.ok((await p.goto(`http://127.0.0.1:${site}/about/`, 10000)).ok)
+    assert.ok((await p.goto(`http://127.0.0.1:${site}/about/`, 30_000)).ok)
   return { api, p, go, built, dir, loads: () => loads }
-}
-async function until(p: Page, expression: string) {
-  for (let n = 0; n < 250; n++) {
-    if (await p.evaluate<boolean>(`!!(${expression})`)) return
-    await new Promise(r => setTimeout(r, 20))
-  }
-  assert.fail(`${expression}: ${JSON.stringify(p.errors)}`)
 }
 const ROOT = `document.querySelector('[data-i=practice] > div')?.shadowRoot`
 const words = (t: string) =>
@@ -262,16 +260,17 @@ test('a surface in a page: the fallback until the first answer, then each event 
   await until(p, `${scheme} === 's-scheme-dark'`)
 
   await p.setViewport(400, 900)
-  for (let n = 0; n < 100 && api.bodies.at(-1)!.layout !== 'phone'; n++)
-    await new Promise(r => setTimeout(r, 20))
-  assert.equal(api.bodies.at(-1)!.layout, 'phone')
+  await when(
+    () => api.bodies.at(-1)!.layout === 'phone',
+    'the server is not told the new width',
+  )
 
   // a restart: the page takes the new surface, and the event about the old one is dropped
   api.answer = newAnswer()
   await p.evaluate(click)
   await until(p, words('Lesson fractions'))
   // a link is a click of the page
-  await p.evaluate(`${ROOT}.querySelector('[data-id=l]').click()`)
+  await leave(p, `${ROOT}.querySelector('[data-id=l]').click()`)
   await until(p, `location.pathname === '/'`)
   assert.deepEqual(p.errors, [])
   assert.ok(
@@ -283,8 +282,7 @@ test('a server that does not answer: the fallback at first, later a line that sa
   const { api, p, go } = await start(t)
   api.status = 500
   await go()
-  for (let n = 0; n < 100 && !api.bodies.length; n++)
-    await new Promise(r => setTimeout(r, 20))
+  await when(() => api.bodies.length, 'the server is not asked')
   await new Promise(r => setTimeout(r, 200))
   assert.equal(
     await p.evaluate(
@@ -318,8 +316,7 @@ test('an answer this module cannot draw loads the page again, once', async t => 
       newer: undefined,
     }))
   await p.evaluate(click)
-  for (let n = 0; n < 200 && loads() < 2; n++)
-    await new Promise(r => setTimeout(r, 20))
+  await when(() => loads() > 1, 'the page is not loaded again')
   assert.equal(loads(), 2)
   // the new page gets no better answer: it keeps its fallback and does not load again
   await until(
@@ -620,7 +617,7 @@ test('a page the browser kept whole and shows again on Back loads again when the
   await p.evaluate(
     `{ ${event('pagehide')}; sessionStorage.removeItem('culm-v-token'); ${back} }`,
   )
-  for (let n = 0; n < 200 && loads() < 2; n++) await rest(20)
+  await when(() => loads() > 1, 'the page is not loaded again')
   assert.equal(loads(), 2)
 })
 

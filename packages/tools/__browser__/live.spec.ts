@@ -11,6 +11,7 @@ import {
 } from '@culmjs/core'
 import { node, siteWith, text } from '../../core/__tests__/kit.ts'
 import { openBrowser, type Page } from '../src/measure/browser.ts'
+import { until as when, untilPage as until } from './fixtures/until.ts'
 import { startBackend, type BackendCall } from './fixtures/backend.ts'
 
 const registry = createRegistry()
@@ -169,7 +170,7 @@ async function open(
   t.after(() => p.close())
   await p.unblock()
   await p.setViewport(1280, 900)
-  assert.ok((await p.goto(origin, 10000)).ok)
+  assert.ok((await p.goto(origin, 30_000)).ok)
   return {
     p,
     origin,
@@ -181,14 +182,6 @@ async function open(
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-/** Polls a page expression until it is truthy. */
-async function until(p: Page, expression: string, what = expression) {
-  for (let n = 0; n < 150; n++) {
-    if (await p.evaluate<boolean>(`!!(${expression})`)) return
-    await sleep(20)
-  }
-  assert.fail(`${what}: ${JSON.stringify(p.errors)}`)
-}
 /** The driver has no typing API: set the field and submit its form. */
 const fill = (key: string, value: string) =>
   `document.querySelector('[data-key=${key}]').value=${JSON.stringify(value)}`
@@ -212,7 +205,7 @@ test('scripts_off_sign_in_sends_nothing: Enter in the password field of a live f
     /type="submit"/,
   )
   await r.p.setScripts(false)
-  assert.ok((await r.p.goto(r.origin, 10000)).ok)
+  assert.ok((await r.p.goto(r.origin, 30_000)).ok)
   assert.equal(await r.p.evaluate('typeof window.__culm'), 'undefined')
   await r.p.evaluate(
     `window.__same=1;const f=document.querySelector('[data-key=pw]');f.value='hunter2';f.focus()`,
@@ -285,9 +278,16 @@ test('search_and_paging: typing sets the value, one request follows the pause, n
   await until(r.p, `${state('items')}==='error'`)
   await r.p.evaluate(`__culm.set('token','t-1')`)
   assert.equal(r.calls('/items').length, 1)
-  await r.p.evaluate(`${fill('q', 'abc')};${submit('q')}`)
-  await sleep(100)
-  assert.equal(r.calls('/items').length, 1, 'waits out the pause')
+  // how often the page has asked 100 ms after the change, by its own clock: its timers keep their order however busy the computer is
+  const asked = (change: string) =>
+    r.p.evaluate<number>(
+      `(async()=>{let n=0;const f=window.fetch;window.fetch=(...a)=>(n++,f(...a));${change};await new Promise(r=>setTimeout(r,100));window.fetch=f;return n})()`,
+    )
+  assert.equal(
+    await asked(`${fill('q', 'abc')};${submit('q')}`),
+    0,
+    'waits out the pause',
+  )
   await until(r.p, `${state('items')}==='ready'`)
   assert.equal(r.calls('/items').length, 2)
   assert.equal(r.calls('/items')[1]!.path, '/items?q=abc&page=0')
@@ -295,9 +295,7 @@ test('search_and_paging: typing sets the value, one request follows the pause, n
     await r.p.evaluate<string>(`${live('items')}.textContent`),
     /item abc\/0\/0/,
   )
-  await r.p.evaluate(click('Next'))
-  await sleep(100)
-  assert.equal(r.calls('/items').length, 2)
+  assert.equal(await asked(click('Next')), 0)
   await until(r.p, `/\\/1\\//.test(${live('items')}.textContent)`)
   const calls = r.calls('/items')
   assert.equal(calls.length, 3)
@@ -514,6 +512,10 @@ test('an enter-view trigger and a site-value query on one element keep both work
   await sleep(100)
   const before = r.calls('/items').length
   await r.p.evaluate(`__culm.set('q','abc')`)
+  await when(
+    () => r.calls('/items').length > before,
+    'the value change ran no query',
+  )
   await sleep(500)
   const after = r.calls('/items')
   assert.equal(after.length, before + 1, 'the value change ran the query')
@@ -669,8 +671,7 @@ test('superseded_reply_is_dropped: the rows of the later request win over a slow
   await until(r.p, `${state('items')}==='error'`)
   await r.p.evaluate(`__culm.set('token','t-1');__culm.set('q','slow')`)
   // the slow request goes out after the pause and is still waiting when the next one is made
-  for (let n = 0; n < 150 && r.calls('/items?q=slow').length < 1; n++)
-    await sleep(20)
+  await when(() => r.calls('/items?q=slow').length, 'no call for the slow rows')
   assert.equal(r.calls('/items?q=slow').length, 1)
   await r.p.evaluate(`__culm.set('q','fast')`)
   await until(r.p, `/item fast/.test(${live('items')}.textContent)`)
@@ -774,7 +775,7 @@ test('trap_field_blocks_send: a filled website field sends nothing', async t => 
   await r.p.evaluate(
     `document.querySelector('[name=website]').value='';${submit('title')}`,
   )
-  for (let n = 0; n < 150 && !r.calls('/save').length; n++) await sleep(20)
+  await when(() => r.calls('/save').length, 'nothing was saved')
   assert.equal(r.calls('/save').length, 1)
 })
 

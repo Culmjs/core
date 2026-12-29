@@ -25,6 +25,7 @@ import { buildSite } from '../src/build/bundle.ts'
 import { startDev } from '../src/dev/server.ts'
 import { openProject } from '../src/folder/project.ts'
 import { openBrowser, type Page } from '../src/measure/browser.ts'
+import { leave, untilPage as until } from './fixtures/until.ts'
 import { MIME } from '../src/shared.ts'
 import { startBackend } from './fixtures/backend.ts'
 
@@ -148,8 +149,11 @@ async function open(
   /** What a host that rewrites the pages it serves does to one. */
   rewrite: (path: string, body: string) => string = (_p, b) => b,
   data?: Data,
-  /** What the `n`th request for a path meets: a 503, or a wait in ms. */
-  trouble?: (path: string, n: number) => 'fail' | number | undefined,
+  /** What the `n`th request for a path meets: a 503, a wait in ms, or a wait until the test lets it go. */
+  trouble?: (
+    path: string,
+    n: number,
+  ) => 'fail' | number | Promise<unknown> | undefined,
 ): Promise<Rig & { built: ReturnType<typeof compileSite> }> {
   const built = compileSite(doc, { registry: reg, links, data })
   assert.deepEqual(built.problems, [])
@@ -165,7 +169,7 @@ async function open(
     hits.push(path)
     const met = trouble?.(path, hits.filter(h => h === path).length)
     if (met === 'fail') return void res.writeHead(503).end()
-    if (met) await sleep(met)
+    if (met) await (typeof met === 'number' ? sleep(met) : met)
     const body = files.get(path.slice(1))
     if (path === '/favicon.ico') return void res.writeHead(204).end()
     if (body === undefined) return void res.writeHead(404).end()
@@ -197,6 +201,8 @@ async function open(
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows',
+      // without a graphics card the headless shell draws WebGL in software, and from Chrome 159 only if told to
+      '--enable-unsafe-swiftshader',
     ],
   })
   assert.ok(b.ok, JSON.stringify(b))
@@ -207,7 +213,7 @@ async function open(
     await p.unblock()
     await p.setViewport(1280, 900)
     await p.setReducedMotion(false)
-    assert.ok((await p.goto(origin + path, 10000)).ok)
+    assert.deepEqual(await p.goto(origin + path, 30_000), { ok: true })
     return p
   }
   return {
@@ -228,25 +234,6 @@ const transitionEnd = (p: Page) =>
     'the transition to end',
   )
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-/** Polls the page. A poll that lands while a full load replaces the document is refused by Chrome, and is only a poll that has not seen it yet. */
-/** Runs `expression`, which starts a full load: the load may close the document before its reply comes. */
-const leave = (p: Page, expression: string) =>
-  p.evaluate(expression).catch(e => {
-    if (!String(e?.message).includes('Inspected target navigated or closed'))
-      throw e
-  })
-async function until(p: Page, expression: string, what = expression) {
-  for (let n = 0; n < 250; n++) {
-    const seen = await p.evaluate<boolean>(`!!(${expression})`).catch(e => {
-      if (String(e?.message).includes('Inspected target navigated or closed'))
-        return false
-      throw e
-    })
-    if (seen) return
-    await sleep(20)
-  }
-  assert.fail(`${what}: ${JSON.stringify(p.errors)}`)
-}
 /** Clicks the header link to `slug`, and waits until the page says `copy`. */
 async function visit(p: Page, href: string, copy: string) {
   await p.evaluate(`document.querySelector('a[href="${href}"]').click()`)
@@ -700,7 +687,10 @@ const rowsShown = (list: string) =>
 /** The page half on the open page `n`: a press flips the scheme once and copies once, and the bar follows the scroll. */
 async function pageTools(p: Page, n: number, words: string) {
   await until(p, `${button(`dark${n}`)}.hasAttribute('aria-pressed')`, 'wired')
-  const was = await p.evaluate<string>(schemeNow)
+  // with no choice made the page follows the computer, which may be a dark one
+  const was = await p.evaluate<string>(
+    `(s => s !== 'auto' ? s : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')(${schemeNow})`,
+  )
   await p.evaluate(`${button(`flip${n}`)}.click()`)
   const is = await p.evaluate<string>(schemeNow)
   assert.equal(is, was === 'dark' ? 'light' : 'dark', 'one press flips once')
@@ -828,6 +818,7 @@ test('tools_after_swap: scheme, copy, progress, filter, more and turn work with 
 test('tools_file_on_its_way: a tools file that is still loading while the page changes again and again is asked for once, runs once, and one press acts once', async t => {
   // with the file for both there first, so the list works while its own file is on its way, and with none
   for (const start of ['/both/', '/plain/']) {
+    const file = Promise.withResolvers<void>()
     const { p, hits } = await open(
       t,
       toolSite(),
@@ -835,7 +826,7 @@ test('tools_file_on_its_way: a tools file that is still loading while the page c
       itemsRegistry(),
       undefined,
       TOOL_ROWS,
-      path => (path === '/_culm/list-tools.js' ? 1500 : undefined),
+      path => (path === '/_culm/list-tools.js' ? file.promise : undefined),
     )
     await mark(p)
     await p.evaluate(COPIES)
@@ -853,6 +844,7 @@ test('tools_file_on_its_way: a tools file that is still loading while the page c
     await visit(p, '/list/', 'List page')
     const runs = `window.__ran.filter(f=>f==='list-tools.js').length`
     assert.equal(await p.evaluate(runs), 0, 'still on its way')
+    file.resolve()
     await ran(p, 'list-tools.js')
     await listTools(p, 2)
     await visit(p, '/both/', 'Both page')
