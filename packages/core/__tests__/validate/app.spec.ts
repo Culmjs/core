@@ -486,6 +486,9 @@ test('a pattern is refused where the check cannot follow it', () => {
     '(mon|tue|wed|thu|fri|sat|sun)(,(mon|tue|wed|thu|fri|sat|sun))*',
     '([A-Z0-9]{1,4} ?){2,9}',
     '(?i:pw)-[0-9]{4}',
+    // no text can cost much, so none is searched for
+    R`(https?://)?([\da-z.-]+)\.([a-z.]{2,6})([/\w .-]*)/?`,
+    '(AT|BE|BG|HR|CY|CZ|DK|EE|FI|FR|DE|GR|HU|IE|IT)(,(AT|BE|BG|HR|CY|CZ|DK|EE|FI|FR|DE|GR|HU|IE|IT))*',
   ])
     assert.equal(slowPattern(p), false, p)
 })

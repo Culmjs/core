@@ -267,13 +267,6 @@ function slow(
   }
   const whole = build(tree)
   if (over()) return true
-  const taken = new Map<boolean[], number[]>()
-  atoms.forEach(t =>
-    taken.set(
-      t,
-      [...t.keys()].filter(c => t[c]),
-    ),
-  )
   /** The ways after one more character, for each that leads somewhere. */
   const step = (ways: Ways): Map<number, Ways> => {
     const out = new Map<number, Ways>()
@@ -298,10 +291,17 @@ function slow(
   const spend = (by: number) => (work += by) > WORK
   const { places, id } = graph({ of: tree, takes: [], next: whole.first })
   if (twice(places, id, spend)) return true
+  const taken = new Map<boolean[], number[]>()
+  atoms.forEach(t =>
+    taken.set(
+      t,
+      [...t.keys()].filter(c => t[c]),
+    ),
+  )
   /** For each place the most ways that some steps can open from it, where each way may go on by its own characters: what a text is worth keeping for. */
   const opens = (steps: number): number[] => {
     let most = places.map(() => 0)
-    for (let n = 0; n < steps && !over(); n++)
+    for (let n = 0; n < steps && most[0]! <= STEPS && !over(); n++)
       most = places.map(p => {
         const by = new Array<number>(chars).fill(0)
         work += p.next.size
@@ -315,6 +315,8 @@ function slow(
       })
     return most
   }
+  // where even the most ways are few, no text has to be searched for
+  if (opens(TEXT)[0]! <= STEPS && !over()) return false
   const worth = opens(AHEAD)
   const hope = (w: Ways) => {
     let all = 0
