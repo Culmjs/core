@@ -79,7 +79,7 @@ A reply may store a shared value that the block itself sends. Two tabs that get 
 
 `pattern` is a regular expression, at most 200 characters, that the whole text must match. A text that does not, one of more than 200 characters, a number that is none and a boolean other than `true` or `false` are not taken. **Anyone can write a link**, so without a `pattern` anyone can put words of their own where the page shows the value; `culm build` and `culm check` say so. For the same reason a node that loads by itself may not send such a value to a `POST` source with `cookies`: let the visitor press a button for it.
 
-A slow `pattern` holds the page up: `(a+)+$` can take a minute on a text of 28 letters that does not match, and a link can bring that text. Do not repeat a group that itself repeats.
+A `pattern` that can hold the page up is refused: `(a+)+` can take a minute on a text of 28 letters that does not match, and a link can bring that text. A group that itself repeats is fine where each round starts or ends with a character of its own, as in `[a-z]+(-[a-z]+)*`.
 
 A value is `text`, `number` or `boolean`. The page keeps a value current only in the words of a paragraph (`bind` on a text run, or a text property of a component use), in a [field](../forms.md#a-field-that-starts-from-data) and in a `when` layer; a value bound to any other prop would stay at its `initial`, so that is refused (`UNSUPPORTED_CAPABILITY`). A read of the value on the page is mirrored on `<html data-v-<name>>`; a secret is mirrored only as `set` or `unset`. A `when` layer reads a site value as `{ state: "site.<name>", is }`.
 

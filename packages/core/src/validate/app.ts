@@ -1,3 +1,4 @@
+import { slowPattern } from './slowPattern.ts'
 import { MAX_JSON_LD } from '../document/each.ts'
 import { fieldsNamed, imageBad, ROW_TEXTS } from '../document/each.ts'
 import { scalar } from './data.ts'
@@ -465,6 +466,10 @@ function checkAddress(
   )
     say(
       `The pattern of ${String(v.name).slice(0, 32)} is not a regular expression.`,
+    )
+  else if (slowPattern(pattern))
+    say(
+      `The pattern of ${String(v.name).slice(0, 32)} can hold the page up for minutes on a text that does not match, and a link can bring that text: do not repeat a group that itself repeats, as in (a+)+, unless each round starts or ends with a character of its own, as in (-[a-z]+)*.`,
     )
 }
 /** As the page script builds it. */

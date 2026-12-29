@@ -9,6 +9,7 @@ import {
   validateSite,
 } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
+import { slowPattern } from '../../src/validate/slowPattern.ts'
 import { sampleRegistry, siteWith, text } from '../kit.ts'
 
 const reg = sampleRegistry()
@@ -394,6 +395,47 @@ test('what an address may not give says why', () => {
   one(
     { query: 'a b' },
     'query is 1 to 32 letters, digits, dashes and underscores: the name before the = in the address.',
+  )
+})
+
+test('a pattern that a text can hold up is refused, and ordinary ones are not', () => {
+  for (const p of [
+    'PW-[0-9]{4}-[0-9]{4}',
+    '[a-z0-9]+(?:-[a-z0-9]+)*',
+    '[^@\\s]+@[^@\\s]+\\.[^@\\s]+',
+    '[\\w.+-]+@([\\w-]+\\.)+[\\w-]{2,}',
+    '(?!.*--)[a-z-]+',
+    '(\\d{1,3}\\.){3}\\d{1,3}',
+    '([0-9a-f]{40},?)+',
+    '(\\w{1,64}\\.){1,10}[a-z]{2,63}',
+    '.*foo.*bar.*',
+    '(red|green)(,(red|green))*',
+    "\\p{Lu}[\\p{L}' ]*",
+    'https?://[^\\s/]+(/[^\\s]*)?',
+    '(?<y>\\d{4})-\\k<y>',
+    '.{1,200}',
+  ])
+    assert.equal(slowPattern(p), false, p)
+  for (const p of [
+    '(a+)+',
+    '(a*)*b',
+    '(a|a)*',
+    '(a|b|ab)*c',
+    '(\\w+\\s?)+',
+    '[a-z.]+@(\\w+\\.?)+',
+    '[a-z]+(a+)+',
+    '(a?){30}a{30}',
+    '(a{0,30}){0,30}',
+    '(?=(a+)+b).*',
+    'a*a*a*a*a*b',
+  ])
+    assert.equal(slowPattern(p), true, p)
+  assert.match(
+    validateSite(
+      siteWith([shown], { values: [{ ...parcel, pattern: '(a+)+' }] }),
+      reg,
+    )[0]!.message,
+    /^The pattern of parcel can hold the page up for minutes/,
   )
 })
 
