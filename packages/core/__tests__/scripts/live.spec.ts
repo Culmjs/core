@@ -251,10 +251,16 @@ function rig(
         this.f([{ target, isIntersecting: true }])
       }
     },
-    ...(o.HTMLFormElement ? { HTMLFormElement: o.HTMLFormElement } : {}),
+    HTMLFormElement: o.HTMLFormElement ?? class {},
   }
   const doc = {
     _P: o.put,
+    URL: w.location.href,
+    contains: (e: El) => {
+      let x: El | undefined = e
+      while (x && x !== html) x = x.parent
+      return !!x
+    },
     documentElement: html,
     body,
     createElement: (tag: string) => new El(tag),
@@ -1718,6 +1724,103 @@ test('after a sign-out a refusal of an earlier request stores nothing, and what 
   )
   // with no sign-out it says why
   assert.deepEqual(await send(() => {}), [say.error, '"Ada"'])
+})
+
+test('once another person has signed in, a late answer to the one before does nothing: no clear, show, close or goTo', async () => {
+  const replies = [
+    { clear: 'token' },
+    { clear: 'who' },
+    { show: 'step', is: 'done' },
+    { close: true },
+    { goTo: 'next' },
+  ]
+  // whether the press that sent the request signs out too, as a sign-out does, or a later one
+  for (const own of [true, false])
+    for (const answer of [
+      (c: Call) => c.ok({}),
+      (c: Call) => c.bad(401, { error: 'ended' }),
+    ])
+      for (const other of [true, false]) {
+        const f = poster({ then: replies, else: replies })
+        const dialog = new El('dialog', { 'data-s-step': 'asked' }, [f])
+        let closed = 0
+        Object.assign(dialog, { close: () => closed++ })
+        const r = rig({
+          config: cfg({ who: ['text', '', 'visits'] }),
+          html: [dialog],
+        })
+        const set = (n: string, x: string) => r.culm().set(n, x)
+        set('token', 'T1')
+        f.fire('submit')
+        if (own) set('token', '')
+        await r.tick(1)
+        if (!own) set('token', '')
+        await r.tick(1)
+        if (other) {
+          set('token', 'G1')
+          set('who', 'Grace')
+        }
+        answer(r.calls[0]!)
+        await flush()
+        assert.deepEqual(
+          [
+            r.culm().get('token'),
+            r.culm().get('who'),
+            dialog.getAttribute('data-s-step'),
+            closed,
+            r.nav,
+          ],
+          other
+            ? ['set', 'Grace', 'asked', 0, []]
+            : ['unset', '', 'done', 1, ['/next/']],
+        )
+      }
+})
+
+test('a late 401 to a key that was refreshed since, or to none before a sign-in, does not sign the visitor out', async () => {
+  for (const before of ['T1', '']) {
+    const f = poster({
+      else: [
+        { status: 401, clear: 'token' },
+        { status: 401, goTo: 'next' },
+        { store: 'q', field: 'error' },
+      ],
+    })
+    const r = rig({ config: cfg(), html: [f] })
+    r.culm().set('token', before)
+    const late = async (status: number, key?: string) => {
+      f.fire('submit')
+      await r.tick(1)
+      if (key) r.culm().set('token', key)
+      r.calls.at(-1)!.bad(status, { error: 'why' + status })
+      await flush()
+      return [r.culm().get('token'), r.culm().get('q'), r.nav.length]
+    }
+    assert.deepEqual(await late(401, 'T2'), ['set', '', 0])
+    // another refusal still says why
+    assert.deepEqual(await late(402, 'T3'), ['set', 'why402', 0])
+    // and one to the key as it is ends the session
+    assert.deepEqual(await late(401), ['unset', 'why401', 1])
+  }
+})
+
+test('the key of another backend that goes does not open the way for a late answer', async () => {
+  const f = poster({ else: [{ clear: 'token' }, { goTo: 'next' }] })
+  const r = rig({
+    config: cfg({ key2: ['text', '', 'view', 'other'] }),
+    html: [f],
+  })
+  const set = (n: string, x: string) => r.culm().set(n, x)
+  set('token', 'T1')
+  set('key2', 'K1')
+  f.fire('submit')
+  await r.tick(1)
+  set('token', '')
+  set('token', 'G1')
+  set('key2', '')
+  r.calls[0]!.bad(401)
+  await flush()
+  assert.deepEqual([r.culm().get('token'), r.nav], ['set', []])
 })
 
 test('a refusal takes away the reason of another status, and the same reason again changes nothing', async () => {

@@ -65,6 +65,7 @@ export function trainsRegistry(): Registry {
           secretNote: 'text',
           link: 'text',
           photo: 'text',
+          years: 'text',
           stops: { rows: { name: 'text' } },
         },
         sample: [],

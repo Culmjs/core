@@ -60,7 +60,7 @@ test('a trigger that reads the row is refused outside one, for a field the row l
     'A trigger sets a value from a field of a row, and this block is in no row: put it inside a list that repeats a source.',
   ])
   assert.deepEqual(one(press(item('colour'))), [
-    'A trigger sets a value from "colour", a field the row does not have. The row has "code", "to", "status", "seats", "full", "price", "tags", "secretNote", "link", "photo", "stops".',
+    'A trigger sets a value from "colour", a field the row does not have. The row has "code", "to", "status", "seats", "full", "price", "tags", "secretNote", "link", "photo", "years", "stops".',
   ])
   assert.deepEqual(one(press(item('code'), 'seats')), [
     'The value "seats" is a number and the field "code" is a text.',

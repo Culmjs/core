@@ -271,6 +271,8 @@ test('the built order is that of the language of the page, as the page sorts it,
     ['da', 'Zebra Ærø Østerbro Århus Odense ål æble øl'],
     ['is', 'þór ætt ör zeta edda él'],
     ['fo', 'Zorn Ængel Åre Ærta Øst Bo'],
+    ['fo', 'zoo veður vegur vatn maður mamma býur eiður'],
+    ['is', 'zeta eðli egg edda veður vegur'],
     // й, ї and ў are letters of their own, ё is е with a mark
     ['ru', 'игра икра йога йод иск ёлка ель ежик яма уж'],
     ['uk', 'їжак іскра йод игра ґанок гора дім єнот екран жук яма ще'],

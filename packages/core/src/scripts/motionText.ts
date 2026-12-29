@@ -55,6 +55,8 @@ export function measureLayers(
     originals.splice(0).forEach(([t, r]) => r.replaceWith(t))
     if (root.style.backgroundSize) root.style.backgroundSize = ''
   }
+  // balanced lines would break elsewhere among the units: they are held where they were measured, until a resize builds the text again
+  const balance = getComputedStyle(root).textWrap == 'balance'
   let budget = 2000 - doc.querySelectorAll('*').length
   const span = (
     cls: string,
@@ -82,11 +84,16 @@ export function measureLayers(
       chars = 'letters' in plan && new S()
     const walk = doc.createTreeWalker(root, 5),
       checks: [HTMLElement, DOMRect][] = []
-    let joined: boolean | undefined
+    let joined: boolean | undefined,
+      last = 1e9,
+      home: HTMLElement | undefined
     for (let n; (n = walk.nextNode() as Text | Element | null);) {
       if (n.nodeType !== 3) {
         rejectMeasurement((n as Element).matches('math,svg,.cm-run'))
-        if (n.nodeName === 'BR') joined = false
+        if (n.nodeName === 'BR') {
+          joined = false
+          last = 1e9
+        }
         continue
       }
       const text = (n as Text).data
@@ -146,6 +153,11 @@ export function measureLayers(
               fragment = 0 as unknown as HTMLElement | undefined
             }
             ;(fragment || visual).append(space)
+            // words of two sizes on one line share its foot, not its top. The break stands with the word before it: in larger text it would make that line higher
+            if (balance && b - last > orig.height / 2)
+              (fragment || home!).append(doc.createElement('br'))
+            last = b
+            home = visual
             if (!fragment)
               fragment = 'lines' in plan ? member(visual, 'lines', row) : visual
             space = ''
