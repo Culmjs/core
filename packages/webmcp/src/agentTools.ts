@@ -119,11 +119,13 @@ export function hostMore(d: Document, w: Window) {
         // a site value that changed writes `loading` too: only what follows a press says that the form was sent, and once it is
         // answered the next press is the visitor's own. `undefined` is not under 1, nor is `true`
         if (!(me.z < 1)) return
+        // 0: it was pressed just now, so a request is on its way and the first script takes no call for it (`_s`) until the state is written
+        // again. A row that the visitor picks writes `loading` too, after an error or on ending that request: then the form is free
+        x._s = me.z === 0
         // ready or empty
-        me.z = /y$/.test(state)
-        // while it is `loading` or `sending` the first script takes no call for it (`_s`); of the other states only `error` leaves `z` false.
-        // Then the call that stays open has its answer
-        if (!(x._s = !me.z && state > 'f')) me.f?.({ state, kept })
+        me.z = /y/.test(state)
+        // the call that stays open; not while it is `loading` or `sending`
+        if (!/g/.test(state)) me.f?.({ state, kept })
       }).observe(x, { attributeFilter: [LIVE] })
       // a screen reader says the name of the button that is waited for. The focus stays, or the visitor's next key would press it
       b?.ariaNotify?.(b.textContent)
@@ -197,7 +199,7 @@ export function hostMore(d: Document, w: Window) {
       if (r.state) {
         if (e.v) {
           r.values = {}
-          e.v[+(r.state == 'error')].map(
+          e.v[+/rr/.test(r.state)].map(
             (n: string) => (r.values[n] = (w as any).__culm.get(n)),
           )
         }

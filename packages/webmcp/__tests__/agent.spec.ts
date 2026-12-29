@@ -2071,7 +2071,7 @@ test('without the API the second script does nothing, so neither does the one of
   assert.deepEqual(window, {})
 })
 
-test('a description is told with no hidden character, and 4,000 at most', () => {
+test('a description is told with no hidden character, and 9,000 at most', () => {
   const said =
     'one\ntwo\u202e three\u{e0041} \u0645\u06cc\u200c\u0634\u0648\u062f'
   const page = boot(
@@ -2084,7 +2084,7 @@ test('a description is told with no hidden character, and 4,000 at most', () => 
           properties: {
             row: { type: 'string', enum: ['a\nb'], description: said },
             // a parameter may have this name
-            description: { type: 'string', description: 'x'.repeat(5000) },
+            description: { type: 'string', description: 'x'.repeat(9999) },
           },
         },
       },
@@ -2098,7 +2098,7 @@ test('a description is told with no hidden character, and 4,000 at most', () => 
     type: 'object',
     properties: {
       row: { type: 'string', enum: ['a\nb'], description: clean },
-      description: { type: 'string', description: 'x'.repeat(4000) },
+      description: { type: 'string', description: 'x'.repeat(9000) },
     },
   })
 })

@@ -1418,3 +1418,54 @@ test('a surface that another takes the place of is watched no more, and one that
   assert.deepEqual(await names(), ['next', 'read'])
   assert.match((await call(p, 'read')).text!, /secret of erin/)
 })
+
+for (const [what, name, key] of [
+  ['rows', 'delete', 'row'],
+  ['buttons with the longest label there is', 'pick', 'value'],
+] as const)
+  test(`fifty ${what} are all explained`, async t => {
+    const all = Array.from({ length: 50 }, (_, i) => ({
+      id: `00000000-0000-4000-8000-${`${i}`.padStart(12, '0')}`,
+      words: `Number ${i} `.padEnd(name === 'pick' ? 120 : 60, 'x'),
+    }))
+    const { p } = await start(t, {
+      data: rows(...all.map((x): [string, string] => [x.id, x.words])),
+      open: () =>
+        name === 'pick'
+          ? all.map((x, i) =>
+              button(`g${i}`, x.words, { action: act(name, { value: x.id }) }),
+            )
+          : [
+              n('l', 'list', {
+                repeat: { source: 'tasks' },
+                children: [
+                  n('row', 'box', {
+                    children: [
+                      n('tt', 'text', {
+                        props: {
+                          runs: [
+                            {
+                              text: '',
+                              bind: { from: 'item', field: 'title' },
+                            },
+                          ],
+                        },
+                      }),
+                      button('del', 'Delete', { action: act(name) }),
+                    ],
+                  }),
+                ],
+              }),
+            ],
+    })
+    await until(
+      p,
+      `document.querySelector('#culm-tools').textContent.includes('practice.${name}')`,
+    )
+    await sleep(300)
+    const told = await p.evaluate<string>(
+      `document.modelContext.getTools().then(all => { const s = all.find(t => t.name === 'practice.${name}').inputSchema; return (typeof s === 'string' ? JSON.parse(s) : s).properties.${key}.description })`,
+    )
+    for (const x of all)
+      assert.ok(told.includes(`${x.id} = ${x.words}`), x.words)
+  })

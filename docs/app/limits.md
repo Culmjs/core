@@ -444,7 +444,7 @@ Beta.6, the tool script changed: `aria-busy="false"` is not busy (only `"true"` 
 
 0.0.1-beta.11, the tool script changed: it fills a checkbox, a switch and a radio that the visitor can see, puts every field back when a call is refused, names the parameter an `invalid` call got wrong, answers `busy` while a `POST` is on its way, marks cut text with `truncated`, and checks its list while a transition runs. It was shortened to pay for that: it is written for ES2022, which every browser with `document.modelContext` has, and a click and a live request share one wait of at most 10 s (a busy list button had 2 s). `byteLength(AGENT_SOURCE)` is 3,456 B (ceiling 3,456), up from 3,443 B. Then work moved out of it and into the tool table and the second script (the hints, each field's whole selector, the state's attribute, the name an island hears), which paid for `kept`, for `busy` on a list that is reading, for a refusal that names every question that is switched off, and for a table that is read again when the page changes in place, and for answers that are judged only once all are written: 3,449 B. After the second audit, which leaves out a button that is switched off and cleans and cuts each description, it is 3,455 B. The tables of the sample application, in the order of the table above, are then 820, 242 and 427 bytes.
 
-0.0.1-beta.11, the second tool script: `_culm/agent-tools.js` is 3,454 B, with the same ceiling of 3,456 B, and is only on a page with a tool that needs it ([actions.md](actions.md)).
+0.0.1-beta.11, the second tool script: `_culm/agent-tools.js` is 3,456 B, with the same ceiling of 3,456 B, and is only on a page with a tool that needs it ([actions.md](actions.md)).
 
 ## `@culmjs/surface`
 

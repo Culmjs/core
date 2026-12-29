@@ -246,12 +246,13 @@ export function hostAgent(d: Document, w: Window) {
         // an entry with no name waits for the second script
         now = JSON.parse(
           d.querySelector('#culm-tools')!.textContent!,
-          // a description can hold words of the page, so of a stranger: none hides a character or goes on for ever.
+          // a description can hold words of the page, so of a stranger: none hides a character or goes on for ever,
+          // and 50 choices of 170 characters each, key and words, fit.
           // The two joiners are letters of a word
           (k, v) =>
             // `d` of a tool, `description` of a parameter
             /^d(esc|$)/.test(k) && v?.replace
-              ? v.slice(0, 4e3).replace(/[^\P{C}\u200c\u200d]/gu, ' ')
+              ? v.slice(0, 9e3).replace(/[^\P{C}\u200c\u200d]/gu, ' ')
               : v,
         ).filter((e: any) => e?.n && shown(e))
       } catch {
