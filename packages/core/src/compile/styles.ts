@@ -565,6 +565,8 @@ export function prepareStyles(
     }
     // a first letter cut from a word whose letters join would break the word (measure/silent.ts says so)
     if (joinsFirst(wordsOf(w))) for (const d of declsOf(st)) delete d.dropCap
+    // one line, sized for words nobody knows yet, would run out of the window: such a text wraps
+    if (ctx.parts?.wordsLater(w)) for (const d of declsOf(st)) delete d.fitWidth
     // the canvas is a screen
     if (ctx.mode === 'edit') delete st.print
     // the layer a button opens; its `expanded` layer has nothing to follow without one

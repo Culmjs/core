@@ -1,4 +1,5 @@
-import { SITE_PARTS, type SiteParts } from './siteParts.ts'
+import type { SiteParts } from './siteParts.ts'
+import { pageParts, schemeTurns } from './schemeTurns.ts'
 import {
   asDrawn,
   chromeRoots,
@@ -1060,7 +1061,7 @@ export function build(
     undefined,
     undefined,
     page.row,
-    SITE_PARTS,
+    pageParts(doc, page.id, options),
   )
   const { mode } = p
   const mail = { used: false }
@@ -1584,24 +1585,13 @@ export function build(
     ].flatMap(scriptGroups),
     ...islands.flatMap(u => u.def.creates ?? []),
   ])
-  // a script of the page may change the site's scheme: a scheme button's, and maybe one that is not Culm's
-  const schemeFixed = !(
-    options.hostScripts?.length ||
-    (tools && agent) ||
-    anyElement(
-      site,
-      e =>
-        e.attrs?.['data-i'] !== undefined ||
-        `${e.attrs?.['data-s-on'] ?? ''}`.includes(':scheme:'),
-    )
-  )
   // a printed page is light where the site has a light scheme
   const light = doc.print && doc.look.dark !== 'dark'
   const short = (css: string) =>
     mode === 'live'
       ? shortCss(
           light ? darkOnScreen(css) : css,
-          schemeFixed ? doc.look.dark : undefined,
+          schemeTurns(p.shell, options, !!tools) ? undefined : doc.look.dark,
         )
       : css
   const css =

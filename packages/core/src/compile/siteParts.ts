@@ -23,7 +23,7 @@ import {
 import { valueChoices } from '../document/choices.ts'
 import { followIn } from '../document/follows.ts'
 import { rowMarks } from './rows.ts'
-import { fit, FIT_CSS, fitExact } from './fitExact.ts'
+import { fit, FIT_CSS, fitExact, wordsLater } from './fitExact.ts'
 import { printedColours } from './motion.ts'
 import { motionRefs } from './motionTracks.ts'
 import { backdropFade, backdropFill, holdLayer } from './opening.ts'
@@ -62,6 +62,7 @@ export const SITE_PARTS = {
   fit,
   FIT_CSS,
   fitExact,
+  wordsLater,
   motionRefs,
   printedColours,
   sitePrint,

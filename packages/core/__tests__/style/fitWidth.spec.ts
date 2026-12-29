@@ -3,7 +3,14 @@ import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { createRegistry, type Node } from '../../src/index.ts'
 import { defaultSiteStyles } from '../../src/style/index.ts'
-import { LOOK, node, sampleRegistry, siteWith, text } from '../kit.ts'
+import {
+  itemsRegistry,
+  LOOK,
+  node,
+  sampleRegistry,
+  siteWith,
+  text,
+} from '../kit.ts'
 import { PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const reg = sampleRegistry()
@@ -159,4 +166,39 @@ test('a line with other words in a state is sized for the longest of them, by th
   // 14 and 4 letters of 0.56 em
   assert.equal(sized('Open till late'), '7.84')
   assert.equal(sized('On'), '2.24')
+})
+
+test('a text or a button of a built row fits, and one whose words come in the browser is not fitted', () => {
+  const at = { from: 'item' as const, field: 'title' }
+  const row = {
+    ...node('row', 'column', [
+      line([{ text: '', bind: at }]),
+      {
+        ...node('b', 'button'),
+        props: { label: 'x', link: { url: 'https://example.org' } },
+        bind: { label: at },
+        style: { base: { fitWidth: true } },
+      } as Node,
+    ]),
+  }
+  const list = { ...node('l', 'list', [row]), repeat: { source: 'items' } }
+  const r = compilePage(siteWith([list as Node]), 'home', {
+    registry: itemsRegistry(),
+    data: { rows: { items: [{ title: 'Undertow', themes: [] }] } },
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.equal(r.html.match(/data-fit="Undertow"/g)?.length, 2)
+
+  const later = page(
+    [
+      line([
+        { text: 'Hi ' },
+        { text: '', bind: { from: 'value', field: 'who' } },
+      ]),
+    ],
+    {
+      values: [{ name: 'who', type: 'text', initial: '', keep: 'view' }],
+    },
+  )
+  assert.doesNotMatch(later, /data-fit|100cqw/)
 })

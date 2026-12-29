@@ -16,7 +16,7 @@ import {
   type CompileOptions,
   partsOf,
 } from './page.ts'
-import { SITE_PARTS } from './siteParts.ts'
+import { pageParts } from './schemeTurns.ts'
 import { ruleList } from './shareRules.ts'
 
 const refused = (problems: Problem[]) => ({ ok: false as const, problems })
@@ -162,7 +162,7 @@ export function compileSubtree(
       nodeId,
       undefined,
       page.row,
-      SITE_PARTS,
+      pageParts(doc, page.id, options),
     )
     const barred: Problem[] = []
     const site = siteElement(

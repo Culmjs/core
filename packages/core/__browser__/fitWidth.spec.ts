@@ -169,3 +169,38 @@ test('a browser without relative colours shows the words once, below a shader to
       assert.deepEqual(await copies(), ['unseen'])
     },
   ))
+
+test('a value that comes in the browser is never cut: its line wraps, and one the build knows still fits', () => {
+  const value = 'S-2027-0042 for the evening train to the coast'
+  return openDoc(
+    browser,
+    [
+      fit('a', 'UNDERTOW', { font: 'sys:serif' }),
+      {
+        ...fit('b', '', {}),
+        props: {
+          level: 'h1',
+          runs: [
+            { text: 'Code: ' },
+            { text: '', bind: { from: 'value', field: 'code' } },
+          ],
+        },
+      } as Node,
+    ],
+    {
+      width: 390,
+      site: {
+        values: [{ name: 'code', type: 'text', initial: '', keep: 'view' }],
+      },
+    },
+    async p => {
+      const seen = await p.evaluate<[string, number, number, number]>(
+        `(() => { const e = document.querySelector('[data-v-text=code]'), h = e.closest('h1'); e.textContent = ${JSON.stringify(value)}; const r = document.createRange(); r.selectNodeContents(h); const b = r.getBoundingClientRect(); return [h.textContent, b.left, b.right, parseFloat(getComputedStyle(h).fontSize)] })()`,
+      )
+      assert.equal(seen[0], `Code: ${value}`)
+      assert.ok(seen[1] >= 0 && seen[2] <= 390, JSON.stringify(seen))
+      assert.ok(seen[3] >= 16, JSON.stringify(seen))
+      assert.ok((await share(p, 'UNDERTOW')).share > 0.99)
+    },
+  )
+})

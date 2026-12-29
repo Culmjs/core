@@ -642,6 +642,17 @@ test('what a state, a site value or the row shows as the page loads is in the tw
             ],
           },
         }),
+        // hidden at the start by its entry alone, which wins over a width layer too
+        text('f', 'Words f', {
+          style: { when: [{ state: 'v', is: 'one', decl: { hidden: true } }] },
+        }),
+        shows('g', 'v', 'two', {
+          phone: { hidden: false },
+          when: [{ state: 'v', is: 'one', decl: { hidden: true } }],
+        }),
+        text('i', 'Words i', {
+          style: { when: [{ state: 'v', is: 'two', decl: { hidden: true } }] },
+        }),
       ]),
       state: [{ name: 'v', values: ['one', 'two'], initial: 'one' }],
     },
@@ -654,7 +665,12 @@ test('what a state, a site value or the row shows as the page loads is in the tw
       },
     }),
   ])
-  assert.deepEqual(md.match(/Words ./g), ['Words a', 'Words c', 'Words e'])
+  assert.deepEqual(md.match(/Words ./g), [
+    'Words a',
+    'Words c',
+    'Words i',
+    'Words e',
+  ])
 
   const site = siteWith([
     shows('a', 'site.plan', 'pro'),

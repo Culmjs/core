@@ -14,9 +14,17 @@ import {
   codeLanguage,
   type CodeLanguage,
 } from '../../src/document/codeLanguages.ts'
-import type { SiteDocument } from '../../src/document/index.ts'
+import type { Node, SiteDocument } from '../../src/document/index.ts'
 import { contrast } from '../../src/style/colors.ts'
-import { node, sampleRegistry, siteWith, text } from '../kit.ts'
+import {
+  agentRegistry,
+  node,
+  pressTool,
+  sampleRegistry,
+  siteWith,
+  text,
+} from '../kit.ts'
+import { counter, registryWith } from '../islandKit.ts'
 import { n, PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const registry = sampleRegistry()
@@ -380,4 +388,46 @@ test('a ground is judged in the schemes a visitor can see, and a picture only in
   }
   assert.match(pictured('auto'), PLAIN)
   assert.doesNotMatch(pictured('light'), PLAIN)
+})
+
+test('code is judged in both schemes on just the pages that hold the rules of both', () => {
+  // lightened for dark, slate is a grey no set reads on: a page that may turn dark leaves the words plain
+  const of = (more: object, children: Node[] = [], o: object = {}) => {
+    const d = page({ language: 'ts' }, { bg: { style: 'slate' } }, x => {
+      x.look = { ...x.look, dark: 'light' }
+      x.styles = {
+        colors: [{ id: 'slate', name: 'Slate', value: '#1e293b' }],
+        text: [],
+        shadows: [],
+        space: { xs: 4, s: 8, m: 16, l: 24, xl: 40, '2xl': 64 },
+      }
+      Object.assign(x, more)
+      x.pages[0]!.root.children!.push(...children)
+    })
+    const r = compilePage(d, 'home', { registry, ...o })
+    assert.ok(r.ok, JSON.stringify(r))
+    return [
+      /<code class="language-ts">const a = 1</.test(r.html),
+      r.css.includes('.s-scheme-dark'),
+    ]
+  }
+  const agent = agentRegistry('void 0')
+  const island = (run?: string): Node =>
+    ({
+      ...node('i', 'island'),
+      props: { island: 'counter', ...(run && { run }) },
+    }) as Node
+  assert.deepEqual(of({}), [false, false])
+  assert.deepEqual(of({}, [], { hostScripts: ['1'] }), [true, true])
+  assert.deepEqual(
+    of({ agents: { tools: true } }, [pressTool('go')], { registry: agent }),
+    [true, true],
+  )
+  assert.deepEqual(of({ agents: { tools: true } }, [], { registry: agent }), [
+    false,
+    false,
+  ])
+  const islands = { registry: registryWith(counter()) }
+  assert.deepEqual(of({}, [island()], islands), [true, true])
+  assert.deepEqual(of({}, [island('framed')], islands), [false, false])
 })

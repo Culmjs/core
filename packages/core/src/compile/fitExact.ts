@@ -12,6 +12,11 @@ import { el, type Attrs, type Build } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
 import { VARIANTS, wordsOf, type Variant } from './stylesRules.ts'
 
+/** Whether some words of a text or button come only in the browser (a site value, a field of a live row, a count): no size of a line fits them all. */
+export const wordsLater = (w: Node): boolean =>
+  w.bind?.label !== undefined ||
+  (Array.isArray(w.props?.runs) && (w.props.runs as Run[]).some(r => r?.bind))
+
 /** The run styles that leave a line as wide as it was. */
 const SAME_WIDTH = [
   'color',
@@ -22,7 +27,7 @@ const SAME_WIDTH = [
 ]
 /**
  * Whether one hidden copy of the words, all in the block's own type, is as wide as the line: not where a run has type of its own or words a script
- * writes (a site value, a hidden mail address), where the line has something beside its words, or where another layer sets a size of its own.
+ * writes (a hidden mail address), where the line has something beside its words, or where another layer sets a size of its own.
  */
 export const fitsExactly = (w: Node, st: Style): boolean => {
   const p = w.props ?? {}
@@ -53,7 +58,6 @@ export const fitsExactly = (w: Node, st: Style): boolean => {
             !r.br &&
             !r.math &&
             !r.code &&
-            !r.bind &&
             !(r.link && 'email' in r.link) &&
             !(r.link && 'url' in r.link && /^mailto:/i.test(r.link.url)) &&
             Object.keys(r.style ?? {}).every(k => SAME_WIDTH.includes(k)),
