@@ -2913,6 +2913,183 @@ test('a field of a waiting form asks nothing whose reply signs the visitor out, 
     }
 })
 
+test('no change of a field of a waiting form leads, with no press, to a request that writes or to a sign-out', () => {
+  const token = {
+    name: 'token',
+    type: 'text',
+    initial: '',
+    keep: 'tab',
+    secret: { backend: 'api' },
+  }
+  const saved = (doc: SiteDocument) => {
+    doc.values = [...doc.values!, token] as never
+    return problems(doc).join()
+  }
+  const off = (state: string, is: string): Partial<Node> => ({
+    style: { when: [{ state, is, decl: { hidden: true } }] },
+  })
+  const comes = (does: object, x: Partial<Node> = {}): Node => ({
+    ...node('hv', 'column', [text('hvt', 'x')]),
+    on: [{ on: 'enter-view', do: does as never }],
+    ...x,
+  })
+  /** The form, with a state that follows its first field on the block around it. */
+  const around = (inside: Node[], more: Node[], does?: object) => {
+    const f = waiting(inside, false)
+    if (does) f.children![0]!.on = [{ on: 'change', do: does }] as never
+    return saved(
+      app([
+        {
+          ...node('hold', 'column', [f, ...more]),
+          state: [
+            { name: 's', values: 'on-off', initial: 'off', follows: 'a' },
+          ],
+        } as never,
+      ]),
+    )
+  }
+  const keep = { value: 'code', from: 'a' }
+  const hid = off('s', 'off')
+  const byValue: Partial<Node> = {
+    style: {
+      base: { hidden: true },
+      when: [{ state: 'site.code', is: 'two', decl: { hidden: false } }],
+    },
+  }
+  // a second form whose field follows the value
+  const second = form(
+    'g',
+    [
+      {
+        ...field('b', { key: 'b', label: 'B', required: false }),
+        bind: { value: { from: 'value', field: 'code' } },
+      } as Node,
+    ],
+    { live: { source: 'save', load: 'submit', send: { b: { field: 'b' } } } },
+  )
+  const posts = (value: string) =>
+    block('p', 'save', { load: 'view', send: { o: { value } } })
+  const bad: Record<string, string> = {
+    'a field that follows the value, in a form a shown block loads': around(
+      [],
+      [second, comes({ load: 'g' }, hid)],
+      keep,
+    ),
+    'the same block, always there': around(
+      [],
+      [second, comes({ load: 'g' })],
+      keep,
+    ),
+    'a trigger that copies the field': around(
+      [comes({ value: 'other', from: 'a' }, hid)],
+      [posts('other')],
+    ),
+    'the same, always there': around(
+      [comes({ value: 'other', from: 'a' })],
+      [posts('other')],
+    ),
+    'a shown block clears the key': around(
+      [],
+      [comes({ clear: 'token' }, hid)],
+    ),
+    'shown by the value': around(
+      [],
+      [comes({ clear: 'token' }, byValue)],
+      keep,
+    ),
+    'a block in the one that is shown': around(
+      [],
+      [{ ...node('in', 'column', [comes({ clear: 'token' })]), ...hid }],
+    ),
+    'a shown block asks, and its reply clears the key': around(
+      [],
+      [
+        {
+          ...block('q', 'read', {
+            load: 'enter-view',
+            then: [{ clear: 'token' }],
+          }),
+          ...hid,
+        },
+      ],
+    ),
+    'a shown block writes': around(
+      [],
+      [{ ...block('q', 'save', { load: 'enter-view' }), ...hid }],
+    ),
+    'the field sets the key': around([], [], { value: 'token', from: 'a' }),
+  }
+  for (const [what, all] of Object.entries(bad))
+    assert.match(all, /sets or clears a sign-in/, what)
+  const fine: Record<string, string> = {
+    'a shown block reads': around(
+      [],
+      [{ ...block('q', 'read', { load: 'enter-view' }), ...hid }],
+    ),
+    'a button in the shown block sends the second form': around(
+      [],
+      [
+        second,
+        {
+          ...node('hv', 'column', [
+            button('send', { on: [{ on: 'click', do: { load: 'g' } }] }),
+          ]),
+          ...hid,
+        },
+      ],
+      keep,
+    ),
+    // the visitor scrolls to it, whatever the form holds
+    'a block that is always there': around([], [comes({ clear: 'token' })]),
+    'one shown by another state': saved(
+      app([
+        waiting([], false),
+        {
+          ...node('h2', 'column', [comes({ clear: 'token' }, off('t', 'one'))]),
+          state: [{ name: 't', values: ['one', 'two'], initial: 'one' }],
+        } as never,
+      ]),
+    ),
+    'a trigger that copies the field to a value nothing sends': around(
+      [comes({ value: 'other', from: 'a' }, hid)],
+      [],
+    ),
+  }
+  for (const [what, all] of Object.entries(fine)) assert.equal(all, '', what)
+})
+
+test('a link in a colour nobody can read, or a contrast that greys all out, is no proof', () => {
+  const link = { link: { url: 'https://x.example' } }
+  const words = (run: object, style?: object, site: object = {}) => {
+    const t = says('code')
+    Object.assign((t.props!.runs as object[])[0]!, run)
+    const c = { ...node('c', 'column', [t]), ...(style && { style }) } as Node
+    const doc = app([waiting([c])])
+    return unseen({ ...doc, styles: { ...STYLES, ...site } } as never)
+  }
+  const gone = { base: { links: { color: '#00000000' } } }
+  assert.ok(words(link, gone))
+  // the words are no link
+  assert.ok(!words({}, gone))
+  assert.ok(!words(link, { base: { links: { color: 'inherit' } } }))
+  assert.ok(!words(link, { base: { links: { underline: false } } }))
+  assert.ok(words(link, undefined, { links: { color: '#ffffff11' } }))
+  // the nearest wins, and a colour of the words before it
+  assert.ok(
+    !words(
+      link,
+      { base: { links: { color: '#112233' } } },
+      {
+        links: { color: '#ffffff11' },
+      },
+    ),
+  )
+  assert.ok(!words({ ...link, style: { color: '#112233' } }, gone))
+  assert.ok(words({}, { base: { filter: { contrast: 0 } } }))
+  assert.ok(words({}, { base: { filter: { contrast: 0.4 } } }))
+  assert.ok(!words({}, { base: { filter: { contrast: 0.9 } } }))
+})
+
 test('a motion that can leave the text faded, moved or scaled is no proof, and an entrance is', () => {
   const ms = { durationMs: 300 }
   const step = (to: object, from: object = {}, target: unknown = 'self') => ({

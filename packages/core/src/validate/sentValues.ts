@@ -84,6 +84,7 @@ const displaced = (d: Decl, site: Site) =>
   d.flip ||
   (d.z ?? 0) < 0 ||
   (d.filter?.brightness ?? 1) < FAINTEST ||
+  (d.filter?.contrast ?? 1) < FAINTEST ||
   faint(d.color, site) ||
   // the words in a field, and the first letter of a text
   faint(d.input?.color, site) ||
@@ -277,6 +278,16 @@ const inSight = (form: Spot, spots: Spot[], s: Spot, site: Site) => {
   )
 }
 
+/** Whether a linked run is painted too faint: in its own colour, or in that of links by the nearest block that says one, or by the site. */
+const faintLink = (run: Record<string, unknown>, s: Spot, site: Site) => {
+  if (!run.link && !run.bindHref) return false
+  if ((run.style as Decl | undefined)?.color !== undefined) return false
+  const said = chain(s)
+    .map(a => declsOf(a.node.style).flatMap(d => d.links?.color ?? []))
+    .find(l => l.length) ?? [site.styles.links?.color ?? 'inherit']
+  return said.some(c => c !== 'inherit' && faint(c, site))
+}
+
 const shows = (form: Spot, spots: Spot[], value: string, site: Site) =>
   spots.some(s => {
     const runs = s.node.props?.runs
@@ -293,7 +304,8 @@ const shows = (form: Spot, spots: Spot[], value: string, site: Site) =>
           r.bind.from === 'value' &&
           r.bind.field === value &&
           !(r.style as Decl | undefined)?.nowrap &&
-          !displaced((r.style ?? {}) as Decl, site),
+          !displaced((r.style ?? {}) as Decl, site) &&
+          !faintLink(r, s, site),
       ) &&
       inSight(form, spots, s, site)
     )

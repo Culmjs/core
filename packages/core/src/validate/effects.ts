@@ -157,60 +157,147 @@ export const stirs = (on: On) =>
       (node.live?.load === 'enter-view' && !quietLoad(node, on)),
   )
 
+const PRESSES = ['click', 'submit']
+
 /**
- * Whether a trigger's action leads to a `POST` with no press, of the block it loads or of one that sends a value it changes, or signs the
- * visitor out: it, or a reply of such a block, clears a secret. A store in `else` clears too: the page empties the value before it writes it.
- * A reply for a 401 of the secret's own backend does not count, as the session is over then, nor a store in `then`, which renews it. Unlike `quiet`
- * it leaves islands out, on purpose: one that hears of a value is the site's own code, and must not send it while a form waits (a written
- * limit). To refuse every waiting form beside an island would hit ordinary sites.
+ * What goes off with no press, followed from one place to the next: a value to the blocks that ask with it, to the fields that follow it and to
+ * the triggers that copy those, and a value or a state to the blocks its `when` layers bring into sight. True where that ends in a `POST`,
+ * or signs the visitor in or out: a trigger or a reply sets or clears a secret. A store in `else` clears too: the page empties the value before
+ * it writes it. A reply for a 401 of the secret's own backend does not count, as the session is over then, nor a store in `then`, which renews it.
+ *
+ * Unlike `quiet` it leaves islands out, on purpose: one that hears of a value is the site's own code, and must not send it while a form waits
+ * (a written limit). To refuse every waiting form beside an island would hit ordinary sites. A block that is in sight whatever the field holds
+ * is left out too: the visitor scrolls to it.
  */
-export function sendsAlone(d: unknown, { doc, spots }: On): boolean {
+function unpressed({ doc, spots }: On) {
   const all = lives(doc)
-  const seen = new Set<unknown>()
+  const loads = [
+    ...all.loads,
+    ...spots.flatMap(({ node }) =>
+      triggers(node).flatMap(({ on, do: d }) =>
+        isObj(d) && 'load' in d ? [{ id: d.load, on }] : [],
+      ),
+    ),
+  ]
+  const seen = new Set<string>()
+  const first = (key: string) => !seen.has(key) && !!seen.add(key)
   const secret = (name: string) =>
     doc.values?.find(v => v.name === name)?.secret
-  const answer = (live: Live) => {
-    const backend = doc.liveSources?.find(s => s.name === live.source)?.backend
-    return (['then', 'else'] as const).some(key =>
-      flat(live[key]).some(r => {
-        const name = 'store' in r ? r.store : 'clear' in r ? r.clear : undefined
-        if (name === undefined) return false
-        const its = secret(name)
-        return (
-          (its !== undefined &&
-            ('clear' in r || key === 'else') &&
-            !(r.status === 401 && its.backend === backend)) ||
-          value(name)
-        )
-      }),
+  // a press is the visitor's, or a call of a tool that says it sends; a trigger can load a form too
+  const alone = ({ id, live }: Node) =>
+    !['trigger', 'submit'].includes(live!.load as string) ||
+    loads.some(l => l.id === id && !PRESSES.includes(l.on))
+
+  /** A node asks: what it sends, and what its replies do. */
+  const asks = ({ id, live }: Node): boolean => {
+    if (posts(live!, doc)) return true
+    const backend = doc.liveSources?.find(s => s.name === live!.source)?.backend
+    return (
+      shown('live', id) ||
+      (['then', 'else'] as const).some(key =>
+        flat(live![key]).some(r => {
+          if ('show' in r) return shown(r.show)
+          const name =
+            'store' in r ? r.store : 'clear' in r ? r.clear : undefined
+          if (name === undefined) return false
+          const its = secret(name)
+          return (
+            (its !== undefined &&
+              ('clear' in r || key === 'else') &&
+              !(r.status === 401 && its.backend === backend)) ||
+            value(name)
+          )
+        }),
+      )
     )
   }
-  const value = (name: string): boolean => {
-    if (seen.has(name)) return false
-    seen.add(name)
-    return all.nodes.some(n => {
-      const { live } = n
-      if (!names(live, name)) return false
-      // a press is the visitor's, or a call of a tool that says it sends; a trigger can load a form too
-      const alone =
-        !['trigger', 'submit'].includes(live.load as string) ||
-        all.loads.some(
-          l => l.id === n.id && !['click', 'submit'].includes(l.on),
-        )
-      if (posts(live, doc)) return alone
-      // a form does not ask again when a value changes
-      return (live.load !== 'submit' || alone) && answer(live)
+  /** A site value changes. */
+  const value = (name: string): boolean =>
+    first(`value ${name}`) &&
+    (all.nodes.some(
+      n =>
+        names(n.live, name) &&
+        // a write waits for its press, and a form does not ask again when a value changes
+        ((!posts(n.live, doc) && n.live.load !== 'submit') || alone(n)) &&
+        asks(n),
+    ) ||
+      shown(`site.${name}`) ||
+      spots.some(s => followed(s.node) === name && holds(s)))
+  /** A state changes, below the node `under` if it is that one's: what it dresses may come into sight, leave it or come under the mouse. */
+  const shown = (state: string, under?: string): boolean =>
+    first(`state ${state} ${under}`) &&
+    spots.some(s => {
+      const up = chain(s)
+      return (
+        up.some(
+          a =>
+            Array.isArray(a.node.style?.when) &&
+            a.node.style.when.some(x => x.state === state),
+        ) &&
+        (under === undefined || up.some(a => a.node.id === under)) &&
+        (triggers(s.node).some(t => MOVED.includes(t.on) && does(t.do)) ||
+          (s.node.live?.load === 'enter-view' && asks(s.node)))
+      )
     })
+  /** A field holds other words: the states that follow it, its form where that goes alone, and the triggers that copy it. */
+  const holds = (field: Spot): boolean => {
+    const around = chain(field)
+    const form = around.find(isFormSpot)
+    const key = field.node.props?.key
+    const { live } = form?.node ?? {}
+    return (
+      around.some(s =>
+        s.node.state?.some(
+          x =>
+            around.some(a => a.node.id === x.follows) &&
+            shown(x.name, s.node.id),
+        ),
+      ) ||
+      (!!live &&
+        Object.values(live.send ?? {}).some(
+          x => 'field' in x && x.field === key,
+        ) &&
+        alone(form!.node) &&
+        asks(form!.node)) ||
+      spots.some(
+        s =>
+          chain(s).find(isFormSpot) === form &&
+          triggers(s.node).some(
+            t =>
+              // a change is of the field that has it
+              ![...PRESSES, 'change'].includes(t.on) &&
+              isObj(t.do) &&
+              'from' in t.do &&
+              t.do.from === key &&
+              does(t.do),
+          ),
+      )
+    )
   }
-  if (!isObj(d)) return false
-  if ('load' in d) {
-    const live = spots.find(s => s.node.id === d.load)?.node.live
-    return !!live && (posts(live, doc) || answer(live))
+  /** A trigger does this. */
+  const does = (d: unknown): boolean => {
+    if (!isObj(d)) return false
+    if ('load' in d) {
+      const node = spots.find(s => s.node.id === d.load)?.node
+      return !!node?.live && asks(node)
+    }
+    const name = d.value ?? d.clear
+    if (typeof name === 'string')
+      // a secret signs in or out with no request at all
+      return secret(name) !== undefined || value(name)
+    const state = d.set ?? d.toggle ?? d.step
+    return typeof state === 'string' && shown(state)
   }
-  const name = d.value ?? d.clear
+  return { does, holds }
+}
+
+/** Whether a trigger's action sends, or signs in or out, with no press (`unpressed`). */
+export const sendsAlone = (d: unknown, on: On) => unpressed(on).does(d)
+/** Whether a call that fills the field does. */
+export const fillSends = (field: Spot, on: On) => {
+  const { does, holds } = unpressed(on)
   return (
-    typeof name === 'string' &&
-    // a secret signs in or out with no request at all
-    (secret(name) !== undefined || value(name))
+    triggers(field.node).some(t => t.on === 'change' && does(t.do)) ||
+    holds(field)
   )
 }
