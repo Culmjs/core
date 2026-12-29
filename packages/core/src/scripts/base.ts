@@ -191,7 +191,7 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
  * Where the field sets that value too, a reset gives the value back what it held before the visitor's first change (`_fo`), unless something else has set it since the last one (`_fn`, read in the bubble phase, once the live script has heard the field).
- * A form that was saved starts from there: what was sent (`_fs`), or what the answer set, is what the next reset gives back.
+ * A form that was saved starts from there: what was sent (`_fs`), or what the answer set, is what the next reset gives back. Only the form's own state counts: another live block in it saves nothing of the form.
  * `put` empties a control twice: a date emptied once by a script holds its form in Safari's engine, with no message.
  * `_B`: a tool's call was refused and its fields put back. It gives each control with its mark (`_fu`) from before the call, so a field follows again unless the visitor had changed it. A choice made in advance that the call uncovered is made again when its question next shows (`_fp`): on a control nobody changed that alters nothing else.
  * `_K` is the days part: it judges a date before the date is read here, whichever of the two hears the event first.
@@ -294,12 +294,12 @@ M=new MutationObserver(l=>{
 l.forEach(m=>{
 var t=m.target,s=m.attributeName;
 if(s=="autocomplete")save();
-if(s!="data-s-live")return;
+if(s!="data-s-live"||t.localName!="form")return;
 s=A(t,s);
 all("[data-vf]",x=>{
 if(s!="sending"&&s!="error"&&x._fs!=null)x._fo=at(x)==x._fn?x._fs:at(x);
 x._fs=s=="sending"?at(x):null
-},up(t,"form")||t);
+},t);
 save({type:"x"})
 });
 if(l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName)))run()
