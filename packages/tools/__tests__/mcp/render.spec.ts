@@ -203,6 +203,13 @@ test('render writes over a file only through no link, outside what Culm keeps, a
   await refused('Assets/ICONS/x/star.svg', /culm add icon/)
   await refused('assets/gen/a.svg', /culm add icon/)
   await refused('site/a/x.svg', /site\/, which culm build writes/)
+  // before the first build too: a build refuses a folder with a file it did not write
+  await writeFile(join(dir, 'culm.json'), '{ "out": "./public/site/" }')
+  await refused(
+    'public/site/a/x.svg',
+    /public\/site\/, which culm build writes/,
+  )
+  assert.ok((await render('public/x.svg')).ok)
   await refused('link.svg', /not a plain file/)
   await refused('dangling.svg', /not a plain file/)
   await refused('folder/new.svg', /symbolic link/)

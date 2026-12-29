@@ -1,5 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import {
   basename,
@@ -46,6 +53,7 @@ import { ownsOutput } from '../build/bundle.ts'
 import { inside, readAsset } from '../folder/files.ts'
 import { fetchFor } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
+import { parseFile } from '../folder/jsonc.ts'
 import { pictureRefused, writePicture } from '../folder/writeFile.ts'
 import type { TrackerOptions } from '../folder/trackers.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
@@ -274,10 +282,20 @@ async function inScratch(abs: string): Promise<boolean> {
   return false
 }
 
-/** The output of `culm build` a path is in, if any: the next build replaces that folder whole. */
-async function builtOut(root: string, rel: string) {
+/** The output of `culm build` a path is in, if any: the next build replaces that folder whole. `first`: also the folder culm.json names for it, before the first build, which refuses one that holds a file. */
+async function builtOut(root: string, rel: string, first: boolean) {
+  const text =
+    first && (await readFile(join(root, 'culm.json'), 'utf8').catch(() => ''))
+  const config = text ? parseFile(text).value : undefined
+  const out = isObj(config)
+    ? resolve(root, typeof config.out === 'string' ? config.out : 'dist')
+    : undefined
   for (let at = dirname(rel); at !== '.'; at = dirname(at))
-    if (await ownsOutput(join(root, at))) return at
+    if (
+      (out && fold(join(root, at)) === fold(out)) ||
+      (await ownsOutput(join(root, at)))
+    )
+      return at
   return undefined
 }
 
@@ -312,7 +330,7 @@ async function resolveOutPath(
     const rel = posix(root ? relative(root, abs) : relative(rootReal, outReal))
     const no = imageOut(posix(relative(rootReal, outReal))) ?? imageOut(rel)
     if (no) return no
-    const built = await builtOut(rootReal, rel)
+    const built = await builtOut(rootReal, rel, !intoBuild)
     if (built && !intoBuild)
       return {
         ok: false,
