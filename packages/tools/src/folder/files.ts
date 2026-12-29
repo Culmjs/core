@@ -19,6 +19,18 @@ export const inside = (root: string, real: string) => {
   return r !== '' && !(r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r))
 }
 
+/**
+ * True for a file of assets/ or fonts/ that is no part of the site: a dotfile, or one in a dot folder, and the prompt kept beside a generated picture.
+ * Asked of the name and of the real path: a link, or another spelling of an address, gives the file another name.
+ */
+const notServed = (root: string, abs: string) => {
+  const rel = relative(root, abs).split(sep).join('/')
+  return (
+    /^(assets|fonts)\/(.*\/)?\./i.test(rel) ||
+    /^assets\/gen\/[^/]+\.json$/i.test(rel)
+  )
+}
+
 /** Project-relative path (`/` separators) to its real path, and to the reason a link was refused. */
 export type Walked = {
   files: Map<string, string>
@@ -30,7 +42,7 @@ export type Walked = {
  * real path leaves the project root: such a link is listed in `refused` (not read), and a link inside the project to a file counts
  * as that file. A link to a folder is skipped (everywhere: here, in `resolveFile`, in dev and in measure). `keep` filters by
  * project-relative path. With `own`, a file below a root is used only when its real path is inside the real path of that same root
- * folder (`assets/`, `fonts/`); a link to another project file is refused. A folder that cannot be read is refused.
+ * folder (`assets/`, `fonts/`); a link to another project file, or to one of them that is not served, is refused. A folder that cannot be read is refused.
  */
 export async function walkFiles(
   dir: string,
@@ -72,6 +84,13 @@ export async function walkFiles(
         )
         return
       }
+      if (own && !notServed(dir, abs) && notServed(root, real)) {
+        refused.set(
+          rel,
+          'it is a symbolic link to a file that is not published',
+        )
+        return
+      }
       if ((await stat(real)).isFile() && keep(rel)) files.set(rel, real)
       return
     }
@@ -105,16 +124,12 @@ export type MediaFile = {
   height?: number
 }
 
-/** A file of assets/ or fonts/ that is no part of the site: a dotfile, or one in a dot folder, and the prompt kept beside a generated picture. */
-export const notServed = (rel: string) =>
-  /(^|\/)\./.test(rel) || /^assets\/gen\/[^/]+\.json$/i.test(rel)
-
 /** Every file under assets/ and fonts/ that the site may serve, with the SHA-256 of its bytes (and a picture's size), in path order; the links refused. */
 export async function media(dir: string) {
   const { files, refused } = await walkFiles(
     dir,
     ['fonts', 'assets'],
-    rel => !notServed(rel),
+    rel => !notServed(dir, join(dir, rel)),
     true,
   )
   // one at a time: each digest holds an open file
@@ -132,7 +147,7 @@ export async function media(dir: string) {
 
 /**
  * The real path of `rest` under the project folder `base` (`assets`, `fonts`), or undefined. The lexical path stays inside `base`;
- * the real path must be a regular file inside the real `base` folder, with no folder link on the way. Checked on every call: a link can change while a server runs.
+ * the real path must be a regular file inside the real `base` folder, with no folder link on the way, and neither may be one that is not served. Checked on every call: a link can change while a server runs.
  */
 export async function resolveFile(
   dir: string,
@@ -142,7 +157,7 @@ export async function resolveFile(
   try {
     const from = resolve(dir, base)
     const abs = resolve(from, rest)
-    if (!inside(from, abs)) return undefined
+    if (!inside(from, abs) || notServed(resolve(dir), abs)) return undefined
     // the folder itself and every folder on the way are real folders (a folder link is skipped, as the walker skips it)
     const realFrom = join(await realpath(dir), base)
     if ((await realpath(from)) !== realFrom) return undefined
@@ -152,7 +167,11 @@ export async function resolveFile(
     )
       return undefined
     const real = await realpath(abs)
-    if (!inside(realFrom, real) || !(await stat(real)).isFile())
+    if (
+      !inside(realFrom, real) ||
+      notServed(dirname(realFrom), real) ||
+      !(await stat(real)).isFile()
+    )
       return undefined
     return real
   } catch {

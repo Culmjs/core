@@ -637,6 +637,49 @@ test('a link inside assets/ to a file inside the project is served as that file,
   )
 })
 
+test('dotfiles and picture prompts are 404 however the address is written, and through a link with another name', async () => {
+  await withDev(
+    async ({ dev }) => {
+      for (const p of [
+        '/assets/gen/kiln.json',
+        '/assets/gen//kiln.json',
+        '/assets//gen/kiln.json',
+        '/assets/gen/kiln.json/',
+        '/assets/./gen/kiln.json',
+        '/assets/%2e/gen/kiln.json',
+        '/assets/x/%2e%2e/gen/kiln.json',
+        '/assets/%67en/kiln%2ejson',
+        '/assets/GEN/kiln.json',
+        '/assets/gen/KILN.JSON',
+        '/assets//.env',
+        '/assets/%2Eenv',
+        '/assets/.ENV',
+        '/assets/env.txt',
+        '/assets/kiln.txt',
+        '/assets/twice.txt',
+        '/_fonts/lock.woff2',
+      ]) {
+        const r = await raw(dev.port, p)
+        assert.equal(r.status, 404, p)
+        assert.ok(!r.body.includes('SECRET'), p)
+      }
+      assert.equal((await get(dev, '/assets/gen/same.txt')).body, 'in')
+    },
+    async dir => {
+      await mkdir(join(dir, 'assets/gen'), { recursive: true })
+      await mkdir(join(dir, 'fonts'))
+      for (const f of ['assets/.env', 'assets/gen/kiln.json', 'fonts/.lock-x'])
+        await writeFile(join(dir, f), 'SECRET')
+      await writeFile(join(dir, 'assets/inside.txt'), 'in')
+      await symlink('.env', join(dir, 'assets/env.txt'))
+      await symlink('gen/kiln.json', join(dir, 'assets/kiln.txt'))
+      await symlink('env.txt', join(dir, 'assets/twice.txt'))
+      await symlink('.lock-x', join(dir, 'fonts/lock.woff2'))
+      await symlink('../inside.txt', join(dir, 'assets/gen/same.txt'))
+    },
+  )
+})
+
 test('a link in assets/ or fonts/ to a project source file is 404', async () => {
   await withDev(
     async ({ dev }) => {

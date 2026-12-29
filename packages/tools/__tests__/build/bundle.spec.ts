@@ -822,6 +822,24 @@ test('an asset or font linked to a project source file is refused by build, whic
   assert.ok(!(await exists(join(dir, 'dist'))))
 })
 
+test('a link to a dotfile or to the prompt of a picture is refused by build, which writes nothing', async () => {
+  const dir = await site()
+  await mkdir(join(dir, 'assets/gen'))
+  await writeFile(join(dir, 'assets/.env'), 'SECRET')
+  await writeFile(join(dir, 'assets/gen/kiln.json'), 'SECRET')
+  await symlink('.env', join(dir, 'assets/x.txt'))
+  await symlink('x.txt', join(dir, 'assets/twice.txt'))
+  await symlink('gen/kiln.json', join(dir, 'assets/kiln.txt'))
+  const r = await buildSite(await openProject(dir))
+  assert.ok(!r.ok)
+  for (const f of ['x.txt', 'twice.txt', 'kiln.txt'])
+    assert.ok(
+      r.problems.some(p => p.file === `assets/${f}`),
+      f,
+    )
+  assert.ok(!(await exists(join(dir, 'dist'))))
+})
+
 // ---- fetched fonts
 const fake = await startFake()
 after(() => fake.close())
