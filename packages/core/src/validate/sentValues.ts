@@ -375,7 +375,7 @@ const squeezed = (
         for (const { input } of looks)
           if (input?.width !== undefined) {
             narrow(node.id, 'input.width', wide, input.width)
-            cuts.push({ wide: input.width, left: 0, right: 0 })
+            cuts.push({ wide: input.width - inner, left: 0, right: 0 })
           }
       } else {
         if (looks.some(d => d.overflow === 'clip'))

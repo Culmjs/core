@@ -2962,6 +2962,10 @@ test('an ordinary layout of a waiting form leaves room for the value it sends, a
       control(field({ base: { ...slim(96), ...sides(n) } })),
     ]),
     ['64 px with 8 px', control(field({ base: { ...slim(64), ...sides(8) } }))],
+    [
+      'an input of 64 px with 16 px',
+      control(field({ base: { ...sides(16), input: { width: 64 } } })),
+    ],
     // a look that only a wide block has
     [
       'padding from 1000',
@@ -3162,6 +3166,11 @@ test('an ordinary layout of a waiting form leaves room for the value it sends, a
       'a side bar with no width that does not clip: its button shows',
       text(said({ base: { overflow: 'clip' } }), bar(slim(0), slim(320))),
       /0 px are left/,
+    ],
+    [
+      'an input of 100 px with 40 px at each side',
+      control(field({ base: { ...sides(40), input: { width: 100 } } })),
+      /52 px are left of the 64 px/,
     ],
     [
       'a rail with its button',
