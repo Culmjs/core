@@ -801,6 +801,65 @@ test('a read tool asks questions of its own: checked as a field is, sent once, a
   assert.deepEqual(second, { page: '0' })
 })
 
+test('a press right after a refused call sends no words the visitor has yet to see', async t => {
+  const site = await serveSite(t, { prepare: far })
+  const p = await openPage(t, site.origin + '/account/')
+  assert.deepEqual(await call(p, 'book', { password: 'R', guests: 2 }), {
+    pending: 'visitor',
+    unseen: ['guests'],
+  })
+  await p.evaluate(
+    `document.querySelector('[data-key=password]').style.opacity = 0`,
+  )
+  assert.deepEqual(
+    parse(
+      await p.evaluate<string>(
+        `${calling('book', { password: 'S' })}.then(r => (${FAR}, r))`,
+      ),
+    ),
+    failed('invalid', 'password'),
+  )
+  await sleep(300)
+  assert.deepEqual(saves(site), [])
+})
+
+test('two calls at once: each question goes out with the call that asked it, or with none', async t => {
+  const site = await serveSite(t, {
+    prepare: async dir => {
+      const file = join(dir, 'pages/items.json')
+      const text = await readFile(file, 'utf8')
+      const after = text.replace(
+        '"name": "filterItems",',
+        '"name": "filterItems", "fields": [{ "key": "page", "input": "number", "label": "Page" }, { "key": "note", "label": "Note" }],',
+      )
+      assert.notEqual(after, text)
+      await writeFile(file, after)
+    },
+  })
+  // both in one task, as a page that calls its own tools may
+  const p = await openPage(
+    t,
+    site.origin + '/',
+    `{ const on = ModelContext.prototype, add = on.registerTool; window.run = {}; on.registerTool = function (tool, ...a) { run[tool.name] = tool.execute; return add.call(this, tool, ...a) } }`,
+  )
+  await items(p, site)
+  const from = site.backend.calls.length
+  assert.deepEqual(
+    await call(p, 'filterItems', { q: 'a', note: 'x'.repeat(1001) }),
+    failed('invalid', 'note'),
+  )
+  const got = await p.evaluate<unknown[]>(
+    `Promise.all([1, 2].map(page => run.filterItems({ q: 'a', page })))`,
+  )
+  assert.deepEqual(got, [{ state: 'ready' }, failed('busy')])
+  assert.deepEqual(
+    site.backend.calls
+      .slice(from)
+      .map(c => new URL(c.path, 'http://x').searchParams.get('page')),
+    ['1'],
+  )
+})
+
 test('a read tool with returns: "text" answers the visible text of its list', async t => {
   const site = await serveSite(t, { prepare: reading() })
   const p = await openPage(t, site.origin + '/')
@@ -1882,19 +1941,22 @@ test('while a form in steps waits, no tool moves its steps or presses another bu
 
 /** The visitor's press on the button of the booking form. */
 const send = click('[data-t=book] [type=submit]')
+/** A form in steps, and a button elsewhere that sends it. */
+const far = async (dir: string) => {
+  await inSteps(dir)
+  await edit(dir, 'pages/account.json', ['root', 'children', 99], {
+    id: 'far',
+    kind: 'button',
+    props: { label: 'Far' },
+    on: [{ on: 'click', do: { load: 'bookform' } }],
+  })
+}
+const FAR = `[...document.querySelectorAll('button')].find(b => b.textContent === 'Far').click()`
 const BUSY = { ok: false, reason: 'busy', tool: 'book' }
 
 test('the press counts only for words the visitor could see: a step they jumped over is shown first, by the button and by a click that loads the form', async t => {
   const site = await serveSite(t, {
-    prepare: async dir => {
-      await inSteps(dir)
-      await edit(dir, 'pages/account.json', ['root', 'children', 99], {
-        id: 'far',
-        kind: 'button',
-        props: { label: 'Far' },
-        on: [{ on: 'click', do: { load: 'bookform' } }],
-      })
-    },
+    prepare: far,
   })
   const p = await openPage(t, site.origin + '/account/')
   const step = () => p.evaluate(attr('[data-t=book]', 'data-s-step'))
@@ -1913,9 +1975,7 @@ test('the press counts only for words the visitor could see: a step they jumped 
     `document.querySelector('[data-t=book]').setAttribute('data-s-step', 'three')`,
   )
   await sleep(200)
-  await p.evaluate(
-    `[...document.querySelectorAll('button')].find(b => b.textContent === 'Far').click()`,
-  )
+  await p.evaluate(FAR)
   await p.evaluate(send)
   await sleep(300)
   assert.deepEqual(saves(site), [], 'sent with words nobody saw')
@@ -3496,6 +3556,11 @@ test('an island offers the acts of the moment: listed, called, refused by their 
       name: 'odd',
       description: 'D',
       input: { properties: { n: { enum: 1 } } },
+    },
+    {
+      name: 'odd',
+      description: 'D',
+      input: { properties: { n: { type: 'string', enum: false } } },
     },
   ])
   await now('quiz.angle', 'quiz.pick', 'quiz.read')

@@ -41,6 +41,11 @@ const marked = (t?: string, tf?: string): HtmlNode => ({
   tag: 'div',
   attrs: { 'data-t': t, 'data-tf': tf },
 })
+/** The element of a form's tool: with its spam trap. */
+const trapping = (t: string): HtmlNode => ({
+  ...marked(t),
+  children: [{ tag: 'label', attrs: { class: 's-trap' } }],
+})
 const tree = (...children: HtmlNode[]): HtmlNode => ({ tag: 'div', children })
 const read = (out: ReturnType<typeof lowerTools>) =>
   JSON.parse(out!.node.raw!.content) as Record<string, unknown>[]
@@ -137,7 +142,7 @@ test('the table holds every key of its kind, in order', () => {
     { ...rest('posted', sends, 'f'), p: { email: `[name="email"]${open}` } },
     { ...rest('lazy', reads, 't'), l: 1 },
     { ...rest('act', { ...reads, ...words }, 'a'), a: { name: 'its_own' } },
-    { m: { ...rest('told', words, 't'), l: 1, x: 'Leave this empty' } },
+    { m: { ...rest('told', words, 't'), l: 1, x: '' } },
   ]
   assert.equal(out!.node.raw!.content, JSON.stringify(expected))
   assert.deepEqual(
@@ -912,12 +917,16 @@ test('an element with several acts keeps the names its table lists', () => {
   assert.equal(writeHtml(none), '<div><div></div></div>')
 })
 
-test('only a tool that returns text carries x in the table: the words of the spam trap', () => {
+test('only a tool that returns text carries x in the table: the words of the spam trap in its node, if any', () => {
   const lazy = { kind: 'trigger', class: 'read', live: true } as const
-  const out = lowerTools(tree(marked('a b'), marked(undefined, 'a b')), [
-    plan('a', { ...lazy, fire: 'go', returns: 'text' }),
-    plan('b', { ...lazy, fire: 'go' }),
-  ])
+  const out = lowerTools(
+    tree(trapping('a b'), marked('c'), marked(undefined, 'a b c')),
+    [
+      plan('a', { ...lazy, fire: 'go', returns: 'text' }),
+      plan('b', { ...lazy, fire: 'go' }),
+      plan('c', { ...lazy, fire: 'go', returns: 'text' }),
+    ],
+  )
   assert.deepEqual(
     // the second script answers with the text, so its entry is wrapped
     read(out)
@@ -926,10 +935,12 @@ test('only a tool that returns text carries x in the table: the words of the spa
     [
       ['a', 'Leave this empty'],
       ['b', undefined],
+      // a list may say the same words, and keeps them
+      ['c', ''],
     ],
   )
   const one = [plan('a', { ...lazy, fire: 'go', returns: 'text' })]
-  const root = () => tree(marked('a'), marked(undefined, 'a'))
+  const root = () => tree(trapping('a'), marked(undefined, 'a'))
   assert.equal(
     (read(lowerTools(root(), one, 'Laisser vide'))[0]!.m as { x: string }).x,
     'Laisser vide',
