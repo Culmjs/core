@@ -106,9 +106,9 @@ const setValue = (x: Element, v: string | boolean) => {
 /** Whether a list or a group still has a choice of this value. */
 const offers = (x: Element, v: string | boolean) =>
   [...x.querySelectorAll('option,input')].some(o => attr(o, 'value') === v)
-/** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`, and in an older WebKit it does not cut off there without `overflow`. */
+/** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`, and in an older WebKit it does not cut off there without `overflow`. In the first layer there is, where `!important` wins over any the CSS of a patch has. */
 const HOST_CSS =
-  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important;overflow:clip!important}[data-move]{touch-action:none}:where([data-i-on]){display:grid}'
+  '@layer{:host>:first-child{contain:layout paint!important;overflow:clip!important}}:host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0}[data-move]{touch-action:none}:where([data-i-on]){display:grid}'
 /** With `fill`: the root is as high as the host, and its top block as the root. */
 const FILL_CSS =
   ':host(:not([hidden])),.s-site>:first-child{display:grid;grid-template-columns:minmax(0,1fr)}.s-site>:first-child{flex:1 0 auto}'
@@ -166,7 +166,7 @@ export function mountSurface(
   }
   const hostCss = new CSSStyleSheet()
   hostCss.replaceSync(HOST_CSS + (options.fill ? FILL_CSS : ''))
-  root.adoptedStyleSheets = [css, hostCss]
+  root.adoptedStyleSheets = [hostCss, css]
   const abort = new AbortController()
   let live = true
   let states: AbortController | undefined
@@ -675,7 +675,7 @@ export function mountSurface(
         hear: [],
         end() {
           ending = true
-          run(() => typeof stop === 'function' && stop())
+          run(() => isFn(stop) && stop())
           ending = false
           box.remove()
           at.removeAttribute('data-i-on')
@@ -1204,7 +1204,7 @@ export const TAGS: ReadonlySet<string> = /* @__PURE__ */ words(
 )
 /** The attribute names the compiler writes, exactly. */
 export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-pressed aria-selected aria-sort checked class clip-rule colspan controls cx cy d data-a data-i data-i-c data-id data-key data-missing data-move data-off data-row data-tip dir disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
+  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-pressed aria-selected aria-sort checked class clip-rule colspan controls cx cy d data-a data-i data-i-c data-id data-key data-missing data-move data-off data-row data-tip dir disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
     SVG_ATTRS.toLowerCase(),
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */
@@ -1340,10 +1340,10 @@ const badFont = () => no('a font rule', 'fonts')
 const checkFonts = (text: string) => {
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(text)
-  for (const r of sheet.cssRules ?? [])
+  for (const r of sheet.cssRules)
     if (
       r.type !== 5 ||
-      !fontUrlsOk((r as CSSFontFaceRule).style?.getPropertyValue('src') ?? '')
+      !fontUrlsOk((r as CSSFontFaceRule).style.getPropertyValue('src'))
     )
       badFont()
 }

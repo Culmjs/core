@@ -420,7 +420,12 @@ test('CUJ 9 and security: hostile values load only what links.file returned, and
         ...extra,
       },
     }) as unknown as Patch
-  const div = (style: string) => ({ tag: 'div', attrs: { style }, content: [] })
+  // placed by the patch's own CSS: it takes no style attribute
+  const div = (id: string) => ({
+    tag: 'div',
+    attrs: { 'data-id': id },
+    content: [],
+  })
   await p.send(view(1))
   // the host's own box is covered by a page element, so the whole window is the strips around it; one capture of the window, because clipped captures were not stable
   await p.page.evaluate(`{
@@ -441,20 +446,21 @@ test('CUJ 9 and security: hostile values load only what links.file returned, and
   ]
   assert.equal(
     await p.send({
-      ...view(2, { x0: div(bad[0]!), x1: div(bad[1]!), x2: div(bad[2]!) }, [
+      ...view(2, { x0: div('x0'), x1: div('x1'), x2: div('x2') }, [
         { id: 'x0' },
         { id: 'x1' },
         { id: 'x2' },
       ]),
-      surface: 'h',
+      from: 0,
+      css: bad.map((d, i) => `[data-id=x${i}]{${d}}`).join(''),
     }),
     true,
   )
-  assert.equal(
+  assert.deepEqual(
     await p.page.evaluate(
-      `window.root.querySelectorAll('[style]:not([role=status])').length`,
+      `['x0', 'x1', 'x2'].map(i => getComputedStyle(window.root.querySelector('[data-id=' + i + ']')).position)`,
     ),
-    3,
+    ['fixed', 'absolute', 'static'],
   )
   assert.ok(before.equals(await shoot()), 'after')
   for (const [x, y] of [
@@ -469,10 +475,11 @@ test('CUJ 9 and security: hostile values load only what links.file returned, and
       ),
       false,
     )
-  // the control: with the containment off, the same elements do reach the strips
-  await p.page.evaluate(
-    `document.querySelector('[data-host]').style.setProperty('contain', 'none', 'important')`,
-  )
+  // the control: with the containment of the host and of the root off, the same elements do reach the strips
+  await p.page.evaluate(`{
+    document.querySelector('[data-host]').style.setProperty('contain', 'none', 'important')
+    window.root.adoptedStyleSheets = window.root.adoptedStyleSheets.slice(1)
+  }`)
   assert.ok(!before.equals(await shoot()))
 })
 

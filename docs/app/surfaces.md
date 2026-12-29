@@ -473,7 +473,7 @@ A form that asks for something sensitive in an ordinary text field.
 
 Anything the product does with a value it did not check on its server.
 
-A patch must come from the product's own code, over its own transport. A model never writes one: it writes operations, and the compiler writes the CSS, the fonts and the settings of a patch. The mount still refuses a tag, an attribute, an address or a font rule the compiler does not write, and a style rule for the element of the surface (`:host`, or any `@scope`), so that a wrong patch stays in its box. It does not judge the rest: such a patch can load a picture or a font from any `https` address the page's policy allows, name a font as one of the page's own, and give an island the page draws any settings.
+A patch must come from the product's own code, over its own transport. A model never writes one: it writes operations, and the compiler writes the CSS, the fonts and the settings of a patch. The mount still refuses a tag, an attribute, an address or a font rule the compiler does not write, and a style rule for the element of the surface (`:host`, or any `@scope`), so that a wrong patch stays in its box. No other rule of a patch lets the surface out of an element that has a box. One that your page makes `inline` or `contents` has none, and there such a rule can still move the surface or lay it over the page: leave the element `block` or `flex`. The mount does not judge the rest: such a patch can load a picture or a font from any `https` address the page's policy allows, name a font as one of the page's own, and give an island the page draws any settings.
 
 ## Not tested
 

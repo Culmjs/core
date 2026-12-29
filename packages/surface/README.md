@@ -170,7 +170,7 @@ const view = mountSurface(el, {
 
 An element cloned from a `<template>` can be mounted before it is put in the page: the mount moves it to this page's document. An element of another page, such as a frame's, is refused.
 
-How a patch gets from the server to `view.patch` is the product's own transport. **Send `surface.snapshot()` first.** A new mount is empty, and every patch builds on the state before it. After that, send each `patch` from `apply` or `setData` to `view.patch`.
+How a patch gets from the server to `view.patch` is the product's own transport. Only who controls your server or that transport can change a patch, and the mount [does not refuse everything such a patch could do](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#not-prevented). **Send `surface.snapshot()` first.** A new mount is empty, and every patch builds on the state before it. After that, send each `patch` from `apply` or `setData` to `view.patch`.
 
 - To hide the surface, hide `el`: with `hidden`, or with a rule of your own CSS.
 - `mountSurface(el, { onAction, fill: true })` makes the surface at least as high as `el`, for a panel with a `height` or a `min-height`. The top block fills it too.

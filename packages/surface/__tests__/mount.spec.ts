@@ -56,11 +56,9 @@ test('the lists are exactly what the compiler writes', () => {
   // a server of an earlier version still writes a `main`
   assert.ok(!tags.has('main'))
   assert.deepEqual([...TAGS].sort(), [...tags, 'main'].sort())
-  // the compiler writes no `style`; the mount still lets it through, as it did, so `mount.js` does not change
-  assert.ok(!attrs.has('style'))
   assert.deepEqual(
     [...ATTRS].sort(),
-    [...attrs, 'style'].filter(a => !STATE_ATTR.test(a)).sort(),
+    [...attrs].filter(a => !STATE_ATTR.test(a)).sort(),
   )
   for (const k of Object.keys(SVG_CASE))
     assert.ok(tags.has(k) || attrs.has(k), k)

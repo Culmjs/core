@@ -211,7 +211,7 @@ test('css goes to the shadow root, fonts to the page only while there are any', 
   )
   assert.equal(
     await p.page.evaluate(
-      'window.root.adoptedStyleSheets[0].cssRules.length > 0',
+      'window.root.adoptedStyleSheets.at(-1).cssRules.length > 0',
     ),
     true,
   )
@@ -503,7 +503,7 @@ test('a snapshot without css clears the old css; unchanged fonts keep their shee
   const face = '@font-face{font-family:a;src:url(/fonts/a.woff2)}'
   await p.load()
   await p.mount()
-  const rules = `window.root.adoptedStyleSheets[0].cssRules.length`
+  const rules = `window.root.adoptedStyleSheets.at(-1).cssRules.length`
   await p.send({ ...state('s', 0, 1, nodes), css: '.a{color:red}' })
   assert.equal(await p.page.evaluate(rules), 1)
   await p.send(state('t', 0, 1, nodes))
@@ -2251,7 +2251,7 @@ test('style edits draw what the whole text would, and one out of place changes n
   assert.equal(await color(), 'rgb(255, 0, 0)')
   const text = () =>
     p.page.evaluate<string>(
-      `[...root.adoptedStyleSheets[0].cssRules].map(r => r.cssText).join('')`,
+      `[...root.adoptedStyleSheets.at(-1).cssRules].map(r => r.cssText).join('')`,
     )
   const edited = await text()
   await p.load()
@@ -2454,6 +2454,34 @@ test('no patch dresses the host: a surface stays in the box the page gave it, an
     ),
     true,
   )
+})
+
+test('no patch lets what is in a surface out of it, though the page makes the host inline or contents', async () => {
+  const s = make()
+  ok(s.apply([text('t', 'Hi')]))
+  const full = s.snapshot()
+  const free = '{contain:none!important;overflow:visible!important}'
+  const far = '[data-id=t]{position:fixed!important;left:0;top:300px}'
+  for (const display of ['block', 'inline', 'contents'])
+    for (const rule of [
+      `.s-site.s-site${free}`,
+      `.s-site:not(#a#b)${free}`,
+      `@layer{.s-site${free}}`,
+      `@layer a{@layer b{.s-site:not(#a#b)${free}}}`,
+    ]) {
+      await p.load({ rules: `#host{display:${display}}`, below: 600 })
+      await p.mount()
+      await p.send({ ...full, css: `${rule}${full.css}${rule}${far}` })
+      assert.deepEqual(
+        await p.page.evaluate(`(() => {
+          const c = getComputedStyle(window.root.querySelector('.s-site'))
+          const r = window.root.querySelector('[data-id=t]').getBoundingClientRect()
+          return [c.contain, c.overflow, r.top > 200, window.root.elementFromPoint(r.left + 3, r.top + 3)?.dataset.id ?? null]
+        })()`),
+        ['layout paint', 'clip', true, null],
+        `${display} ${rule}`,
+      )
+    }
 })
 
 test("a picture whose address holds ':host' or '@scope' is drawn", async () => {
