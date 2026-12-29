@@ -741,6 +741,20 @@ test('a dialog with closedBy none needs a close button that is not disabled, and
   )
   assert.match(trap[0]![2]!, /never hidden or disabled/)
   assert.deepEqual(said(siteWith([dialog(close('x', OFF), close('y'))])), [])
+  // one that a state switches off is off when the visitor needs it
+  const held: Node = {
+    ...close('x'),
+    style: { when: [{ state: 'busy', is: 'on', props: { disabled: true } }] },
+  }
+  const busy = (...kids: Node[]): Node => ({
+    ...dialog(...kids),
+    state: [{ name: 'busy', values: 'on-off', initial: 'off' }],
+  })
+  assert.deepEqual(
+    said(siteWith([busy(held)])).map(x => x.slice(0, 2)),
+    [['d', 'props.closedBy']],
+  )
+  assert.deepEqual(said(siteWith([busy(held, close('y'))])), [])
   const bar = (props: object): Node => ({
     ...node('b', 'row', [
       btn('x', { opens: 'b', command: 'hide-popover', ...props }),
