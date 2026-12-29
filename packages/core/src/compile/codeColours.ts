@@ -18,9 +18,10 @@ import {
 
 const words = (s: string) => new Set(s.split(' '))
 const C_STRING = `"(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])*'`
-const C_COMMENT = `//[^\\n]*|/\\*[^]*?(?:\\*/|$)`
 /** The end of the text: `$` alone is the end of a line. What is not closed is read to it, once. */
 const END = '$(?![^])'
+const BLOCK_COMMENT = `/\\*[^]*?(?:\\*/|${END})`
+const C_COMMENT = `//[^\\n]*|${BLOCK_COMMENT}`
 const TRIPLE = `"""[^]*?(?:"""|${END})`
 const START = '(?<=^[ \\t]{0,40})'
 /** A line of the C preprocessor starts with one, and a compiler condition of Swift and C#. */
@@ -57,7 +58,7 @@ const c = (
   )
 
 const CSS = {
-  comment: '/\\*[^]*?(?:\\*/|$)',
+  comment: BLOCK_COMMENT,
   string: C_STRING,
   keyword: '@[\\w-]+|![\\w-]+',
   // a hex colour, or a number with its unit; not one inside a word
@@ -83,8 +84,8 @@ const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
   css: lang(CSS),
   scss: lang({
     ...CSS,
-    // not the address in `url(https://…)`
-    comment: `${CSS.comment}|(?<!:)//[^\\n]*`,
+    // not the address in `url(https://…)` or `url(//…)`
+    comment: `${CSS.comment}|(?<![:(])//[^\\n]*`,
     name: `[$%][\\w-]+|${CSS.name}`,
   }),
   sh: lang(
@@ -139,7 +140,8 @@ const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
   ),
   csharp: c(
     'using namespace class struct interface enum record delegate event new public private protected internal static readonly const abstract sealed virtual override partial void bool byte char decimal double float int long object short string uint ulong var dynamic this base throw try catch finally lock foreach in is as out ref params typeof nameof sizeof get set init value async await yield where when with required unsafe checked unchecked operator implicit explicit',
-    `${TRIPLE}|\\$?@"(?:""|[^"])*(?:"|${END})|${C_STRING}`,
+    // a raw string ends at as many quotes as it starts with
+    `(?<quotes>"{3,})[^]*?(?:\\k<quotes>|${END})|(?:\\$?@|@\\$)"(?:""|[^"])*(?:"|${END})|${C_STRING}`,
     { keyword: DIRECTIVE },
   ),
   php: c(
@@ -172,7 +174,7 @@ const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
   ),
   sql: lang(
     {
-      comment: '--[^\\n]*|/\\*[^]*?(?:\\*/|$)',
+      comment: `--[^\\n]*|${BLOCK_COMMENT}`,
       string: `'(?:''|[^'])*'`,
       number: NUMBER,
       word: WORD,

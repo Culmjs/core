@@ -558,3 +558,45 @@ test('a ground is judged in the schemes a visitor can see, and a picture only in
   assert.match(pictured('auto'), PLAIN)
   assert.doesNotMatch(pictured('light'), PLAIN)
 })
+
+test('a comment of several lines is a comment to its end, or to the end of the text', () => {
+  const said = '/* Returns 5 if\n * the "x" is set, for\n\n int */'
+  for (const l of [
+    'js',
+    'json',
+    'css',
+    'scss',
+    'go',
+    'rust',
+    'java',
+    'kotlin',
+    'swift',
+    'c',
+    'cpp',
+    'csharp',
+    'php',
+    'sql',
+    'hcl',
+  ] as const) {
+    assert.deepEqual(codePieces(`${said}\nx`, l)[0], [said, 'comment'], l)
+    assert.deepEqual(codePieces(said.slice(0, -2), l), [
+      [said.slice(0, -2), 'comment'],
+    ])
+  }
+})
+
+test('a raw string of C# ends at as many quotes as it starts with, and a verbatim one starts either way', () => {
+  for (const s of ['""""a """ b""""', '"""a\nb"""', '@$"C:\\"', '$@"C:\\"'])
+    assert.deepEqual(
+      codePieces(`${s}; int`, 'csharp').filter(p => p[1]),
+      [
+        [s, 'string'],
+        ['int', 'keyword'],
+      ],
+    )
+  assert.ok(
+    !codePieces('a { b: url(//cdn.x/a.png) }', 'scss').some(
+      p => p[1] === 'comment',
+    ),
+  )
+})
