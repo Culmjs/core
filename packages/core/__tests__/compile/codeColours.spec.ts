@@ -329,3 +329,55 @@ test('a part of a page drawn for the editor has the colours the page has', () =>
   assert.equal(words(part.html)?.length, 1)
   assert.equal(words(whole.html)?.length, 1)
 })
+
+test('a ground is judged in the schemes a visitor can see, and a picture only in the scheme that has it', () => {
+  const PLAIN = /<code class="language-ts">const a = 1<\/code>/
+  const look = (dark: 'light' | 'dark' | 'auto') => (d: SiteDocument) => {
+    d.look = { ...d.look, dark }
+    d.styles = {
+      colors: [
+        // lightened for dark it is a grey no set reads on
+        { id: 'slate', name: 'Slate', value: '#1e293b' },
+        { id: 'fog', name: 'Fog', value: '#808080', darkValue: '#0f172a' },
+      ],
+      text: [],
+      shadows: [],
+      space: { xs: 4, s: 8, m: 16, l: 24, xl: 40, '2xl': 64 },
+    }
+  }
+  const html = (bg: string, dark: 'light' | 'dark' | 'auto', on?: object) => {
+    const d = page({ language: 'ts' }, { bg: { style: bg } }, look(dark))
+    if (on)
+      d.pages[0]!.root.children!.push({
+        ...node('b', 'button'),
+        props: { label: 'Scheme' },
+        on: [on],
+      } as never)
+    return live(d).html
+  }
+  assert.doesNotMatch(html('slate', 'light'), PLAIN)
+  assert.doesNotMatch(html('fog', 'dark'), PLAIN)
+  assert.match(html('slate', 'auto'), PLAIN)
+  assert.match(html('fog', 'light'), PLAIN)
+  // a button shows the other scheme
+  assert.match(
+    html('slate', 'light', { on: 'click', do: { scheme: 'toggle' } }),
+    PLAIN,
+  )
+
+  const pictured = (dark: 'light' | 'auto') => {
+    const d = page({ language: 'ts' }, { bg: '#ffffff' }, look(dark))
+    d.pages[0]!.root.children![0]!.style!.dark = {
+      gradient: {
+        angle: 90,
+        stops: [
+          { color: '#ffffff', at: 0 },
+          { color: '#000000', at: 100 },
+        ],
+      },
+    }
+    return live(d).html
+  }
+  assert.match(pictured('auto'), PLAIN)
+  assert.doesNotMatch(pictured('light'), PLAIN)
+})
