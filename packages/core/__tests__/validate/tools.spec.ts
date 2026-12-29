@@ -2720,7 +2720,7 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     { animate: 'pulse' },
     { filter: { brightness: 1.2, contrast: 1.5 } },
     { padding: [400, 24, 400, 24] },
-    { padding: [0, 0, 0, 200], margin: [400, 0, 400, 200] },
+    { padding: [0, 0, 0, 100], margin: [400, 0, 400, 100] },
     { padding: [350, 0, 0, 0] },
     { padding: { step: '2xl' } },
     { textStroke: { width: 1, color: 'ink' } },
@@ -2769,6 +2769,83 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     unseen(app([waiting([onBox({ base: out }, onText({ base: inside }))])]))
   assert.ok(nest(slim, clip))
   assert.ok(!nest(clip, slim))
+  // what each block takes adds up, from the page down
+  const deep = (blocks: object[], text: object = {}) =>
+    unseen(
+      app([
+        waiting([
+          blocks.reduceRight<Node>(
+            (kid, base, i) => ({
+              ...node(`n${i}`, 'columns' in base ? 'grid' : 'column', [kid]),
+              style: { base } as never,
+            }),
+            onText({ base: text }),
+          ),
+        ]),
+      ]),
+    )
+  const at = (n: number) => ({ padding: [0, 0, 0, n] })
+  const share = { width: len(40, '%') }
+  assert.ok(deep([at(200), at(200)]))
+  assert.ok(deep([at(130), { margin: [0, 0, 0, 130] }, at(130)]))
+  assert.ok(!deep([at(60), at(60), { padding: 24 }]))
+  assert.ok(deep([share, share, share, clip]))
+  assert.ok(!deep([share, share, share]))
+  assert.ok(!deep([{ width: len(80, '%') }, { width: len(80, '%') }, clip]))
+  assert.ok(
+    deep([
+      { maxWidth: { fillLess: 200 } },
+      { maxWidth: { fillLess: 170 }, ...clip },
+    ]),
+  )
+  assert.ok(deep([{ ...clip, width: len(120) }], { margin: [0, 0, 0, 120] }))
+  // room for a wide window that a phone takes back
+  assert.ok(
+    !unseen(
+      app([
+        waiting([
+          onBox({
+            base: { padding: [0, 320, 0, 320] },
+            phone: { padding: 16 },
+          }),
+        ]),
+      ]),
+    ),
+  )
+  // and one that only a wide window has too little of
+  assert.ok(
+    unseen(
+      app([
+        waiting([
+          onBox({
+            base: { ...clip, width: len(0) },
+            phone: { width: 'fill' },
+          }),
+        ]),
+      ]),
+    ),
+  )
+  // the column a text stands in, not the narrow one beside it
+  const cell = (columns: object[], before: Node[] = [], base: object = clip) =>
+    unseen(
+      app([
+        waiting([
+          {
+            ...node('g', 'grid', [...before, onText({ base })]),
+            style: { base: { columns } } as never,
+          },
+        ]),
+      ]),
+    )
+  const [line, rest] = [len(1), { fr: 1 }]
+  assert.ok(cell([line, rest]))
+  assert.ok(cell([{ min: len(0), max: len(12) }, rest]))
+  assert.ok(cell([len(2, '%'), rest]))
+  assert.ok(cell([rest, line], [node('x', 'box', [])]))
+  assert.ok(!cell([line, rest], [node('x', 'box', [])]))
+  assert.ok(!cell([rest, line, rest]))
+  assert.ok(!cell([{ min: len(0), max: 'fit' }, rest]))
+  assert.ok(!cell([line, rest], [], {}))
   // a control cuts its words itself
   const control = (base: object, around: object = {}) =>
     problems(
@@ -2787,8 +2864,10 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     ).length
   assert.equal(control(slim), 1)
   assert.equal(control({}, slim), 1)
-  assert.equal(control({ width: len(72) }), 0)
-  assert.equal(control({ width: len(72) }, clip), 0)
+  assert.equal(control({ width: len(96) }), 0)
+  assert.equal(control({ width: len(96) }, clip), 0)
+  assert.equal(control({ input: { width: 4 } }), 1)
+  assert.equal(control({ input: { width: 96 } }), 0)
   // in one width or scheme only
   assert.ok(unseen(app([waiting([onText({ phone: { opacity: 0.05 } })])])))
   assert.ok(unseen(app([waiting([onText({ dark: { rotate: 90 } })])])))

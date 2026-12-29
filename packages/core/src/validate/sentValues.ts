@@ -5,13 +5,20 @@
 import type {
   Color,
   Decl,
+  GridSlot,
   Node,
   SiteDocument,
   SiteStyles,
 } from '../document/index.ts'
 import type { Frame } from '../document/motion.ts'
 import { asDrawn } from '../document/languages.ts'
-import { declsOf } from '../document/layers.ts'
+import {
+  declPaths,
+  declsOf,
+  ENDS,
+  WIDTH_LAYERS,
+  type WidthLayer,
+} from '../document/layers.ts'
 import { reasonOf } from '../document/required.ts'
 import { isObj } from '../document/rules.ts'
 import { stepMotions } from '../document/tree.ts'
@@ -27,11 +34,16 @@ const NEAR = { px: 24, '%': 10, ch: 2, vw: 2, vh: 2 }
 const SIDE = { ...NEAR, px: 40 }
 /** How far in from an edge an `inset` may put it: further in, it is out again on a small window. */
 const INSIDE = { px: 200, '%': 50, ch: 20, vw: 50, vh: 50 }
-/** How much room at a side may push it in: with more, a phone shows none of it, as the page cuts what stands out at its side. */
-const ROOM = { px: 300, '%': 70 }
-/** How wide a clip and the blocks around it have to be, at least, to show a value, and how wide a field, which cuts its words itself. */
-const WIDE = { px: 120, '%': 20, ch: 8, vw: 20, vh: 20 }
-const FIELD = { px: 48, '%': 10, ch: 4, vw: 10, vh: 10 }
+/** The narrowest window of each width layer, and of a page with none: a phone less what its page keeps clear at the sides. */
+const VIEWS = [
+  ['base', ENDS.tablet + 1],
+  ['tablet', ENDS.md + 1],
+  ['md', ENDS.sm + 1],
+  ['sm', ENDS.phone + 1],
+  ['phone', 360],
+] as const
+/** The px that the page, a clip or a field, which cuts its words itself, has to leave for a value. */
+const LEAST = 80
 /** A text as wide as the page turns and grows from its middle, so its first letters go furthest. */
 const TURN = 5
 const SMALLEST = 0.75
@@ -54,13 +66,6 @@ const far = (
   }
   return n !== undefined && (n < -back[unit!] || (!!max && n > max[unit!]!))
 }
-/** Whether a width leaves less than `least`. */
-const narrow = (d: Decl, least: Record<string, number>) =>
-  [d.width, d.maxWidth].some(
-    x =>
-      isObj(x) &&
-      ('fillLess' in x ? x.fillLess > ROOM.px : x.n < least[x.unit]!),
-  )
 /** What a block only names: the effects of the registry, and the styles of the site. */
 type Site = { registry: Registry; styles: SiteStyles }
 const hexAlpha = (hex = '') =>
@@ -90,11 +95,6 @@ const displaced = (d: Decl, site: Site) =>
   [d.margin ?? 0]
     .flat()
     .some((x, i) => far(x, undefined, i % 2 ? SIDE : NEAR)) ||
-  [d.margin, d.padding].some(x =>
-    (Array.isArray(x) ? [x[1], x[3]] : [x ?? 0]).some(side =>
-      far(side, ROOM, SIDE),
-    ),
-  ) ||
   turned(d.rotate) ||
   turned(d.skew?.x) ||
   turned(d.skew?.y) ||
@@ -193,24 +193,146 @@ const held = (own: Decl[]) =>
   own.some(d => d.inset?.top !== undefined) &&
   own.some(d => d.inset?.bottom !== undefined)
 
+/** What holds on a block in one window: its base with the width layers there, and each state, scheme or container width over that. */
+const looksIn = (s: Node['style'], view: string): Decl[] => {
+  const widths: readonly string[] = WIDTH_LAYERS.slice(
+    0,
+    WIDTH_LAYERS.indexOf(view as WidthLayer) + 1,
+  )
+  const all = declPaths(s).map(([path, d]) => [path.slice(6), d] as const)
+  const base = Object.assign(
+    {},
+    ...all.flatMap(([k, d]) => (k === 'base' || widths.includes(k) ? [d] : [])),
+  ) as Decl
+  return [
+    base,
+    ...all.flatMap(([k, d]) =>
+      ['base', 'print', ...WIDTH_LAYERS].includes(k) ? [] : [{ ...base, ...d }],
+    ),
+  ]
+}
+
 /**
- * Whether the text, the form or any block around them can cut the text off while the button still shows: by a shape, or by a clip that is narrow or stands in a
- * narrow block, or whose own height, or that of a block between it and the text, has a limit, or that has such a block out of the flow. The clipping block itself may be, unless it is `held`: it grows with its words. What hides or folds the form hides the button too, and what scrolls can be scrolled.
+ * Whether widths, side margins and side paddings, from the page down to the text, leave less than `least` px of it in the page or in a clip.
+ * An estimate: a share of a row or of a grid (`fr`, `fit`) counts as all the room there is.
  */
-const cutOff = (up: Spot[]) => {
+const squeezed = (up: Spot[], { styles }: Site, control: boolean) =>
+  VIEWS.some(([view, page]) => {
+    let room: number = page
+    let cuts = [{ wide: room, left: 0, right: 0 }]
+    const px = (x: unknown, none: number): number =>
+      typeof x === 'number'
+        ? x
+        : !isObj(x)
+          ? none
+          : 'step' in x
+            ? styles.space[x.step as keyof SiteStyles['space']]
+            : 'fillLess' in x
+              ? room - (x.fillLess as number)
+              : (x.n as number) *
+                { px: 1, '%': room / 100, ch: 8, vw: page / 100, vh: 8 }[
+                  x.unit as 'px'
+                ]
+    /** The column of a grid that a block stands in, or the widest where another block may be left out or stand elsewhere. */
+    const column = ({ props, children = [] }: Node, d: Decl, node: Node) => {
+      const { cols, tabletCols, phoneCols } = props ?? {}
+      const other =
+        view === 'base'
+          ? undefined
+          : ((view === 'phone' ? phoneCols : undefined) ?? tabletCols)
+      // a count of its own for a narrow window takes the place of the columns
+      if (!d.columns || (other !== undefined && other !== cols)) return room
+      const each = d.columns.map(t =>
+        !isObj(t) || 'fr' in t
+          ? room
+          : 'min' in t
+            ? Math.max(px(t.min, 0), px(t.max, room))
+            : px(t, room),
+      )
+      let at = 0
+      for (const k of children) {
+        const { cols: span = 1, rows = 1 } = (k.slot ?? {}) as GridSlot
+        if (
+          d.areas ||
+          rows > 1 ||
+          k.repeat ||
+          k.showIf ||
+          k.showIfAny ||
+          k.hide ||
+          k.props?.layer ||
+          declsOf(k.style).some(
+            x =>
+              x.hidden ||
+              x.order ||
+              x.position === 'absolute' ||
+              x.position === 'fixed',
+          )
+        )
+          break
+        if (at + span > each.length) at = 0
+        if (k === node)
+          return each.slice(at, at + span).reduce((sum, x) => sum + x, 0)
+        at += span
+      }
+      return Math.max(...each)
+    }
+    for (const [i, { node }] of [...up.entries()].reverse()) {
+      const looks = looksIn(node.style, view)
+      const around = up[i + 1]?.node
+      if (node.props?.layer || looks.some(d => d.position === 'fixed')) {
+        room = page
+        cuts = [{ wide: room, left: 0, right: 0 }]
+      } else if (around?.kind === 'grid')
+        room = Math.min(
+          ...looksIn(around.style, view).map(d => column(around, d, node)),
+        )
+      const side = (key: 'margin' | 'padding', at: 1 | 3) =>
+        Math.max(
+          0,
+          ...looks.map(d => px(Array.isArray(d[key]) ? d[key][at] : d[key], 0)),
+        )
+      const push = (key: 'margin' | 'padding') => {
+        const [right, left] = [side(key, 1), side(key, 3)]
+        for (const c of cuts) {
+          c.left += left
+          c.right += right
+        }
+        return left + right
+      }
+      const free = room - push('margin')
+      const wide = Math.min(
+        ...looks.map(d =>
+          Math.max(
+            Math.min(px(d.width, free), px(d.maxWidth, page)),
+            d.minWidth === 'fill' ? free : px(d.minWidth, 0),
+          ),
+        ),
+      )
+      if (looks.some(d => d.overflow === 'clip') || (control && !i))
+        cuts.push({ wide, left: 0, right: 0 })
+      room = Math.max(0, wide - (control && !i ? 0 : push('padding')))
+    }
+    return cuts.some(c => c.wide - Math.max(c.left, c.right) < LEAST)
+  })
+
+/**
+ * Whether the text, the form or any block around them can cut the text off while the button still shows: by a shape, by too little room (`squeezed`), or by a clip whose own height, or that of a block between it and the text, has a limit, or that has such a block out of the flow. The clipping block itself may be, unless it is `held`: it grows with its words. What hides or folds the form hides the button too, and what scrolls can be scrolled.
+ */
+const cutOff = (up: Spot[], site: Site) => {
   const [{ node: said }] = up as [Spot]
   const control = said.kind === 'field' && !tickOf(said.props, said.style).tick
-  const slim = (from: number, least: Record<string, number>) =>
-    up.slice(from).some(a => declsOf(a.node.style).some(d => narrow(d, least)))
-  if (control && slim(0, FIELD)) return true
+  if (
+    squeezed(up, site, control) ||
+    (control &&
+      declsOf(said.style).some(d => (d.input?.width ?? LEAST) < LEAST))
+  )
+    return true
   return up.some(({ node }, i) => {
     const own = declsOf(node.style)
     return (
       own.some(cropped) ||
       (own.some(d => d.overflow === 'clip') &&
         (own.some(d => d.height === 'fill') ||
-          // words that stand out of a narrow block in a wide clip are still seen
-          (!control && slim(i, WIDE)) ||
           held(own) ||
           up
             .slice(0, i + 1)
@@ -307,7 +429,7 @@ const inSight = (form: Spot, spots: Spot[], s: Spot, site: Site) => {
   return (
     at >= 0 &&
     up.slice(0, at).every(a => drawn(a.node, site)) &&
-    !cutOff(up) &&
+    !cutOff(up, site) &&
     frames.every(f => rests(f.frame, site)) &&
     !faded(up, at, frames)
   )
