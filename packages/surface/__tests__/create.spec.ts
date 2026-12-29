@@ -57,8 +57,8 @@ test('a new surface is a full state of an empty page', () => {
     x => x.snapshot().surface,
   )
   assert.notEqual(a, b)
-  assert.match(a!, /^[0-9a-f]{16}$/)
-  assert.match(b!, /^[0-9a-f]{16}$/)
+  assert.match(a!, /^[0-9a-f]{32}$/)
+  assert.match(b!, /^[0-9a-f]{32}$/)
 })
 
 test('what a caller is handed or hands over is not what the surface holds', () => {
