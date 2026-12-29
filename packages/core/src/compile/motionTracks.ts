@@ -169,6 +169,7 @@ function fixedTracks(
 ) {
   const targets = new Map<number, Map<string, Channel>>()
   const routes: PackedTrack[] = []
+  const placed = seen ?? new Set<string>()
   let duration = 0,
     start = 0
   for (const { step: s, targets: ids, line } of bound) {
@@ -176,21 +177,27 @@ function fixedTracks(
     const stagger = s.staggerMs ?? 0
     const ease = s.ease && s.ease !== 'linear' ? easing(s.ease) : undefined
     // the script reads the line and writes the keyframes, so the curve is of the whole step
-    if (line)
-      routes.push([
-        ids.map((id, i) => [id, start + i * stagger]),
-        [{ along: s.from.along! }, { along: s.to.along! }],
-        {
-          duration: s.durationMs,
-          fill:
-            both(`${unit}:${ids[0]}:along`) && !routes.length
-              ? 'both'
-              : 'forwards',
-          ...(ease && { easing: ease }),
-        },
-        ,
-        line,
-      ] as unknown as PackedTrack)
+    if (line) {
+      // a block stands at the start of its line until its first step along one, and where that step left it until the next
+      const first = ids.map(id => {
+        const key = `${unit}:${id}:along`
+        return both(key) && !placed.has(key) && !!placed.add(key)
+      })
+      for (const fresh of new Set(first))
+        routes.push([
+          ids.flatMap((id, i) =>
+            first[i] === fresh ? [[id, start + i * stagger]] : [],
+          ),
+          [{ along: s.from.along! }, { along: s.to.along! }],
+          {
+            duration: s.durationMs,
+            fill: fresh ? 'both' : 'forwards',
+            ...(ease && { easing: ease }),
+          },
+          ,
+          line,
+        ] as unknown as PackedTrack)
+    }
     for (const [i, id] of ids.entries()) {
       const by = targets.get(id) ?? new Map<string, Channel>()
       targets.set(id, by)
