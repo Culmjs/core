@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import test, { after } from 'node:test'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
 import {
   access,
   mkdir,
@@ -229,6 +232,29 @@ test('render writes over a file only through no link, outside what Culm keeps, a
     basename(kept),
   ])
   assert.ok(!(await readdir(join(dir, '.culm'))).includes('lock'))
+
+  // a record that is a link is not read, wherever it leads: the picture counts as unknown and is kept
+  const record = join(dir, '.culm/replaced/real/mine.svg.drawn')
+  const last = createHash('sha256')
+    .update(await readFile(join(dir, 'real/mine.svg')))
+    .digest('hex')
+  await writeFile(join(away, 'record'), last)
+  await rm(record)
+  await symlink(join(away, 'record'), record)
+  const planted = await render('real/mine.svg', 'THREE')
+  assert.ok(planted.ok)
+  assert.match(planted.note ?? '', /kept as/)
+  assert.equal(await readFile(join(away, 'record'), 'utf8'), last)
+  // a named pipe would hold the render, and the lock with it, for ever
+  if (process.platform !== 'win32') {
+    await rm(record)
+    execFileSync('mkfifo', [record])
+    const free = setTimeout(() => writeFileSync(record, ''), 3000)
+    const t = Date.now()
+    assert.ok((await render('real/mine.svg', 'FOUR')).ok)
+    clearTimeout(free)
+    assert.ok(Date.now() - t < 2500, 'the render waited for the pipe')
+  }
 
   // no history through a link, and no lock left
   await rm(join(dir, '.culm'), { recursive: true })

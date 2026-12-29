@@ -422,7 +422,7 @@ export async function writePicture(
       let kept: string | undefined
       if (old instanceof Buffer) {
         const was = sha(old)
-        const last = await readFile(join(dir, drawn), 'utf8').catch(() => '')
+        const last = String(await look(join(dir, drawn)).catch(() => ''))
         if (was !== sha(bytes) && was !== last) {
           kept = `${KEPT}/${path}.${was}`
           await writeAtomic(dir, kept, old)
