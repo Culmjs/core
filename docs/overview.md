@@ -1300,7 +1300,7 @@ The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm
 
 | File                  | Bytes |
 | --------------------- | ----- |
-| `_culm/live.js`       | 5,108 |
+| `_culm/live.js`       | 5,109 |
 | `_culm/nav.js`        | 2,496 |
 | `_culm/islands.js`    | 2,852 |
 | `_culm/pointer.js`    | 1,036 |

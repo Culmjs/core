@@ -212,7 +212,7 @@ export function render(): string {
     'searchHost',
     'hostSearch',
     'document,window',
-    false,
+    true,
     'es2020',
   )
   // an inline script of its own, right after the site, so the choice is on the page before it paints: its hash goes in the page policy

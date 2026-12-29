@@ -325,7 +325,15 @@ test('the excerpt shows the word that was found, whatever folding does to the te
 test('digits of Persian and Arabic, letters that hold no mark and a joining line are found', () =>
   open(async p => {
     await chord(p, '/')
-    for (const typed of ['۱۴۰۴', '١٤٠٤', '1404', 'strasse', 'oslo sjo', 'سلام'])
+    for (const typed of [
+      '۱۴۰۴',
+      '١٤٠٤',
+      '1404',
+      'strasse',
+      'oslo sjo',
+      'سلام',
+      '\u200fسلام\u200e',
+    ])
       assert.deepEqual(
         (await type(p, typed), (await hits(p)).map(h => h[0])),
         ['Letters'],
@@ -380,23 +388,23 @@ test('the key opens the search that this width shows, and a key pressed on the d
     )
   }))
 
-test('a list that has an action of its own is searched too, and only an address of the web is set', () =>
+test('a list that has an action of its own is searched too, and a hit whose address is a script is none', () =>
   open(async p => {
     // what the list tools leave on every element with an action
     await js(
       p,
-      `(() => { const l = document.querySelector('[data-q]').cloneNode(true); l._u = 1; l.querySelector('template').innerHTML = '<li><a href="/_culm/-t-">go</a><a href="/_culm/-u-">ok</a></li>'; const i = document.createElement('input'); i.id = 'w-two'; l.dataset.q = JSON.stringify({ ...JSON.parse(l.dataset.q), f: 'w-two', k: [], u: undefined }); document.body.append(i, l); document.dispatchEvent(new Event('culm:nav')) })()`,
+      `(() => { const l = document.querySelector('[data-q]').cloneNode(true); l._u = 1; l.querySelector('template').innerHTML = '<li><a href="/_culm/-u-">ok</a></li>'; const i = document.createElement('input'); i.id = 'w-two'; l.dataset.q = JSON.stringify({ ...JSON.parse(l.dataset.q), f: 'w-two', k: [], u: undefined, s: '/other' }); const entry = u => ({ t: 'unsafe', p: '', g: '', x: '', u }); window.fetch = async () => ({ ok: true, json: async () => ['javascript:1', 'Java\\nscript:1', 'data:text/html,1', '/docs/a:b', 'https://a.test/'].map(entry) }); document.body.append(i, l); document.dispatchEvent(new Event('culm:nav')) })()`,
     )
     await js(
       p,
       `(i => { i.value = 'unsafe'; i.dispatchEvent(new Event('input')) })(document.getElementById('w-two'))`,
     )
-    await until(p, `document.querySelectorAll('body > ul a').length === 2`)
+    await until(p, `document.querySelector('body > ul a')`)
     assert.deepEqual(
       await js(
         p,
         `[...document.querySelectorAll('body > ul a')].map(a => a.getAttribute('href'))`,
       ),
-      [null, '/docs/unsafe'],
+      ['/docs/a:b', 'https://a.test/'],
     )
   }))

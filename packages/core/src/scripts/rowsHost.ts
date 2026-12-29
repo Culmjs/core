@@ -241,15 +241,9 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
                 y = own(row(b), f)
               return (
                 no(x) - no(y) ||
-                // the field the list was built by keeps the order of the page, which knows no language
-                (l.b?.[0] == f
-                  ? txt(x) == txt(y)
-                    ? 0
-                    : (rows.indexOf(a) - rows.indexOf(b)) *
-                      (l.b[1] == 'desc' ? -1 : 1)
-                  : typeof x == 'number' && typeof y == 'number'
-                    ? x - y
-                    : order.compare(txt(x), txt(y))) * (way == 'desc' ? -1 : 1)
+                (typeof x == 'number' && typeof y == 'number'
+                  ? x - y
+                  : order.compare(txt(x), txt(y))) * (way == 'desc' ? -1 : 1)
               )
             })
           : rows),
@@ -318,7 +312,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         now.add(t)
         l[verb == 'sort' ? 'q' : 'f'].push([e, s])
         const pick = !b && verb == 'sort' ? e.querySelector('select') : 0
-        const go = () => {
+        const go = (press?: Event) => {
           if (verb == 'sort') {
             const [f, way] = b
               ? [
@@ -329,7 +323,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
               : pick.value.split(' ')
             l.s = f ? [f, way || 'asc'] : l.b
           } else if (b) l.p[s.field] = s.is
-          draw(t)
+          // by itself, as at the start, it leaves the rows of a list that shows a few at a time to the list tools
+          draw(t, !press)
           ;(e as J)._rv = says(e)
         }
         e.addEventListener(b ? 'click' : 'input', go)

@@ -45,6 +45,19 @@ export const SEARCH_SLOTS: Record<string, string> = Object.fromEntries(
   Object.entries(SEARCH_FIELDS).map(([k, v]) => [k, `/_culm/-${v}-`]),
 )
 
+/** Whether the element is a list that searches. Its row is copied for each hit, so a link or picture in it keeps an address only from `url`: a title is no address. */
+export function isSearchList(e: HtmlNode): boolean {
+  if (e.attrs?.['data-q'] === undefined) return false
+  const walk = (x: HtmlNode | string) => {
+    if (typeof x === 'string') return
+    for (const k of ['href', 'src'])
+      if (/^\/_culm\/-[tpgx]-/.test(String(x.attrs?.[k]))) delete x.attrs![k]
+    x.children?.forEach(walk)
+  }
+  walk(e)
+  return true
+}
+
 /** What the page's script reads from the list. */
 export function searchAttr(s: Search, ctx: ElementCtx): string {
   return JSON.stringify({

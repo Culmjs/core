@@ -91,8 +91,10 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
           // a key that is gone is a sign-out: a good answer to before it stores nothing else either, for it may hold the person's name.
           // A refusal may still say why where the same press sent it, as a sign-out's own does; an earlier request's stores nothing.
           // The rows of a block that asks with the key go, and that answer draws none; it does not ask by itself
-          if (!x) {
-            e._a.z = e._a.n || 1
+          // A key set after it is another person's, who is told nothing of the one before: after that press the mark goes above 1, and where there is none it is no number
+          if (x) e._a.z *= e._a.n
+          else {
+            e._a.z = e._a.n
             if (C.s[e._c.source]?.[0] == v[3]) {
               wipe(e)
               e._t = e._t || -1
@@ -130,7 +132,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     const t = i?.type,
       v = i?.value as string
     if (noPass && t == 'password') return
-    if (/number|range/.test(t!)) return v.trim() && isFinite(v as J) ? +v : null
+    if (/numb|rang/.test(t!)) return v.trim() && isFinite(v as J) ? +v : null
     return t == 'checkbox' ? i!.checked : v
   }
 
@@ -156,8 +158,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       keepalive: signal && !get && !q[4e3],
     })
     if (r.ok) return r.json()
-    // a refusal may say why: its status and, where it is JSON, its body
-    throw { s: r.status, j: await r.json().catch(() => {}) }
+    // a refusal may say why: its status and, where it is JSON, its body (`clr` of what is no name does nothing and gives nothing)
+    throw { s: r.status, j: await r.json().catch(clr) }
   }
 
   const run = (e: H): void => {
@@ -178,8 +180,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     if (!here) return
     e._L = writes(e)
     const me: J = (e._a = new AbortController())
-    // no longer sent by the press that is still being handled
-    w.setTimeout(() => (me.n = 2), 0)
+    // `n`: 1 while the press that sent it is being handled, 2 after it (the 1 is the delay too)
+    w.setTimeout(() => (me.n = 2), (me.n = 1))
     cm(e, 'setAttribute', 'data-s-live', e._L ? 'sending' : 'loading')
     for (const k in c.send) {
       const s = c.send[k],
@@ -254,8 +256,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       if (bad)
         said.forEach(
           (r: J) =>
-            all.some((a: J) => a.store == r.store && !none(own(j, a.field))) ||
-            clr(r.store),
+            all.some(
+              (a: J) => a.store == r.store && own(j, a.field) == V.get(r.store),
+            ) || clr(r.store),
         )
       all.forEach((r: J) => {
         // a reply holds one of these; without its own, each does nothing
@@ -266,10 +269,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
           h = cm(e, 'closest', r.close ? 'dialog,[popover]' : '[' + k + ']')
         if (h)
           if (r.close) h[h.close ? 'close' : 'hidePopover']()
-          // the states script's own write, when the page has it, keeps every control of the holder in step
-          else if (r.show)
-            if ((d as J)._P) (d as J)._P(h, k, r.is)
-            else cm(h, 'setAttribute', k, r.is)
+          // without a `show` there is no such holder. The states script's own write, when the page has it, keeps every control of the holder in step
+          else if ((d as J)._P) (d as J)._P(h, k, r.is)
+          else cm(h, 'setAttribute', k, r.is)
       })
       if ((to = own(C.pages, to))) {
         // a click on a link, not an address set: the navigation script, where the site has it, changes the page in place and the values stay
@@ -369,7 +371,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       const fm = cm(e, 'closest', 'form') as H | null
       if (fm)
         cm(fm, 'addEventListener', 'submit', (ev: Event) => ev.preventDefault())
-      if (l == 'enter-view') view(e, out => out || e._a || run(e))
+      // 'enter-view'
+      if (/-/.test(l)) view(e, out => out || e._a || run(e))
       else if (l == 'submit') cm(e, 'addEventListener', 'submit', () => run(e))
       else if (l != 'trigger') run(e)
       if (l.every) {

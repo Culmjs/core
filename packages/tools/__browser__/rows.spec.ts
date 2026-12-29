@@ -3512,7 +3512,7 @@ test('whatever a live row holds, a press sends its own value or nothing, never t
   }
 })
 
-test('a list keeps the order it was built in for its own field, and sorts any other by the language of the page as it is now', async t => {
+test('a button sorts every field by the language of the page as it is now, the one the list was built by too', async t => {
   const { p } = await open(
     t,
     [
@@ -3524,7 +3524,7 @@ test('a list keeps the order it was built in for its own field, and sorts any ot
       },
     ],
     {
-      rows: ['Zb', 'éa', 'N2', 'eb', 'N9', 'n1'].map((code, i) => ({
+      rows: ['Zb', 'ñu', 'N2', 'nube', 'N9', 'n1'].map((code, i) => ({
         code,
         to: ['Åre', 'Zug', 'Bern'][i % 3],
       })),
@@ -3536,15 +3536,17 @@ test('a list keeps the order it was built in for its own field, and sorts any ot
       `[...document.querySelectorAll('main li')].map(e => e.textContent).join()`,
     )
   }
-  const built = 'eb,n1,N2,N9,Zb,éa'
+  const built = 'n1,N2,N9,ñu,nube,Zb'
   assert.equal(await now(), built)
   assert.equal(await now('Code'), built.split(',').reverse().join())
   assert.equal(await now('Code'), built)
-  assert.equal(await now('Town'), 'eb,Zb,n1,N2,N9,éa')
+  assert.equal(await now('Town'), 'nube,Zb,n1,N2,N9,ñu')
   // as after a change to a page in another language
   await p.evaluate(`document.documentElement.lang = 'sv'`)
   await now('Town')
-  assert.equal(await now('Town'), 'n1,N2,N9,éa,eb,Zb')
+  assert.equal(await now('Town'), 'n1,N2,N9,ñu,nube,Zb')
+  await p.evaluate(`document.documentElement.lang = 'es'`)
+  assert.equal(await now('Code'), 'n1,N2,N9,nube,ñu,Zb')
 })
 
 test('an order chosen in a select marks the button of the same order', async t => {
@@ -3633,4 +3635,29 @@ test('a list that shows its first rows does not show the rest before the list to
   assert.equal(await seen(p), 'N1 1 of 3')
   await write(p, 'input', 'n')
   assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+})
+
+test('a select that starts on an order does not show the rest of a list before the list tools run', async t => {
+  const { p } = await open(
+    t,
+    [
+      choice(
+        'by',
+        {
+          input: 'select',
+          value: 'price',
+          options: [
+            { label: 'Price', value: 'price' },
+            { label: 'Code', value: 'code' },
+          ],
+        },
+        { sort: 'trains' },
+      ),
+      pressing('More', { more: 'trains' }),
+      trains([said('t', 'code')], {}, { props: { chunk: 1, showFirst: true } }),
+      counting,
+    ],
+    { edit: h => h.replace(/<script[^>]*list-tools\.js[^>]*><\/script>/, '') },
+  )
+  assert.match(await seen(p), / 1 of 3$/)
 })

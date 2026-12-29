@@ -680,6 +680,7 @@ export function prepare(
         slots: parts.SEARCH_SLOTS,
       },
       row: i === 0 ? row : undefined,
+      order: parts?.sortKey(r.lang ?? 'en'),
     }),
   )
   // A published page leaves out untouched sample content; the editor keeps it, it says what to write.
@@ -1376,9 +1377,7 @@ export function build(
           }
   // A list that searches the site: its own file, and the index it fetches when the field gets the focus.
   const search =
-    mode === 'live' &&
-    !p.ids &&
-    anyElement(site, e => e.attrs?.['data-q'] !== undefined)
+    mode === 'live' && !p.ids && anyElement(site, SITE_PARTS.isSearchList)
   // A scheme button: a small inline script right after the site puts the visitor's last choice on the page before it paints.
   const scheme = acts.has('scheme')
   // What a swap can take over, before its size is known (`swaps`).

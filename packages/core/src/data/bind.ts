@@ -73,6 +73,7 @@ type Unset = { id: string; field: string; rows: number; type?: string }
 
 type Pass = {
   data: Data
+  order?: (s: string) => string
   values: Record<string, unknown>
   /** The initial of each site value that is not a secret, by name. */
   app: Record<string, unknown>
@@ -108,7 +109,12 @@ function node(w: Node, c: Pass, depth: number): Node | null {
     c = c.lower
       ? { ...c, row: true }
       : { ...c, items: [c.data.rows[w.each]?.[0] ?? {}, ...c.items] }
-  const scope = { items: c.items, values: c.values, app: c.app }
+  const scope = {
+    items: c.items,
+    values: c.values,
+    app: c.app,
+    order: c.order,
+  }
   // `showIf` and `showIfAny` together read as "or": the node goes when every one of those fields is empty.
   const conds = [w.showIf, ...(Array.isArray(w.showIfAny) ? w.showIfAny : [])]
     .filter((r): r is Ref => isObj(r) || Array.isArray(r))
@@ -366,6 +372,8 @@ export function expand(
     search?: SearchParts
     /** The row a page is made from: what an item reference outside every list reads. */
     row?: Row
+    /** `sortKey` of the page's language; a surface passes none. */
+    order?: (s: string) => string
   },
 ): {
   tree: Node
@@ -392,6 +400,7 @@ export function expand(
     top,
     {
       data: ctx.data,
+      order: ctx.order,
       values: ctx.data.values ?? {},
       app: Object.fromEntries(
         (ctx.values ?? []).flatMap(v =>

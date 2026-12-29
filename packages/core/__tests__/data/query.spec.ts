@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { rowsOf } from '../../src/data/index.ts'
+import { sortKey } from '../../src/data/sortKey.ts'
 import type { Row } from '../../src/registry/index.ts'
 
 const rows: Row[] = [
@@ -221,6 +222,7 @@ test('texts sort with no regard to capitals, a number by its size, and the Persi
     rowsOf(
       all.map(v => ({ v })),
       { source: 's', sort: { field: 'v', dir } },
+      { items: [], values: {}, order: sortKey('en') },
     ).map(x => x.v)
   for (const want of [
     ['apple', 'Banana', 'cherry', 'Zebra'],
@@ -238,4 +240,48 @@ test('texts sort with no regard to capitals, a number by its size, and the Persi
     assert.deepEqual(sorted([...want].reverse()), want)
     assert.deepEqual(sorted(want, 'desc'), [...want].reverse())
   }
+})
+
+test('the built order is that of the language of the page, as the page sorts it, but for the places named here', () => {
+  const both = (lang: string, words: string) => {
+    const all = words.split(' ')
+    const built = rowsOf(
+      all.map(v => ({ v })),
+      { source: 's', sort: { field: 'v', dir: 'asc' } },
+      { items: [], values: {}, order: sortKey(lang) },
+    ).map(x => x.v)
+    const page = [...all].sort(
+      new Intl.Collator(lang, { numeric: true }).compare,
+    )
+    return [built.join(' '), page.join(' ')]
+  }
+  for (const [lang, words] of [
+    [
+      'de',
+      'Ägypten Albanien Oman Österreich über Ulm Zypern Straße Strasse Strauß Bär Bar N2 N10',
+    ],
+    ['de-AT', 'Zypern Ägypten Albanien'],
+    ['fr', 'été école eau élan Œuvre objet ça car zèbre à abri N2 N10'],
+    ['es', 'árbol año ano nube oso zapato Ángel útil uva N2 N10'],
+    ['tr', 'Zonguldak Çorum Samsun Ceyhan Cizre Isparta İzmir Ordu Ğ G H'],
+    ['pl', 'Łódź Zabrze aby Ął Śląsk Rzeszów Żary N2 N10'],
+    ['ar', 'أحمد إبراهيم آدم باب تفاح كتاب مدرسة يوم هدى وردة سَلام سلام'],
+    ['fa', 'پری بابک چمن جواد ژاله زهرا گیتی کامران وحید هما یاس آرش ارس'],
+    ['sv', 'Zorn Ängelholm åhus Åre Örebro Uppsala öl ärt idé ide N2 N10'],
+    ['da', 'Zebra Ærø Østerbro Århus Odense ål æble øl'],
+    ['is', 'þór ætt ör zeta edda él'],
+    ['et', 'õun ära öö üks sada tee'],
+  ] as const) {
+    const [built, page] = both(lang, words)
+    assert.equal(built, page, lang)
+  }
+  // docs/lists.md: a letter with a mark that has a place of its own inside the alphabet stands with the letter it is made from
+  for (const [lang, words, built, page] of [
+    ['es', 'nube ñu', 'ñu nube', 'nube ñu'],
+    ['tr', 'Ordu Ödemiş', 'Ödemiş Ordu', 'Ordu Ödemiş'],
+    ['pl', 'Lublin Łódź', 'Łódź Lublin', 'Lublin Łódź'],
+    ['is', 'ari ár', 'ár ari', 'ari ár'],
+    ['et', 'zoo žest', 'žest zoo', 'zoo žest'],
+  ] as const)
+    assert.deepEqual(both(lang, words), [built, page], lang)
 })

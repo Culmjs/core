@@ -8,42 +8,39 @@ type J = any
  * (none) and `e` (the index did not load). The index is fetched when the field first gets the focus, and again after a failure.
  */
 export function hostSearch(d: Document, w: Window): void {
-  // letters that hold no mark that could go
-  const plain: Record<string, string> = {
-    ß: 'ss',
-    æ: 'ae',
-    œ: 'oe',
-    ø: 'o',
-    ł: 'l',
-    ı: 'i',
-    '\u0671': '\u0627',
-  }
-  // marks go, and the Arabic letters yeh and kaf are read as the Persian ones, and the digits of both as 0 to 9; a joiner between two letters is not typed by everyone
+  // marks go, with a joiner between two letters, which is not typed by everyone, and the signs of direction that a copied word brings.
+  // The digits of Persian and Arabic are read as 0 to 9, and a letter that holds no mark that could go, or that both languages have, as one
+  // (an expression, for the minifier writes its letters as they are and those of a text as escapes)
   const fold = (s: string) =>
-    s
-      .toLowerCase()
-      .normalize('NFKD')
-      .replace(/[\p{M}\u200c\u0640]/gu, '')
-      .replace(/[\u064a\u0649]/g, '\u06cc')
-      .replace(/\u0643/g, '\u06a9')
-      .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, c =>
-        String(c.charCodeAt(0) & 15),
-      )
-      .replace(/[ßæœøłı\u0671]/g, c => plain[c]!)
+    /ßss æae œoe øo łl ıi ٱا يی ىی كک/.source.split(' ').reduce(
+      (all, [from, ...to]) => all.split(from!).join(to.join('')),
+      s
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\p{M}\u200c\u200e\u200f\u0640]/gu, '')
+        .replace(
+          /[\u0660-\u0669\u06f0-\u06f9]/g,
+          (c): J => c.charCodeAt(0) & 15,
+        ),
+    )
   const held: Record<string, J> = {}
   const load = (at: string) =>
     (held[at] ||= w
       .fetch(at)
-      .then(r => (r.ok ? r.json() : Promise.reject(r)))
+      // a page that says it is not there is no list, and fails here or there
+      .then(r => r.json())
       .then(all =>
         all.map((e: J) => ({
           ...e,
           a: fold(e.t),
-          b: fold(`${e.p} ${e.g}`),
           z: fold(e.x),
+          // all of it, to look in
+          b: fold('' + [e.t, e.p, e.g, e.x]),
         })),
       )
       .catch(() => (held[at] = 0)))
+  const mod = (e: J) => e.metaKey || e.ctrlKey
+  const odd = (e: J) => e.shiftKey || e.altKey
   const layerOf = (el: J) => el.closest('dialog,[popover]')
   const start = () =>
     d.querySelectorAll('[data-q]').forEach((list: J) => {
@@ -52,6 +49,7 @@ export function hostSearch(d: Document, w: Window): void {
       const row = list.querySelector('template')
       if (list._qo || !field || !row) return
       list._qo = o
+      o.f = field
       const first = [...list.children]
       const said = d.createElement('p')
       said.setAttribute('role', 'status')
@@ -64,13 +62,15 @@ export function hostSearch(d: Document, w: Window): void {
       const draw = async () => {
         // an emptied field asks for nothing
         const all = field.value.trim() && (await load(o.s))
-        const words = fold(field.value).split(/\s+/).filter(Boolean)
+        const words = fold(field.value).match(/\S+/g)
         // the last key pressed draws, whatever finished loading before it
-        if (!words.length) {
+        if (!words) {
           list.replaceChildren(...first)
           said.textContent = ''
           return 0
         }
+        // how many of the words its title has
+        const rank = (e: J) => words.filter(x => e.a.includes(x)).length
         if (!all) {
           said.textContent = o.e
           return 0
@@ -78,27 +78,23 @@ export function hostSearch(d: Document, w: Window): void {
         const hits = all
           .filter(
             (e: J) =>
+              // the index is a file of the site; still no address in it runs a script
+              !/^(?!https?:)[^/?#]*:/.test(e.u) &&
               (!o.u ||
-                o.u.some((u: string) =>
-                  (
-                    e.u.split('#')[0].replace(/(\/index)?\.html?$/, '') + '/'
-                  ).startsWith(u + '/'),
+                o.u.some(
+                  (u: string) =>
+                    e.u.startsWith(u) &&
+                    /^([/#]|\.html|$)/.test(e.u.slice(u.length)),
                 )) &&
-              words.every(x => (e.a + ' ' + e.b + ' ' + e.z).includes(x)),
+              words.every(x => e.b.includes(x)),
           )
-          .map((e: J) => [words.filter(x => e.a.includes(x)).length, e])
-          .sort((a: J, b: J) => b[0] - a[0])
+          .sort((a: J, b: J) => rank(b) - rank(a))
         list.replaceChildren(
           row,
-          ...hits.slice(0, o.m).map(([, e]: J) => {
+          ...hits.slice(0, o.m).map((e: J) => {
             const copy = row.content.cloneNode(true)
-            const at = Math.max(
-              0,
-              Math.min(
-                ...words.map(x => e.z.indexOf(x)).filter(i => i >= 0),
-                1e9,
-              ),
-            )
+            // a word that is not there counts as very far
+            const at = Math.min(...words.map(x => e.z.indexOf(x) >>> 0))
             // folding makes a text shorter or longer: the word is where the text before it folds to that length
             let word = 0,
               end = at < 1e9 ? e.x.length : 0
@@ -112,30 +108,18 @@ export function hostSearch(d: Document, w: Window): void {
             if (word - from > 80) from = word - 40
             while (from && /[\p{M}\u200c\udc00-\udfff]/u.test(e.x[from])) from--
             const v: J = {
-              t: e.t,
-              p: e.p,
-              g: e.g,
-              u: e.u,
+              ...e,
               x:
                 (from ? '\u2026' : '') +
                 e.x.slice(from, from + 140).replace(/[\ud800-\udbff]$/, '') +
                 (e.x.length > from + 140 ? '\u2026' : ''),
             }
             const put = (s: string) =>
-              s.replace(/\/_culm\/-([tpgux])-/g, (_, k) => v[k])
+              s.replace(/\/_culm\/-(.)-/g, (_, k) => v[k])
             const walk = (n: J) => {
-              if (n.nodeType == 3) n.data = put(n.data)
-              else
-                for (const a of [...(n.attributes || [])])
-                  if (a.value.includes('/_culm/-')) {
-                    a.value = put(a.value)
-                    // an address of another scheme than these is not set
-                    if (
-                      /^(href|src)$/.test(a.name) &&
-                      /^(?!https?:|mailto:)[^/?#]*:/i.test(a.value)
-                    )
-                      n.removeAttribute(a.name)
-                  }
+              if (n.data) n.data = put(n.data)
+              // the build leaves an `href` or `src` only where it holds the address of the hit
+              for (const a of n.attributes || []) a.value = put(a.value)
               n.childNodes.forEach(walk)
             }
             walk(copy)
@@ -175,10 +159,8 @@ export function hostSearch(d: Document, w: Window): void {
       list.addEventListener('click', (e: J) => {
         const l = layerOf(list)
         // one that opens in a new tab leaves the page as it is
-        const away = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
-        if (l && !away && e.target.closest('a[href]'))
-          if (l.close) l.close()
-          else l.hidePopover()
+        if (l && !mod(e) && !odd(e) && e.target.closest('a[href]'))
+          (l.close || l.hidePopover).call(l)
       })
       if (d.activeElement == field) load(o.s)
     })
@@ -188,10 +170,7 @@ export function hostSearch(d: Document, w: Window): void {
       // a key pressed with nothing focused may come from the document, which has no `closest`
       !e.target.closest?.('input,textarea,select,[contenteditable]')
         ? '/'
-        : (e.metaKey || e.ctrlKey) &&
-            !e.altKey &&
-            !e.shiftKey &&
-            e.key.toLowerCase() == 'k'
+        : mod(e) && !odd(e) && e.key.toLowerCase() == 'k'
           ? 'mod+k'
           : 0
     if (!key || e.defaultPrevented) return
@@ -202,14 +181,12 @@ export function hostSearch(d: Document, w: Window): void {
     }
     const field = [...d.querySelectorAll('[data-q]')]
       .filter((l: J) => l._qo?.k?.includes(key))
-      .map((l: J) => d.getElementById(l._qo.f) as J)
-      .find(f => f && (shut(f)?.parentElement || f).getClientRects().length)
+      .map((l: J) => l._qo.f)
+      .find(f => (shut(f)?.parentElement || f).getClientRects().length)
     if (!field) return
     e.preventDefault()
     const l = shut(field)
-    if (l)
-      if (l.showModal) l.showModal()
-      else l.showPopover()
+    if (l) (l.showModal || l.showPopover).call(l)
     field.focus()
   })
   start()

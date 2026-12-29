@@ -1,6 +1,6 @@
 import { colourCode } from './codeColours.ts'
 import { PAGE_MENU_BASE, pageMenu, pageMenuRules } from './pageMenus.ts'
-import { SEARCH_SLOTS, searchRows } from './search.ts'
+import { isSearchList, SEARCH_SLOTS, searchRows } from './search.ts'
 import {
   builtOrder,
   currentAttrs,
@@ -17,6 +17,7 @@ import {
   siteForm,
   skips,
 } from './siteElements.ts'
+import { sortKey } from '../data/sortKey.ts'
 import { valueChoices } from '../document/choices.ts'
 import { followIn } from '../document/follows.ts'
 import { rowMarks } from './rows.ts'
@@ -43,8 +44,10 @@ export const SITE_PARTS = {
   PAGE_MENU_BASE,
   pageMenu,
   pageMenuRules,
+  isSearchList,
   SEARCH_SLOTS,
   searchRows,
+  sortKey,
   builtOrder,
   currentAttrs,
   firstRows,

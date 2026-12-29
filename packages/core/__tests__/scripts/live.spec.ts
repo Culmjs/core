@@ -1704,6 +1704,18 @@ test('after a sign-out a refusal of an earlier request stores nothing, and what 
     r.culm().set('token', 'G1')
   })
   assert.deepEqual(other, ['', undefined])
+  // nor does a sign-out of the first person that is refused once the other has signed in
+  r.culm().set('token', 'T1')
+  f.fire('submit')
+  r.culm().set('token', '')
+  await r.tick(1)
+  r.culm().set('token', 'G1')
+  r.calls.at(-1)!.bad(500, say)
+  await flush()
+  assert.deepEqual(
+    [r.culm().get('q'), r.store.local.m.get('culm-v-who')],
+    ['', undefined],
+  )
   // with no sign-out it says why
   assert.deepEqual(await send(() => {}), [say.error, '"Ada"'])
 })
@@ -1742,4 +1754,18 @@ test('a refusal takes away the reason of another status, and the same reason aga
   assert.equal(r.calls.length, asked + 1)
   assert.deepEqual(await refuse(429, { error: 'Slow down' }), ['', 'Slow down'])
   assert.deepEqual(await refuse(500, {}), ['', ''])
+})
+
+test('a number of an earlier refusal goes when the new one cannot be read as a number', async () => {
+  const f = poster({ else: [{ store: 'n', field: 'after' }] })
+  const r = rig({ config: cfg(), html: [f] })
+  const refuse = async (after: unknown) => {
+    f.fire('submit')
+    r.calls.at(-1)!.bad(429, { after })
+    await flush()
+    return r.culm().get('n')
+  }
+  assert.equal(await refuse(30), 30)
+  assert.equal(await refuse('later'), 0)
+  assert.equal(await refuse('30'), 30)
 })

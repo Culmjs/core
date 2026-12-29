@@ -14,6 +14,8 @@ export type Scope = {
   values: Record<string, unknown>
   /** The initial of each site value that is not a secret, by name: what a `value` reference reads in the page as written. */
   app?: Record<string, unknown>
+  /** What a text is sorted by (`sortKey.ts`); itself without it. */
+  order?: (s: string) => string
 }
 
 /** Own-property reads only: a reference never evaluates a path or reaches the prototype. A reference that is not well formed reads nothing. */
@@ -62,45 +64,27 @@ const ownField = (x: Row, field: string): unknown =>
     ? x[field]
     : undefined
 
-/** The letters Persian adds stand after the whole Arabic block; each belongs behind its neighbour, and its yeh and kaf are the Arabic ones. */
-const NEAR: Record<string, string> = {
-  پ: 'ب\uffff',
-  چ: 'ج\uffff',
-  ژ: 'ز\uffff',
-  ک: 'ك',
-  گ: 'ك\uffff',
-  ی: 'ي',
-}
-
-/**
- * A text to sort by: no capitals, a whole number by its size ("N2" before "N10"; digits after a point stay digits), the Persian letters in their place.
- * It reads no language data, which differs between computers: the same rows give the same page everywhere. So an accented letter stands after z.
- */
-const sortKey = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[٠-٩۰-۹]/g, c => String(c.charCodeAt(0) & 15))
-    .replace(
-      /(?<![.\d])0*(\d+)/g,
-      // the longer number is the larger one
-      (_, n: string) => String.fromCharCode(48 + n.length) + n,
-    )
-    .replace(/[پچژکگی]/g, c => NEAR[c]!)
-
-function sorted(rows: Row[], field: string, dir: 'asc' | 'desc'): Row[] {
+function sorted(
+  rows: Row[],
+  field: string,
+  dir: 'asc' | 'desc',
+  order?: Scope['order'],
+): Row[] {
   const miss = (v: unknown) =>
     v == null || v === '' || (typeof v === 'number' && Number.isNaN(v))
+  // each text is read once, however often it is compared
   const keys = new Map<string, string>()
   const key = (s: string) => {
     let k = keys.get(s)
-    if (k === undefined) keys.set(s, (k = sortKey(s)))
+    if (k === undefined) keys.set(s, (k = order!(s)))
     return k
   }
   const by = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0)
   const cmp = (a: unknown, b: unknown) =>
     typeof a === 'number' && typeof b === 'number'
       ? a - b
-      : by(key(String(a)), key(String(b))) || by(String(a), String(b))
+      : (order && by(key(String(a)), key(String(b)))) ||
+        by(String(a), String(b))
   // Array.prototype.sort is stable.
   return [...rows].sort((x, y) => {
     const xv = ownField(x, field)
@@ -149,7 +133,8 @@ export function rowsOf(
     const hit = passes(repeat.exclude)
     rows = rows.filter(x => !hit(x))
   }
-  if (repeat.sort) rows = sorted(rows, repeat.sort.field, repeat.sort.dir)
+  if (repeat.sort)
+    rows = sorted(rows, repeat.sort.field, repeat.sort.dir, scope.order)
   const skip = bounded(repeat.skip, 0)
   rows = rows.slice(skip, skip + bounded(repeat.max, MAX_ROWS))
   if (!repeat.group) return rows
@@ -169,5 +154,6 @@ export function rowsOf(
     })),
     'key',
     repeat.group.dir ?? 'desc',
+    scope.order,
   )
 }
