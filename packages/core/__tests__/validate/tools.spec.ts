@@ -3085,6 +3085,36 @@ test('a link in a colour nobody can read, or a contrast that greys all out, is n
     ),
   )
   assert.ok(!words({ ...link, style: { color: '#112233' } }, gone))
+  // a layer of the nearest block hides no base colour further out: that one shows when the layer does not hold
+  const near = (style: object, out: object = gone, site: object = {}) => {
+    const t = { ...says('code'), style } as Node
+    Object.assign((t.props!.runs as object[])[0]!, link)
+    const c = { ...node('c', 'column', [t]), style: out } as Node
+    const holder = {
+      ...waiting([c]),
+      state: [{ name: 's', values: ['one', 'two'], initial: 'one' }],
+    } as Node
+    return unseen({ ...app([holder]), styles: { ...STYLES, ...site } } as never)
+  }
+  const solid = { links: { color: '#112233' } }
+  const layers = [
+    { when: [{ state: 's', is: 'two', decl: solid }] },
+    { phone: solid },
+    { dark: solid },
+  ]
+  for (const layer of layers) {
+    assert.ok(near(layer), JSON.stringify(layer))
+    assert.ok(near(layer, {}, { links: { color: '#ffffff11' } }))
+    assert.ok(!near(layer, { base: solid }))
+    assert.ok(!near({ base: solid, ...layer }))
+  }
+  // the same for the colour of the text itself
+  assert.ok(
+    near(
+      { when: [{ state: 's', is: 'two', decl: { color: '#112233' } }] },
+      { base: { color: '#00000000', ...solid } },
+    ),
+  )
   assert.ok(words({}, { base: { filter: { contrast: 0 } } }))
   assert.ok(words({}, { base: { filter: { contrast: 0.4 } } }))
   assert.ok(!words({}, { base: { filter: { contrast: 0.9 } } }))

@@ -278,14 +278,19 @@ const inSight = (form: Spot, spots: Spot[], s: Spot, site: Site) => {
   )
 }
 
-/** Whether a linked run is painted too faint: in its own colour, or in that of links by the nearest block that says one, or by the site. */
+/**
+ * Whether a linked run is painted too faint: in its own colour, or in one that links may have there. A colour in the base of a block hides those
+ * further out; one in another layer does not, as they show when the layer does not hold.
+ */
 const faintLink = (run: Record<string, unknown>, s: Spot, site: Site) => {
   if (!run.link && !run.bindHref) return false
   if ((run.style as Decl | undefined)?.color !== undefined) return false
-  const said = chain(s)
-    .map(a => declsOf(a.node.style).flatMap(d => d.links?.color ?? []))
-    .find(l => l.length) ?? [site.styles.links?.color ?? 'inherit']
-  return said.some(c => c !== 'inherit' && faint(c, site))
+  const up = chain(s).map(a => a.node.style)
+  const last = up.findIndex(x => x?.base?.links?.color !== undefined)
+  return [
+    ...up.slice(0, last < 0 ? undefined : last + 1).flatMap(declsOf),
+    ...(last < 0 ? [site.styles] : []),
+  ].some(({ links }) => links?.color !== 'inherit' && faint(links?.color, site))
 }
 
 const shows = (form: Spot, spots: Spot[], value: string, site: Site) =>
