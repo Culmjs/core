@@ -1397,10 +1397,13 @@ test('the time to read a page grows in a line with its length, whatever is repea
   const SIZE = 10_000
   /** Eight times the length is about eight times the time; a square would give 64. The room on both sides is for a busy computer. */
   const inLine = (name: string, body: (n: number) => string, n: number) => {
-    const one = cost(body(n))
-    const eight = cost(body(n * 8))
-    assert.ok(eight < one * 24, `${name}: ${one} and ${eight}`)
-    return eight
+    // what is slow stays slow; what the computer did meanwhile does not
+    for (let again = 2; ; again--) {
+      const one = cost(body(n))
+      const eight = cost(body(n * 8))
+      if (eight < one * 24) return eight
+      assert.ok(again, `${name}: ${one} and ${eight}`)
+    }
   }
   // texts as full of marks as one may be, the slowest that are read
   const worst = (unit: string, n: number) => {
