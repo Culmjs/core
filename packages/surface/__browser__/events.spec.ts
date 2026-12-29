@@ -987,3 +987,74 @@ test('what waits is told before another surface is drawn, as typed on the one it
     'of two',
   )
 })
+
+test('a handle that is disabled moves no row: not one picked up before, nor one under the pointer', async () => {
+  const { s, keyed } = movable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const disabled = (value: boolean | null) =>
+    ok(s.apply([{ op: 'setProps', id: 'grip', props: { disabled: value } }]))
+      .patch
+  await focusGrip(0)
+  await press('Enter')
+  await p.send(disabled(true))
+  await p.send(disabled(null))
+  // enabled again: the row is still in the hand
+  await focusGrip(1)
+  await press('Enter')
+  assert.deepEqual(await told(), [move('a', { after: '<b>', before: 'c' })])
+  await p.send(ok(s.setData(keyed(KEYS))).patch)
+
+  const [x, y] = await spot(0)
+  const [, to] = await spot(2)
+  const drag = async () => {
+    for (let i = 1; i <= 8; i++)
+      await p.page.pointer(x, y + ((to - y + 4) * i) / 8)
+    await p.page.pointer(x, to + 4, 'up')
+    await wait(20)
+  }
+  // disabled from the start, then while it is dragged
+  await p.send(s.snapshot())
+  const was = await order()
+  await p.send(disabled(true))
+  await p.page.pointer(x, y, 'down')
+  await drag()
+  assert.deepEqual(await told(), [])
+  assert.deepEqual(await order(), was)
+  await p.send(disabled(null))
+  await p.page.pointer(x, y, 'down')
+  await p.send(disabled(true))
+  await drag()
+  assert.deepEqual(await told(), [])
+  assert.deepEqual(await order(), was)
+  // one row's alone: the picked row is locked by a patch, then another handle is pressed
+  await p.send(disabled(null))
+  await focusGrip(0)
+  await press('Enter')
+  await p.page.evaluate(
+    `window.root.querySelectorAll('[data-id^="grip~"]')[0].disabled = true`,
+  )
+  await focusGrip(1)
+  await press('Enter')
+  assert.deepEqual(await told(), [])
+  assert.deepEqual(await order(), was)
+})
+
+test('a replay of an older patch that changes nothing does not take the revision back', async () => {
+  const s = make()
+  ok(s.apply([add(button('go'))]))
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  // each changes the document and not what is drawn
+  const same = () =>
+    ok(s.apply([{ op: 'setProps', id: 'go', props: { label: 'go' } }])).patch
+  const [one, two] = [same(), same()]
+  assert.deepEqual([one.from, two.from, two.v], [one.v, one.v, one.v])
+  await p.send(one)
+  await p.send(two)
+  await p.send(one)
+  await click('[data-id=go]')
+  assert.equal((await p.events(true)).at(-1)!.revision, two.revision)
+})

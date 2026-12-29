@@ -766,7 +766,13 @@ export function mountSurface(
       refocus()
       // of another surface each reset is new, as what was typed in the one before is in its fields; on an empty view nothing was
       const before = !shown ? p.v : shown.surface === p.surface ? shown.v : 0
-      shown = { surface: p.surface, v: p.v, revision: p.revision }
+      // an older patch that changed nothing on the screen may come again
+      const older = later && shown!.revision! > p.revision!
+      shown = {
+        surface: p.surface,
+        v: p.v,
+        revision: older ? shown!.revision : p.revision,
+      }
       states?.abort()
       const ac = (states = new AbortController())
       const hooked: Element[] = []
@@ -1058,6 +1064,9 @@ export function mountSurface(
     h.from = rowsBy(h).indexOf(row)
     return h
   }
+  /** A patch may have taken the handle away, or disabled it, while it was held. */
+  const inUse = (h?: Held) =>
+    h?.b.isConnected && h.b.matches(':enabled') ? h : undefined
   /** The rows between move past it, so it keeps the focus and the pointer. */
   const shift = (h: Held, to: number) => {
     const all = rowsBy(h)
@@ -1111,7 +1120,7 @@ export function mountSurface(
   on('pointerdown', (e, t) => {
     const { button, pointerId } = e as PointerEvent
     dragged = false
-    drag = button ? undefined : grab(t)
+    drag = button ? undefined : inUse(grab(t))
     drag?.b.setPointerCapture(pointerId)
   })
   // a browser that gives a pressed button no focus (Safari) would send Escape past the surface
@@ -1148,8 +1157,11 @@ export function mountSurface(
     drag.row.scrollIntoView({ block: 'nearest' })
   })
   on('pointerup', () => {
-    if (drag?.row.isConnected) place(drag)
-    drag = undefined
+    if (inUse(drag)) {
+      place(drag!)
+      drag = undefined
+    }
+    letGo()
     // the click that ends a drag is no press; not every browser sends one
     setTimeout(() => (dragged = false))
   })
@@ -1173,8 +1185,8 @@ export function mountSurface(
   on('click', (_, t) => {
     const h = grab(t)
     if (!h || dragged) return
-    if (picked?.b.isConnected && picked.list === h.list && picked.b !== h.b) {
-      const now = grab(picked.b)!
+    if (inUse(picked)?.list === h.list && picked!.b !== h.b) {
+      const now = grab(picked!.b)!
       shift(now, h.from)
       place(now)
       pick()
