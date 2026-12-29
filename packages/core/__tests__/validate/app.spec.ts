@@ -472,6 +472,14 @@ test('a pattern is refused where the check cannot follow it', () => {
     R`(a*)(\1|b)*`,
     R`(a*)\1\1b`,
     R`(?<x>a*)\k<x>+b`,
+    // letters that two classes share only where the case does not count
+    R`(?i:(?:[\p{Lt}1]|[\p{Lu}2])+z)`,
+    R`((?i:[\p{Lt}1])|[\p{Lu}2])+z`,
+    R`(?i:([\u017a-\u0184]|[\u0240-\u0245])+)z`,
+    R`(?s:(?i:([\p{Lt}1]|[\p{Lu}2])+)z)`,
+    R`((?i:[a-z])|\W)+z`,
+    R`((?i:µ)|[\p{Lu}2])+z`,
+    R`(\u0061|\u0061\u0061)+z`,
   ])
     assert.equal(slowPattern(p), true, p)
   for (const p of [
@@ -489,6 +497,14 @@ test('a pattern is refused where the check cannot follow it', () => {
     '(mon|tue|wed|thu|fri|sat|sun)(,(mon|tue|wed|thu|fri|sat|sun))*',
     '([A-Z0-9]{1,4} ?){2,9}',
     '(?i:pw)-[0-9]{4}',
+    R`(?i:\p{Lu}+( \p{Lu}+)*)`,
+    '(?i:[а-яё]+(-[а-яё]+)*)',
+    R`(?i:[a-z]+(\W[a-z]+)*)`,
+    '(?i:(москва|рига|осло|берлин|варшава)(,(москва|рига|осло|берлин|варшава))*)',
+    '(?i:(?-i:a)|(?-i:A))+',
+    R`([\p{Lt}1]|[\p{Lu}2])+z`,
+    // two letters by their numbers are two characters
+    R`(\u0410\u0411|\u0412\u0413)+`,
     // no text can cost much, so none is searched for
     R`(https?://)?([\da-z.-]+)\.([a-z.]{2,6})([/\w .-]*)/?`,
     R`https?://(www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_+.~#?&/=]*)`,
