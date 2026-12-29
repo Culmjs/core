@@ -328,3 +328,29 @@ test('an island ends once when its end destroys the view, and when the element o
   assert.deepEqual(await log(), ['end'])
   assert.equal(await p.page.evaluate(`document.querySelector('.map')`), null)
 })
+
+test('a patch sent by the clean-up of an island is not taken, so nothing of the surface before comes back', async () => {
+  const one = trip({ id: 'one' })
+  const two = trip({ id: 'two' })
+  ok(one.apply([add(mapNode({ places: 'same' }))]))
+  ok(two.apply([add(mapNode({ places: 'same' }))]))
+  await p.load()
+  await mount(`(box) => {
+    const who = log.push('draw')
+    box.className = 'map'
+    box.textContent = 'instance ' + who
+    return () => log.push(['end', who, views.host.patch(window.again)])
+  }`)
+  await p.page.evaluate(
+    `{ window.again = JSON.parse(${JSON.stringify(JSON.stringify(one.snapshot()))}) }`,
+  )
+  await p.send(one.snapshot())
+  await p.send(two.snapshot())
+  assert.deepEqual(await log(), ['draw', ['end', 1, false], 'draw'])
+  assert.deepEqual(
+    await p.page.evaluate(
+      `[...document.querySelectorAll('.map')].map(x => x.textContent)`,
+    ),
+    ['instance 3'],
+  )
+})

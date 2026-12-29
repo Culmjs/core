@@ -698,7 +698,7 @@ export function createSurface(
           v: patch.v,
           resets: patch.reset
             ? {
-                // those of rows that went long ago are let go: no page is that far behind
+                // those of blocks that went long ago are let go (docs/app/surfaces.md says what a page that far behind keeps)
                 ...Object.fromEntries(
                   Object.entries(held.resets).filter(
                     ([k, v]) => next.nodes.has(k) || v > patch.v - 1000,

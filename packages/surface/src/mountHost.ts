@@ -632,6 +632,8 @@ export function mountSurface(
   }
   const islands = new Map<string, Island>()
   const boxes = new WeakSet<EventTarget>()
+  // a clean-up runs: a patch from there would draw into one that is half done
+  let ending = false
   const endIslands = () => {
     const all = [...islands.values()]
     islands.clear()
@@ -672,7 +674,9 @@ export function mountSurface(
         at,
         hear: [],
         end() {
+          ending = true
           run(() => typeof stop === 'function' && stop())
+          ending = false
           box.remove()
           at.removeAttribute('data-i-on')
         },
@@ -699,6 +703,7 @@ export function mountSurface(
   const view: SurfaceView = {
     patch(patch) {
       if (!live) throw new Error('View destroyed.')
+      if (ending) return false
       let p: Patch
       try {
         p = structuredClone(patch) // only checked data is drawn, and each getter is read once
@@ -717,30 +722,11 @@ export function mountSurface(
           : (p.css ?? (p.from === 0 ? '' : cssText))
       if (c !== cssText) checkCss(c)
       const f = p.fonts ?? (p.from === 0 ? '' : fontText)
-      if (f !== fontText) {
-        try {
-          setFontSheet(false)
-          fontSheet.replaceSync(f)
-          // verify every parsed rule is CSSFontFaceRule (type 5) with safe src URLs before adopting onto the outer document
-          for (const r of fontSheet.cssRules ?? [])
-            if (
-              r.type !== 5 ||
-              !fontUrlsOk(
-                (r as CSSFontFaceRule).style?.getPropertyValue('src') ?? '',
-              )
-            ) {
-              fontSheet.replaceSync(fontText)
-              badFont()
-            }
-          fontText = f
-        } finally {
-          setFontSheet(!!fontText)
-        }
-      }
-      if (c !== cssText) css.replaceSync((cssText = c))
+      if (f !== fontText) checkFonts(f)
       // what the person changed is told before this patch, so on the state it was changed in
       look(true)
-      // what waits, is in the hand or is drawn by the page is of the surface before, though this one may have the same ids
+      // what waits, is in the hand or is drawn by the page is of the surface before, though this one may have the same ids.
+      // An answer to it may draw that surface once more, so nothing of this one is set yet
       if (shown?.surface !== p.surface) {
         flush()
         letGo()
@@ -750,6 +736,13 @@ export function mountSurface(
       }
       // `onAction`, or the end of an island, may have destroyed it
       if (!live) return true
+      if (f !== fontText) {
+        // off the page while it changes
+        setFontSheet(false)
+        fontSheet.replaceSync((fontText = f))
+        setFontSheet(!!f)
+      }
+      if (c !== cssText) css.replaceSync((cssText = c))
       const refocus = keepFocus()
       draw(next, p.from === 0)
       const later = shown?.surface === p.surface
@@ -767,7 +760,7 @@ export function mountSurface(
       // of another surface each reset is new, as what was typed in the one before is in its fields; on an empty view nothing was
       const before = !shown ? p.v : shown.surface === p.surface ? shown.v : 0
       // an older patch that changed nothing on the screen may come again
-      const older = later && shown!.revision! > p.revision!
+      const older = later && p.v === shown!.v && shown!.revision! > p.revision!
       shown = {
         surface: p.surface,
         v: p.v,
@@ -1324,17 +1317,36 @@ const fontUrlsOk = (s: string) =>
     return !!u && urlOk(u) && /^(https?:|\/)/i.test(u)
   })
 
-/** The compiler writes no rule for the host, and one with `!important` would win over the page's own and let the surface out of its box. The parser reads it, as a name may be written with escapes. */
+/**
+ * The compiler writes no rule for the host, and one with `!important` would win over the page's own and let the surface out of its box. The
+ * parser reads it, as a name may be written with escapes. A `@scope` may have the host as its root, and the compiler writes none.
+ */
 const checkCss = (text: string) => {
-  if (!/host|\\/i.test(text)) return
+  if (!/host|scope|\\/i.test(text)) return
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(text)
-  if ([...sheet.cssRules].some(r => /:host/i.test(r.cssText)))
-    no('a style rule', ':host')
+  const walk = (rules: Iterable<CSSRule>) => {
+    for (const r of rules as Iterable<CSSStyleRule>) {
+      const m = /:host|^@scope/i.exec(r.selectorText ?? r.cssText.slice(0, 6))
+      if (m) no('a style rule', m[0])
+      walk(r.cssRules ?? [])
+    }
+  }
+  walk(sheet.cssRules)
 }
 
 /** `patch.fonts` is adopted on the outer host document, so only `@font-face` rules with safe `src` URLs are allowed. */
 const badFont = () => no('a font rule', 'fonts')
+const checkFonts = (text: string) => {
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync(text)
+  for (const r of sheet.cssRules ?? [])
+    if (
+      r.type !== 5 ||
+      !fontUrlsOk((r as CSSFontFaceRule).style?.getPropertyValue('src') ?? '')
+    )
+      badFont()
+}
 
 /** Throws an Error whose message starts "The patch " when `p` is not a patch or holds a tag, attribute name or address outside the lists. */
 export function checkPatch(p: unknown): asserts p is Patch {

@@ -1058,3 +1058,57 @@ test('a replay of an older patch that changes nothing does not take the revision
   await click('[data-id=go]')
   assert.equal((await p.events(true)).at(-1)!.revision, two.revision)
 })
+
+test('a newer state says its own revision, also a lower one', async () => {
+  const s = make()
+  ok(s.apply([add(button('go'))]))
+  await p.load()
+  await p.mount()
+  const full = s.snapshot()
+  await p.send({ ...full, revision: 9 })
+  await p.send({ ...full, v: full.v + 3, revision: 1 })
+  await click('[data-id=go]')
+  assert.equal((await p.events(true)).at(-1)!.revision, 1)
+})
+
+test('a patch of the surface before, drawn at once as its last text is told, leaves nothing in the next one', async () => {
+  const words = (id: string, color: string) =>
+    add({
+      id,
+      kind: 'text',
+      props: { runs: [{ text: id }] },
+      style: { base: { color, opacity: 0.9 } },
+    })
+  const one = make({ id: 'one' })
+  const two = make({ id: 'two' })
+  ok(one.apply([add(field('q')), words('o', '#aa0000')]))
+  ok(two.apply([words('t1', '#112233'), words('t2', '#445566')]))
+  const start = one.snapshot()
+  const answer = ok(
+    one.apply([
+      { op: 'setStyle', id: 'o', layer: 'base', decl: { color: '#ff0000' } },
+    ] as never),
+  ).patch
+  await p.load()
+  await p.page.evaluate(`{
+    const el = document.querySelector('#host')
+    window.took = []
+    window.answer = undefined
+    views.host = mountSurface(el, { onAction: e => {
+      const a = answer; answer = undefined
+      if (a) took.push([e.surface, e.value, views.host.patch(a)])
+    } })
+    window.root = el.shadowRoot
+  }`)
+  await p.send(start)
+  await p.page.evaluate(`{ answer = ${JSON.stringify(answer)} }`)
+  await type('q', 'last')
+  await p.send(two.snapshot())
+  assert.deepEqual(await p.page.evaluate('took'), [['one', 'last', true]])
+  assert.deepEqual(
+    await p.page.evaluate(
+      `['t1', 't2'].map(i => getComputedStyle(window.root.querySelector('[data-id=' + i + ']')).color)`,
+    ),
+    ['rgb(17, 34, 51)', 'rgb(68, 85, 102)'],
+  )
+})
