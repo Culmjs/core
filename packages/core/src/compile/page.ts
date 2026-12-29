@@ -17,6 +17,7 @@ import {
   type SiteDocument,
   type SurfaceProfile,
 } from '../document/index.ts'
+import { choiceInfo } from '../document/choices.ts'
 import { dropSamples } from '../document/samples.ts'
 import { resolveHas } from '../document/has.ts'
 import { nodeCanShow } from '../document/visibility.ts'
@@ -700,7 +701,20 @@ export function prepare(
   parts?.colourCode(shell, doc.look, styles)
   writeCounts(shell)
   const apart = (r.mode === 'live' && parts?.toolsApart(shell)) || []
+  const valueChoices =
+    r.mode === 'live' ? parts?.valueChoices(shell, doc.values) : undefined
+  let chosen: Set<string> | undefined
   const stylesForPage = prepareStyles(shell, {
+    chosen:
+      r.mode === 'live'
+        ? () =>
+            (chosen ??= new Set([
+              ...(valueChoices ?? []),
+              ...shell.children!.flatMap(t => [
+                ...choiceInfo(t, doc.header?.state).keys(),
+              ]),
+            ]))
+        : undefined,
     look: doc.look,
     centre: doc.centreMaxWidth,
     exactFit: !surface,
@@ -738,7 +752,7 @@ export function prepare(
     ...(r.mode === 'live' &&
       parts && {
         rows: parts.rowMarks(shell, r.links.file, o.registry.sources()),
-        valueChoices: parts.valueChoices(shell, doc.values),
+        valueChoices,
       }),
     trees: shell.children!,
     ...stylesForPage,

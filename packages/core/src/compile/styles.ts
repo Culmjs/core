@@ -335,6 +335,8 @@ export function prepareStyles(
     plugin?: Pick<SiteStyles, 'colors' | 'shadows'>
     dir?: 'rtl'
     prefix?: string
+    /** The buttons that say by themselves whether they are the chosen one (`choiceInfo`, `valueChoices`). */
+    chosen?: () => ReadonlySet<string>
     /** Where a state that follows a choice has its values (`followIn`). */
     follow?: Follow
     /** Names each class (`classNames`), for a surface; without it a class is named by its place. */
@@ -2088,7 +2090,8 @@ export function prepareStyles(
         : schemes ||
             props.pressed !== undefined ||
             w.action?.moves ||
-            w.on?.some(t => 'filter' in t.do || 'dir' in t.do)
+            w.on?.some(t => 'filter' in t.do || 'dir' in t.do) ||
+            (st.current && ctx.chosen?.().has(w.id))
           ? PRESSED_SEL
           : tabsOf(w) === 'tab'
             ? SELECTED_SEL
