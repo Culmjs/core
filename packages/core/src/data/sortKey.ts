@@ -3,7 +3,7 @@
  * each belongs behind its neighbour (`\uffff`), and its yeh and kaf are the Arabic ones. A hamza, on any letter, is read as an alef.
  */
 const NEAR =
-  'ßss æae œoe øo łl đd ıi ςσ پب\uffff چج\uffff ژز\uffff کك گك\uffff یي آاا ٱا ءا أا إا ؤا ئا'.split(
+  'ßss æae œoe øo łl đd ðd ıi ςσ پب\uffff چج\uffff ژز\uffff کك گك\uffff یي آاا ٱا ءا أا إا ؤا ئا'.split(
     ' ',
   )
 

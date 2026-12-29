@@ -3650,6 +3650,34 @@ test('a button sorts every field by the language of the page as it is now, the o
   assert.equal(await now('Code'), 'n1,N2,N9,nube,ñu,Zb')
 })
 
+test('a field named years goes by its first year, built and pressed', async t => {
+  const { p } = await open(
+    t,
+    [
+      pressing('Years', { sort: 'trains', field: 'years' }),
+      {
+        ...trains([said('t', 'years')]),
+        repeat: { source: 'trains', sort: { field: 'years', dir: 'asc' } },
+      },
+    ],
+    {
+      rows: ['since 2019', 'Sept 2005 to 2021', 'now', '2012'].map(years => ({
+        years,
+      })),
+    },
+  )
+  const now = () =>
+    p.evaluate(
+      `[...document.querySelectorAll('main li')].map(e => e.textContent).join()`,
+    )
+  const built = 'Sept 2005 to 2021,2012,since 2019,now'
+  assert.equal(await now(), built)
+  await press(p, 'Years')
+  assert.equal(await now(), 'since 2019,2012,Sept 2005 to 2021,now')
+  await press(p, 'Years')
+  assert.equal(await now(), built)
+})
+
 test('an order chosen in a select marks the button of the same order', async t => {
   const { p } = await open(t, [
     choice(

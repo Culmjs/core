@@ -229,6 +229,12 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       const [f, way] = l.s || [],
         // a missing value is last both ways
         no = (x: J) => +(x == null || x === ''),
+        // a field named so goes by the first year in it, as the build sorts it (data/query.ts)
+        val = (r: Element) => {
+          const x = own(row(r), f),
+            y = f == 'years' && /\d{4}/.exec(txt(x))
+          return f == 'years' ? y && +y[0] : x
+        },
         // by the language of the page, which a change of page in place may change
         order = new Intl.Collator(d.documentElement.lang || undefined, {
           numeric: true,
@@ -237,8 +243,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       t.append(
         ...(f
           ? [...rows].sort((a, b) => {
-              const x = own(row(a), f),
-                y = own(row(b), f)
+              const x = val(a),
+                y = val(b)
               return (
                 no(x) - no(y) ||
                 (typeof x == 'number' && typeof y == 'number'
