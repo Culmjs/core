@@ -235,7 +235,7 @@ for(const el of document.querySelectorAll('main [data-gpu-run],[data-culm-motion
   }
   // a popover or a dialog with a blend is closed as the page loads, and reaches the shader once it is open
   else if(gpu)for(const l of document.querySelectorAll('[popover],dialog')){
-    if(l.matches(':popover-open,:modal')||![l,...l.querySelectorAll('*')].some(n=>getComputedStyle(n).mixBlendMode!=='normal'))continue
+    if(l.open||l.matches(':popover-open')||![l,...l.querySelectorAll('*')].some(n=>getComputedStyle(n).mixBlendMode!=='normal'))continue
     if(l.popover)l.showPopover();else l.showModal()
     // it still shows its drawing until the host looks at the page again
     for(const from=performance.now();el.matches('[data-gpu-painted]')&&performance.now()<from+500;)await frame()

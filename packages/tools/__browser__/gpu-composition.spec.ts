@@ -728,7 +728,7 @@ for (const [name, holder] of [
     await tick(3, 16)
     assert.deepEqual(await p.evaluate(marked), [false, false])
   })
-// A layer counts only where the browser is Chromium by both signs: its brand, and a CSS property that no other browser knows. A stand-in for one is not enough.
+// A layer counts only where the browser is Chromium by both signs: its brand, and the CSS property `overlay`. A stand-in for one is not enough.
 for (const [name, without] of [
   [
     'another brand',
@@ -740,7 +740,7 @@ for (const [name, without] of [
   ],
   [
     'no such CSS property',
-    `{const can=CSS.supports.bind(CSS);CSS.supports=(...a)=>!/app-region/.test(a[0])&&can(...a)}`,
+    `{const can=CSS.supports.bind(CSS);CSS.supports=(...a)=>a[0]!=='overlay'&&can(...a)}`,
   ],
   ['both signs', ''],
 ] as const)

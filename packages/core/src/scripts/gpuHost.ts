@@ -139,24 +139,29 @@ export function hostGpu(
       let layer: Node | null | undefined
       if (s.mixBlendMode !== 'normal' && n.checkVisibility()) {
         layer = n
-        // an open popover or modal dialog is painted above the page, out of every layer around it
+        // an open popover or modal dialog, also one that still fades out as it closes, is painted above the page, out of every layer around it
         do
-          layer = (layer as Element).matches(':modal,:popover-open')
-            ? doc
-            : layer.parentNode
+          layer =
+            (
+              getComputedStyle(layer as Element) as CSSStyleDeclaration & {
+                overlay?: string
+              }
+            ).overlay === 'auto'
+              ? doc
+              : layer.parentNode
         while (layer && layer !== doc && !holds(layer as Element))
       }
       if (layer || under || odd(s.filter)) mixers.push([n, under, layer])
     }
   }
-  /** Whether a blend stays in this layer. WebKit lets one out of a layer that is empty, off screen, hidden or has grain, and Firefox was not measured. So a layer counts only in Chromium, by two signs: its brand, which it gives on a secure page only, and a CSS property that WebKit does not know. A stand-in may fool one, and another browser may learn the other: both must hold. */
+  /** Whether a blend stays in this layer. WebKit lets one out of a layer that is empty, off screen, hidden or has grain, and Firefox was not measured. So a layer counts only in Chromium, by two signs: its brand, which it gives on a secure page only, and the CSS property `overlay`, which `mix` reads and WebKit does not know. A stand-in may fool one, and another browser may learn the other: both must hold. */
   function holds(n: Element) {
     const s = getComputedStyle(n)
     return (
       (
         w.navigator as { userAgentData?: { brands?: { brand: string }[] } }
       ).userAgentData?.brands?.some(b => b.brand === 'Chromium') &&
-      CSS.supports('-webkit-app-region', 'drag') &&
+      CSS.supports('overlay', 'auto') &&
       s.isolation === 'isolate' &&
       s.display !== 'contents'
     )

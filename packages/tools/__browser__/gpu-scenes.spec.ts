@@ -312,3 +312,66 @@ for (const [layer, command] of [
     assert.ok(await until(p, painted + '===1'), 'closed')
     await p.close()
   })
+// With `opening` it fades out as it closes: it is closed at once for the page, and the browser paints it above all until the fade ends.
+for (const layer of ['popover-manual', 'dialog'] as const)
+  test(`a ${layer} with a blend stops the shader until it has faded out; opened again or removed as it fades, it leaves no shader off`, async t => {
+    const p = await open([
+      hero(),
+      box('grainy', { grain: 0.1 }, [
+        box('over', {}, [text('title', 'More about it')], {
+          style: {
+            base: {
+              blend: 'difference',
+              bg: '#e6e6e6',
+              opacity: 0,
+              transition: {
+                what: 'opacity',
+                ms: 1000,
+                ease: 'out',
+                opening: true,
+              },
+            },
+            open: { opacity: 1 },
+          },
+          props: {
+            layer,
+            ...(layer === 'dialog' && { labelledBy: 'title' }),
+          },
+        }),
+      ]),
+    ])
+    t.after(() => p.close())
+    await p.evaluate(`window.over=document.querySelector('[popover],dialog');
+      window.show=()=>over.popover?over.showPopover():over.showModal();
+      window.hide=()=>over.popover?over.hidePopover():over.close();
+      // the pictures of the fade, and how many of them had the shader
+      window.fading=async ms=>{const seen=[0,0];
+        for(const from=performance.now();getComputedStyle(over).overlay==='auto'&&performance.now()<from+ms;await new Promise(requestAnimationFrame)){seen[0]++;seen[1]+=${painted}}
+        return seen}`)
+    const on = () => until(p, painted + '===1')
+    const opened = async () => {
+      await p.evaluate('show()')
+      assert.ok(await until(p, painted + '===0'), 'open')
+    }
+    assert.ok(await on())
+    await opened()
+    const [frames, drawn] = await p.evaluate<number[]>('hide(),fading(5000)')
+    t.diagnostic(`${frames} pictures of the fade`)
+    // WebKit does not know `overlay`, and closes at once
+    assert.equal(frames > 5, await p.evaluate(`CSS.supports('overlay','auto')`))
+    assert.equal(drawn, 0)
+    assert.ok(await on(), 'closed')
+    // opened again as it fades: it still stops the shader, and gives it back
+    await opened()
+    assert.equal(
+      await p.evaluate(
+        `(async()=>{hide();await fading(300);show();return (await fading(900))[1]})()`,
+      ),
+      0,
+    )
+    await p.evaluate('hide()')
+    assert.ok(await on(), 'opened again, then closed')
+    await opened()
+    await p.evaluate(`(async()=>{hide();await fading(300);over.remove()})()`)
+    assert.ok(await on(), 'removed')
+  })
