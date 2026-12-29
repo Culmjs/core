@@ -1,6 +1,6 @@
 import type { Node, SiteDocument } from '../document/index.ts'
 import { changesChrome, langOf } from '../document/languages.ts'
-import { ANCHOR_RE, isHeading } from '../document/sections.ts'
+import { ANCHOR_RE, isHeading, oneSpelling } from '../document/sections.ts'
 import { addComposed, type Ctx, type Tree } from './common.ts'
 
 const SHAPE =
@@ -50,7 +50,8 @@ export function checkHeadingAnchors(
         told.add(key)
         addComposed(c, t, authored, tree, w, message, 'props.anchor')
       }
-      const anchor = w.props!.anchor
+      const given = w.props!.anchor
+      const anchor = typeof given === 'string' ? oneSpelling(given) : given
       if (typeof anchor !== 'string' || !ANCHOR_RE.test(anchor)) say(SHAPE)
       else if (!isHeading(w.props!.level))
         say('Only a heading (level h1 to h6) has an anchor.')

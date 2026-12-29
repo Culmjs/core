@@ -1,7 +1,7 @@
 import type { Node } from '../document/index.ts'
 import { hiddenEverywhere } from '../document/names.ts'
 import { groupedPages } from '../document/pageMenus.ts'
-import { ANCHOR_RE, isHeading } from '../document/sections.ts'
+import { ANCHOR_RE, isHeading, oneSpelling } from '../document/sections.ts'
 import { orderedChildren } from '../document/tree.ts'
 import type { WordRun } from '../document/whenProps.ts'
 import { el, labelOf, type Build, type Inner } from './elementsBase.ts'
@@ -19,7 +19,7 @@ function headings(root: Node, levels: readonly number[]): Heading[] {
       w.kind === 'text' &&
       isHeading(p.level) &&
       typeof p.anchor === 'string' &&
-      ANCHOR_RE.test(p.anchor)
+      ANCHOR_RE.test(oneSpelling(p.anchor))
     ) {
       const level = Number((p.level as string)[1])
       const words = ((Array.isArray(p.runs) ? p.runs : []) as WordRun[])
@@ -29,7 +29,7 @@ function headings(root: Node, levels: readonly number[]): Heading[] {
         .join('')
         .trim()
       if (levels.includes(level) && words)
-        out.push({ level, id: p.anchor, words })
+        out.push({ level, id: oneSpelling(p.anchor), words })
     }
     for (const k of orderedChildren(w))
       if (!(w.live && w.repeat && k === w.children!.at(-1))) visit(k)

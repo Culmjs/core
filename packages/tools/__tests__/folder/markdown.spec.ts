@@ -612,8 +612,54 @@ test('a heading in any script has an address of its own letters, one for every s
       'ﬁne １',
       'Ångström',
     ),
-    ['stra-e', 'sm-rrebr-d', 'istanbul', 'x2-in-s', 'fine-1', 'angstrom'],
+    ['strasse', 'smorrebrod', 'istanbul', 'x2-in-s', 'fine-1', 'angstrom'],
   )
+})
+
+test('a letter of Latin that is no letter with an accent becomes plain letters, and any other stays', async () => {
+  for (const [words, anchor] of [
+    ['Işık İstanbul', 'isik-istanbul'],
+    ['Straße STRAẞE', 'strasse-strasse'],
+    ['Đà Nẵng, Ðà', 'da-nang-da'],
+    ['Søren Ǿ łódź', 'soren-o-lodz'],
+    ['Æon œuvre Þór', 'aeon-oeuvre-thor'],
+    ['Ħal Ŋgai ŧ', 'hal-ngai-t'],
+    ['Əli ɓera', 'əli-ɓera'],
+    ['𝟏 step', '1-step'],
+  ])
+    assert.deepEqual(
+      ((await body(`## ${words}`)) as { props: object }[]).map(n => n.props),
+      [{ level: 'h2', runs: [{ text: words }], anchor }],
+    )
+})
+
+test('a link or an address of its own typed with joiners, vowel points or in parts reaches the heading', async () => {
+  const l = await load({
+    pages: {
+      'a.md': `${T}## می‌خواهم\n\n## x {#سَلا\u200cم}\n\n## が\n\n[1](#می‌خواهم) [2](#${encodeURIComponent('می‌خواهم')})\n`,
+      'b.md':
+        '---\ntitle: B\n---\n[1](a.md#می‌خواهم) [2](a.md#سَلام) [3](a.md#سلام) [4](a.md#か\u3099)\n',
+    },
+  })
+  assert.deepEqual(l.problems, [])
+  assert.deepEqual(
+    silentLosses(l.doc!, l.data).filter(f => /links to/.test(f.message)),
+    [],
+  )
+  const r = compileSite(l.doc!, { registry: l.registry })
+  const hrefs = (p: string) =>
+    [
+      ...r.files
+        .find(f => f.path === p)!
+        .content.matchAll(/<a[^>]* href="([^"]*#[^"]*)"/g),
+    ].map(m => m[1])
+  assert.deepEqual(hrefs('a/index.html'), ['#میخواهم', '#میخواهم'])
+  assert.deepEqual(hrefs('b/index.html'), [
+    '/a#میخواهم',
+    '/a#سلام',
+    '/a#سلام',
+    '/a#が',
+  ])
 })
 
 test('a Persian heading is found by a link, encoded or not, the menu of the page, the twin, the search and the check', async () => {

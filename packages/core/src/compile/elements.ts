@@ -10,6 +10,7 @@ import {
   type Run,
 } from '../document/index.ts'
 import { CLOSEDBY, LAYERS, isLinked, isOff } from '../document/kinds.ts'
+import { partNamed } from '../document/sections.ts'
 import { drawsItems, orderedChildren, targetOf } from '../document/tree.ts'
 import {
   dialogName,
@@ -633,7 +634,11 @@ export function toElements(
       ...ctx.links,
       // `#top` is HTML's top of the document even when a node is named `top` (its `scrollTo` still finds it)
       fragment: id =>
-        targets.has(id) && id !== 'top' && SAFE_ID.test(id) ? domId(id) : id,
+        targets.has(id) && id !== 'top' && SAFE_ID.test(id)
+          ? domId(id)
+          : ctx.surface
+            ? id
+            : partNamed(id),
     },
     tabs: tabInfo(
       node,

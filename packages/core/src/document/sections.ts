@@ -18,6 +18,23 @@ export function pathOf(url: string): string {
   return path.slice(0, end)
 }
 
+/** What one writer types and another leaves out of the same word: vowel points, accents that are no part of a letter, tatweel, joiners and direction marks. The vowel signs of Hindi or Thai are letters of the word, and stay. */
+const OPTIONAL =
+  /(?=\p{M})[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Inherited}]|[\p{Cf}ـ]/gu
+/** A heading's address in its one spelling, as the page writes it: two that look the same are the same. */
+export const oneSpelling = (anchor: string): string =>
+  anchor.normalize('NFC').replace(OPTIONAL, '')
+
+/** What stands after the `#` of a link, as the page writes the address of a heading: decoded, in its one spelling. What can be no such address, or needs no decoding (plain a-z), stays as it is: a surface, whose parts all have such names, leaves this out of its client. */
+export function partNamed(part: string): string {
+  try {
+    const id = oneSpelling(decodeURIComponent(part))
+    return /\P{ASCII}/u.test(id) && ANCHOR_RE.test(id) ? id : part
+  } catch {
+    return part
+  }
+}
+
 /** The page and the part of it an address names (`/guide#signing`), when the page is one of the site's that is on. `#top`, a filter (`#tag=living`), an address Culm answers itself (`#culm-consent`), a link within the page and an address elsewhere name none. `w-signing`, the id the page writes, means the block `signing`. */
 export function sectionOf(
   url: unknown,
@@ -30,7 +47,7 @@ export function sectionOf(
   if (!pages.some(p => hasAddress(p) && p.slug === slug)) return undefined
   return {
     slug,
-    id: m[3]!.replace(/^w-/, ''),
+    id: partNamed(m[3]!).replace(/^w-/, ''),
     path: m[1]! + (m[2] ?? ''),
   }
 }
@@ -65,7 +82,8 @@ export function idsOn(
           w.props,
           ...Object.values(w.overrides ?? {}).map(o => o?.props),
         ])
-          if (typeof p?.anchor === 'string') ids.set(p.anchor, 'anchor')
+          if (typeof p?.anchor === 'string')
+            ids.set(oneSpelling(p.anchor), 'anchor')
       })
   return ids
 }

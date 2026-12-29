@@ -8,7 +8,12 @@ import {
   type TokensList,
 } from 'marked'
 import { CODE_NAMES, type ComponentProp } from '@culmjs/core'
-import { ANCHOR_RE, PAGE_KEYS, SLUG_RE } from '@culmjs/core/internal/projection'
+import {
+  ANCHOR_RE,
+  oneSpelling,
+  PAGE_KEYS,
+  SLUG_RE,
+} from '@culmjs/core/internal/projection'
 import { derivedId } from './ids.ts'
 import {
   MAX_NESTING,
@@ -317,10 +322,23 @@ function lexed(body: string): TokensList {
 
 /** A letter that is not Latin, or a digit that is not 0 to 9. */
 const OTHER_SCRIPT =
-  /(?![\p{Script=Latin}\p{Script=Common}])\p{L}|(?![0-9０-９])\p{Nd}/u
-/** What one writer types and another leaves out of the same word: vowel points, accents that are no part of a letter, tatweel, joiners and direction marks. The vowel signs of Hindi or Thai are letters of the word, and stay. */
-const OPTIONAL =
-  /(?=\p{M})[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Inherited}]|[\p{Cf}ـ'’]/gu
+  /(?![\p{Script=Latin}\p{Script=Common}])\p{L}|(?![0-9０-９𝟎-𝟿])\p{Nd}/u
+/** The letters of Latin that are no letter with an accent, as they are written without them; any other stays. */
+const PLAIN: Record<string, string> = {
+  ß: 'ss',
+  æ: 'ae',
+  œ: 'oe',
+  þ: 'th',
+  ı: 'i',
+  ȷ: 'j',
+  đ: 'd',
+  ð: 'd',
+  ø: 'o',
+  ł: 'l',
+  ħ: 'h',
+  ŋ: 'n',
+  ŧ: 't',
+}
 
 /** `{#install}` at the end of a heading, after its words. */
 const OWN_ANCHOR = /(^|\s)\{#([^{}]*)\}\s*$/
@@ -555,15 +573,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
       no('This address has more than 2,000 characters.', line)
       return undefined
     }
-    const href = decoded(typed).replace(/(?<=^[^:#]*#).+$/, part => {
-      // the address of a heading, copied from a browser
-      try {
-        const plain = decodeURIComponent(part).normalize('NFC')
-        return ANCHOR_RE.test(plain) ? plain : part
-      } catch {
-        return part
-      }
-    })
+    const href = decoded(typed)
     if (/^(https?:|mailto:|#)/i.test(href)) return { url: href }
     // a browser reads a backslash as a slash, so it may name another host
     if (/^\/(?!\/)[^\\\p{Cc}]*$/u.test(href)) {
@@ -733,16 +743,15 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
   /** A heading's address from its words. Words with no letter or digit give `section`. */
   function anchorOf(words: string): string {
     const plain = OTHER_SCRIPT.test(words)
-      ? words
-          .toLowerCase()
-          .normalize('NFC')
-          .replace(OPTIONAL, '')
+      ? oneSpelling(words.toLowerCase())
+          .replace(/['’]/g, '')
           .replace(/[^\p{Ll}\p{Lo}\p{Lm}\p{M}\p{N}]+/gu, '-')
       : words
           .normalize('NFKD')
           .replace(/[\p{M}'’]/gu, '')
           .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/[ßæœþıȷđðøłħŋŧ]/g, x => PLAIN[x]!)
+          .replace(/[^\p{Script=Latin}0-9]+/gu, '-')
     const made = plain
       .slice(0, 50)
       // half a letter, where the cut went through one
@@ -784,8 +793,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     const last = list.at(-1)
     const m = last?.type === 'text' && OWN_ANCHOR.exec(last.raw)
     if (!m || (list.length === 1 && !m.index)) return [list]
-    // as a link to it is read
-    const id = m[2]!.normalize('NFC')
+    const id = oneSpelling(m[2]!)
     if (!ANCHOR_RE.test(id) || id.length > 64)
       no(
         `"{#${id.slice(0, 40)}}" is no address of a heading: 1 to 64 lower-case letters, digits and single dashes, such as {#old-history}, and not "top", "main" or a word that starts with "w-" or "culm-". To write it as words, put a backslash before it.`,

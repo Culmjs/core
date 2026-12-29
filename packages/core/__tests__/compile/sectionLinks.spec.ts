@@ -117,6 +117,57 @@ test('a heading with an anchor has that address, from its own page and from anot
   assert.deepEqual(silentLosses(doc), [])
 })
 
+test('an anchor and a link to it may be spelled in two ways, and encoded', () => {
+  const at = encodeURIComponent('می‌خواهم')
+  const doc = site([
+    '/guide#می‌خواهم',
+    `/guide#${at}`,
+    `/guide#${at.toLowerCase()}`,
+    '/guide#cafe\u0301',
+    '#か\u3099',
+    `#${encodeURIComponent('が')}`,
+    // these name no heading, and stay as they are
+    '#tag=a%20b',
+    '#top',
+    '/guide#%zz',
+  ])
+  doc.pages[0]!.root.children!.push(heading('hh', 'か\u3099'))
+  doc.pages[1]!.root.children!.push(
+    heading('ga', 'میخواهم'),
+    heading('gb', 'caf\u00e9'),
+  )
+  const { home, guide } = built(doc)
+  assert.deepEqual(hrefs(home), [
+    '/guide#میخواهم',
+    '/guide#میخواهم',
+    '/guide#میخواهم',
+    '/guide#caf\u00e9',
+    '#が',
+    '#が',
+    '#tag=a%20b',
+    '#top',
+    '/guide#%zz',
+  ])
+  assert.match(home, /<h2[^>]* id="が"/)
+  assert.match(guide, /<h2[^>]* id="caf\u00e9"/)
+  assert.deepEqual(
+    silentLosses(doc).map(f => /"([^"]*)"/.exec(f.message)![1]),
+    ['%zz'],
+  )
+  // two spellings are one address
+  const twice = site([])
+  twice.pages[1]!.root.children!.push(
+    heading('ga', 'caf\u00e9'),
+    heading('gb', 'cafe\u0301'),
+  )
+  assert.deepEqual(
+    compileSite(twice, { registry: sampleRegistry() }).problems.map(
+      p => p.nodeId,
+    ),
+    ['gb'],
+  )
+})
+
 test('a heading that needs its own id as well keeps both', () => {
   const doc = site(['/guide#gh', '/guide#old-history'])
   doc.pages[1]!.root.children!.push(heading('gh', 'old-history'))
@@ -158,16 +209,7 @@ test('two pages may have the same anchor; one page may not, nor may an anchor be
       'ga',
       /Only a heading/,
     ],
-    ...[
-      'Setup',
-      'Старт',
-      'شروع\u200c',
-      'w-setup',
-      'top',
-      'a--b',
-      'a b',
-      '',
-    ].map(
+    ...['Setup', 'Старт', 'w-setup', 'top', 'a--b', 'a b', ''].map(
       bad =>
         [
           (d: SiteDocument) => push(d, 1, heading('ga', bad)),
