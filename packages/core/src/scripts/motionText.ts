@@ -54,7 +54,6 @@ export function measureLayers(
   const restore = () => {
     originals.splice(0).forEach(([t, r]) => r.replaceWith(t))
     if (root.style.backgroundSize) root.style.backgroundSize = ''
-    if (balance) root.style.textWrap = ''
   }
   // balanced lines would break elsewhere among the units: they are held where they were measured, until a resize builds the text again
   const balance = getComputedStyle(root).textWrap == 'balance'
@@ -153,11 +152,7 @@ export function measureLayers(
               fragment = 0 as unknown as HTMLElement | undefined
             }
             ;(fragment || visual).append(space)
-            if (
-              balance &&
-              orig.top - last > orig.height / 2 &&
-              (fragment || !('lines' in plan))
-            )
+            if (balance && orig.top - last > orig.height / 2)
               (fragment || visual).append(doc.createElement('br'))
             last = orig.top
             if (!fragment)
@@ -180,7 +175,6 @@ export function measureLayers(
       n.replaceWith(r)
       s.append(n)
     })
-    if (balance) root.style.textWrap = 'wrap'
     // measured px carry the scale of the block and of what is around it, a margin does not
     const zoom = rect(root).width / root.offsetWidth || 1,
       rtl = getComputedStyle(root).direction == 'rtl',
