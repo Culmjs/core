@@ -971,3 +971,49 @@ test('with every kind and a source both texts keep the data line', () => {
     assert.ok(r.ok && /\nData: /.test(r.text) && /\nStyles/.test(r.text))
   }
 })
+
+test('a profile with tables and no list has the topic of the rows, with an example it accepts', () => {
+  for (const spelling of spellings) {
+    const r = describeSurface(
+      registry(),
+      {
+        ...P,
+        blocks: [],
+        kinds: ['column', 'text', 'table', 'table-row', 'table-cell'],
+      },
+      { spelling, topic: 'lists' },
+    )
+    assert.ok(r.ok, JSON.stringify(r))
+    assert.match(r.text, /\nExamples:\n.*table/)
+  }
+})
+
+test('a kind whose settings are more than one read of the catalogue has the choices of the last ones too', () => {
+  const reg = createRegistry()
+  reg.use({
+    name: 'wide',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    kinds: {
+      wide: {
+        ...KINDS.divider,
+        label: 'Wide',
+        props: {
+          ...Object.fromEntries(
+            Array.from({ length: 60 }, (_, i) => [
+              `s${i}`,
+              { type: 'text', hint: 'x'.repeat(300) },
+            ]),
+          ),
+          last: { type: 'select', options: ['one', 'two'] },
+        },
+      },
+    },
+  })
+  const kinds = ['column', 'wide']
+  const r = describeSurface(reg, { ...P, blocks: [], kinds })
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.match(r.text, /^- wide\.last: one, two$/m)
+})

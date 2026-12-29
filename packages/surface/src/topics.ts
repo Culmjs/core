@@ -4,6 +4,8 @@
 export type Topic = {
   /** The kinds a profile has to list for it. */
   needs: readonly string[]
+  /** And one of these. */
+  oneOf?: readonly string[]
   /** It is about the rows of a source: a registry with none does not have it. */
   rows?: true
   prose: readonly string[]
@@ -81,7 +83,8 @@ export const TOPICS: Readonly<Record<string, Topic>> = {
     ],
   },
   lists: {
-    needs: ['list', 'row', 'text'],
+    needs: ['text'],
+    oneOf: ['list', 'table', 'grid'],
     rows: true,
     prose: [
       'A list, a table or a grid with repeat draws its one child once for each row of a source (a table its last row). The product sends the rows: write one row, never the rows themselves.',
@@ -93,6 +96,7 @@ export const TOPICS: Readonly<Record<string, Topic>> = {
     ],
     examples: [
       `list.items $repeat={"source":"<source>","max":5}\n row | gap=8\n  text $slot={"grow":1} runs=[{"text":"","bind":${FIELD}}]\n  text $showIf=${FIELD} $style={"when":[{"state":"item.<field>","is":"late","decl":{"color":"brand"}}]} Open\n  button !open="Open the row" $bind={"label":${FIELD}} Open`,
+      `table.sheet $repeat=${SOURCE}\n table-row\n  table-cell\n   text runs=[{"text":"","bind":${FIELD}}]`,
     ],
   },
   states: {

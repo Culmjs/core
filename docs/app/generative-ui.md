@@ -167,7 +167,7 @@ describeSurface(registry, profile, { spelling: 'outline', topic: 'charts' })
 | `styles`      | The layers, colours let through and mixed, `transition`, `animate`, the names of the site |
 | A kind's name | Every setting of the kind that a surface takes, with its values                           |
 
-`topics` in the result lists those this profile has: `charts` needs the kind `shape`, `forms` the kinds `form`, `field` and `button`, `lists` a source. Another name is refused at `topic`, with the list in `allowed`. The examples of a topic are tried on a throwaway surface as those of the main text are.
+`topics` in the result lists those this profile has: `charts` needs the kind `shape`, `forms` the kinds `form`, `field` and `button`, `lists` a source, the kind `text` and one of `list`, `table` and `grid`. Another name is refused at `topic`, with the list in `allowed`. The examples of a topic are tried on a throwaway surface as those of the main text are.
 
 There are two ways to use them. When you know what the surface is for, join the topics to the prompt:
 

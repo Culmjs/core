@@ -358,7 +358,7 @@ mountSurface(el, {
 })
 ```
 
-`profile.islands` names every island this surface may hold; any other is refused (`surface.island`), and so is a name in it that is not registered with `drawn: "host"` (`INVALID_DOCUMENT`). `island` need not be in `profile.kinds`. Such an island has no `module`, `budget` or `load`, and a page of a site cannot hold it.
+`profile.islands` names every island this surface may hold; any other is refused (`surface.island`), and so is a name in it that is not registered with `drawn: "host"` (`INVALID_DOCUMENT`). `island` need not be in `profile.kinds`. Such an island has no `module`, `budget` or `load`, and a page of a site cannot hold it. No text of `describeSurface` names the islands: give the model the example of yours in your own prompt.
 
 `box` is an element of the page's own DOM, shown through a slot, so the page's style sheets and scripts reach it and nothing else of the surface. It is as high as `size.h`. New settings go to the `settings` listener, or, without one, the function runs again after its clean-up. The clean-up also runs when the island goes, before another surface is drawn in the same view, whose island is a new one, and on `destroy`. The children show when the page has no function of that name, as in an MCP Apps host and with a mount before 0.0.1-beta.11, or when it throws.
 
