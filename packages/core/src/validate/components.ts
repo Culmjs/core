@@ -295,16 +295,16 @@ export function layerBad(
 }
 
 /** Whether a use says itself what a button of its component opens. */
-const givesTarget = (use: Node, key: string, b: Node) =>
+const givesTarget = (use: Node, key: string, part: string) =>
   use.set?.[key] !== undefined ||
-  use.overrides?.[b.id]?.props?.opens !== undefined
+  use.overrides?.[part]?.props?.opens !== undefined
 
-/** The settings that name what a button of the component opens and have no default, by key: the button has a command and no target, so a use must give one. */
+/** The settings that name what a button of the component opens and have no default, by key: the button has a command and no target, so a use must give one. Each with the button's id as a use names it. */
 const needsOpens = (
   c: Ctx,
   comp: Component,
   seen: readonly string[] = [],
-): Map<string, Node> =>
+): Map<string, string> =>
   new Map(
     propsOf(comp).flatMap(p => {
       const b = p.part ? partsOf(c, comp).get(p.part) : undefined
@@ -315,8 +315,8 @@ const needsOpens = (
           inner && !seen.includes(comp.id) && p.default === undefined
             ? needsOpens(c, inner, [...seen, comp.id]).get(p.setting)
             : undefined
-        return asks && !givesTarget(b!, p.setting, asks)
-          ? [[p.key, asks] as const]
+        return asks !== undefined && !givesTarget(b!, p.setting, asks)
+          ? [[p.key, `${b!.id}.${asks}`] as const]
           : []
       }
       return p.field === 'opens' &&
@@ -324,7 +324,7 @@ const needsOpens = (
         b?.kind === 'button' &&
         b.props?.command !== undefined &&
         b.props.opens === undefined
-        ? [[p.key, b] as const]
+        ? [[p.key, b.id] as const]
         : []
     }),
   )
@@ -405,14 +405,14 @@ export function instanceBad(
         )
     }
   }
-  for (const [key, b] of needsOpens(c, comp))
+  for (const [key, part] of needsOpens(c, comp))
     if (
-      !givesTarget(w, key, b) &&
+      !givesTarget(w, key, part) &&
       // a use inside a component may leave it to a setting of that component
       !(home && propsOf(home).some(p => p.part === w.id && p.setting === key))
     )
       return bad(
-        `"${key}" is not set, and the button "${b.id}" has a command that needs it. Give the id of the block it opens.`,
+        `"${key}" is not set, and the button "${part}" has a command that needs it. Give the id of the block it opens.`,
         undefined,
         `set.${key}`,
       )

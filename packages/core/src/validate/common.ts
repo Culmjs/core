@@ -198,12 +198,15 @@ export const OTHER_ROW =
 export const OTHER_LIST =
   'It names a list that is inside a row, and there is one of those for each row: put this block in the same row, or take the list out of the row.'
 /** Whether the node `id` is in a repeated row that `e` is not in. */
-export const otherRow = (t: TCtx, e: Entry, id: string): boolean => {
+export const otherRow = (c: Ctx, t: TCtx, e: Entry, id: string): boolean => {
   const around = new Set<Node>()
   for (let a: Entry | null = e; a; a = a.parent) around.add(a.w)
-  if (!t.here.has(id)) return false
+  if (!t.targets.has(id)) return false
+  const at = [t, c.header, c.footer]
+    .flatMap(x => x?.entries ?? [])
+    .find(x => x.w.id === id)
   // the row, not the list: a table's header is in the table and in none of its rows
-  for (let a = t.entries.find(x => x.w.id === id); a?.parent; a = a.parent) {
+  for (let a = at; a?.parent; a = a.parent) {
     const list = a.parent.w
     if (
       list.repeat !== undefined &&
@@ -217,7 +220,7 @@ export const otherRow = (t: TCtx, e: Entry, id: string): boolean => {
 
 /** Why `e` cannot open the node `id` when that is a sheet (`each`): it is in no row of the sheet's source, so there is no row to show. */
 export const sheetBad = (t: TCtx, e: Entry, id: string): string | undefined => {
-  const source = t.here.get(id)?.each
+  const source = t.targets.get(id)?.each
   if (source === undefined) return undefined
   let at = e
   while (at.parent && at.parent.w.repeat === undefined) at = at.parent

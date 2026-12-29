@@ -342,6 +342,9 @@ function checkSend(c: Ctx, w: Node, send: unknown, say: Say) {
   }
 }
 
+const NO_LAYER =
+  'It closes the dialog or popover this block is in, and it is in none.'
+
 function checkReplies(
   c: Ctx,
   t: TCtx,
@@ -438,11 +441,7 @@ function checkReplies(
       else if (!t.comp) {
         let a: Entry | null = e
         while (a && a.w.props?.layer === undefined) a = a.parent
-        if (!a)
-          say(
-            'It closes the dialog or popover this block is in, and it is in none.',
-            `${at}.close`,
-          )
+        if (!a) say(NO_LAYER, `${at}.close`)
       }
     } else if ('goTo' in r) {
       if (!only(r, ['goTo'])) say('A goTo reply is { goTo }.', at)
@@ -605,10 +604,22 @@ export function checkComposedLive(
         repeat: boolean
         list: boolean
         row?: boolean
+        layer?: boolean
         form?: Map<string, Node>
       },
     ) => {
       const list = w.live !== undefined && w.repeat !== undefined
+      const layer = around.layer || w.props?.layer !== undefined
+      // a piece may leave the layer to its use, so only a site's own tree can tell
+      if (
+        !layer &&
+        !t.comp &&
+        (authored.get(w.id)?.kind ?? 'instance') === 'instance'
+      )
+        for (const key of ['then', 'else'] as const)
+          w.live?.[key]?.forEach((r, i) => {
+            if ('close' in r) say(w, NO_LAYER, `live.${key}.${i}.close`)
+          })
       if (around.row && toolAt(w) !== -1)
         say(
           w,
@@ -699,6 +710,7 @@ export function checkComposedLive(
           list: around.list || list,
           // the repeated child of a live list is the row it copies
           row: around.row || k === tpl,
+          layer,
           form,
         })
     }

@@ -261,6 +261,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- Validation told less of a piece than of the same blocks written on the page. A button whose use says what it opens is refused where that would open an empty sheet (`each`) or a layer of another row, a `close` reply in a piece is refused where no dialog or popover is around the use, and a sheet in the header or the footer needs a button in a row too. A sheet inside another sheet is refused: the outer one filled it from the wrong row.
+- A use of a piece within a piece may say in `overrides` what a button opens (`"in.go"`). It was refused, and a part that only shared the button's id was taken for it.
 - `culm check` names a button whose words come from data by the words it shows, `Button "HLY-4801" (id "shpick")`, and `crowded-phone-row` names its blocks as the other findings do, not by their ids.
 - `culm check`: a menu button of a side header (`side`) that folds to a bar on a tablet is no longer reported as `stretched-button`.
 - `culm check`: a link in running text below the hero counts as the brand colour for `no-accent`, unless it is drawn in another colour.

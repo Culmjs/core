@@ -217,6 +217,13 @@ export function checkData(
           'each',
         )
         break
+      } else if (a.w.each !== undefined) {
+        // the outer sheet fills every field in it from its own row
+        say(
+          'each fills this layer from one row, and it sits inside a layer that each fills from another: move it out.',
+          'each',
+        )
+        break
       }
   }
   if (w.bind !== undefined) {

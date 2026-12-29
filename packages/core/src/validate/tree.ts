@@ -718,6 +718,31 @@ function checkComposedTrees(
     if (given.size) walk(tree, x => void here.set(x.id, x))
     const parentMap = new Map<Node, Node | null>()
     const scopes = new Map<Node, StateScope>()
+    // the blocks as composed, for what asks which row one is in
+    const writtenAs = new Map(t.entries.map(e => [e.w, e]))
+    const entryOf = new Map<Node, Entry>()
+    walk(tree, (x, up) => {
+      const parent = (up && entryOf.get(up)) ?? null
+      const { depth = 0, items = [] } = writtenAs.get(x) ?? {}
+      entryOf.set(x, { w: x, parent, depth, items })
+    })
+    const whole: TCtx = {
+      ...t,
+      targets,
+      here,
+      closers: new Set<unknown>(),
+      entries: [...entryOf.values()],
+    }
+    /** The block of this tree that a composed one is, or came with. */
+    const owner = (composedId: string) => {
+      let id =
+        t.comp && composedId !== tree.id
+          ? composedId.slice(tree.id.length + 1)
+          : composedId
+      while (!authored.has(id) && id.includes('.'))
+        id = id.slice(0, id.lastIndexOf('.'))
+      return id
+    }
     walk(tree, (w, parent) => {
       parentMap.set(w, parent)
       const say = (message: string, path?: string, code?: Code) =>
@@ -835,14 +860,25 @@ function checkComposedTrees(
               ? 'props.opens'
               : 'props.command',
           )
+        // two blocks of one piece, or two of this tree, were judged where they were written
+        else if (
+          owner(w.id) !== owner(pr.opens) &&
+          (authored.get(w.id)?.kind ?? 'instance') === 'instance'
+        ) {
+          const e = entryOf.get(w)!
+          if (otherRow(c, whole, e, pr.opens)) say(OTHER_ROW, 'props.opens')
+          else if (pr.command !== 'close' && pr.command !== 'hide-popover') {
+            const no = sheetBad(whole, e, pr.opens)
+            if (no) say(no, 'props.opens')
+          }
+        }
       }
       const scope = { w, parent: (parent && scopes.get(parent)) ?? null }
       scopes.set(w, scope)
       if (given.has(w.id)) {
-        const at = { ...t, targets, here, closers: new Set<unknown>() }
         w.on?.forEach((trig, i) => {
-          const m = triggerBad(c, at, scope as Entry, trig)
-          const read = m ? undefined : listRead(c, at, trig)
+          const m = triggerBad(c, whole, scope as Entry, trig)
+          const read = m ? undefined : listRead(c, whole, trig)
           if (read) say(listReadSaid(read), `on.${i}.do`)
           else if (typeof m === 'string') say(m, `on.${i}`)
           else if (m)
@@ -2788,7 +2824,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
           'A count reads a list, a table or a grid of this page that repeats its rows, not a live one.',
           'props.runs',
         )
-      else if (otherRow(t, e, list.id)) say(OTHER_LIST, 'props.runs')
+      else if (otherRow(c, t, e, list.id)) say(OTHER_LIST, 'props.runs')
     }
   const sorted: unknown = isObj(w.props) ? w.props.sorted : undefined
   if (w.kind === 'table-cell' && sorted !== undefined) {
@@ -3241,11 +3277,11 @@ export function checkSettings(
             : 'It points at a node that cannot take that command.',
           hover ? 'props.opens' : 'props.command',
         )
-      else if (otherRow(t, e, pr.opens)) say(OTHER_ROW, 'props.opens')
+      else if (otherRow(c, t, e, pr.opens)) say(OTHER_ROW, 'props.opens')
       else if (pr.command !== 'close' && pr.command !== 'hide-popover') {
         const no = sheetBad(t, e, pr.opens)
         if (no) say(no, 'props.opens')
-        else if (pr.openOn === 'hover' && t.here.get(pr.opens)?.each)
+        else if (pr.openOn === 'hover' && t.targets.get(pr.opens)?.each)
           say(
             `"${pr.opens.slice(0, 40)}" is filled from the row when its button is pressed, so it does not open on hover: remove openOn, or put a popover of its own in the row.`,
             'props.openOn',
