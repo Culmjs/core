@@ -203,10 +203,12 @@ test('one save is not reloaded for ever when the plug-in writes in its own folde
           .match(/event: /g)?.length ?? 0
       )
     }
-    // a busy computer takes longer than an idle one, so a reload is waited for, up to 15 s
-    const seen = async () => {
-      for (let i = 0; i < 150; i++) if (await quiet(100)) return true
-      return false
+    // a busy computer takes longer than an idle one: the first reload is waited for, up to 15 s, and the count ends 2 s after the last
+    const reloads = async () => {
+      let n = 0
+      for (let i = 0; i < 150 && !n; i++) n = await quiet(100)
+      for (let more = n; more && n <= most; n += more) more = await quiet(2000)
+      return n
     }
     try {
       await quiet(300)
@@ -217,15 +219,13 @@ const at = new URL('./generated.json', import.meta.url)
 ${write}
 export const word: string = 'Second '`,
       )
-      const n = await quiet(3000)
+      const n = await reloads()
       assert.ok(n >= 1 && n <= most, `${what}: ${n} reloads`)
-      assert.equal(await quiet(1000), 0, what)
       // and the next save is still seen
       put('plugin/word.ts', "export const word: string = 'Third '")
-      assert.ok(await seen(), what)
-      await quiet(1000)
+      assert.ok((await reloads()) >= 1, what)
       put('plugin/beside.txt', what)
-      assert.ok(await seen(), what)
+      assert.ok((await reloads()) >= 1, what)
       assert.match(
         await (await fetch(`${dev.url}/about`)).text(),
         new RegExp(`>Third ${what}<`),
