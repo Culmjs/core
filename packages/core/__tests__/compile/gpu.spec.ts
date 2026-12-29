@@ -744,7 +744,10 @@ test('the build names a blend that can reach a shader, and passes one that a lay
   assert.equal(more.length, 0)
   assert.equal(path, 'style.base.blend')
   assert.match(message!, /the shader of "hero"/)
-  assert.match(message!, /a layer of its own .*"free" or with "grain"/)
+  assert.match(
+    message!,
+    /a layer of its own .*"free" or with "grain"\. In Chrome and Edge .* in Safari and Firefox /,
+  )
   const names = (...a: Parameters<typeof notices>) =>
     notices(...a).map(([id]) => id)
   assert.deepEqual(names([node('row', 'row', [light])]), ['light'])

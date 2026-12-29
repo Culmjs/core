@@ -163,7 +163,7 @@ test('culm check names a blend that reaches a region from outside its own box, a
     for (const f of found)
       assert.match(
         f.fix!,
-        /put the blend in a block that is a layer of its own/,
+        /put the blend in a block that is a layer of its own.* In Chrome and Edge .* in Safari and Firefox /,
       )
   }
 })

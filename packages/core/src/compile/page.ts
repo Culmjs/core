@@ -1893,7 +1893,7 @@ export function build(
           code: 'UNSUPPORTED_CAPABILITY' as const,
           nodeId: id,
           path,
-          message: `Its blend can reach the shader of "${region}", which shows its own background for as long: a blend could turn a small change of light into a flash. Take the blend off, or put it in a block that is a layer of its own and does not hold the shader: one of kind "free" or with "grain".`,
+          message: `Its blend can reach the shader of "${region}", which shows its own background for as long: a blend could turn a small change of light into a flash. Take the blend off, or put it in a block that is a layer of its own and does not hold the shader: one of kind "free" or with "grain". In Chrome and Edge that keeps both; in Safari and Firefox the shader then shows its own background all the same.`,
         })),
         ...p.apart.map(({ id, path, list }) => ({
           code: 'INVALID_NODE' as const,

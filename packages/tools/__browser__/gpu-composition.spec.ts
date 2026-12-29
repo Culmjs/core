@@ -702,6 +702,32 @@ for (const [name, holder, mixer, inner, mix, stops] of [
       !stops || (mix !== BLEND && holder === 'BESIDE'),
     ])
   })
+// In WebKit each of these lets the blend out: at one pixel 230 becomes 255 (Playwright's 2413). Chromium keeps it in, so here the browser does not say what it is; run in WebKit, the same tests show the pixels too.
+for (const [name, holder] of [
+  ['with no height', ''],
+  ['off screen', 'height:50px;top:2000px;'],
+  ['hidden, with a shown child', 'height:50px;visibility:hidden;'],
+  ['with grain', 'height:640px;margin-top:-640px;'],
+] as const)
+  test(`only Chromium is known to keep a blend in its layer: elsewhere a blend stops every shader, in a layer ${name}`, async t => {
+    const { p, start, tick } = await setup(t, middle)
+    await p.evaluate(`delete Navigator.prototype.userAgentData;
+      document.head.append(Object.assign(document.createElement('style'),{textContent:'.grainy::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:#8881;mix-blend-mode:overlay}'}))`)
+    await start()
+    await tick(60, 16)
+    await p.evaluate(
+      `{const over=document.createElement('div');over.style.cssText='position:relative;isolation:isolate;${holder}';${name === 'with grain' ? `over.className='grainy';` : ''}window.mixer=document.createElement('div');over.append(mixer);document.querySelector('main').append(over);
+        mixer.style.cssText='position:absolute;visibility:visible;left:0;width:320px;height:640px;${light}';mixer.style.top=-over.getBoundingClientRect().top-scrollY+'px'}`,
+    )
+    // in place before it has its blend, which is what stops them
+    await p.evaluate('skip(500)')
+    await tick(3, 16)
+    if (name !== 'with grain')
+      assert.deepEqual(await p.evaluate(marked), [true, true])
+    await p.evaluate(`mixer.style.cssText+=';${BLEND}'`)
+    await tick(3, 16)
+    assert.deepEqual(await p.evaluate(marked), [false, false])
+  })
 test('a region that leaves the window, or a hidden tab, stops no other', async t => {
   const { p, start, tick } = await setup(t, middle)
   await start()

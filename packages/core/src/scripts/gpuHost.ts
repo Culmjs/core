@@ -145,9 +145,14 @@ export function hostGpu(
       if (layer || under || odd(s.filter)) mixers.push([n, under, layer])
     }
   }
+  /** Whether a blend stays in this layer. WebKit lets one out of a layer that is empty, off screen, hidden or has grain, and Firefox was not measured. So a layer counts only where there is `navigator.userAgentData`: Chromium on a secure page. Every browser on an iPhone is WebKit and has none, whatever it calls itself. */
   function holds(n: Element) {
     const s = getComputedStyle(n)
-    return s.isolation === 'isolate' && s.display !== 'contents'
+    return (
+      'userAgentData' in w.navigator &&
+      s.isolation === 'isolate' &&
+      s.display !== 'contents'
+    )
   }
   /** Whether two boxes share more than an edge. */
   const meet = (a: DOMRect, b: DOMRect) =>
