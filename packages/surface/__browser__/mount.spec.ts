@@ -2465,9 +2465,9 @@ test('no patch lets what is in a surface out of it, though the page makes the ho
   for (const display of ['block', 'inline', 'contents'])
     for (const rule of [
       `.s-site.s-site${free}`,
-      `:not(#a#b)>[data-id=""],[data-id=""]:not(#a#b)${free}`,
-      `@layer{[data-id=""]${free}}`,
-      `@layer a{@layer b{[data-id=""]:not(#a#b)${free}}}`,
+      `.s-site:not(#a#b)${free}`,
+      `@layer{.s-site${free}}`,
+      `@layer a{@layer b{.s-site:not(#a#b)${free}}}`,
     ]) {
       await p.load({ rules: `#host{display:${display}}`, below: 600 })
       await p.mount()
