@@ -4,7 +4,7 @@ All notable changes to the published packages (`@culmjs/core`, `@culmjs/tools`, 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html); while the version is `0.0.x`, any release may change the public API, and every such change is listed under **Changed** or **Removed**.
 
-## [0.0.1-beta.11] - Unreleased
+## [0.0.1-beta.11] - 2026-12-29
 
 ### Added
 
@@ -1063,6 +1063,7 @@ Nothing to change: every new option is optional. A site compiled without the new
 
 The first beta published to npm by the release workflow.
 
+[0.0.1-beta.11]: https://github.com/Culmjs/core/compare/v0.0.1-beta.10...v0.0.1-beta.11
 [0.0.1-beta.10]: https://github.com/Culmjs/core/compare/v0.0.1-beta.9...v0.0.1-beta.10
 [0.0.1-beta.9]: https://github.com/Culmjs/core/compare/v0.0.1-beta.8...v0.0.1-beta.9
 [0.0.1-beta.8]: https://github.com/Culmjs/core/compare/v0.0.1-beta.7...v0.0.1-beta.8
