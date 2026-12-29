@@ -2231,6 +2231,19 @@ test('a reset after a save gives the saved value, and after a failed one the val
           ...node('fm', 'form', [
             city,
             button('go', { label: 'Send', type: 'submit' }),
+            button(
+              'look',
+              { label: 'Check' },
+              { on: [{ on: 'click', do: { load: 'chk' } }] },
+            ),
+            {
+              ...node('chk', 'box', [text('ct', 'Checked')]),
+              live: {
+                source: 'check',
+                load: 'trigger',
+                send: { city: { value: 'city' } },
+              },
+            } as Node,
           ]),
           props: {},
           required: false,
@@ -2247,6 +2260,7 @@ test('a reset after a save gives the saved value, and after a failed one the val
           backends: [{ name: 'api', url: 'https://api.example' }],
           liveSources: [
             { name: 'save', backend: 'api', path: '/save', method: 'POST' },
+            { name: 'check', backend: 'api', path: '/check', method: 'POST' },
           ],
           values: [
             { name: 'city', type: 'text', initial: 'Oslo', keep: 'view' },
@@ -2261,6 +2275,20 @@ test('a reset after a save gives the saved value, and after a failed one the val
           )
         const is = async (v: string, why: string) =>
           assert.deepEqual(await p.evaluate(cityNow), [v, v], `${why} ${what}`)
+        // another block of the form that asks is no save, by itself or while one is refused
+        const check = `(window.asked = 0, window.save = window.fetch, window.fetch = async (u, o) => u.endsWith('/check') ? (asked++, new Response('{}')) : save(u, o), document.querySelector('main button:not([type=submit])').click())`
+        await settled(p, typeCity('Rome'))
+        await settled(p, check)
+        assert.equal(await p.evaluate(`asked`), 1)
+        await settled(p, resetForm)
+        await is('Oslo', 'only checked')
+        await settled(p, typeCity('Rome'))
+        await send(500, '', 60)
+        await settled(p, check)
+        await p.evaluate(`new Promise(r => setTimeout(r, 100))`)
+        assert.equal(await p.evaluate(`asked`), 1)
+        await settled(p, resetForm)
+        await is('Oslo', 'checked while refused')
         await settled(p, typeCity('Rome'))
         await send(500, '')
         await settled(p, `0`)
