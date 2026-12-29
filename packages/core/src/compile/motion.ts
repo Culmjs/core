@@ -1082,14 +1082,18 @@ function printEnds(
     }
     const { draw, ...more } = end
     const el = (part === 'path' && directPath(drawn)) || drawn
+    const strokes = !!subpaths(String(el.attrs?.d ?? ''))
+    // the dashes of a part of a line are for the copies whose length counts as 1 (`prepareCompound`); where no script ran, the original is drawn
+    const copies = strokes && draw !== undefined && draw > 0 && draw < 1
     const line =
       draw === undefined
         ? ''
         : // of several strokes, each has a dash of its own (`drawTracks`)
-          subpaths(String(el.attrs?.d ?? ''))
+          strokes
           ? `stroke-dasharray:${draw} ${1 - draw}!important`
           : `stroke-dashoffset:${draw === 1 ? 0 : `calc(var(--cm-length)*${1 - draw})`}!important`
-    put(el, '', [endCss(more), line].filter(Boolean).join(';'))
+    put(el, '', [endCss(more), !copies && line].filter(Boolean).join(';'))
+    if (copies) put(el, '>g', line)
   }
 }
 

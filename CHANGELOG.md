@@ -258,6 +258,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- A line of several strokes that a motion draws in part (`draw` under 1) prints whole where no script ran, not as dots.
 - A row's picture may be named by a file with letters of any script, brackets, or `@2x` in its name; it was left out of the page before.
 - `feed.xml` links a page at the address the build writes it at (`links.page`), and takes a time with more than three digits after the second.
 - A `has` entry with `child` counts a child as the child's own `has` entries leave it: one that they hide is no longer counted, and one that they show is.
