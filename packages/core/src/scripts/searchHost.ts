@@ -17,7 +17,7 @@ export function hostSearch(d: Document, w: Window): void {
       s
         .toLowerCase()
         .normalize('NFKD')
-        .replace(/[\p{M}\u200c\u200e\u200f\u0640]/gu, '')
+        .replace(/[\p{M}\u200c-\u200f\u0640]/gu, '')
         .replace(
           /[\u0660-\u0669\u06f0-\u06f9]/g,
           (c): J => c.charCodeAt(0) & 15,
@@ -27,8 +27,8 @@ export function hostSearch(d: Document, w: Window): void {
   const load = (at: string) =>
     (held[at] ||= w
       .fetch(at)
-      // a page that says it is not there is no list, and fails here or there
-      .then(r => r.json())
+      // an answer with an error is no list, and fails at the next step
+      .then(r => r.ok && r.json())
       .then(all =>
         all.map((e: J) => ({
           ...e,
@@ -62,12 +62,12 @@ export function hostSearch(d: Document, w: Window): void {
       const draw = async () => {
         // an emptied field asks for nothing
         const all = field.value.trim() && (await load(o.s))
-        const words = fold(field.value).match(/\S+/g)
+        const words = fold(field.value).match(/[^\s,]+/g)
+        // (a comma is no word: it stands between the parts of what is looked in)
         // the last key pressed draws, whatever finished loading before it
         if (!words) {
           list.replaceChildren(...first)
-          said.textContent = ''
-          return 0
+          return (said.textContent = '')
         }
         // how many of the words its title has
         const rank = (e: J) => words.filter(x => e.a.includes(x)).length
@@ -170,9 +170,7 @@ export function hostSearch(d: Document, w: Window): void {
       // a key pressed with nothing focused may come from the document, which has no `closest`
       !e.target.closest?.('input,textarea,select,[contenteditable]')
         ? '/'
-        : mod(e) && !odd(e) && e.key.toLowerCase() == 'k'
-          ? 'mod+k'
-          : 0
+        : mod(e) && !odd(e) && /^k$/i.test(e.key) && 'mod+k'
     if (!key || e.defaultPrevented) return
     // the first that this width shows, or whose closed layer can open
     const shut = (f: J) => {

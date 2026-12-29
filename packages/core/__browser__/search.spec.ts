@@ -408,3 +408,31 @@ test('a list that has an action of its own is searched too, and a hit whose addr
       ['/docs/a:b', 'https://a.test/'],
     )
   }))
+
+test('a comma is no word, and an answer with an error is a failure whatever it holds', () =>
+  open(async p => {
+    await chord(p, '/')
+    await type(p, 'conflict, agree')
+    assert.deepEqual(
+      (await hits(p)).map(h => h[0]),
+      ['Sync'],
+    )
+    const before = await js(
+      p,
+      `document.querySelectorAll('[data-q] li').length`,
+    )
+    await js(
+      p,
+      `(i => { i.value = ','; i.dispatchEvent(new Event('input')) })(${Q})`,
+    )
+    await until(p, `${said} === ''`)
+    assert.ok(before)
+    await js(
+      p,
+      `(() => { const l = document.querySelector('[data-q]').cloneNode(true); const i = document.createElement('input'); i.id = 'w-two'; l.dataset.q = JSON.stringify({ ...JSON.parse(l.dataset.q), f: 'w-two', k: [], s: '/other', e: 'It failed' }); window.fetch = async () => ({ ok: false, json: async () => [] }); document.body.append(i, l); document.dispatchEvent(new Event('culm:nav')); i.value = 'x'; i.dispatchEvent(new Event('input')) })()`,
+    )
+    await until(
+      p,
+      `document.querySelector('body > [role=status]')?.textContent === 'It failed'`,
+    )
+  }))

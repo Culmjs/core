@@ -270,6 +270,20 @@ test('the built order is that of the language of the page, as the page sorts it,
     ['sv', 'Zorn Ängelholm åhus Åre Örebro Uppsala öl ärt idé ide N2 N10'],
     ['da', 'Zebra Ærø Østerbro Århus Odense ål æble øl'],
     ['is', 'þór ætt ör zeta edda él'],
+    ['fo', 'Zorn Ængel Åre Ærta Øst Bo'],
+    // й, ї and ў are letters of their own, ё is е with a mark
+    ['ru', 'игра икра йога йод иск ёлка ель ежик яма уж'],
+    ['uk', 'їжак іскра йод игра ґанок гора дім єнот екран жук яма ще'],
+    ['be', 'ўсё усё ўзор увага йод ісці ён фарба'],
+    ['bg', 'йод игра икона кон ябълка'],
+    ['sr', 'ђак дан љубав лет њива нос ћуп тон џеп чеп јабука игла шума'],
+    ['mk', 'ѓон дом ќош тон ѕид зуб јас угар'],
+    // the hamza on any letter is read as an alef; what is typed with the Arabic yeh and kaf, or with a joiner, is Persian all the same
+    ['ar', 'مسؤول مسألة مسار مسبح رئيس رأس ربيع آخر أول إذن اسم ىوم يوم'],
+    ['fa', 'يزد وان هرات یاس كرج کرمان گرگان رئیس ربیع راه آب'],
+    ['fa', 'می\u200cخواهم میخ میز می\u200cروم مینا خانۀ خانه خاک'],
+    ['el', 'άλφα αβγό ωμέγα ώρα όνομα ομάδα'],
+    ['en', '1.10.0 1.2.0 1.9.0 v1.10.1 v1.2.3 31.01.2026 2.12.2026'],
     ['et', 'õun ära öö üks sada tee'],
   ] as const) {
     const [built, page] = both(lang, words)
