@@ -54,7 +54,10 @@ export function measureLayers(
   const restore = () => {
     originals.splice(0).forEach(([t, r]) => r.replaceWith(t))
     if (root.style.backgroundSize) root.style.backgroundSize = ''
+    if (balance) root.style.textWrap = ''
   }
+  // balanced lines would break elsewhere among the units: they are held where they were measured, until a resize builds the text again
+  const balance = getComputedStyle(root).textWrap == 'balance'
   let budget = 2000 - doc.querySelectorAll('*').length
   const span = (
     cls: string,
@@ -82,11 +85,15 @@ export function measureLayers(
       chars = 'letters' in plan && new S()
     const walk = doc.createTreeWalker(root, 5),
       checks: [HTMLElement, DOMRect][] = []
-    let joined: boolean | undefined
+    let joined: boolean | undefined,
+      last = 1e9
     for (let n; (n = walk.nextNode() as Text | Element | null);) {
       if (n.nodeType !== 3) {
         rejectMeasurement((n as Element).matches('math,svg,.cm-run'))
-        if (n.nodeName === 'BR') joined = false
+        if (n.nodeName === 'BR') {
+          joined = false
+          last = 1e9
+        }
         continue
       }
       const text = (n as Text).data
@@ -146,6 +153,13 @@ export function measureLayers(
               fragment = 0 as unknown as HTMLElement | undefined
             }
             ;(fragment || visual).append(space)
+            if (
+              balance &&
+              orig.top - last > orig.height / 2 &&
+              (fragment || !('lines' in plan))
+            )
+              (fragment || visual).append(doc.createElement('br'))
+            last = orig.top
             if (!fragment)
               fragment = 'lines' in plan ? member(visual, 'lines', row) : visual
             space = ''
@@ -166,6 +180,7 @@ export function measureLayers(
       n.replaceWith(r)
       s.append(n)
     })
+    if (balance) root.style.textWrap = 'wrap'
     // measured px carry the scale of the block and of what is around it, a margin does not
     const zoom = rect(root).width / root.offsetWidth || 1,
       rtl = getComputedStyle(root).direction == 'rtl',

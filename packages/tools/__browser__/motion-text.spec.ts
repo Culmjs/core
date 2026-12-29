@@ -817,3 +817,53 @@ test('letter boxes cannot break contextual shaping or bisect a grapheme across s
     })
   }
 })
+
+test('a balanced heading keeps its measured lines when it is split, at each width and after a resize', async () => {
+  const words = {
+    ...reveal,
+    target: 'words' as const,
+    mask: false,
+    from: { yPx: 20 },
+    to: { yPx: 0 },
+  }
+  const node = heading('', [words])
+  node.motion = { trigger: 'load', steps: [words] }
+  node.props!.runs = [
+    { text: 'Faster builds. Fewer output tokens. The same functional checks.' },
+  ]
+  // how many words stand on each line: of the plain text (a copy), or of the split one
+  const lines = `(e => { const r = document.createRange(), w = document.createTreeWalker(e, 4), out = []; let y;
+    for (let n; (n = w.nextNode());) for (const m of n.data.matchAll(/[a-z]+/gi)) {
+      r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length)
+      const t = r.getBoundingClientRect().top - e.getBoundingClientRect().top
+      if (y === undefined || Math.abs(t - y) > 20) out.push(0)
+      y = t; out[out.length - 1]++
+    }
+    return out.join() })`
+  const plain = `(() => { const c = h().cloneNode(); c.removeAttribute('data-id'); c.style.cssText = 'position:absolute;visibility:hidden;width:' + h().clientWidth + 'px;transform:none;opacity:1'
+    c.textContent = 'Faster builds. Fewer output tokens. The same functional checks.'; h().after(c); const x = ${lines}(c); c.remove(); return x })()`
+  await fixture(
+    [node],
+    async p => {
+      const seen = new Set<string>()
+      for (const width of [1280, 1100, 900, 768, 600, 480]) {
+        await p.setViewport(width, 900)
+        let now: unknown
+        for (let n = 0; n < 40; n++) {
+          await p.evaluate('tick()')
+          now = await p.evaluate(
+            `[h().hasAttribute('data-cm-refused'), h().querySelectorAll('.cm-frag').length, ${lines}(h()) === ${plain}]`,
+          )
+          if (JSON.stringify(now) === '[false,12,true]') break
+        }
+        assert.deepEqual(now, [false, 12, true], `${width}`)
+        seen.add(await p.evaluate(`${lines}(h())`))
+      }
+      assert.ok(seen.size > 2, [...seen].join(' '))
+    },
+    {
+      width: 1440,
+      css: 'h2{font:800 48px/1 Arial!important;letter-spacing:-.045em;text-wrap:balance}',
+    },
+  )
+})
