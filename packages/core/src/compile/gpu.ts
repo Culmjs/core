@@ -55,7 +55,7 @@ function blendsThatReach(trees: readonly Node[], regions: readonly Node[]) {
     id: string
     path: string
     region: string
-    /** a layer keeps it from every shader, in Chromium */
+    /** a layer keeps it from every shader, in Chromium; only the first of a page is told */
     held: boolean
     /** it is a popover or a dialog, which no layer holds */
     top: boolean
@@ -78,7 +78,7 @@ function blendsThatReach(trees: readonly Node[], regions: readonly Node[]) {
         r => !around.some(n => layer(n) && !holds(n, r)),
       )
       const near = region ?? regions[0]
-      if (near)
+      if (near && (region || !out.some(b => b.held)))
         out.push({
           id: w.id,
           path: path + '.blend',

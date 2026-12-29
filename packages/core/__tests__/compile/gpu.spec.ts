@@ -760,6 +760,16 @@ test('the build names a blend that can reach a shader, and passes one that a lay
   const [[heldId, heldSaid], ...rest] = notices([grainy]) as string[][] &
     [string[]]
   assert.deepEqual([heldId, rest], ['light', []])
+  // once for a page, not for each block
+  const second = {
+    ...grainy,
+    id: 'row2',
+    children: [{ ...light, id: 'light2' }],
+  }
+  assert.deepEqual(
+    notices([grainy, second]).map(([id]) => id),
+    ['light'],
+  )
   assert.match(
     heldSaid!,
     /^Its blend is in a block that is a layer .* the shader of "hero"\. In Chrome and Edge that keeps both; in Safari and Firefox /,
