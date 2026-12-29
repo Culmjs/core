@@ -2,14 +2,16 @@
 pictures, and the most opposing changes that any single pixel of the window makes in one second.
 
 IRIS weighs the light of the whole picture, so halves that flash in opposite phase, or a flash in a part of it, are lost in
-the mean. The count at single pixels has no such mean. It uses the thresholds of WCAG 2.2 (W3C, October 2023, "general flash
-and red flash thresholds"): a change of 0.1 or more of relative luminance whose darker side is under 0.8; and for red a
-change to or from a saturated red, R / (R + G + B) >= 0.8, by the measure that IRIS uses, (R - G - B) x 320 > 20, which
-is stricter than the 0.2 of the CIE 1976 diagram that WCAG names. Three flashes are six opposing changes.
+the mean. Scenes with a pattern known in advance are read a second time with one phase alone (PHASE). The count at single
+pixels has no such mean. It uses the thresholds of WCAG 2.2 (W3C, October 2023, "general flash and red flash thresholds"): a
+change of 0.1 or more of relative luminance whose darker side is under 0.8; and for red a change to or from a saturated red,
+R / (R + G + B) >= 0.8, by the measure that IRIS uses, (R - G - B) x 320 > 20, which is stricter than the 0.2 of the CIE
+1976 diagram that WCAG names. Three flashes are six opposing changes.
 
 No playback or upload. Every result is written as it is; the exit code says whether all of them meet what is expected: a
-control fails by IRIS or by the count, and a limited clip passes both (IRIS may warn where a region is stopped, see WARNS). One that scrolls is no worse than the same page with
-its picture.
+control fails by IRIS or by the count, and a limited clip passes both (IRIS may warn where a region is stopped, see WARNS)
+and changes no pixel of a region by more than a code (but a stop, see JUMPS). One whose page moves is no worse than the same page with no
+shader.
 """
 
 import argparse
@@ -28,13 +30,18 @@ import numpy as np
 
 SETTINGS = "9b9bbaec85c3c0a04a16d12e1c71299fe58797c42f4b24a04f6489d69b541572"
 SIZE = 1024 * 768 * 3
+# the left region; every second column; the first of three
+PHASE = {"sticky": np.s_[:, :512], "stripes": np.s_[:, ::2], "three": np.s_[:, :341]}
+# a region that turns: the pixels of the screen that stay in it, by their distance from the middle
+ROUND = {"tilt": 290, "turn": 215}
 # three flashes in a second
 MOST = 6
-# a stop shows the background again, and a scroll moves the picture: these may change by more than one code
-JUMPS = {"scroll", "stop", "stops"}
+# a stop shows the background again: these may change by more than one code
+JUMPS = {"stop", "stops", "turns", "burst"}
 # IRIS warns from four changes in a second, and a wait of half a second after each stop leaves up to four
-WARNS = {"stop", "stops"}
+WARNS = {"stop", "stops", "turns", "burst"}
 # grey: from white, a change of 0.1 in light takes about 12 codes, or 0.43 s, so a loop makes under five changes a second even without the wait: these controls hold and prove nothing about it, the red ones do
+# the controls of `turns` would hold too (4 red changes at most), so they are not made
 HOLDS = {"stop-grey-control", "stops-grey-control"}
 
 
@@ -141,29 +148,54 @@ def single_pixels(clip):
     }
 
 
+def one_phase(clip, part, to):
+    """The same clip with only the pixels of one phase."""
+    raw = ["-f", "rawvideo", "-pix_fmt", "bgr24"]
+    ffmpeg = ["ffmpeg", "-y", "-v", "error"]
+    read = subprocess.Popen(
+        [*ffmpeg, "-i", str(clip), *raw, "-"], stdout=subprocess.PIPE
+    )
+    write = subprocess.Popen(
+        [*ffmpeg, *raw, "-s", f"{np.empty((768, 1024))[part].shape[1]}x768", "-r", "60", "-i", "-"]
+        + ["-c:v", "rawvideo", str(to)],
+        stdin=subprocess.PIPE,
+    )
+    while picture := read.stdout.read(SIZE):
+        frame = np.frombuffer(picture, np.uint8).reshape(768, 1024, 3)
+        write.stdin.write(frame[part].tobytes())
+    write.stdin.close()
+    assert write.wait() == 0
+
+
 def largest_step(clip, summary):
     """Follow each region as it moves, so the same point of its drawing is compared with itself."""
     scale, frames = summary["scale"], summary["frames"]
+    header = 80 if summary["scene"] == "sticky" else 0
     video = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-i", str(clip), "-f", "rawvideo"]
         + ["-pix_fmt", "bgr24", "-"],
         stdout=subprocess.PIPE,
     )
     worst, changed, leaps, before = 0, 0, 0, None
+    y, x = np.ogrid[-384:384, -512:512]
+    inner = x * x + y * y < ROUND.get(summary["scene"], 0) ** 2
     for n, at in enumerate(frames):
         now = np.frombuffer(video.stdout.read(SIZE), np.uint8).reshape(768, 1024, 3)
-        for i in range(2, len(at), 4) if n else []:
+        if n and inner.any():
+            step = int(np.abs(now.astype(np.int16) - before)[inner].max())
+            worst, changed, leaps = max(worst, step), changed + (step > 0), leaps + (step > 1)
+        for i in range(2, len(at), 4) if n and not inner.any() else []:
             (x0, y0, w0, h0), (x1, y1, w1, h1) = (
                 [round(v * scale) for v in f[i : i + 4]] for f in (frames[n - 1], at)
             )
-            assert x0 == x1
-            w, h = min(w0, w1, 1024 - x1), min(h0, h1)
-            top = max(0, -min(y0, y1))
-            end = min(h, 768 - max(y0, y1))
-            if end <= top:
+            left, right = max(0, -min(x0, x1)), min(w0, w1, 1024 - max(x0, x1))
+            top = max(0, header - min(y0, y1), -min(y0, y1))
+            end = min(h0, h1, 768 - max(y0, y1))
+            # out of the window in one of the two pictures
+            if end <= top or right <= left:
                 continue
-            a = before[y0 + top : y0 + end, x0 : x0 + w].astype(np.int16)
-            b = now[y1 + top : y1 + end, x1 : x1 + w].astype(np.int16)
+            a = before[y0 + top : y0 + end, x0 + left : x0 + right].astype(np.int16)
+            b = now[y1 + top : y1 + end, x1 + left : x1 + right].astype(np.int16)
             step = int(np.abs(a - b).max())
             worst, changed, leaps = max(worst, step), changed + (step > 0), leaps + (step > 1)
         before = now
@@ -193,11 +225,16 @@ def main(app, settings, captures, out):
         assert report.setdefault("hostSha256", summary["host"]) == summary["host"]
         raw, counts, overall = iris(app, settings, clip, len(summary["frames"]))
         worst, changed, leaps = largest_step(clip, summary)
-        (out / f"{src.name}.csv.gz").write_bytes(gzip.compress(raw, mtime=0))
-        shutil.copyfile(src / "summary.json", out / f"{src.name}.json")
+        # of a control, which is there to fail, the line in the summary and its hashes are enough
+        whole = summary["role"] != "control"
+        if whole:
+            (out / f"{src.name}.csv.gz").write_bytes(gzip.compress(raw, mtime=0))
+            shutil.copyfile(src / "summary.json", out / f"{src.name}.json")
         runs[src.name] = {
             "clip": src.name,
             "clipSha256": summary["clipSha256"],
+            "fixtureHost": summary["fixtureHost"],
+            "fixtureWorkerBodySha256": summary["fixtureWorkerBodySha256"],
             "reportSha256": hashlib.sha256(raw).hexdigest(),
             "frameResults": counts,
             "overall": overall,
@@ -207,33 +244,58 @@ def main(app, settings, captures, out):
             "changesAtOnePixel": single_pixels(clip),
         }
         print(src.name, dict(counts), overall, worst, changed, leaps, runs[src.name]["changesAtOnePixel"], flush=True)
+        if summary["scene"] in PHASE:
+            alone = src / "phase.avi"
+            one_phase(clip, PHASE[summary["scene"]], alone)
+            raw, counts, overall = iris(app, settings, alone, len(summary["frames"]))
+            alone.unlink()
+            if whole:
+                (out / f"{src.name}-phase.csv.gz").write_bytes(gzip.compress(raw, mtime=0))
+            runs[src.name]["onePhase"] = {
+                "reportSha256": hashlib.sha256(raw).hexdigest(),
+                "frameResults": counts,
+                "overall": overall,
+            }
+            print("  one phase alone", dict(counts), overall, flush=True)
+        save(file, report, runs)
         clip.unlink()  # 850 MB each; the hash and the script make it again
+    save(file, report, runs)
+    raise SystemExit(not report["passed"])
+
+
+def save(file, report, runs):
+    """After each clip, before it is deleted: what comes later may fail. A full disk leaves the last file as it was."""
     for clip, r in runs.items():
         scene, colour, role = clip.split("-")
         still = runs.get(f"{scene}-{colour}-still")
-        most = {axis: r["changesAtOnePixel"][axis]["most"] for axis in ["Luminance", "Red"]}
+        views = [r, *([r["onePhase"]] if "onePhase" in r else [])]
+        one = {axis: r["changesAtOnePixel"][axis] for axis in ["Luminance", "Red"]}
+        rest = {axis: still["changesAtOnePixel"][axis] if still else {"most": 0, "partOverTheLimit": 0} for axis in one}
         if role == "control":
             axis = "Red" if colour == "red" else "Luminance"
-            # the scroll alone changes a few pixels often, so the control must be over the limit in more of the window
-            over = r["changesAtOnePixel"][axis]["partOverTheLimit"]
-            before = still["changesAtOnePixel"][axis]["partOverTheLimit"] if still else 0
-            fails = r["overall"] == ["FAIL"] and count(r, axis, 3) or most[axis] > MOST and over > before
+            # moving content alone may change a few pixels often, so the control must be over the limit in more of the window
+            fails = any(
+                v["overall"] == ["FAIL"] and count(v, axis, 3) for v in views
+            ) or (one[axis]["most"] > MOST and one[axis]["partOverTheLimit"] > rest[axis]["partOverTheLimit"])
             r["asExpected"] = bool(fails) != (clip in HOLDS)
         elif role == "limited":
-            r["asExpected"] = (scene in JUMPS or r["largestStepInARegion"] <= 1) and all(
-                most[axis] <= max(MOST, still["changesAtOnePixel"][axis]["most"] if still else 0)
-                and r["changesAtOnePixel"][axis]["partOverTheLimit"]
-                <= (still["changesAtOnePixel"][axis]["partOverTheLimit"] if still else 0)
-                and count(r, axis, k) <= (count(still, axis, k) if still else 0)
-                for axis in most
+            r["asExpected"] = (scene in JUMPS or r["picturesOverOneCode"] == 0) and all(
+                one[axis]["most"] <= max(MOST, rest[axis]["most"])
+                and one[axis]["partOverTheLimit"] <= rest[axis]["partOverTheLimit"]
+                for axis in one
+            ) and all(
+                count(v, axis, k) <= (count(still, axis, k) if still else 0)
+                for v in views
+                for axis in ["Luminance", "Red"]
                 for k in ([2, 3] if scene in WARNS else [1, 2, 3])
             )
         else:
             r["asExpected"] = True
     report["runs"] = [runs[k] for k in sorted(runs)]
     report["passed"] = all(r["asExpected"] for r in report["runs"])
-    file.write_text(json.dumps(report, indent=2) + "\n")
-    raise SystemExit(not report["passed"])
+    part = file.with_suffix(".part")
+    part.write_text(json.dumps(report, indent=2) + "\n")
+    part.replace(file)
 
 
 if __name__ == "__main__":

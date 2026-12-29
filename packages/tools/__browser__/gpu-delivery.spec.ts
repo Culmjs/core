@@ -149,7 +149,7 @@ test('the published, dev and isolated measurement pages deliver the SRI host und
           )
         assert.equal(
           await p.evaluate(`document.querySelectorAll('canvas').length`),
-          Number(mode === 'allow'),
+          mode === 'allow' ? 2 : 0,
         )
         assert.equal(
           await p.evaluate(

@@ -744,9 +744,58 @@ test('the build names a blend that can reach a shader, and passes one that a lay
   assert.equal(more.length, 0)
   assert.equal(path, 'style.base.blend')
   assert.match(message!, /the shader of "hero"/)
-  assert.match(message!, /a layer of its own .*"free" or with "grain"/)
+  assert.match(
+    message!,
+    /a layer of its own .*"free" or with "grain"\. In Chrome and Edge .* in Safari and Firefox /,
+  )
+  // those that reach a shader in every browser; one that a layer holds is told in other words
   const names = (...a: Parameters<typeof notices>) =>
-    notices(...a).map(([id]) => id)
+    notices(...a).flatMap(([id, said]) =>
+      /can reach the shader/.test(said!) ? [id] : [],
+    )
+  const grainy = {
+    ...node('row', 'row', [light]),
+    style: { base: { grain: 0.2 } },
+  }
+  const [[heldId, heldSaid], ...rest] = notices([grainy]) as string[][] &
+    [string[]]
+  assert.deepEqual([heldId, rest], ['light', []])
+  // once for a page, not for each block
+  const second = {
+    ...grainy,
+    id: 'row2',
+    children: [{ ...light, id: 'light2' }],
+  }
+  assert.deepEqual(
+    notices([grainy, second]).map(([id]) => id),
+    ['light'],
+  )
+  assert.match(
+    heldSaid!,
+    /^Its blend is in a block that is a layer .* the shader of "hero"\. In Chrome and Edge that keeps both; in Safari and Firefox /,
+  )
+  // an open popover or dialog lies above every layer around it; a layer in it still holds
+  const over = (more: Partial<Node>, kids: Node[] = []): Node => ({
+    ...node('row', 'row', [
+      {
+        ...node('over', 'box', [text('title', 'More'), ...kids]),
+        props: { layer: 'popover-manual' },
+        ...more,
+      },
+    ]),
+    style: { base: { grain: 0.2 } },
+  })
+  const [[topId, topSaid]] = notices([over(blend)]) as [string[]]
+  assert.equal(topId, 'over')
+  assert.match(
+    topSaid!,
+    /can reach the shader of "hero".* Take the blend off: an open popover or dialog /,
+  )
+  assert.deepEqual(names([over({}, [light])]), ['light'])
+  assert.deepEqual(
+    names([over({}, [grainy])].map(o => ({ ...o, id: 'out' }))),
+    [],
+  )
   assert.deepEqual(names([node('row', 'row', [light])]), ['light'])
   assert.deepEqual(names([], light), ['light'])
   assert.deepEqual(names([{ ...light, style: { hover: blend.style.base } }]), [
@@ -807,6 +856,10 @@ test('the build names a blend that can reach a shader, and passes one that a lay
     )
   }
   assert.deepEqual(names([node('plain', 'box')]), [])
+  // a region is a layer too: a blend in it reaches its own shader, and not the one before it
+  const inner = owner('inner')
+  inner.children!.push(light)
+  assert.match(notices([inner])[0]![1]!, /the shader of "inner"/)
   // no shader on the page
   assert.equal(page(siteWith([light])).notices, undefined)
 })

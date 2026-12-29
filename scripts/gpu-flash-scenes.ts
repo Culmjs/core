@@ -1,13 +1,14 @@
 /**
- * Offline inputs for the flash analyzer beyond one still region: a page that scrolls, two regions in opposite phase, a block
- * that stops a region again and again, and blends that reach a region from outside their box. Every tick of the real host is
- * one picture of a 60 fps clip of six seconds. `analyze-scenes.py` reads the clips and says which fail.
+ * Offline inputs for the flash analyzer beyond one still region: regions that scroll, change size, turn, lie side by side or over
+ * one another, stripes of one screen pixel, quality steps, a block that stops a region again and again, and blends that reach
+ * a region from outside their box. Every tick of the real host is one picture of a 60 fps clip of six seconds.
+ * `analyze-scenes.py` reads the clips and says which fail.
  *
  *   node --conditions=@culmjs/source --import tsx scripts/gpu-flash-scenes.ts <scene> <control|limited|still> [--red]
  *
  * `control` takes away what the scene is about, by one substitution: the limiter in the worker, or in the host the wait after a
- * stop or the rule that a blend stops the regions it can reach; `still` never starts the shader. As in gpu-flash-capture.ts,
- * no script is in the page on disk and nothing listens on a port.
+ * stop, the rule that all regions stop together, or the rule that a blend stops the regions it can reach; `still` never starts the shader. As in
+ * gpu-flash-capture.ts, no script is in the page on disk and nothing listens on a port.
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -33,6 +34,7 @@ const settled = async (p: Page) => {
     last = now
   }
 }
+
 const FRAMES = 360
 const DT = 1000 / 60
 const px = (n: number) => ({ n, unit: 'px' as const })
@@ -45,7 +47,9 @@ assert.ok(['control', 'limited', 'still'].includes(role), role)
 /** 5 flashes a second, as in gpu-flash-capture.ts */
 const phase = 'int(u_time*10.0+0.01)'
 const shade = (on: string) =>
-  `vec4 shade(vec2 uv){float v=float(${on});return vec4(v,${red ? '0.0,0.0' : 'v,v'},1.0);}`
+  name === 'cyan'
+    ? `vec4 shade(vec2 uv){return vec4(mix(vec3(1.0,0.0,0.0),vec3(0.0,1.0,1.0),float(${on})),1.0);}`
+    : `vec4 shade(vec2 uv){float v=float(${on});return vec4(v,${red ? '0.0,0.0' : 'v,v'},1.0);}`
 
 interface Scene {
   /** what is lit, in the shader */
@@ -60,10 +64,12 @@ interface Scene {
   after?: Node[]
   /** beside `main`, and painted over it */
   footer?: Node
-  /** what the control goes without; the limiter, if it is not said */
-  without?: 'wait' | 'rule'
+  /** what the control goes without; the limiter, if it is not said. With the rule, no region may draw */
+  without?: 'wait' | 'rule' | 'together'
   /** the script that moves the page before each picture; `n` is the picture */
   move?: string
+  /** how many pictures a tick stays on the screen: a slow frame is seen for longer */
+  slow?: (n: number) => boolean
 }
 /** a box of 1024 x 768 over the region */
 const cover = (id: string, style: object): Node => ({
@@ -80,19 +86,12 @@ const cover = (id: string, style: object): Node => ({
   },
 })
 const blend = 'color-dodge' as const
-// over the canvas, and clear of the points where the host looks whether a region is covered
-const lower = {
-  height: px(360),
-  inset: { top: px(400), left: px(0) },
-  z: 5,
-}
+const lower = { height: px(360), inset: { top: px(400), left: px(0) }, z: 5 }
 /** under the last region; its shadow covers 200 of the 284 CSS pixels above it */
 const shadow: Node = {
   ...node('mix', 'box', []),
   style: {
     base: {
-      position: 'relative',
-      z: 5,
       height: px(100),
       bg: '#e6e6e6',
       blend,
@@ -100,8 +99,11 @@ const shadow: Node = {
     },
   },
 }
-/** A block that paints nothing lies over the first region for one picture of every 14, which stops it. */
-const stops: Pick<Scene, 'bg' | 'without' | 'after' | 'move'> = {
+/** A block that paints nothing, with a filter that changes nothing, lies over the first region for `over` of every `every` pictures, which stops it. */
+const stops = (
+  every: number,
+  over: number,
+): Pick<Scene, 'bg' | 'without' | 'after' | 'move'> => ({
   bg: red ? '#f05c5c' : '#f0f0f0',
   without: 'wait',
   after: [
@@ -112,22 +114,68 @@ const stops: Pick<Scene, 'bg' | 'without' | 'after' | 'move'> = {
       inset: { top: px(0), left: px(1100) },
     }),
   ],
-  move: `document.querySelector('main>div').lastElementChild.style.left=n%14?'':'0'`,
-}
+  move: `{const s=document.querySelector('main>div').lastElementChild.style;s.backdropFilter='brightness(1)';s.left=n%${every}<${over}?'0':''}`,
+})
+const turn = (deg: string, size: string) =>
+  `document.querySelector('[data-culm-gpu]').style.transform='rotate('+(${deg})+'deg) scale('+(${size})+')'`
+const cells = `(int((int(uv.x*u_resolution.x/37.0)+int(uv.y*20.0))%4==0)+${phase})%2`
 const SCENES: Record<string, Scene> = {
-  // the region leaves by the top, which it may while it draws, and comes back, which stops it
+  // the others start from black or a picture; one code is the most light near white
+  bright: { on: [`${phase}%2`], height: 768, bg: red ? '#ff0000' : '#ffffff' },
+  // up and down past the region, 900 px a second at most, whole pixels
   scroll: {
     on: [`${phase}%2`],
-    height: 768,
+    height: 600,
     poster: true,
-    move: 'scrollTo(0,Math.round(225*(1-Math.cos(n/60*2))))',
+    move: 'scrollTo(0,Math.round(450*(1-Math.cos(n/60*2))))',
   },
+  // opposite phases side by side: three seconds still, then moving under the header
+  sticky: {
+    on: [`${phase}%2`, `(${phase}+1)%2`],
+    height: 1100,
+    move: 'scrollTo(0,n<180?0:Math.round(150*(1-Math.cos((n-180)/60*6))))',
+  },
+  // a region that lies over another one, in opposite phase, with no background of its own, so that both would be seen
+  overlap: { on: [`${phase}%2`, `(${phase}+1)%2`], height: 768 },
   // opposite phases, one above the other
   pair: { on: [`${phase}%2`, `(${phase}+1)%2`], height: 384 },
   // the shader is one light colour, so only the stops and the starts change much
-  stop: { on: ['1'], height: 768, ...stops },
-  // beside a region that is never stopped
-  stops: { on: ['1', '1'], height: 384, ...stops },
+  stop: { on: ['1'], height: 768, ...stops(14, 1) },
+  // beside a region that nothing passes over: it stops with the first
+  stops: { on: ['1', '1'], height: 384, ...stops(14, 1) },
+  // over another region, which draws while the first one cannot
+  turns: { on: ['1', '1'], height: 768, ...stops(40, 20) },
+  // six cards that slide over a panel, 900 px a second: each stops as it gets there, at the same place on the screen
+  burst: {
+    on: Array(7).fill('1'),
+    height: 700,
+    bg: '#101010',
+    without: 'together',
+    move: `document.querySelectorAll('[data-culm-gpu]').forEach((e,i)=>{if(i)e.style.transform='translateX('+-15*Math.max(0,n-240)+'px)'})`,
+  },
+  // one lit and one dark screen pixel in turn, which change places
+  stripes: {
+    on: [`(int(uv.x*u_resolution.x*2.0)+${phase})%2`],
+    height: 384,
+    scale: 2,
+  },
+  resize: {
+    on: [`${phase}%2`],
+    height: 700,
+    move: `const el=document.querySelector('[data-culm-gpu]');el.style.height=Math.round(560+200*Math.cos(n/20))+'px';el.style.width=Math.round(850+170*Math.cos(n/33))+'px'`,
+  },
+  // held turned and smaller: a pixel of the screen lies between pixels of the drawing
+  tilt: { on: [cells], height: 768, move: turn('7', '0.83') },
+  turn: {
+    on: [`${phase}%2`],
+    height: 768,
+    move: turn('n*0.5', '1.1+0.3*Math.sin(n/25)'),
+  },
+  // side by side, each a third of a period after the last
+  three: {
+    on: [0, 1, 2].map(i => `int(u_time*10.0+${(0.01 + i / 1.5).toFixed(4)})%2`),
+    height: 768,
+  },
   // the box of the blend has no height; its child covers the region
   child: {
     on: [`${phase}%2`],
@@ -136,31 +184,22 @@ const SCENES: Record<string, Scene> = {
     without: 'rule',
     after: [
       {
-        ...node('mix', 'box', [cover('light', { ...lower, z: undefined })]),
+        ...node('mix', 'box', [cover('light', {})]),
         style: {
           base: {
             position: 'absolute',
             inset: { top: px(0), left: px(0) },
             width: { n: 100, unit: '%' },
-            z: 5,
-            blend,
+            blend: 'color-dodge',
           },
         },
       },
     ],
   },
+  // the blend is below the region; its shadow covers 200 of its 284 CSS pixels
   shadow: {
     on: [`${phase}%2`],
     height: 284,
-    scale: 2,
-    bg: '#141414',
-    without: 'rule',
-    after: [shadow],
-  },
-  // of two regions, the shadow lies over the second one
-  shadows: {
-    on: [`${phase}%2`, `${phase}%2`],
-    height: 142,
     scale: 2,
     bg: '#141414',
     without: 'rule',
@@ -177,28 +216,50 @@ const SCENES: Record<string, Scene> = {
       children: [text('bartext', 'A footer')],
     },
   },
-  // the same, held in a layer of its own: allowed
+  // a blend over the region that is held in a layer of its own: allowed
   layer: {
     on: [`${phase}%2`],
     height: 768,
     bg: '#141414',
-    footer: {
-      ...cover('bar', { ...lower, bg: undefined }),
-      children: [
-        {
-          ...node('held', 'free', [
-            {
-              ...node('light', 'box', []),
-              slot: { x: 0, y: 0, w: 24, h: 16, z: 0 },
-              style: { base: { bg: '#e6e6e6', blend, opacity: 0.4 } },
-            },
-          ]),
-          style: { base: { width: { n: 100, unit: '%' } } },
-        },
-      ],
-    },
+    after: [
+      {
+        ...cover('over', { bg: undefined }),
+        children: [
+          {
+            ...node('held', 'free', [
+              {
+                ...node('light', 'box', []),
+                slot: { x: 0, y: 0, w: 24, h: 32, z: 0 },
+                style: {
+                  base: { bg: '#e6e6e6', blend: 'color-dodge', opacity: 0.4 },
+                },
+              },
+            ]),
+            style: { base: { width: { n: 100, unit: '%' } } },
+          },
+        ],
+      },
+    ],
+  },
+  // a second region, out of sight, takes the page past its pixels and back, over and over
+  grow: {
+    on: [cells, '0'],
+    height: 768,
+    move: `document.querySelectorAll('[data-culm-gpu]')[1].style.height=(n<170?8000:Math.round(14000-6000*Math.cos((n-170)/12)))+'px'`,
+  },
+  // known to fail (docs/gpu/flash-analysis.md): from a light red to cyan and back, 3.15 times a second
+  cyan: { on: ['int(u_time*6.3+0.01)%2'], height: 768, bg: '#ff6060' },
+  // eleven slow frames, seen for two pictures each, halve the drawing's size; sixty quick ones double it again
+  quality: {
+    // one cell in four is lit when the others are dark, so that neighbours differ and the whole still flashes
+    on: [
+      `(int((int(uv.x*u_resolution.x/37.0)+int(uv.y*3.0))%4==0)+${phase})%2`,
+    ],
+    height: 768,
+    slow: n => n % 120 >= 40 && n % 120 < 62,
   },
 }
+const over = name === 'overlap' || name === 'turns'
 const scene = SCENES[name]!
 assert.ok(scene, name)
 const scale = scene.scale ?? 1
@@ -214,16 +275,30 @@ const regions = scene.on.map((_, i): Node => ({
   ...node('hero' + i, 'box', [text('caption' + i, 'Field notes')]),
   style: {
     base: {
-      bg: scene.bg ?? '#000000',
+      ...(!(over && i) && { bg: scene.bg ?? '#000000' }),
       height: px(scene.height),
-      // a region stops when its text has left the window, so in the scroll the text leaves last
-      ...(name === 'scroll' && { padding: [400, 0, 0, 0] }),
+      ...(name === 'sticky' && { width: { n: 50, unit: '%' } }),
+      ...(name === 'three' && { width: { n: 33.3333, unit: '%' } }),
+      ...(name === 'burst' && {
+        position: 'absolute',
+        inset: { top: px(0), left: px(i && 170 + 150 * i) },
+        width: px(i ? 150 : 300),
+      }),
+      ...(over &&
+        i && {
+          position: 'absolute',
+          // in `turns` the block that stops the first region stays clear of the second
+          inset: { top: px(0), left: px(name === 'turns' ? 100 : 0) },
+          width: name === 'turns' ? px(924) : { n: 100, unit: '%' },
+        }),
     },
   },
   motion: {
     trigger: 'enter-view',
     gpu: 'strobe' + i,
-    ...(scene.poster && { poster: 'picture.svg' }),
+    ...((scene.poster || (name === 'overlap' && !i)) && {
+      poster: 'picture.svg',
+    }),
   },
 }))
 const spacer = (id: string, height: number): Node => ({
@@ -232,10 +307,30 @@ const spacer = (id: string, height: number): Node => ({
   ]),
   style: { base: { bg: '#808080', height: px(height) } },
 })
+const header: Node = {
+  ...node('bar', 'box', [text('bartext', 'A header that stays')]),
+  style: {
+    base: {
+      bg: '#ffffff',
+      height: px(80),
+      position: 'sticky',
+      inset: { top: px(0) },
+      z: 5,
+    },
+  },
+}
 const root =
   name === 'scroll'
-    ? [...regions, spacer('below', 1200)]
-    : [...regions, ...(scene.after ?? [])]
+    ? [spacer('above', 300), ...regions, spacer('below', 1200)]
+    : name === 'sticky'
+      ? [
+          header,
+          { ...node('pair', 'row', regions), style: { base: { gap: 0 } } },
+          spacer('below', 700),
+        ]
+      : name === 'three'
+        ? [{ ...node('trio', 'row', regions), style: { base: { gap: 0 } } }]
+        : [...regions, ...(scene.after ?? [])]
 const compiled = compilePage(
   siteWith(root, {
     ...(scene.footer && { footer: scene.footer }),
@@ -262,10 +357,12 @@ const code =
     : worker
 // each names one place in the host; the build chooses the names of the variables
 const PARTS = {
-  // `r[5] = Date.now() + 500`
+  // `Date.now() + 500`, in the line that a stop runs
   wait: [/Date\.now\(\)\+500/g, '0'],
-  // `if (holds) return`, after the loop that looks for the layer of a blend
-  rule: [/(?<=\["?\w+"?\]\(\)\)\);)if\(\w+\)return/g, ''],
+  // `row[2] ? rows : [row]`
+  together: [/(\w+)\[2\]\?\w+:\[\1\]/g, '[$1]'],
+  // `layer && layer.contains(el) ||`
+  rule: [/(\w+)&&\1\[\w+\]\(\w+\)\|\|/g, ''],
 } as const
 let run = host
 if (scene.without) {
@@ -274,11 +371,19 @@ if (scene.without) {
   if (role === 'control') run = host.replace(part, instead)
 }
 const drawn =
-  scene.without === 'rule' && role !== 'control' ? 0 : scene.on.length
+  scene.without === 'rule' && role !== 'control'
+    ? 0
+    : // of two regions that overlap, the host draws the first; the second of `grow` is out of sight
+      over || name === 'grow'
+      ? 1
+      : name === 'burst'
+        ? 6 // the last card is still out of the window
+        : scene.on.length
 const out = join(
   '.superpowers/gpu-flash',
   'host-' + sha(host).slice(0, 16),
-  'scenes',
+  // kept apart: this one does not pass
+  name === 'cyan' ? 'open' : 'scenes',
   `${name}-${red ? 'red' : 'grey'}-${role}`,
 )
 await rm(out, { recursive: true, force: true })
@@ -288,7 +393,7 @@ await writeFile(file, compiled.html.replace(/<script>[^]*?<\/script>/g, ''))
 
 // a worker's picture reaches the page when its drawing task ends; the answer waits for that, so no screenshot is a picture behind
 const late =
-  'const post=postMessage.bind(self);postMessage=m=>{setTimeout(post,0,m)};'
+  'const post=postMessage.bind(self);postMessage=(m,o)=>{setTimeout(post,0,m,o)};'
 const b = await openBrowser()
 assert.ok(b.ok, JSON.stringify(b))
 try {
@@ -310,8 +415,8 @@ try {
     window.sent=[];
     window.Worker=class extends Worker{constructor(...args){super(...args);
         this.addEventListener('error',e=>failed(Error(e.message)));
-        this.addEventListener('message',e=>{if(e.data===1)later(answered,0);else failed(Error('bad answer '+JSON.stringify(e.data)))})}
-      postMessage(msg,...args){sent.push(msg[2].length);super.postMessage(msg,...args)}};
+        this.addEventListener('message',e=>{if(e.data&&e.data.every(a=>a[1]))later(answered,0);else failed(Error('bad answer '+JSON.stringify(e.data)))})}
+      postMessage(msg,...args){sent.push([msg[1],msg[2],msg[0].map(r=>r.slice(0,4))]);super.postMessage(msg,...args)}};
     const frames=()=>new Promise(r=>raf(()=>raf(r)));
     const painted=async()=>{await frames();await new Promise(r=>later(r,50));await frames()};
     window.step=async(n,dt)=>{
@@ -324,16 +429,16 @@ try {
         const f=queued;queued=undefined;clock+=dt;if(f)f(clock);
         if(sent.length===before)await frames();else await done}
       await painted();
-      return [scrollY,document.querySelectorAll('[data-gpu-painted]').length,...[...document.querySelectorAll('[data-culm-gpu]')].flatMap(e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.width,r.height]})]}})()`)
+      return [scrollY,sent.length?sent.at(-1)[1]:0,...[...document.querySelectorAll('[data-culm-gpu]')].flatMap(e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.width,r.height]})]}})()`)
   if (role !== 'still') {
     await p.evaluate(run)
     // the first drawing and the rise to full quality, at time 0
     for (let n = 0; n < 130; n++) await p.evaluate(`step(-1,0)`)
-    assert.equal(
+    assert.deepEqual(
       await p.evaluate(
-        `document.querySelectorAll('[data-gpu-painted]').length`,
+        `[document.querySelectorAll('[data-gpu-painted]>.culm-plane').length,sent.at(-1)?.[1]??1]`,
       ),
-      drawn,
+      [drawn, 1],
     )
   }
   const clip = join(out, 'clip.avi')
@@ -349,11 +454,21 @@ try {
   const frames: number[][] = []
   while (frames.length < FRAMES) {
     const n = frames.length
-    frames.push(await p.evaluate<number[]>(`step(${n},${DT})`))
-    if (!ffmpeg.stdin.write(await settled(p)))
-      await new Promise(r => ffmpeg.stdin.once('drain', r))
+    const slow = !!scene.slow?.(n)
+    const at = await p.evaluate<number[]>(`step(${n},${slow ? 2 * DT : DT})`)
+    const png = await settled(p)
+    for (let k = 0; k < (slow ? 2 : 1) && frames.length < FRAMES; k++) {
+      if (!ffmpeg.stdin.write(png))
+        await new Promise(r => ffmpeg.stdin.once('drain', r))
+      frames.push(at)
+    }
   }
   ffmpeg.stdin.end()
+  if (scene.slow)
+    assert.deepEqual(
+      frames.map(f => f[1]).filter((v, i, all) => v !== all[i - 1]),
+      [1, 0.5, 1, 0.5, 1, 0.5],
+    )
   assert.equal(await ended, 0)
   assert.deepEqual(p.errors, [])
   const probe = JSON.parse(
@@ -384,7 +499,7 @@ try {
         shaders: scene.on.map(shade),
         scale,
         clipSha256: hash.digest('hex'),
-        /** for each picture: scrollY, how many regions draw, then left, top, width and height of each region */
+        /** for each picture: scrollY, the drawing's scale, then left, top, width and height of each region */
         frames,
       },
       null,

@@ -19,6 +19,7 @@ before(async () => {
 })
 after(() => browser?.close())
 
+const px = (n: number) => ({ n, unit: 'px' as const })
 const letters: Step = {
   target: 'letters',
   from: { opacity: 0 },
@@ -29,6 +30,11 @@ const region = (id: string, children: Node[], base = {}): Node => ({
   ...node(id, 'column', children),
   style: { base: { bg: '#224466', height: { n: 300, unit: 'px' }, ...base } },
   motion: { trigger: 'enter-view', gpu: 'fx' },
+})
+/** A layer of its own, which a blend in it does not leave. */
+const held = (child: Node): Node => ({
+  ...node('held', 'box', [child]),
+  style: { base: { grain: 0.1 } },
 })
 const check = async (
   nodes: Node[],
@@ -57,7 +63,7 @@ const check = async (
   return r.findings.filter(f => f.check === 'motion-refused')
 }
 
-test('culm check names each region that stays flat, with the reason and the block that gives it', async () => {
+test('culm check names a region that a filter or a blend keeps flat, and passes round, badged and split ones', async () => {
   const badge: Node = {
     ...text('badge', 'New'),
     style: {
@@ -67,6 +73,10 @@ test('culm check names each region that stays flat, with the reason and the bloc
       },
     },
   }
+  const mixed = (id: string, base: object): Node => ({
+    ...text(id, 'Field notes'),
+    style: { base },
+  })
   const found = await check([
     region('fine', [text('a', 'Field notes')]),
     region('round', [text('b', 'Field notes')], { radius: 12 }),
@@ -79,35 +89,49 @@ test('culm check names each region that stays flat, with the reason and the bloc
         motion: { trigger: 'load', steps: [letters] },
       },
     ]),
+    region('faint', [mixed('e', { opacity: 0 })]),
+    held(
+      region('multiplied', [text('g', 'Field notes')], { blend: 'multiply' }),
+    ),
+    region('blended', [mixed('h', { blend: 'difference' })]),
+    {
+      ...node('stack', 'box', [
+        region('lower', [text('j', 'Field notes')]),
+        region('upper', [text('k', 'Field notes')], {
+          position: 'absolute',
+          inset: { top: px(200), left: px(0) },
+        }),
+      ]),
+      style: { base: { position: 'relative' } },
+    },
+    {
+      ...node('grey', 'column', [region('filtered', [text('i', 'Notes')])]),
+      style: { base: { filter: { contrast: 1.5 } } },
+    },
   ])
   assert.deepEqual(
     found.map(f => [f.nodes, f.observed, f.class, f.advice]),
     [
-      [['round'], 'around', 2, true],
-      [['badged'], 'inside badge', 2, true],
-      [['split'], 'inside d', 2, true],
+      [['multiplied'], 'blend', 2, true],
+      [['blended'], 'blend h', 2, true],
+      [['upper'], 'pair lower', 2, true],
+      [['filtered'], 'blend grey', 2, true],
     ],
   )
   assert.match(
     found[1]!.message,
-    /^Column "badged" shows its flat background, not its shader: a block in it .*\(Text "badge"\)\.$/,
+    /^Column "blended" shows its flat background, not its shader: .*\(Text "h"\)\.$/,
   )
   assert.ok(found.every(f => f.fix))
 })
 
-test('culm check names a blend that can reach a region from outside its own box, and passes one that is held', async () => {
+test('culm check names a blend that reaches a region from outside its own box, and passes one that is held', async () => {
+  const light = { bg: '#e6e6e6', position: 'absolute' } as const
   const none: Node = {
     ...node('none', 'box', [
       {
         ...node('wide', 'box', []),
-        style: {
-          base: {
-            bg: '#e6e6e6',
-            position: 'absolute',
-            width: { n: 100, unit: 'px' },
-            height: { n: 100, unit: 'px' },
-          },
-        },
+        style: { base: { ...light, width: px(1024), height: px(768) } },
       },
     ]),
     style: { base: { position: 'absolute', blend: 'color-dodge' } },
@@ -121,11 +145,11 @@ test('culm check names a blend that can reach a region from outside its own box,
       },
     },
   }
-  // a layer of its own, which a blend in it does not leave
-  const held = (child: Node): Node => ({
-    ...node('held', 'box', [child]),
-    style: { base: { grain: 0.1 } },
-  })
+  const offer: Node = {
+    ...node('offer', 'box', [text('o', 'An offer')]),
+    props: { layer: 'popover-manual' },
+    style: { base: { blend: 'difference', bg: '#e6e6e6' } },
+  }
   const hero = region('hero', [text('a', 'Field notes')])
   for (const [nodes, more, reason] of [
     [[hero, none], {}, ['blend none']],
@@ -133,6 +157,9 @@ test('culm check names a blend that can reach a region from outside its own box,
     [[hero], { footer: none }, ['blend none']],
     [[hero, held(none)], {}, []],
     [[hero, held(shade)], {}, []],
+    // closed as the page loads, and out of the layer around it once it is open
+    [[hero, held(offer)], {}, ['blend offer']],
+    [[hero, held({ ...offer, style: {} })], {}, []],
   ] as const) {
     const found = await check([...nodes], [1280], more)
     assert.deepEqual(
@@ -140,40 +167,31 @@ test('culm check names a blend that can reach a region from outside its own box,
       reason,
       nodes.at(-1)!.id,
     )
+    // the way out that the build notice gives too
     for (const f of found)
       assert.match(
         f.fix!,
-        /put the blend in a block that is a layer of its own/,
+        /put the blend in a block that is a layer of its own.* In Chrome and Edge .* in Safari and Firefox .* popover or dialog: take that one off\.$/,
       )
   }
 })
 
-test('culm check passes a tall region whose text is at its top or its end, and says so when none can be seen', async () => {
+test('culm check passes tall regions, wherever their text is, on a wide and a narrow screen', async () => {
   const tall = (id: string, px: number, justify: 'start' | 'end') =>
     region(id, [text(id + 'text', 'Field notes')], {
       height: { n: px, unit: 'px' },
       justify,
     })
-  const found = await check(
-    [
-      tall('top', 1200, 'start'),
-      tall('taller', 1900, 'start'),
-      tall('end', 1900, 'end'),
-      region('faint', [
-        {
-          ...text('fainttext', 'Field notes'),
-          style: { base: { opacity: 0 } },
-        },
-      ]),
-    ],
-    [1280, 390],
-  )
   assert.deepEqual(
-    found.map(f => [f.nodes, f.width, f.observed]),
-    [
-      [['faint'], 1280, 'content'],
-      [['faint'], 390, 'content'],
-    ],
+    await check(
+      [
+        tall('top', 1200, 'start'),
+        tall('taller', 1900, 'start'),
+        tall('end', 1900, 'end'),
+      ],
+      [1280, 390],
+    ),
+    [],
   )
 })
 

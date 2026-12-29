@@ -15,7 +15,14 @@ import { main } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { fileStore } from '../../src/folder/store.ts'
 import { copyFixture } from '../fixtures.ts'
-import { attach, define, gpuFolder, invalid, mist } from '../fixtures/shader.ts'
+import {
+  attach,
+  define,
+  gpuFolder,
+  invalid,
+  mist,
+  motion,
+} from '../fixtures/shader.ts'
 import { files } from '../mcp/serve.ts'
 import { API_VERSION } from '@culmjs/core'
 
@@ -252,6 +259,58 @@ test('unused shader: CLI check and build locate the authored source line and kee
       ['effects/mist.frag', 3, 'shader.input', 3],
     )
     assert.deepEqual(await files(join(dir, 'dist')), good)
+  }
+})
+
+test('build and check say once for a page, as advice, that Safari and Firefox show no shader beside a blend that a layer holds', async () => {
+  const dir = await copyFixture('site-basic')
+  await gpuFolder(dir, true)
+  const words = (id: string) => ({
+    id,
+    kind: 'text',
+    props: { level: 'p', runs: [{ text: 'Field notes' }] },
+  })
+  const blocks = [
+    { id: 'sky', kind: 'column', motion, children: [words('skytext')] },
+    ...[1, 2].map(i => ({
+      id: 'grainy' + i,
+      kind: 'column',
+      style: { base: { grain: 0.1 } },
+      children: [
+        {
+          ...words('light' + i),
+          style: { base: { blend: 'multiply' } },
+        },
+      ],
+    })),
+  ]
+  const page = join(dir, 'pages/home.json')
+  await writeFile(
+    page,
+    (await readFile(page, 'utf8')).replace(
+      '{ "use": "../pieces/visit-card.json", "id": "visit1" }',
+      found => [found, ...blocks.map(b => JSON.stringify(b))].join(','),
+    ),
+  )
+  for (const cmd of ['build', 'check']) {
+    let said = ''
+    const status = await main([cmd], {
+      cwd: dir,
+      out: m => void (said += m),
+      err: m => void (said += m),
+      measure: (async () => ({
+        findings: [],
+        measured: [],
+        incomplete: [],
+      })) as never,
+    })
+    assert.equal(status, 0, said)
+    const lines = said.split('\n').filter(l => /Safari/.test(l))
+    assert.equal(lines.length, 1, said)
+    assert.match(
+      lines[0]!,
+      /^pages\/home\.json:.*In Chrome and Edge that keeps both; in Safari and Firefox .*\(advice\)$/,
+    )
   }
 })
 

@@ -35,7 +35,6 @@ const hosts = [
  *   on `document`; they never meet
  * - `_B`: `document` hook of the script of `data-vf`: after a refused call `agentHost` gives it each control with the `_fu` it had
  * - `__culmBeaconLocal`: `window` localhost test seam read by `beaconHost` and `vendorsHost`
- * - `culmGpu`: `document` handle written by the mutually exclusive `gpuHost` / `gpuTrustedHost` builds
  */
 const shared: Record<string, string[]> = {
   _r: ['statesHost.ts', 'navHost.ts'],
@@ -67,7 +66,6 @@ const shared: Record<string, string[]> = {
   _b: ['toolsHost.ts', 'rowsHost.ts'],
   _D: ['toolsHost.ts', 'rowsHost.ts'],
   __culmBeaconLocal: ['beaconHost.ts', 'vendorsHost.ts'],
-  culmGpu: ['gpuHost.ts', 'gpuTrustedHost.ts'],
 }
 /** Non-underscore custom DOM/document/window properties checked even when accessed via untyped casts. */
 const customNonUnderscore = ['observed', 'culmGpu', 'dataLayer', 'gtag', 'fbq']
