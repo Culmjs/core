@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { lookup as lookupAll } from 'node:dns/promises'
 import {
   chmod,
   lstat,
@@ -11,6 +12,7 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises'
+import { BlockList } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -577,6 +579,47 @@ const PROTOCOLS = {
   file: 'file',
 } as const
 
+const PRIVATE = new BlockList()
+for (const [net, bits] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['224.0.0.0', 3],
+] as const)
+  PRIVATE.addSubnet(net, bits, 'ipv4')
+// the public addresses of IPv6, but for the two ranges that carry an IPv4 address in them
+const PUBLIC6 = new BlockList()
+PUBLIC6.addSubnet('2000::', 3, 'ipv6')
+const CARRIES4 = new BlockList()
+CARRIES4.addSubnet('2002::', 16, 'ipv6')
+CARRIES4.addSubnet('2001::', 32, 'ipv6')
+
+/** The addresses of a host an agent named. Throws unless each is public: the agent may not reach into the network this computer is in. */
+export async function publicAddresses(
+  host: string,
+  lookup = (h: string) => lookupAll(h, { all: true }),
+): Promise<string[]> {
+  const found = await lookup(host).catch(() => [])
+  if (
+    !found.length ||
+    !found.every(({ address, family }) =>
+      family === 4
+        ? !PRIVATE.check(address, 'ipv4')
+        : PUBLIC6.check(address, 'ipv6') && !CARRIES4.check(address, 'ipv6'),
+    )
+  )
+    throw new Error(
+      'an agent fetches only from a host with a public address; a person adds a package from any other',
+    )
+  return found.map(f => f.address)
+}
+
 /**
  * Fetches the pinned commit of a git spec into `src` with git alone and checks it out there; npm never sees the git spec. Run on a
  * git spec, npm prepares a clone that has a `prepare` script by running `npm install` inside it, and that npm reads the clone's own
@@ -587,6 +630,7 @@ export async function fetchCommit(
   spec: string,
   scratch: string,
   fromAgent?: boolean,
+  addresses = publicAddresses,
 ): Promise<string> {
   const url = spec.slice('git+'.length, spec.indexOf('#'))
   const sha = spec.slice(spec.indexOf('#') + 1)
@@ -596,6 +640,17 @@ export async function fetchCommit(
     throw new Error('git fetches only https://, ssh:// or file:/// urls')
   if (fromAgent && scheme !== 'https')
     throw new Error('an agent fetches only https:// urls')
+  // plain names only, so that git reads the same host here as we do; the connection goes to the addresses judged, not to a second answer
+  let pin: string[] = []
+  if (fromAgent) {
+    const at = /^https:\/\/([A-Za-z0-9.-]+)(?::(\d{1,5}))?(?:\/|$)/.exec(url)
+    if (!at) throw new Error('the host of the url is not a plain name')
+    const found = await addresses(at[1]!)
+    pin = [
+      '-c',
+      `http.curloptResolve=${at[1]}:${at[2] ?? 443}:${found.join(',')}`,
+    ]
+  }
   const gitDir = join(scratch, 'git')
   const src = join(scratch, 'src')
   // an empty home for an agent's git: curl reads the person's ~/.netrc from HOME and sends its password for a matching host
@@ -648,6 +703,7 @@ export async function fetchCommit(
         // the bytes come from the host the spec, and so the lock, names: a renamed repository is added by its new address
         '-c',
         'http.followRedirects=false',
+        ...pin,
         'fetch',
         '-q',
         '--no-tags',
@@ -721,7 +777,12 @@ async function folderProblem(src: string): Promise<Located | undefined> {
 export async function addPackage(
   dir: string,
   spec: string,
-  opts: { run?: Run; fromAgent?: boolean } = {},
+  opts: {
+    run?: Run
+    fromAgent?: boolean
+    /** The addresses an agent's git may go to for a host; for tests. */
+    addresses?: typeof publicAddresses
+  } = {},
 ): Promise<Added> {
   const wrong = checkSpec(spec, opts)
   if (wrong) return { ok: false, problems: [wrong] }
@@ -729,14 +790,23 @@ export async function addPackage(
   const scratch = await mkdtemp(join(tmpdir(), 'culm-fetch-'))
   const failed = (tool: string, e: unknown) =>
     refuseAll(
-      // the first line of the message is the command line, which would take the room of the reason
-      `${tool} could not fetch "${shown(spec)}": ${short(((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : String(e))).replace(/^Command failed: .*\n/, ''), 200)}`,
+      // what git and npm write tells of this computer and its network: a person reads it, an agent does not
+      opts.fromAgent && /^Command failed/.test((e as Error)?.message)
+        ? `${tool} could not fetch "${shown(spec)}". A person who runs culm add with it is told why.`
+        : // the first line of the message is the command line, which would take the room of the reason
+          `${tool} could not fetch "${shown(spec)}": ${short(((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : String(e))).replace(/^Command failed: .*\n/, ''), 200)}`,
     )
   try {
     let source = spec
     if (spec.startsWith('git+')) {
       try {
-        source = await fetchCommit(exec, spec, scratch, opts.fromAgent)
+        source = await fetchCommit(
+          exec,
+          spec,
+          scratch,
+          opts.fromAgent,
+          opts.addresses,
+        )
       } catch (e) {
         return failed('git', e)
       }
