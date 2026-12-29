@@ -1108,6 +1108,7 @@ async function built(culm?: string) {
 // beta.11: the email and hover scripts changed and the reading script came, so the digest moved `build`, and nothing else in the manifest.
 // beta.11: the script a field that follows a value runs puts it back after a refused tool call; with the digest of before, the hash is the one of before.
 // beta.11: the live, rows and search scripts changed; with the digest of before, the hash is the one of before.
+// beta.11: the source of the split text changed for the room in a mask; with the digest of before, the hash is the one of before.
 // beta.11: the date, follow, form, film and rows scripts changed, so the digest moved `build` and nothing else in the manifest.
 const BEFORE = JSON.parse(
   readFileSync(
