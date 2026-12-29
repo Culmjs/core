@@ -3127,6 +3127,17 @@ test('no change of a field of a waiting form leads, with no press, to a request 
     'a session that has ended goes to sign in': asks({
       else: [{ ...two, status: 401 }],
     }),
+    'an answer for a card with no rows, around a block that is always there':
+      around(
+        [],
+        [
+          {
+            ...block('q', 'read'),
+            children: [comes({ clear: 'token' })],
+          },
+        ],
+        { load: 'q' },
+      ),
     'a layer only paints the block': around(
       [],
       [comes({ clear: 'token' }, tint({ bg: '#eeeeee', color: '#112233' }))],

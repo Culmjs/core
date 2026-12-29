@@ -204,13 +204,13 @@ function unpressed({ doc, spots }: On) {
     loads.some(l => l.id === id && !PRESSES.includes(l.on))
 
   /** A node asks: what it sends, and what its replies do. */
-  const asks = ({ id, live }: Node): boolean => {
+  const asks = ({ id, live, repeat }: Node): boolean => {
     if (posts(live!, doc)) return true
     const backend = doc.liveSources?.find(s => s.name === live!.source)?.backend
     return (
       shown('live', id) ||
       // an answer draws its rows
-      within(id) ||
+      (repeat !== undefined && within(id)) ||
       (['then', 'else'] as const).some(key =>
         flat(live![key]).some(r => {
           if ('show' in r) return shown(r.show)
