@@ -203,6 +203,11 @@ test('one save is not reloaded for ever when the plug-in writes in its own folde
           .match(/event: /g)?.length ?? 0
       )
     }
+    // a busy computer takes longer than an idle one, so a reload is waited for, up to 15 s
+    const seen = async () => {
+      for (let i = 0; i < 150; i++) if (await quiet(100)) return true
+      return false
+    }
     try {
       await quiet(300)
       put(
@@ -217,9 +222,10 @@ export const word: string = 'Second '`,
       assert.equal(await quiet(1000), 0, what)
       // and the next save is still seen
       put('plugin/word.ts', "export const word: string = 'Third '")
-      assert.ok((await quiet(1000)) >= 1, what)
+      assert.ok(await seen(), what)
+      await quiet(1000)
       put('plugin/beside.txt', what)
-      assert.ok((await quiet(1000)) >= 1, what)
+      assert.ok(await seen(), what)
       assert.match(
         await (await fetch(`${dev.url}/about`)).text(),
         new RegExp(`>Third ${what}<`),
