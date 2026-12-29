@@ -642,6 +642,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         renderImage(spec, {
           cwd,
           containInDir: Boolean(hasProject),
+          intoBuild: true,
           doc: project?.loaded.doc,
           registry: project?.registry,
           data: project?.loaded.data,

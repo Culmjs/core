@@ -7,7 +7,6 @@ import {
   mkdir,
   readdir,
   readFile,
-  realpath,
   rename,
   rm,
 } from 'node:fs/promises'
@@ -370,9 +369,6 @@ export async function writeFolderFile(
   })
 }
 
-/** The hash of each picture this process rendered, by its path: written over by the next render, it needs no copy. */
-const drawn = new Map<string, string>()
-
 /** Why a render may not write its picture at `path`, a path in the site folder, or undefined. */
 export async function pictureRefused(
   dir: string,
@@ -407,7 +403,7 @@ export async function pictureRefused(
 
 /**
  * Writes a rendered picture at `path` by the rules of `writeFolderFile`: under the lock, through no link, and with a copy kept of the
- * file it replaces, unless that is a picture this process rendered there itself.
+ * file it replaces, unless that is what the last render wrote there: its hash lies beside the copies, as `<path>.drawn`.
  */
 export async function writePicture(
   dir: string,
@@ -419,14 +415,15 @@ export async function writePicture(
   return withFolderLock(dir, async () => {
     const abs = join(dir, path)
     const old = await look(abs)
-    const own = join(await realpath(dir), path)
+    const drawn = `${KEPT}/${path}.drawn`
     const staged = `.culm/tmp/${randomUUID()}`
     try {
       await writeAtomic(dir, staged, bytes)
       let kept: string | undefined
       if (old instanceof Buffer) {
         const was = sha(old)
-        if (was !== sha(bytes) && was !== drawn.get(own)) {
+        const last = await readFile(join(dir, drawn), 'utf8').catch(() => '')
+        if (was !== sha(bytes) && was !== last) {
           kept = `${KEPT}/${path}.${was}`
           await writeAtomic(dir, kept, old)
         }
@@ -445,7 +442,8 @@ export async function writePicture(
           },
         }
       await rename(join(dir, staged), abs)
-      drawn.set(own, sha(bytes))
+      // with no record the next render keeps one copy more
+      await writeAtomic(dir, drawn, sha(bytes)).catch(() => {})
       return { ok: true, ...(kept ? { kept } : {}) }
     } finally {
       await rm(join(dir, staged), { force: true }).catch(() => {})

@@ -114,6 +114,8 @@ export type RenderResult =
 export type RenderEnv = {
   cwd?: string
   containInDir?: boolean
+  /** A person's own command may put a picture in the output of a build; an agent's call may not. */
+  intoBuild?: boolean
   doc?: SiteDocument
   registry?: Registry
   data?: Data
@@ -272,18 +274,10 @@ async function inScratch(abs: string): Promise<boolean> {
   return false
 }
 
-/** The refusal of a path inside an output of `culm build`: the next build replaces that folder whole. */
+/** The output of `culm build` a path is in, if any: the next build replaces that folder whole. */
 async function builtOut(root: string, rel: string) {
   for (let at = dirname(rel); at !== '.'; at = dirname(at))
-    if (await ownsOutput(join(root, at)))
-      return {
-        ok: false as const,
-        problem: bad(
-          'POLICY_VIOLATION',
-          `out may not be in ${at}/, which culm build writes; ${OUT_HINT}`,
-          'out',
-        ),
-      }
+    if (await ownsOutput(join(root, at))) return at
   return undefined
 }
 
@@ -292,8 +286,9 @@ async function resolveOutPath(
   out: string,
   contain: boolean,
   lenient = false,
+  intoBuild = false,
 ): Promise<
-  | { ok: true; abs: string; rel: string; root?: string }
+  | { ok: true; abs: string; rel: string; root?: string; built?: string }
   | { ok: true; scratch: true }
   | { ok: false; problem: Problem }
 > {
@@ -315,15 +310,22 @@ async function resolveOutPath(
     // as it was named, links not followed, so that a link on the way is seen; a path that comes in from outside has only its real name
     const root = [resolve(base), rootReal].find(r => inside(r, abs))
     const rel = posix(root ? relative(root, abs) : relative(rootReal, outReal))
-    const no =
-      imageOut(posix(relative(rootReal, outReal))) ??
-      imageOut(rel) ??
-      (await builtOut(rootReal, rel))
+    const no = imageOut(posix(relative(rootReal, outReal))) ?? imageOut(rel)
     if (no) return no
+    const built = await builtOut(rootReal, rel)
+    if (built && !intoBuild)
+      return {
+        ok: false,
+        problem: bad(
+          'POLICY_VIOLATION',
+          `out may not be in ${built}/, which culm build writes; ${OUT_HINT}`,
+          'out',
+        ),
+      }
     const problem = await pictureRefused(rootReal, rel)
     return problem
       ? { ok: false, problem }
-      : { ok: true, abs: outReal, rel, root: rootReal }
+      : { ok: true, abs: outReal, rel, root: rootReal, built }
   }
   return { ok: true, abs, rel: out }
 }
@@ -500,6 +502,7 @@ export async function renderImage(
       input.out,
       env.containInDir ?? true,
       env.lenient,
+      env.intoBuild,
     )
     if (!o.ok) return { ok: false, problems: [o.problem] }
     if ('scratch' in o)
@@ -517,6 +520,8 @@ export async function renderImage(
           ],
         }
       outInfo = { abs: o.abs, rel: o.rel, root: o.root }
+      if (o.built)
+        note = `The next culm build replaces ${o.built}/, this picture with it.`
     }
   } else if (format !== 'svg') {
     if (!env.lenient)
@@ -539,7 +544,8 @@ export async function renderImage(
     if (!outInfo.root) return void (await writeAtomicFile(outInfo.abs, bytes))
     const w = await writePicture(outInfo.root, outInfo.rel, bytes)
     if (!w.ok) return w.problem
-    if (w.kept) note = `The file that was there is kept as ${w.kept}.`
+    if (w.kept)
+      note = `${note ? `${note} ` : ''}The file that was there is kept as ${w.kept}.`
     return undefined
   }
 

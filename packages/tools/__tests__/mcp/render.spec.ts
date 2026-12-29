@@ -212,7 +212,7 @@ test('render writes over a file only through no link, outside what Culm keeps, a
   assert.equal(await readFile(join(dir, 'real/mine.svg'), 'utf8'), 'MINE')
   assert.deepEqual(await readdir(away), ['theirs.svg'])
 
-  // a file a person put there is kept; a picture of this session is not
+  // a file a person put there is kept; an earlier render is not
   const first = await render('real/mine.svg', 'ONE')
   assert.ok(first.ok, JSON.stringify(first))
   const kept =
@@ -223,7 +223,11 @@ test('render writes over a file only through no link, outside what Culm keeps, a
   assert.equal(await readFile(join(dir, kept), 'utf8'), 'MINE')
   const second = await render('real/mine.svg', 'TWO')
   assert.ok(second.ok && second.note === undefined)
-  assert.equal((await readdir(join(dir, '.culm/replaced/real'))).length, 1)
+  // the one copy, and the record of the last render
+  assert.deepEqual((await readdir(join(dir, '.culm/replaced/real'))).sort(), [
+    basename(kept),
+    'mine.svg.drawn',
+  ])
   assert.ok(!(await readdir(join(dir, '.culm'))).includes('lock'))
 
   // no history through a link, and no lock left

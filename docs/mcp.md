@@ -367,7 +367,7 @@ It does not cover these:
 
 ### `render`
 
-`out` is a `.png`, `.webp` or `.svg` file of the project, and its ending is the format. A file that is there is replaced, and a copy of it is kept in `.culm/replaced/`; `note` says where. A picture the same server rendered there itself is replaced with no copy. Refused are a path through a symbolic link, one in `.culm`, `node_modules`, `islands`, `packages`, `assets/icons/` or `assets/gen/`, and one in the output of `culm build`. `culm render` in a site folder follows the same rules.
+`out` is a `.png`, `.webp` or `.svg` file of the project, and its ending is the format. A file that is there is replaced, and a copy of it is kept in `.culm/replaced/`; `note` says where. A picture that the last render wrote there is replaced with no copy. Refused are a path through a symbolic link, one in `.culm`, `node_modules`, `islands`, `packages`, `assets/icons/` or `assets/gen/`, and one in the output of `culm build`. `culm render` in a site folder follows the same rules, but may write into the output of a build, which the next build replaces.
 
 ### `describe`
 

@@ -2028,3 +2028,46 @@ ${goodPlugin('drifter')}`,
   assert.doesNotMatch(r.err, /while the build was starting|nothing was built/)
   assert.match(r.err, /culm check/)
 })
+
+test('culm render keeps no copy of its own earlier picture, in a new process too, and keeps what anybody else put there', async () => {
+  const dir = await copyFixture('site-basic')
+  made.push(dir)
+  const run = async (out: string, text: string) => {
+    await writeFile(
+      join(dir, 'e.json'),
+      JSON.stringify({ kind: 'shape', stamp: { text } }),
+    )
+    const c = child(dir, 'render', 'e.json', '--out', out)
+    assert.equal(await c.exit, 0, c.err)
+    return c.out
+  }
+  const copies = async (at: string) =>
+    (await readdir(join(dir, '.culm/replaced', at)).catch(() => [])).filter(n =>
+      /\.[0-9a-f]{64}$/.test(n),
+    )
+  for (const text of ['ONE', 'TWO', 'THREE'])
+    assert.doesNotMatch(await run('shots/a.svg', text), /kept as/)
+  assert.deepEqual(await copies('shots'), [])
+
+  await writeFile(join(dir, 'shots/a.svg'), 'MINE')
+  assert.match(await run('shots/a.svg', 'FOUR'), /kept as/)
+  await run('shots/a.svg', 'FIVE')
+  const [mine, ...more] = await copies('shots')
+  assert.equal(more.length, 0)
+  assert.equal(
+    await readFile(join(dir, '.culm/replaced/shots', mine!), 'utf8'),
+    'MINE',
+  )
+
+  // a person may add a picture to a build's output, and is told that it does not last
+  await mkdir(join(dir, 'dist'))
+  await writeFile(
+    join(dir, 'dist/culm-manifest.json'),
+    JSON.stringify({ build: 'a'.repeat(64) }),
+  )
+  assert.match(
+    await run('dist/og.svg', 'OG'),
+    /The next culm build replaces dist\/, this picture with it\./,
+  )
+  assert.match(await readFile(join(dir, 'dist/og.svg'), 'utf8'), /OG/)
+})
