@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build, buildSync, transformSync, type Plugin } from 'esbuild'
+import ts from 'typescript'
 import { replaced } from './build-client.ts'
 import type { Trigger } from '../packages/core/src/document/types.ts'
 import { shareScriptKeys } from './share-script-keys.ts'
@@ -433,6 +434,22 @@ const agentDir = new URL('../packages/webmcp/src/', import.meta.url)
 // only a browser with `document.modelContext` runs it, and each of those (Chrome 156 and later) has this syntax
 const AGENT_TARGET = 'es2022'
 
+/** `let` for each `const`: two bytes less, and the minifier joins more of them. The type check has already held each to one value. */
+function lets(js: string): string {
+  const file = ts.createSourceFile('host.js', js, ts.ScriptTarget.Latest, true)
+  const at: number[] = []
+  const visit = (n: ts.Node): void => {
+    if (ts.isVariableDeclarationList(n) && n.flags & ts.NodeFlags.Const)
+      at.push(n.getStart(file))
+    ts.forEachChild(n, visit)
+  }
+  visit(file)
+  return at.reduceRight(
+    (out, i) => out.slice(0, i) + 'let' + out.slice(i + 'const'.length),
+    js,
+  )
+}
+
 /** A tool script (hostAgent in agentHost.ts, hostMore in agentTools.ts) minified, before key sharing: finished text that calls itself with `document` and `window`. */
 export function plainAgentCode(
   file = 'agentHost.ts',
@@ -446,8 +463,8 @@ export function plainAgentCode(
   const head = `export function ${name}`
   const from = src.indexOf(head)
   if (from < 0) throw Error(`${file} does not export ${name}`)
-  const fn = 'function' + src.slice(from + head.length)
-  return transformSync(`(${fn})(document,window)`, {
+  const fn = src.slice(from + head.length).replace(') {', ') => {')
+  return transformSync(`(${lets(fn)})(document,window)`, {
     minify: true,
     target: AGENT_TARGET,
   }).code.trim()

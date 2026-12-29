@@ -9,6 +9,7 @@ export function hostAgent(d: Document, w: Window) {
   if (!mc) return
   let ctl: AbortController | undefined
   let last: string
+  let q: any
   // the table is read again each time: a page changed in place brings its own
   const F = (w as any).HTMLFormElement,
     Pr = Promise,
@@ -27,7 +28,7 @@ export function hostAgent(d: Document, w: Window) {
     // displayed, and neither it nor anything around it is inert or `aria-disabled` (a list button with no rows left)
     seen = (x: any) =>
       on(x, 'checkVisibility') &&
-      !on(x, 'closest', '[inert],[aria-disabled=true]'),
+      !on(x, 'closest', '[inert],[aria-disabled=true],:disabled'),
     // the element the visitor presses, when it is visible: displayed, not inside a closed `details`, not inert, not
     // `aria-disabled`, and inside every open modal `dialog` (one opened from another leaves only
     // the top one reachable). No options: an entrance animation starts at `visibility: hidden`
@@ -39,16 +40,6 @@ export function hostAgent(d: Document, w: Window) {
         [...d.querySelectorAll('dialog:modal')].every(m => m.contains(x)) &&
         x
       )
-    },
-    list = (): any[] => {
-      try {
-        // an entry with no name waits for the second script
-        return JSON.parse(d.querySelector('#culm-tools')!.textContent!).filter(
-          (e: any) => e?.n && shown(e),
-        )
-      } catch {
-        return []
-      }
     },
     act = async (e: any, input: any): Promise<any> => {
       const press = shown(e) as any,
@@ -250,8 +241,24 @@ export function hostAgent(d: Document, w: Window) {
         : go()
     },
     register = () => {
-      const now = list(),
-        text = JSON.stringify(now)
+      let now: any[] = []
+      try {
+        // an entry with no name waits for the second script
+        now = JSON.parse(
+          d.querySelector('#culm-tools')!.textContent!,
+          // a description can hold words of the page, so of a stranger: none hides a character or goes on for ever,
+          // and 50 choices of 170 characters each, key and words, fit.
+          // The two joiners are letters of a word
+          (k, v) =>
+            // `d` of a tool, `description` of a parameter
+            /^d(esc|$)/.test(k) && v?.replace
+              ? v.slice(0, 9e3).replace(/[^\P{C}\u200c\u200d]/gu, ' ')
+              : v,
+        ).filter((e: any) => e?.n && shown(e))
+      } catch {
+        // no table, or not one: no tools
+      }
+      const text = JSON.stringify(now)
       if (text == last) return
       ctl?.abort()
       ctl = new AbortController()
@@ -288,24 +295,23 @@ export function hostAgent(d: Document, w: Window) {
         ).catch(() => 0)
       }
     }
-  let q: any
-  const again = () => {
-    q ||= setTimeout(() => {
+  const again = () =>
+    (q ||= setTimeout(() => {
       q = 0
       // a layer that closes with a transition is displayed until that ends, by an event that varies.
       // shortcut: the browser does not list the slide of a `details`, so its tool stays listed until the next change; a call is refused
       if (d.getAnimations().some(a => (a as any).transitionProperty)) again()
       register()
-    }, 99)
-  }
+    }, 99))
   register()
   ;['resize', 'toggle', 'culm:nav'].map(t =>
     // the last one at once
     w.addEventListener(t, t > 'd' ? again : register, true),
   )
+  // a browser takes 1 as true
   new MutationObserver(again).observe(d.documentElement, {
-    attributes: true,
-    childList: true,
-    subtree: true,
+    attributes: 1 as any,
+    childList: 1 as any,
+    subtree: 1 as any,
   })
 }

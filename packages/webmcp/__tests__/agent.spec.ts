@@ -97,6 +97,7 @@ class El extends EventTarget {
         !this.closest('.s-trap') &&
         this.matches(sel.slice(0, -OPEN.length))
       )
+    if (sel === ':disabled') return this.disabled
     if (sel.endsWith(':enabled'))
       return !this.disabled && this.matches(sel.slice(0, -8))
     if (!sel.startsWith('[')) return this.tag === sel
@@ -341,6 +342,11 @@ function boot(table: unknown, elements: El[], mc?: unknown, more: object = {}) {
       w.dispatchEvent(e)
       if (stop) e.preventDefault()
     },
+    /** The visitor empties the form, or a sheet that another row opens does. */
+    reset: (form: El) =>
+      w.dispatchEvent(
+        Object.defineProperty(new Event('reset'), 'target', { value: form }),
+      ),
     /** A call on a form that waits already: its new words get a second to be read. */
     again: async (name: string, input: unknown = {}) => {
       const got = tools.findLast(t => t.name === name)!.execute(input)
@@ -2056,4 +2062,211 @@ test('the second script wraps each call, and an entry that waits for it is passe
   )
   assert.deepEqual(await page.call('go'), [{}])
   assert.deepEqual(seen, ['go'])
+})
+
+test('without the API the second script does nothing, so neither does the one of a surface', () => {
+  const window = {}
+  // any other use of the document or the window throws
+  hostMore({} as any, window as any)
+  assert.deepEqual(window, {})
+})
+
+test('a description is told with no hidden character, and 9,000 at most', () => {
+  const said =
+    'one\ntwo\u202e three\u{e0041} \u0645\u06cc\u200c\u0634\u0648\u062f'
+  const page = boot(
+    [
+      {
+        ...entry('go', 'c'),
+        d: said,
+        i: {
+          type: 'object',
+          properties: {
+            row: { type: 'string', enum: ['a\nb'], description: said },
+            // a parameter may have this name
+            description: { type: 'string', description: 'x'.repeat(9999) },
+          },
+        },
+      },
+    ],
+    [h('button', { 'data-t': 'go' })],
+  )
+  const [tool] = page.tools
+  const clean = 'one two  three  \u0645\u06cc\u200c\u0634\u0648\u062f'
+  assert.equal(tool!.description, clean)
+  assert.deepEqual(tool!.inputSchema, {
+    type: 'object',
+    properties: {
+      row: { type: 'string', enum: ['a\nb'], description: clean },
+      description: { type: 'string', description: 'x'.repeat(9000) },
+    },
+  })
+})
+
+test('a button that is switched off is no tool', async () => {
+  const b = h('button', { 'data-t': 'go' })
+  const page = boot([entry('go', 'c')], [b])
+  b.disabled = true
+  assert.deepEqual(await page.call('go'), { ok: false, reason: 'not-ready' })
+  assert.deepEqual(page.log, [])
+  assert.deepEqual(boot([entry('go', 'c')], [b]).tools, [])
+})
+
+test('an act of the moment whose choices are no list is left out', () => {
+  const acts = [false, 0, '', 1, 'ab', {}].map((of, n) => ({
+    name: `odd${n}`,
+    description: 'D',
+    input: { properties: { n: { type: 'string', enum: of } } },
+  }))
+  const page = boot(
+    [{ m: entry('quiz', 'm', { a: { name: 'panel' } }) }, save({ w: 1 })],
+    [
+      h('div', {
+        'data-tm': 'quiz',
+        'data-acts': JSON.stringify([
+          ...acts,
+          { name: 'ok', description: 'D' },
+        ]),
+      }),
+    ],
+  )
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['quiz.ok'],
+  )
+})
+
+test('of two submit buttons the one in sight counts: a field the visitor cannot see beside it is refused', async () => {
+  const f = formPage('name')
+  const shown = h('button', { type: 'submit' })
+  f.form.kids.push(shown)
+  shown.parent = f.form
+  f.submit.shown = f.count.shown = false
+  const page = boot([save({ w: 1 })], [f.form])
+  assert.deepEqual(
+    await page.call('save', { title: 'Hello', count: 3 }),
+    invalid('count'),
+  )
+})
+
+test('a refused call on a form that waits leaves its unseen words held at once', async () => {
+  const f = formPage('name')
+  f.submit.shown = f.count.shown = false
+  const page = boot([save({ w: 1 })], [f.form])
+  await page.call('save', { title: 'Hello', count: 3 })
+  const held = f.form as El & { _X?: unknown }
+  assert.equal(held._X, 'count')
+  // the next words are laid out but not to be seen
+  f.field.clear = true
+  const got = page.call('save', { title: 'x' }).then(r => [r, held._X])
+  for (let n = 0; n < 12; n++) {
+    await flush()
+    mock.timers.tick(99)
+  }
+  assert.deepEqual(await got, [invalid('title'), 'count'])
+})
+
+test('a form that is emptied while its words are checked is the visitor’s again', async () => {
+  const f = formPage('data-key')
+  f.field.clear = true
+  const page = boot(
+    [save({ w: 1, o: 1, l: 1 }), entry('next', 'c')],
+    [f.form, h('button', { 'data-t': 'next' })],
+  )
+  const got = page.call('save', { title: 'Hello' })
+  await flush()
+  page.reset(f.form)
+  f.field.value = 'mine'
+  for (let n = 0; n < 12; n++) {
+    mock.timers.tick(99)
+    await flush()
+  }
+  assert.deepEqual(await got, { pending: 'visitor', unseen: ['title'] })
+  assert.equal(f.field.value, 'mine')
+  assert.deepEqual(await page.call('next'), {})
+})
+
+test('a call while the visitor’s press is on its way is busy, also where the form only asks; once answered, the next press is the visitor’s own', async () => {
+  const f = formPage('data-key')
+  const page = boot(
+    [save({ w: 1, o: 1, l: 1 }), entry('next', 'c')],
+    [f.form, h('button', { 'data-t': 'next' })],
+  )
+  const state = async (v: string) => {
+    f.form.setAttribute('data-s-live', v)
+    await flush()
+  }
+  const press = async () => {
+    page.submit(f.form)
+    await state('loading')
+  }
+  const first = page.call('save', { title: 'Hello' })
+  await flush()
+  await press()
+  assert.deepEqual(await page.call('save', { title: 'x' }), {
+    ok: false,
+    reason: 'busy',
+  })
+  assert.equal(f.field.value, 'Hello')
+  await state('error')
+  assert.deepEqual(await first, { state: 'error' })
+  // an error leaves it waiting, and free for its own tool
+  const second = page.again('save', { title: 'Again' })
+  for (let n = 0; n < 14; n++) await flush()
+  await press()
+  await state('ready')
+  assert.deepEqual(await second, { state: 'ready' })
+  assert.deepEqual(await page.call('next'), {})
+  await press()
+  await state('error')
+  assert.deepEqual(await page.call('next'), {})
+})
+
+test('a form the visitor put away with every word seen gives its place to another; one with unseen words does not', async () => {
+  const start = () => {
+    const f = formPage('data-key')
+    const note = h('input', { name: 'note' })
+    const page = boot(
+      [
+        save({ w: 1, o: 1, l: 1 }),
+        entry('ask', 'f', {
+          w: 1,
+          i: input({ note: 'string' }),
+          p: { note: 'note' },
+        }),
+        entry('next', 'c'),
+      ],
+      [
+        f.form,
+        h('form', { 'data-t': 'ask' }, note),
+        h('button', { 'data-t': 'next' }),
+      ],
+    )
+    return { f, note, page }
+  }
+  let { f, note, page } = start()
+  const open = page.call('save', { title: 'Hello' })
+  await flush()
+  const busy = (tool: string) => ({ ok: false, reason: 'busy', tool })
+  assert.deepEqual(await page.call('ask', { note: 'x' }), busy('save'))
+  f.form.shown = false
+  // refused, it takes nobody's place
+  note.clear = true
+  assert.deepEqual(await page.again('ask', { note: 'x' }), invalid('note'))
+  f.form.shown = true
+  assert.deepEqual(await page.call('next'), busy('save'))
+  f.form.shown = note.clear = false
+  assert.deepEqual(await page.call('ask', { note: 'x' }), {
+    pending: 'visitor',
+  })
+  // the call that was open for the first is over: nobody waits for it
+  assert.deepEqual(await open, { pending: 'visitor' })
+  assert.deepEqual(await page.call('next'), busy('ask'))
+
+  ;({ f, note, page } = start())
+  f.submit.shown = f.count.shown = false
+  void page.call('save', { title: 'Hello', count: 3 })
+  await flush()
+  f.form.shown = false
+  assert.deepEqual(await page.call('ask', { note: 'x' }), busy('save'))
 })

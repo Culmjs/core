@@ -974,6 +974,8 @@ const question = (q: ToolField): Param => ({
     field: { props: q } as unknown as Node,
   }),
   default: undefined,
+  // it goes in an address, which a server takes up to some 8,000 bytes; a visitor's own field shows them what it holds
+  ...(/^(text|email)$/.test(q.input ?? 'text') && { maxLength: 1000 }),
 })
 
 /** The questions a tool asks beside its form's fields. */

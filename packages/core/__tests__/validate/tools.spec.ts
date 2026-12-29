@@ -1815,7 +1815,7 @@ test("a tool that only reads asks questions of its own, each checked as a field 
       },
       // no default: left out, the list sends what it always does
       late: { type: 'boolean', description: 'Late' },
-      note: { type: 'string', description: 'A wish' },
+      note: { type: 'string', description: 'A wish', maxLength: 1000 },
     },
     required: ['day'],
   })

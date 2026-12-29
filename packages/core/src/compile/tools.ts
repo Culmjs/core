@@ -55,6 +55,20 @@ function addresses(
   return into
 }
 
+const holdsTrap = (e: HtmlNode | string): boolean =>
+  typeof e !== 'string' &&
+  (e.attrs?.class === 's-trap' || !!e.children?.some(holdsTrap))
+
+/** The tools whose element holds a form's spam trap, so its words. */
+function trapped(e: HtmlNode | string, into = new Set<string>()): Set<string> {
+  if (typeof e === 'string') return into
+  const names = e.attrs?.['data-t']
+  if (typeof names === 'string' && holdsTrap(e))
+    for (const n of names.split(' ')) into.add(n)
+  for (const c of e.children ?? []) trapped(c, into)
+  return into
+}
+
 /** The most rows of a list drawn with the page that a tool names one by one. */
 const NAMED_ROWS = 50
 
@@ -123,7 +137,9 @@ const entry = (p: ToolPlan, trap: string, to?: string) => {
     ...(p.goes && { g: to }),
   }
   // what only the second script can run is wrapped: the first one passes over it, and the second unwraps it when it starts
-  return e.v || e.w || e.x || e.g || e.q || p.changes ? { m: e } : e
+  return e.v || e.w || e.x !== undefined || e.g || e.q || p.changes
+    ? { m: e }
+    : e
 }
 
 /** Whether the rows script answers it (scripts/rowsHost.ts), as an island answers an act. */
@@ -161,8 +177,8 @@ const entryOf = (p: ToolPlan, trap: string) => ({
   ...(p.state === undefined ? {} : { s: `data-s-${p.state}` }),
   // on the root, where the page's own script writes it
   ...(p.verb === 'scheme' && { s: 'class^=s-site' }),
-  // the script leaves these words out of the text it returns
-  ...(p.returns === 'text' ? { x: trap || UI.trap } : {}),
+  // the script leaves these words out of the text it returns; '' where the node holds no trap
+  ...(p.returns === 'text' ? { x: trap } : {}),
   ...(p.values && { v: p.values }),
   ...(p.asks && { q: p.asks }),
 })
@@ -192,8 +208,13 @@ export function lowerTools(
   prune(root, new Set(kept.map(p => p.name).filter(n => !held.has(n))))
   if (!kept.length) return
   const values = picked(root)
+  const traps = trapped(root)
   const table = kept.map(p =>
-    entry(withRows(p, values.get(p.name)), trap, to.get(p.name)),
+    entry(
+      withRows(p, values.get(p.name)),
+      traps.has(p.name) ? trap || UI.trap : '',
+      to.get(p.name),
+    ),
   )
   const content = JSON.stringify(table)
   return {

@@ -81,6 +81,7 @@ export function hostPageTools(d: any, w: any) {
           enum: [...said.keys()],
           description: [...said].map(p => p.join(' = ')).join('; '),
         }
+        input.required.push(key)
       }
       if (a.only)
         pick('value', 'only', a => a.input.properties.value.description)
@@ -91,7 +92,6 @@ export function hostPageTools(d: any, w: any) {
           while (at(r.parentElement).row == a.row) r = r.parentElement
           return words(r, 60)
         })
-        input.required.push(row)
       }
       out.set(
         all.some((o: any) => o.name == a.name && !g.includes(o))
@@ -152,7 +152,9 @@ export function hostPageTools(d: any, w: any) {
           const copy = copies.get(c)
           const is = /kb|di/.test(c?.type) ? 'checked' : 'value'
           if (!given) {
-            if (c && c[is] != (p.default ?? '')) (kept ??= []).push(k)
+            // of a radio group, the choice made and not that it is made
+            if (c && c[c.type == 'radio' ? 'value' : is] != (p.default ?? ''))
+              (kept ??= []).push(k)
             continue
           }
           if (c) copy[is] = c.type == 'radio' || v
@@ -193,7 +195,7 @@ export function hostPageTools(d: any, w: any) {
       }
       button?.click()
       const e = last()
-      if (!e || e == before || e.action != a.name)
+      if (e == before || e?.action != a.name)
         return no('invalid', button ? undefined : 'value')
       s.b = true
       for (;;) {
@@ -235,25 +237,28 @@ export function hostPageTools(d: any, w: any) {
     },
     true,
   )
-  d.addEventListener('culm:surface', ({ detail: { el, view, asks } }: any) => {
-    on.delete(el)
-    if (!view || !el.dataset.tm) return delete el.dataset.acts
-    const root = el.firstChild.shadowRoot
-    const s: any = { n: `${++count}`, view, asks, root }
-    const draw = () => {
-      if (on.get(el) != s) return
+  const draw = () => {
+    for (const [el, s] of on) {
       const text = JSON.stringify([...tools(s).values()].map(t => t.d))
       if (el.dataset.acts != text) el.dataset.acts = text
     }
-    on.set(el, s)
-    // a patch, and a tab or a menu the visitor opens, change what is on show
-    new MutationObserver(draw).observe(root, {
+  }
+  // two for the whole page: the next surface may draw in the same root, and one of its own for each would add up there
+  // a patch, and a tab or a menu the visitor opens, change what is on show
+  const look = new MutationObserver(draw)
+  // so can another width. It draws after the first layout too: until then WebKit has a box for what is hidden
+  const width = new ResizeObserver(draw)
+  d.addEventListener('culm:surface', ({ detail: { el, view, asks } }: any) => {
+    on.delete(el)
+    if (!view) return delete el.dataset.acts
+    const root = el.firstChild.shadowRoot
+    on.set(el, { n: `${++count}`, view, asks, root })
+    look.observe(root, {
       attributes: true,
       childList: true,
       subtree: true,
     })
-    // so can another width. It draws after the first layout too: until then WebKit has a box for what is hidden
-    new ResizeObserver(draw).observe(root.firstChild)
+    width.observe(root.firstChild)
     draw()
   })
 }

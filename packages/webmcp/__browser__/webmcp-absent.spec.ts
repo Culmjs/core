@@ -1,6 +1,7 @@
 // CUJ 3: without `document.modelContext` every sample page does what it does with it. No skip: a skipped run proves nothing.
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
+import { edit } from '../../tools/__tests__/cuj/kit.ts'
 import { openBrowser, type Page } from '../../tools/src/measure/browser.ts'
 import {
   go,
@@ -138,4 +139,36 @@ test('CUJ 3: without the API every page behaves as with it', async t => {
       )
   }
   assert.deepEqual(site.posts, [])
+})
+
+test('without the API the second script starts nothing', async t => {
+  // a page whose table needs it
+  const site = await serveSite(t, {
+    prepare: dir =>
+      edit(dir, 'pages/items.json', ['root', 'children', 99], {
+        id: 'toitems',
+        kind: 'button',
+        props: { label: 'Home' },
+        link: { page: '/' },
+        tool: { name: 'goHome', description: 'Goes home.' },
+      }),
+  })
+  const COUNT = `window.beats = 0; { const real = setInterval; window.setInterval = (f, ms, ...a) => (beats += ms === 99, real(f, ms, ...a)) }`
+  for (const [before, beats] of [
+    [COUNT, 1],
+    [`${DELETE}; ${COUNT}`, 0],
+  ] as const) {
+    const p = await (await browser(t, before)).newPage()
+    await p.unblock()
+    await go(p, site.origin + '/items/')
+    assert.equal(
+      await p.evaluate(`!!document.querySelector('[src*="agent-tools"]')`),
+      true,
+    )
+    assert.equal(await p.evaluate('beats'), beats)
+    assert.equal(
+      await p.evaluate(`typeof window._culmTool`),
+      beats ? 'function' : 'undefined',
+    )
+  }
 })
