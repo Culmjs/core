@@ -814,6 +814,50 @@ test('a comment that starts inside a line is left out to its end, over empty lin
   assert.ok(performance.now() - from < 10_000, `${performance.now() - from}`)
 })
 
+test('a page with comments that go over lines is the page without them, and its lines keep their numbers', async () => {
+  const site = {
+    text: {},
+    slugOf: () => undefined,
+    hasPage: () => false,
+    answers: () => false,
+  }
+  const read = (md: string) =>
+    readMarkdown('pages/a.md', readFront(`${T}${md}\n\n<br>`), site)
+  for (const md of [
+    '> [!NOTE] Title@\n> body@ x',
+    '> [!NOTE] Title@ more\n> body\n>\n> - li@',
+    '> quote@ rest\n> more@\n>\n> second@ x',
+    '## Gamma@ {#gamma-id}\n\n## Delta@',
+    'one@ two\nthree@ four',
+    '- one@\n- two@ x\n  more\n- three',
+    '| a | b |\n|---|---|\n| c@ | d |\n| e | f@ x |',
+    '[a@ b](https://x.org) and **c@ d**',
+  ])
+    for (const hidden of ['S', 'S\nS', 'S\n\nS', 'S\n>\n> S', 'S `\n\n- S\n']) {
+      const typed = md.replaceAll('@', ` <!-- ${hidden} -->`)
+      const [r, plain] = [read(typed), read(md.replaceAll('@', ''))]
+      const said = (x: typeof r) =>
+        JSON.stringify(x.parsed.value).replace(/ +/g, ' ').replace(/ "/g, '"')
+      assert.equal(said(r), said(plain), typed)
+      assert.doesNotMatch(said(r), /\\u000b/)
+      assert.deepEqual(
+        r.problems.map(p => p.line),
+        [`${T}${typed}\n\n<br>`.split('\n').length],
+        typed,
+      )
+    }
+})
+
+test('a heading keeps no blank before a comment that its address follows', async () => {
+  const [head] = (await body('## Alpha <!-- c --> {#alpha-id}\n')) as {
+    props: object
+  }[]
+  assert.partialDeepStrictEqual(head!.props, {
+    anchor: 'alpha-id',
+    runs: [{ text: 'Alpha' }],
+  })
+})
+
 test('a comment with an end is never refused, however many each hide a fence, and code between them keeps its own', async () => {
   const site = {
     text: {},
@@ -847,7 +891,7 @@ test('a comment with an end is never refused, however many each hide a fence, an
       for (const i of [0, 9, 36])
         assert.ok(said.includes(`kept${i} <!-- k -->`))
       for (let i = 0; i < times; i++)
-        assert.ok(said.includes(`"z${i}"`), `z${i}`)
+        assert.ok(said.includes(`"a${i} z${i}"`), `z${i}`)
       assert.ok(performance.now() - from < 5000, `${performance.now() - from}`)
     }
 })
@@ -1059,6 +1103,17 @@ test('what a Markdown page cannot hold is refused at its line', async () => {
     ['## A {#a b}\n', 4, /^"\{#a b\}" is no address of a heading/],
     ['x <!-- never\n\ny\n', 4, /^This comment has no end: add "-->"/],
     ['a\n\n- x\n- b **c <!-- never** d\n', 7, /^This comment has no end/],
+    // it would end inside the code
+    [
+      'x <!-- never\n\n```html\n<!-- kept -->\n```\n',
+      4,
+      /^This comment has no end/,
+    ],
+    [
+      '<!-- never\n\n```html\n<!-- kept -->\n```\n',
+      4,
+      /^This comment has no end/,
+    ],
     ['## A <!-- never\n', 4, /^This comment has no end/],
     ['> [!NOTE] A <!-- never\n> b\n', 4, /^This comment has no end/],
     ['## A {#main}\n', 4, /is no address of a heading/],
@@ -1775,6 +1830,8 @@ test('a page with no front matter gets one, and its words stay as they are', () 
     assert.deepEqual(f.problems, [])
     assert.equal(f.fields.get('title')?.value, 'New')
     assert.equal(f.body, body.replaceAll('\r\n', '\n'))
+    // with nothing to say there is none
+    assert.equal(editFront(body, { title: undefined }), body)
   }
 })
 
