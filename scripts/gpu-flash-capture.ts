@@ -14,6 +14,7 @@ import {
   openBrowser,
   type Page,
 } from '../packages/tools/src/measure/browser.ts'
+import { GPU_BROWSER } from '../packages/tools/__browser__/fixtures/gpu.ts'
 import { renderGpuWorker } from './gen-scripts.ts'
 
 const sha = (data: string | Uint8Array) =>
@@ -70,7 +71,7 @@ assert.equal(payload.definitions[0].source.trimEnd(), source)
 const worker = renderGpuWorker()
 const clamp = 'u_O=K==2?'
 assert.equal(worker.split(clamp).length, 2)
-const b = await openBrowser()
+const b = await openBrowser({ addArgs: GPU_BROWSER.addArgs })
 assert.ok(b.ok, JSON.stringify(b))
 await mkdir(root, { recursive: true })
 const tmp = await mkdtemp(join(tmpdir(), 'culm-field-'))

@@ -24,6 +24,7 @@ import {
   openBrowser,
   type Page,
 } from '../packages/tools/src/measure/browser.ts'
+import { GPU_BROWSER } from '../packages/tools/__browser__/fixtures/gpu.ts'
 import { renderGpuWorker } from './gen-scripts.ts'
 
 // The page is held still between two pictures. On a busy computer a drawing can reach it late, so it is looked at until two looks are the same.
@@ -394,7 +395,7 @@ await writeFile(file, compiled.html.replace(/<script>[^]*?<\/script>/g, ''))
 // a worker's picture reaches the page when its drawing task ends; the answer waits for that, so no screenshot is a picture behind
 const late =
   'const post=postMessage.bind(self);postMessage=(m,o)=>{setTimeout(post,0,m,o)};'
-const b = await openBrowser()
+const b = await openBrowser({ addArgs: GPU_BROWSER.addArgs })
 assert.ok(b.ok, JSON.stringify(b))
 try {
   const p = await b.browser.newPage()
