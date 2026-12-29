@@ -858,6 +858,57 @@ test('two calls at once: each question goes out with the call that asked it, or 
       .map(c => new URL(c.path, 'http://x').searchParams.get('page')),
     ['1'],
   )
+  // a refused call takes back its own questions only, wherever it stands among the others
+  const send = () =>
+    p.evaluate(
+      `JSON.stringify(document.querySelector('[data-t~=filterItems]')._c.send)`,
+    )
+  const own = await send()
+  const bad = { q: 5, page: 7 }
+  const good = { q: 'b', page: 2 }
+  const no = failed('invalid', 'q')
+  const ready = { state: 'ready' }
+  for (const [calls, answers] of [
+    [
+      [bad, good],
+      [no, ready],
+    ],
+    [
+      [bad, bad, good],
+      [no, no, ready],
+    ],
+    [
+      [bad, good, bad],
+      [no, ready, failed('busy')],
+    ],
+    [
+      [good, bad],
+      [ready, failed('busy')],
+    ],
+    [
+      [bad, bad, bad],
+      [no, no, no],
+    ],
+  ] as [object[], object[]][]) {
+    const said = JSON.stringify(calls)
+    const from = site.backend.calls.length
+    assert.deepEqual(
+      await p.evaluate(
+        `Promise.all(${said}.map(input => run.filterItems(input)))`,
+      ),
+      answers,
+      said,
+    )
+    await sleep(50)
+    assert.deepEqual(
+      site.backend.calls
+        .slice(from)
+        .map(c => new URL(c.path, 'http://x').searchParams.get('page')),
+      calls.includes(good) ? ['2'] : [],
+      said,
+    )
+    assert.equal(await send(), own, said)
+  }
 })
 
 test('a read tool with returns: "text" answers the visible text of its list', async t => {
@@ -3040,6 +3091,36 @@ test('a field that is laid out but cannot be seen is refused by name; one that f
   assert.deepEqual(await call(p, 'book', { password: 'SHOWN' }), {
     pending: 'visitor',
   })
+})
+
+test('a form that is emptied while its words are checked: the call says that nothing waits, and the press is the visitor’s own', async t => {
+  const site = await serveSite(t, {
+    prepare: returning({ confirm: 'visitor' }),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const form = `document.querySelector('[data-t=book]')`
+  const veil = (of: number) =>
+    p.evaluate(
+      `${form}.querySelector('label:has([data-key=password])').style.opacity = ${of}; 0`,
+    )
+  await veil(0)
+  await p.evaluate(
+    `window.first = null; ${calling('book', { password: 'NOT SEEN' })}.then(r => { window.first = r }); 0`,
+  )
+  await sleep(300)
+  await p.evaluate(`${form}.reset()`)
+  await untilTrue(p, `window.first !== null`)
+  assert.deepEqual(
+    parse(await p.evaluate<string>(`window.first`)),
+    failed('not-ready'),
+  )
+  await veil(1)
+  await p.evaluate(
+    `{const i = ${form}.querySelector('[data-key=password]'); i.value = 'mine'; i.dispatchEvent(new Event('input', { bubbles: true }))}`,
+  )
+  await p.evaluate(send)
+  await until(() => saves(site).length === 1, 'the press sent nothing')
+  assert.deepEqual(saves(site), [{ password: 'mine' }])
 })
 
 test('a form whose submit button is switched off is not sent by its tool', async t => {

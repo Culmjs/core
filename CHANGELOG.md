@@ -376,6 +376,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **Security: a form that waits for the visitor stays held while a call writes into it anew.** After a refused call there was a moment in which a press could send words the visitor had not seen, and with two submit buttons a hidden field could be filled without a word. A form that is emptied meanwhile is not filled again.
 - **Security: the description of a tool holds no invisible characters**, and at most 9,000 characters. A surface writes the words of its rows there.
 - A call on a waiting form while the visitor's press is on its way is `busy`, also where the form only asks. Once that is answered, the visitor's next press no longer counts as the agent's form.
+- A form with `confirm: "visitor"` that is emptied while a call still looks whether its words can be seen answers `not-ready`. It answered `{ "pending": "visitor" }`, though nothing waited.
+- **A call of a page tool with questions of its own that is refused takes its answers back at once**, so a press of the visitor's right after it cannot send them.
 - A double click, or Enter twice, on a form that waits for the visitor and is slow to send no longer leaves the call without its answer and the other tools `busy`.
 - A form with every word seen that the visitor closes with Escape no longer keeps other forms from waiting.
 - In a browser without `document.modelContext` the scripts for tools do nothing: no timer, and no work at each change of a surface. A surface that is drawn anew leaves no observers behind.

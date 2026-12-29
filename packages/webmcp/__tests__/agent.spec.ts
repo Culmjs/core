@@ -297,6 +297,8 @@ function boot(table: unknown, elements: El[], mc?: unknown, more: object = {}) {
     querySelector: (s: string) => root.querySelector(s),
     querySelectorAll: (s: string) => root.querySelectorAll(s),
     getAnimations: () => fades,
+    // for a question of a tool's own
+    createElement: () => ({ value: '', checkValidity: () => true }),
     elementFromPoint(x: number) {
       const e = placed[Math.floor(x / 10)]
       return e?.shown ? e : root
@@ -2112,12 +2114,13 @@ test('a button that is switched off is no tool', async () => {
   assert.deepEqual(boot([entry('go', 'c')], [b]).tools, [])
 })
 
-test('an act of the moment whose choices are no list is left out', () => {
+test('an act of the moment whose choices are no list, or whose input is one, is left out', () => {
   const acts = [false, 0, '', 1, 'ab', {}].map((of, n) => ({
     name: `odd${n}`,
     description: 'D',
     input: { properties: { n: { type: 'string', enum: of } } },
   }))
+  const listed = { name: 'listed', description: 'D', input: [{}] }
   const page = boot(
     [{ m: entry('quiz', 'm', { a: { name: 'panel' } }) }, save({ w: 1 })],
     [
@@ -2125,6 +2128,7 @@ test('an act of the moment whose choices are no list is left out', () => {
         'data-tm': 'quiz',
         'data-acts': JSON.stringify([
           ...acts,
+          listed,
           { name: 'ok', description: 'D' },
         ]),
       }),
@@ -2181,9 +2185,82 @@ test('a form that is emptied while its words are checked is the visitor’s agai
     mock.timers.tick(99)
     await flush()
   }
-  assert.deepEqual(await got, { pending: 'visitor', unseen: ['title'] })
+  // nothing waits for the visitor, so the answer does not say so
+  assert.deepEqual(await got, { ok: false, reason: 'not-ready' })
   assert.equal(f.field.value, 'mine')
   assert.deepEqual(await page.call('next'), {})
+  // and nothing is left on the form
+  assert.equal(f.form.watches.length, 0)
+  assert.equal(
+    (f.form as El & { autocomplete?: string }).autocomplete,
+    undefined,
+  )
+})
+
+test('a form that is emptied while a second call’s words are checked ends the call that was open for it', async () => {
+  const f = formPage('data-key')
+  const page = boot([save({ w: 1, o: 1, l: 1 })], [f.form])
+  const open = page.call('save', { title: 'Hello' })
+  await flush()
+  f.field.clear = true
+  const second = page.call('save', { title: 'Again' })
+  await flush()
+  page.reset(f.form)
+  for (let n = 0; n < 12; n++) {
+    mock.timers.tick(99)
+    await flush()
+  }
+  assert.deepEqual(await open, { pending: 'visitor' })
+  assert.deepEqual(await second, { ok: false, reason: 'not-ready' })
+})
+
+test('a refused call takes its own questions back at once, before any press of the visitor’s', async () => {
+  const button = h('button', { 'data-tf': 'find' })
+  const list = Object.assign(h('div', { 'data-t': 'find' }), {
+    _c: { send: { page: { text: 1 } } } as { send: object },
+  })
+  const page = boot(
+    [
+      save({ w: 1 }),
+      {
+        m: entry('find', 't', {
+          c: 'r',
+          l: 1,
+          i: input({ near: 'string' }),
+          q: { near: { type: 'text' } },
+        }),
+      },
+    ],
+    [button, list],
+  )
+  button.shown = false
+  assert.deepEqual(await page.call('find', { near: 'Oslo' }), {
+    ok: false,
+    reason: 'not-ready',
+  })
+  // no timer has run
+  assert.deepEqual(list._c.send, { page: { text: 1 } })
+})
+
+test('a choice and a starting value are told as they are: they are compared and sent, never cleaned', async () => {
+  const f = formPage('data-key')
+  const key = 'می\u200cروم\u200f\n'
+  const page = boot(
+    [
+      save({
+        l: 1,
+        i: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', enum: [key], default: key },
+          },
+        },
+      }),
+    ],
+    [f.form],
+  )
+  const { title } = (page.tools[0].inputSchema as any).properties
+  assert.deepEqual([title.enum, title.default], [[key], key])
 })
 
 test('a call while the visitor’s press is on its way is busy, also where the form only asks; once answered, the next press is the visitor’s own', async () => {

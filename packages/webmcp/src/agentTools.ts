@@ -48,9 +48,7 @@ export function hostMore(d: Document, w: Window) {
   ;['submit', 'reset'].map(type =>
     w.addEventListener(
       type,
-      (ev: any) => {
-        const me = wait,
-          x = me.x
+      (ev: any, me = wait, x = me.x, c?: any) => {
         if (ev.target == x && !me.z)
           if (type < 's') {
             // its words are gone, as in a sheet that another row opens: nothing waits any more, and the next look ends an open call
@@ -70,7 +68,7 @@ export function hostMore(d: Document, w: Window) {
             ev.preventDefault()
             ev.stopImmediatePropagation()
             // as for a wrong field, the page opens the step that hides it
-            const c = me.at(x._X)
+            c = me.at(x._X)
             c?.parentNode.dispatchEvent(new Event('invalid'))
             c?.focus()
           }
@@ -81,30 +79,38 @@ export function hostMore(d: Document, w: Window) {
   ;(w as any)._culmTool = (e: any, run: any, act: any) => {
     // a form that waits: called by the first script once every answer is written and right.
     // `at` finds the control of a parameter, `refuse` puts every field back
-    e.w &&= async (x: any, input: any, at: any, refuse: any, kept: any) => {
-      const last = wait,
-        before = last.x == x && !last.z && last.u,
-        // what the press would send and the visitor cannot see: the agent's words, and what a field left out holds
-        me: any = (wait = {
-          ...e,
-          x,
-          at,
-          u: Object.keys(input).concat(kept || []),
-        })
-      let n = 9,
-        b: any
+    e.w &&= async (
+      x: any,
+      input: any,
+      at: any,
+      refuse: any,
+      kept: any,
+      // nobody gives the rest
+      last = wait,
+      before = last.x == x && !last.z && last.u,
+      // what the press would send and the visitor cannot see: the agent's words, and what a field left out holds
+      me: any = (wait = {
+        ...e,
+        x,
+        at,
+        u: Object.keys(input).concat(kept || []),
+      }),
+      laid = (k: string) => shown(at(k)),
+      n = 9,
+      b?: any,
+    ) => {
       // the button in sight, else the last one
       own.querySelectorAll
         .call(x, '[type=submit]')
         .forEach((c: any) => (b = shown(b) ? b : c))
       // one that is displayed may be about to fade in, and words that take the place of others get as long to be read
-      while ((look(1), before || me.u.some((k: string) => shown(at(k)))) && n--)
+      while ((look(1), before || me.u.some(laid)) && n--)
         await new Promise(r => setTimeout(r, 99))
       const unseen = me.u,
         given = unseen.filter((k: string) => has(input, k)),
         // one that is displayed is of no other step, and with the button in sight, or none, they may never come to it
-        missed = given.filter((k: string) => shown(b) != 0 || shown(at(k)))
-      // where the visitor emptied it meanwhile, or a later call filled it anew, the form is no longer this one's to put back
+        missed = shown(b) != 0 ? given : given.filter(laid)
+      // where the visitor emptied it meanwhile, the form is no longer this one's to put back
       if (missed[0] && wait == me) {
         wait = last
         x._X = 0
@@ -112,6 +118,10 @@ export function hostMore(d: Document, w: Window) {
         look()
         return refuse(missed + '')
       }
+      // that call can no longer say what comes of the form
+      last.j?.()
+      // nothing waits for the visitor, so it must not say so
+      if (wait != me) return fail('not-ready')
       // or a browser that comes back to the page puts the unseen words in it again, and no call knows of them. Chrome goes by the form
       // alone, so its fields keep an `autocomplete` of their own
       if (given[0]) x.autocomplete = 'off'
@@ -133,8 +143,6 @@ export function hostMore(d: Document, w: Window) {
       }).observe(x, { attributeFilter: [LIVE] })
       // a screen reader says the name of the button that is waited for. The focus stays, or the visitor's next key would press it
       b?.ariaNotify?.(b.textContent)
-      // that call can no longer say what comes of the form
-      last.j?.()
       return {
         pending: 'visitor',
         kept,
@@ -156,7 +164,8 @@ export function hostMore(d: Document, w: Window) {
               (o != wait || (o.n != e.n && ((e.w && o.u[0]) || shown(o.x)))),
           )
       if (other) return fail('busy', { tool: other.n })
-      const x = d.querySelector('[data-t~="' + e.n + '"]') as any
+      const x = d.querySelector(`[data-t~="${e.n}"]`) as any
+      let back: any
       // the tool's own questions: each checked as the browser checks a field of its kind, then sent by this one press.
       if (e.q) {
         const live = x?._c
@@ -175,23 +184,24 @@ export function hostMore(d: Document, w: Window) {
           }
         live.send = asked
         // the press reads it before any other task, so before one of the visitor's
-        setTimeout(() => (live.send = send))
+        // Only its own: another call of the same task may have put its questions there since
+        setTimeout((back = () => live.send == asked && (live.send = send)))
       }
       // an entry of its own for each call, as one tool may be called twice. It goes with the reply itself, which may come after `run` gave
       // up; a live request ends in a minute, and so does the wait for an island
       const job = { ...e, x },
-        off = () => acting.delete(job)
+        // a call that is refused never presses, and a press of the visitor's may come before the timer above
+        off = () => (back?.(), acting.delete(job))
       if (!reads) acting.add(job)
       setTimeout(off, 6e4)
-      let r = await run(input, act(e, input).finally(off))
+      let r = await run(input, act(e, input).finally(off)),
+        all: any
       if (!(r?.ok ?? r)) return r
       // the address is known before the page goes
       if (e.g) r = { goTo: e.g }
       if (e.o)
         r = await new Promise(res => {
           const me = wait
-          // a later call has the form now: the one before it is over
-          me.j?.()
           me.f = res
           setTimeout(
             // once the visitor has sent it, it waits for nobody
@@ -210,7 +220,7 @@ export function hostMore(d: Document, w: Window) {
         if (e.x != null) {
           // `innerText` skips what is not displayed and never holds a control's value; the words of the spam trap are laid out off the screen.
           // At most 4,000 UTF-16 code units, and never half a character
-          const all = shown(x)
+          all = shown(x)
             ? Reflect.get(own, 'innerText', x).replace(e.x, '')
             : ''
           r.text = all.slice(0, 4e3).replace(/\p{Cs}$/u, '')
@@ -232,7 +242,7 @@ export function hostMore(d: Document, w: Window) {
       // only an act that stands for others is marked so
       const pre = e.n + '.',
         data: any =
-          (d.querySelector('[data-tm~="' + e.n + '"]') as any)?.dataset || {},
+          (d.querySelector(`[data-tm~="${e.n}"]`) as any)?.dataset || {},
         names = (data.t || '')
           .split(' ')
           // the acts it always has, as they stand: one that a `when` took off stays off
@@ -258,8 +268,9 @@ export function hostMore(d: Document, w: Window) {
             description?.trim?.() &&
             !names.includes(n) &&
             // both are objects
-            /^\[o.+,\[o/.test('' + [input || {}, p]) &&
+            /^\[o.+,\[o/.test('' + [Object(input), p]) &&
             !isArray(p) &&
+            !isArray(input) &&
             Object.values(p).every(
               (v: any) =>
                 /^(string|number|boolean)$/.test(v?.type) &&
