@@ -6,17 +6,27 @@ const counts = (x: Node, kind: string) =>
   x.kind === kind && !x.style?.base?.hidden
 
 /** The base layer of a block, with each `has` entry that matches the block's place in its parent merged over it, in order, so a later entry wins. */
-export function baseWithHas(w: Node, p: Node | null): Decl | undefined {
+export function baseWithHas(
+  w: Node,
+  p: Node | null,
+  /** Its children with their own entries resolved, where the caller has them. */
+  resolved?: Node[],
+): Decl | undefined {
   const st = w.style
   if (!isObj(st) || !Array.isArray(st.has)) return st?.base
   const sibs = p?.children ?? []
   const at = sibs.indexOf(w)
+  const kids =
+    resolved ??
+    (st.has.some(h => isObj(h) && h.child !== undefined)
+      ? w.children?.map(c => resolveHas(c, w))
+      : undefined)
   return st.has.reduce<Decl>(
     (d, h) =>
       isObj(h) &&
       isObj(h.decl) &&
       (h.child !== undefined
-        ? w.children?.some(c => counts(c, h.child!))
+        ? kids?.some(c => counts(c, h.child!))
         : h.before !== undefined
           ? sibs.slice(0, Math.max(at, 0)).some(c => counts(c, h.before!))
           : at >= 0 && sibs.slice(at + 1).some(c => counts(c, h.after!)))
@@ -28,7 +38,7 @@ export function baseWithHas(w: Node, p: Node | null): Decl | undefined {
 
 /**
  * The tree with every `has` entry resolved: a node's matching entries are merged over its base layer and its `has` list is gone, so each reader of the
- * tree (the compiler, the measure, the checks) sees one base. Siblings are matched in the tree given, hidden by their base layer as `counts` says.
+ * tree (the compiler, the measure, the checks) sees one base. Children are matched as their own entries leave them; siblings, which may each ask of the other, in the tree given, hidden by their base layer as `counts` says.
  * A tree with no `has` comes back as the very same tree.
  */
 export function resolveHas(root: Node, parent: Node | null = null): Node {
@@ -42,7 +52,7 @@ export function resolveHas(root: Node, parent: Node | null = null): Node {
   delete style.has
   return {
     ...root,
-    style: { ...style, base: baseWithHas(root, parent) },
+    style: { ...style, base: baseWithHas(root, parent, kids) },
     ...(kids && { children: kids }),
   }
 }
