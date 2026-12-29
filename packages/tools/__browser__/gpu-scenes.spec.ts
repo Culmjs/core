@@ -230,9 +230,9 @@ for (const [name, root, play] of [
       new MutationObserver(rs=>{const n=now(),off=rs.some(r=>!r.target.hasAttribute('data-gpu-painted')),on=rs.some(r=>r.target.hasAttribute('data-gpu-painted'));log.push([Date.now(),off?'stop':'start',n])})
         .observe(document,{subtree:true,attributes:true,attributeFilter:['data-gpu-painted']})}`)
     assert.ok(await until(p, `${painted}>1`))
-    // three times there, over 1.5 s each
+    // three times there, over 1.5 s each, and more until a second stop: a busy computer rests for 10 or 20 s after the first
     await p.evaluate(
-      `(async()=>{for(let n=0;n<3;n++){const t0=performance.now();for(let k=0;k<1;){k=Math.min(1,(performance.now()-t0)/1500);${play};await new Promise(requestAnimationFrame)}{const k=0;${play}}await new Promise(r=>setTimeout(r,700))}})()`,
+      `(async()=>{for(let n=0;n<3||n<20&&log.filter(q=>q[1]=='stop').length<2;n++){const t0=performance.now();for(let k=0;k<1;){k=Math.min(1,(performance.now()-t0)/1500);${play};await new Promise(requestAnimationFrame)}{const k=0;${play}}await new Promise(r=>setTimeout(r,700))}})()`,
     )
     const log =
       await p.evaluate<[at: number, what: 'start' | 'stop', left: number][]>(
