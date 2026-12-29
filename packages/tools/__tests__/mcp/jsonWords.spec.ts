@@ -168,3 +168,49 @@ test('an insert after addPage in a write that names no page says that it went to
   // before it, nobody can take the new page for the one that is written
   assert.equal(await said(text('six'), page('press')), '')
 })
+
+test('the sections in the reply to setPage are those of its page', async () => {
+  const { ops, call } = await open()
+  const about = (await call('find', { tree: 'about' })).json
+  const r = await ops({ op: 'setPage', page: 'about', title: 'About us' })
+  assert.equal(r.error, false)
+  assert.ok(r.json.sections.length)
+  for (const id of r.json.sections)
+    assert.ok(JSON.stringify(about).includes(`"${id}"`), id)
+})
+
+test('describe takes one question, and languages counts as one', async () => {
+  const { call } = await open()
+  const r = await call('describe', { kind: 'button', languages: true })
+  assert.equal(r.error, true)
+  assert.match(r.json.problems[0].message, /^Give one of .*languages/)
+})
+
+test('in --sections an edited draft holds the one op a write there takes', async () => {
+  const { write, call } = await open({ sections: true, jsonOps: false })
+  const refused = await write({ ops: [{ op: 'site', name: '' }] })
+  assert.equal(refused.error, true)
+  const { draft } = refused.json
+  assert.ok(draft)
+  const r = await write({
+    draft,
+    edits: [
+      {
+        op: 'replace',
+        path: '/ops/0',
+        value: insert({ kind: 'text', id: 'slipped', text: 'x' }),
+      },
+    ],
+  })
+  assert.equal(r.error, true, JSON.stringify(r.json))
+  assert.match(r.json.problems[0].message, /^In --sections, ops takes one of/)
+  assert.doesNotMatch(
+    JSON.stringify((await call('find', { id: 'slipped' })).json.matches ?? []),
+    /slipped/,
+  )
+  const named = await write({
+    draft,
+    edits: [{ op: 'replace', path: '/ops/0/name', value: 'Bakery' }],
+  })
+  assert.equal(named.error, false, JSON.stringify(named.json))
+})

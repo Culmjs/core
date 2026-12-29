@@ -121,7 +121,7 @@ test('describe names the settings of a kind, the colour forms and the kinds a ke
     )
     assert.equal(
       await said({ kind: 'text', style: 'color' }),
-      'Give one of kind, style, example or look.',
+      'Give one of kind, style, example, look or languages.',
     )
   }
 })
