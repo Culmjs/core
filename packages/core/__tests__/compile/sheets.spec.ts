@@ -340,11 +340,9 @@ test('a sheet in the footer, or opened from inside a piece, needs a row as well'
   assert.deepEqual(problems([use('u', 'menu')], { components: [lost] }), [FAR])
 })
 
-test('a sheet does not sit in a sheet', () => {
+test('a sheet may stand in a sheet, of the same source or another', () => {
   const inner = sheet([{ ...title, id: 'sh2' }], { id: 'two' })
-  assert.deepEqual(problems([trains([details()]), sheet([title, inner])]), [
-    'each fills this layer from one row, and it sits inside a layer that each fills from another: move it out.',
-  ])
+  assert.deepEqual(problems([trains([details()]), sheet([title, inner])]), [])
 })
 
 test('a use that names what a button deep in a piece opens names it by its whole path', () => {

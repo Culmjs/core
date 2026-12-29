@@ -198,34 +198,7 @@ export function checkData(
     return k === 'ok' || (k === 'secret' && secretOk)
   }
   if (w.repeat !== undefined) checkRepeat(c, e, spec, ref, say)
-  if (w.each !== undefined) {
-    if (typeof w.each !== 'string' || !c.reg.source(w.each))
-      say(
-        `Source "${String(w.each).slice(0, 40)}" is not registered.`,
-        'each',
-        'UNKNOWN_SOURCE',
-      )
-    if (!isObj(w.props) || w.props.layer === undefined)
-      say(
-        'each fills a dialog or popover from the row that opened it: give this block a layer, or repeat the source in a list.',
-        'each',
-      )
-    for (let a = e.parent; a; a = a.parent)
-      if (a.w.repeat !== undefined) {
-        say(
-          'each fills one layer for every row, so the layer sits outside the list: move it out, or remove each and give each row its own.',
-          'each',
-        )
-        break
-      } else if (a.w.each !== undefined) {
-        // the outer sheet fills every field in it from its own row
-        say(
-          'each fills this layer from one row, and it sits inside a layer that each fills from another: move it out.',
-          'each',
-        )
-        break
-      }
-  }
+  if (w.each !== undefined) c.site?.checkSheet?.(c, e, say)
   if (w.bind !== undefined) {
     if (!isObj(w.bind)) say('Its data bindings are not an object.', 'bind')
     else

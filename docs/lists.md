@@ -140,7 +140,7 @@ The button and the layer go in the same row. Everything in a layer counts toward
 
 ## One sheet for every row
 
-A long list shares one dialog or popover. `each` on a block with a `layer`, outside every list, names the source whose rows open it, and the blocks inside read the row whose button was pressed. It does not stand inside another block with `each`, and the button that opens it is in a row, also when the layer is in the header or the footer.
+A long list shares one dialog or popover. `each` on a block with a `layer`, outside every list, names the source whose rows open it, and the blocks inside read the row whose button was pressed. It may stand inside another block with `each`: one that is to open over a dialog must, as a dialog switches off all that is outside it. The button that opens it is in a row, also when the layer is in the header or the footer.
 
 ```json fragment
 {

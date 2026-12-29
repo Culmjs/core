@@ -3511,3 +3511,76 @@ test('whatever a live row holds, a press sends its own value or nothing, never t
     assert.deepEqual(p.errors, [])
   }
 })
+
+test('a sheet in a sheet, a dialog or a popover in either, shows the row that opened it and can be pressed', async t => {
+  const layers = ['dialog', 'popover-auto', 'popover-manual'] as const
+  const command = (layer: string) =>
+    layer === 'dialog' ? 'show-modal' : 'show-popover'
+  const head = (id: string, field: string) => ({
+    ...said(id, field),
+    props: { ...said(id, field).props, level: 'h2' },
+  })
+  for (const outer of layers)
+    for (const inner of layers) {
+      const two = sheet([head('t2', 'to')], {
+        id: 'two',
+        props: { layer: inner },
+      })
+      const list: Node = {
+        ...node('list2', 'list', [
+          node('row2', 'column', [
+            details({
+              id: 'more',
+              props: { label: 'More', opens: 'two', command: command(inner) },
+            }),
+          ]),
+        ]),
+        repeat: { source: 'trains' },
+        ...LIVE,
+      }
+      const { p } = await open(t, [
+        trains([
+          details({
+            props: {
+              label: 'Details',
+              opens: 'sheet',
+              command: command(outer),
+            },
+          }),
+        ]),
+        sheet([head('t1', 'code'), list, two], { props: { layer: outer } }),
+      ])
+      const what = `${inner} in ${outer}`
+      const press = async (js: string) => {
+        const at = await p.evaluate<{ x: number; y: number }>(
+          `(() => { const r = ${js}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`,
+        )
+        await p.pointer(at.x, at.y, true)
+      }
+      const button = (words: string, i: number) =>
+        `[...document.querySelectorAll('button')].filter(b => b.textContent === '${words}')[${i}]`
+      await press(button('Details', 1))
+      await until(p, `${button('More', 2)}?.checkVisibility()`)
+      for (const i of [2, 0]) {
+        await press(button('More', i))
+        const heads = `[...document.querySelectorAll('h2')]`
+        await until(p, `${heads}[1].checkVisibility()`)
+        assert.deepEqual(
+          await p.evaluate(`${heads}.map(h => h.textContent)`),
+          ['N2', TRAINS[i]!.to],
+          what,
+        )
+        assert.equal(
+          await p.evaluate(
+            `(() => { const h = ${heads}[1], r = h.getBoundingClientRect(); return h.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })()`,
+          ),
+          true,
+          `${what}: covered or inert`,
+        )
+        await p.evaluate(
+          `(() => { const s = ${heads}[1].closest('dialog,[popover]'); s.close ? s.close() : s.hidePopover(); return 0 })()`,
+        )
+      }
+      assert.deepEqual(p.errors, [])
+    }
+})

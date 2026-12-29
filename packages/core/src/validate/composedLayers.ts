@@ -1,6 +1,6 @@
-/** Which layer a block of a piece opens or closes, judged where the piece is used. Site-only (`SITE`): a surface composes no pieces. */
+/** Sheets (`each`), and which layer a block of a piece opens or closes, judged where the piece is used. Site-only (`SITE`): a surface has no `each` and composes no pieces. */
 import { openedBy, opensOnHover } from '../document/kinds.ts'
-import type { Node } from '../document/index.ts'
+import type { Code, Node } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import { walk } from '../document/tree.ts'
 import {
@@ -15,6 +15,34 @@ import {
 } from './common.ts'
 import { triggers } from './effects.ts'
 import { NO_LAYER } from './live.ts'
+
+/** A block with `each`: a layer, in no list, of a source there is. */
+export function checkSheet(
+  c: Ctx,
+  e: Entry,
+  say: (message: string, path?: string, code?: Code) => void,
+) {
+  const { w } = e
+  if (typeof w.each !== 'string' || !c.reg.source(w.each))
+    say(
+      `Source "${String(w.each).slice(0, 40)}" is not registered.`,
+      'each',
+      'UNKNOWN_SOURCE',
+    )
+  if (!isObj(w.props) || w.props.layer === undefined)
+    say(
+      'each fills a dialog or popover from the row that opened it: give this block a layer, or repeat the source in a list.',
+      'each',
+    )
+  for (let a = e.parent; a; a = a.parent)
+    if (a.w.repeat !== undefined) {
+      say(
+        'each fills one layer for every row, so the layer sits outside the list: move it out, or remove each and give each row its own.',
+        'each',
+      )
+      break
+    }
+}
 
 export function checkComposedLayers(
   c: Ctx,
