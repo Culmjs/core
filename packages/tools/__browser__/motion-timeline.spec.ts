@@ -23,12 +23,7 @@ before(async () => {
 after(async () => {
   await browser?.close()
 })
-async function read<T = unknown>(
-  doc: SiteDocument,
-  body: string,
-  reduced = false,
-  early = '',
-) {
+async function open(doc: SiteDocument, reduced = false, early = '') {
   const r = compilePage(doc, 'home', {
     registry: sampleRegistry(),
     mode: 'measure',
@@ -36,20 +31,29 @@ async function read<T = unknown>(
   })
   assert.ok(r.ok, JSON.stringify(r.problems))
   const p = await browser.newPage()
+  await p.answer(async url =>
+    url === 'https://site.culm.invalid/'
+      ? {
+          type: 'text/html',
+          body: r.html.replace('<head>', () => '<head>' + early),
+        }
+      : url === 'https://site.culm.invalid/favicon.ico'
+        ? { type: 'image/x-icon', body: '' }
+        : undefined,
+  )
+  await p.setViewport(1280, 900)
+  if (reduced) await p.setScheme('light')
+  assert.ok((await p.goto('https://site.culm.invalid/', 15000)).ok)
+  return p
+}
+async function read<T = unknown>(
+  doc: SiteDocument,
+  body: string,
+  reduced = false,
+  early = '',
+) {
+  const p = await open(doc, reduced, early)
   try {
-    await p.answer(async url =>
-      url === 'https://site.culm.invalid/'
-        ? {
-            type: 'text/html',
-            body: r.html.replace('<head>', () => '<head>' + early),
-          }
-        : url === 'https://site.culm.invalid/favicon.ico'
-          ? { type: 'image/x-icon', body: '' }
-          : undefined,
-    )
-    await p.setViewport(1280, 900)
-    if (reduced) await p.setScheme('light')
-    assert.ok((await p.goto('https://site.culm.invalid/', 15000)).ok)
     const got =
       await p.evaluate<T>(`(async()=>{const get=id=>document.querySelector('[data-id="'+id+'"]'),
       tick=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
@@ -209,6 +213,63 @@ test('a split text that is built again out of view goes on with one clock', asyn
     [3, true, [true, true, true], 1],
   )
 })
+
+for (const [name, more] of [
+  ['a motion', {}],
+  ['a loop', { repeat: 'loop' }],
+  // the page's own script may do that when it hears that it is shown
+  [
+    'a motion whose state is switched on as the tab is shown',
+    { trigger: { state: 'mode', is: 'on' } },
+  ],
+] as const)
+  test(`${name}: the time its tab was left for does not count`, async t => {
+    const switched = 'trigger' in more
+    const doc = three(more)
+    if (switched)
+      doc.pages[0]!.root.children![0]!.state = [
+        { name: 'mode', values: 'on-off', initial: 'off' },
+      ]
+    const p = await open(doc)
+    t.after(() => p.close())
+    await p.evaluate(`(async()=>{window.at=()=>document.getAnimations().map(a=>a.currentTime);
+      // a page that asks for frames: Chrome then holds the timeline still while the tab is hidden
+      (function ask(){requestAnimationFrame(ask)})();
+      while(!${switched}&&!at().some(t=>t>200))await new Promise(requestAnimationFrame);
+      // the first picture after, once the page's own script has had its turn
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)return;
+        if(${switched})document.querySelector('[data-id=box]').setAttribute('data-s-mode','on');
+        requestAnimationFrame(()=>requestAnimationFrame(()=>window.back=at()))})})()`)
+    const other = await browser.newPage()
+    t.after(() => other.close())
+    const hides = await p.evaluate<boolean>('document.hidden')
+    // The headless shell hides no tab. There the page is told so, and its timeline stands still as in one that is hidden.
+    if (!hides) {
+      t.diagnostic('this browser hides no tab')
+      await p.evaluate(
+        `window.still=document.timeline.currentTime;Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'))`,
+      )
+    }
+    await new Promise(r => setTimeout(r, 1500))
+    const left = await p.evaluate<number[]>('at()')
+    if (hides) await other.close()
+    else
+      await p.evaluate(`Object.defineProperty(document.timeline,'currentTime',{configurable:true,value:still});
+        requestAnimationFrame(()=>delete document.timeline.currentTime);
+        delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))`)
+    const back = await p.evaluate<number[]>(
+      `(async()=>{while(!window.back)await new Promise(requestAnimationFrame);return back})()`,
+    )
+    assert.equal(back.length, 3)
+    const jump = Math.max(...back.map((t, i) => Math.abs(t - (left[i] ?? 0))))
+    assert.ok(jump < 500, `${left} to ${back}`)
+    assert.deepEqual(
+      await p.evaluate(
+        `(async()=>{const a=document.getAnimations();await Promise.all(a.map(a=>a.ready));return [new Set(a.map(a=>a.startTime)).size,a[0].playState]})()`,
+      ),
+      [1, 'running'],
+    )
+  })
 
 test('native intersection starts the actual entrance once; reduced motion stays readable', async () => {
   const space = node('space', 'box')

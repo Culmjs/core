@@ -253,8 +253,9 @@ export function hostMotion(
                 fx.updateTiming(timing)
               }
               if (interactive && !id && timing.id) shifts.push(fx)
-              if (origin != null) a.startTime = origin
+              // a paused part gets its start in `syncView`: one set here would count the time until the pause is settled
               if (scrub || !visible) a.pause()
+              else if (origin != null) a.startTime = origin
               keep(a, parts && !member && ref)
             })
           })
@@ -491,7 +492,10 @@ export function hostMotion(
           if (visible && from != null) a.startTime = +from - at
         })
       }
-      on(doc, 'visibilitychange', syncView)
+      // Shown again, the page's timeline has the time it was left at until the next picture: a start set before that would jump ahead by all the time away.
+      on(doc, 'visibilitychange', () =>
+        doc.hidden ? syncView() : schedule(syncView),
+      )
       const io = new IO(syncView)
       io.observe(owner)
       abort(scope, () => {
