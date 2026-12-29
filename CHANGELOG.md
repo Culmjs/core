@@ -413,6 +413,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A stop (Ctrl+C, or a signal) at the very start of `culm check` or `culm render` could leave an empty browser profile, a folder `culm-chrome-…`, in the temporary folder. It is removed now.
 - **A patch cannot dress the element a surface is mounted on.** The mount refuses a patch whose CSS has a rule for `:host` or a `@scope`, which could have let a surface out of the box the page gives it. No surface makes one; only a patch made or changed by something else could carry it ([surfaces.md](docs/app/surfaces.md#not-prevented)).
 - **Security: no rule in a patch turns off the containment of a surface**, and a patch with a `style` attribute is refused. No surface writes either.
+- **`answerPage` counts an `onEvent` that never ends among the 20 requests that may wait for one surface.** Each minute let one more run beside it, without end.
 - An outline stream whose line is nothing but hundreds of millions of spaces refuses the line. The program that read it stopped with an error.
 - Security: after a sign-out, a refusal of a request that was sent before it stores nothing in a site value any more, so no text about the person before comes back. A sign-out that is itself refused still says why, unless another person has signed in by then.
 - A refused form or block no longer keeps the reason of an earlier refusal of another `status`, or a number where the new answer holds none, and the same reason twice does not empty and reload the lists that send it.

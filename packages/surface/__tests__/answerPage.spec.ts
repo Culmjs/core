@@ -413,6 +413,36 @@ test('only so many requests about one surface wait, and it answers again once th
   assert.deepEqual(await answer(at), [])
 })
 
+test('an onEvent that never ends counts among those that wait, so they do not pile up without end', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const ends: (() => void)[] = []
+  const answer = answerPage({
+    open: () => make(),
+    onEvent: () => new Promise<void>(r => ends.push(r)),
+  })
+  const [s] = await answer(first)
+  const at = { ...first, surface: s!.surface, v: s!.v, event: press(s!.v) }
+  const turn = () => new Promise(r => setImmediate(r))
+  const all: Promise<unknown>[] = []
+  for (let i = 0; i < 20; i++) {
+    all.push(answer(at))
+    await turn()
+    t.mock.timers.tick(60_000)
+    await turn()
+  }
+  assert.equal(ends.length, 20)
+  let said = ''
+  answer(at).catch((e: Error) => (said = e.message))
+  await turn()
+  assert.match(said, /^Too many requests/)
+  // one that ends after all makes room
+  ends[0]!()
+  await all[0]
+  void answer(at)
+  await turn()
+  assert.equal(ends.length, 21)
+})
+
 test('a request whose patches went to the one after it is answered with the whole state', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const ends: Record<string, () => void> = {}

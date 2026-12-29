@@ -22,7 +22,7 @@ export type AnswerPageOptions = {
 
 /** An `onEvent` that takes longer than this no longer holds up the next request. */
 const STUCK = 60_000
-/** The most requests about one surface that wait. A page sends one at a time. */
+/** The most requests about one surface that wait or are not answered yet. A page sends one at a time. */
 const WAITING = 20
 const isPlain = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -177,14 +177,14 @@ export function answerPage({
     return new Promise<Patch[]>((yes, no) => {
       known.queue = known.queue.then(async () => {
         let timer: ReturnType<typeof setTimeout>
-        const answer = work()
-        answer.then(yes, no)
         await Promise.race([
-          answer.catch(() => {}),
+          // one that is stuck still counts, so that they do not pile up
+          work()
+            .then(yes, no)
+            .finally(() => known.waiting--),
           new Promise(r => (timer = setTimeout(r, STUCK))),
         ])
         clearTimeout(timer!)
-        known.waiting--
       })
     })
   }
