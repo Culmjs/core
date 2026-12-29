@@ -135,7 +135,7 @@ test('cycle search is linear: a doubling doc of 24 levels takes a few times what
         item([{ ...using({ component: 'c0' }), slot: {} }]),
       ]),
     )
-    const t0 = performance.now()
+    const from = process.cpuUsage()
     assert.deepEqual(
       validateSite(withComps([using({ component: 'c0' })], ...comps), reg),
       [],
@@ -145,13 +145,16 @@ test('cycle search is linear: a doubling doc of 24 levels takes a few times what
       [],
       'and in a list, where layers are searched too',
     )
-    return performance.now() - t0
+    const { user, system } = process.cpuUsage(from)
+    return (user + system) / 1000
   }
-  // the best of three, so a busy computer does not decide; a search of every path would take 4,096 times as long
+  // the best of three, in time of this process alone, so a busy computer does not decide
   const best = (N: number) => Math.min(...[1, 2, 3].map(() => took(N)))
+  best(12)
   const small = best(12)
   const large = best(24)
-  assert.ok(large < 50 * small, `${small} ms, then ${large} ms`)
+  // twice the levels cost 2 times as much; a search of every path 50 times
+  assert.ok(large < 10 * small, `${small} ms, then ${large} ms`)
 })
 
 test('a component is checked as a tree, with its properties and looks', () => {
