@@ -75,6 +75,9 @@ const BARS = `[...document.querySelectorAll('[data-i=chart] > div')]`
 const untilTrue = (p: Page, expression: string) =>
   until(() => p.evaluate<boolean>(expression), expression)
 
+/** The ten seconds a call gives its answer never end here, so a `timeout` comes from what happened and not from that timer. The script takes `setTimeout` as it starts. */
+const NO_TEN = `{const real = setTimeout; window.setTimeout = (f, ms, ...a) => ms === 1e4 ? 0 : real(f, ms, ...a)}`
+
 /** Signed in, on `/items/`, once the list and the chart have both had their rows. */
 async function items(p: Page, site: Site) {
   await signIn(p, site.origin)
@@ -405,7 +408,7 @@ test('a resize while a call is in flight does not drop it (Review Focus 5)', asy
 
 test('a visitor’s press during a call makes it a timeout (the outcome is another request’s)', async t => {
   const site = await serveSite(t, { delay: { '/items?q=a': 1500 } })
-  const p = await openPage(t, site.origin + '/')
+  const p = await openPage(t, site.origin + '/', NO_TEN)
   await items(p, site)
   await p.evaluate(
     `window.result = null; ${calling('filterItems', { q: 'a' })}.then(r => window.result = r, e => window.result = JSON.stringify(String(e))); 0`,
@@ -415,7 +418,6 @@ test('a visitor’s press during a call makes it a timeout (the outcome is anoth
     'no request',
   )
   await p.evaluate(click('[data-t=filterItems] button'))
-  // `until` gives up after 3 seconds, so this is not the 10 second timer
   await untilTrue(p, `window.result !== null`)
   assert.deepEqual(
     parse(await p.evaluate<string>(`window.result`)),
@@ -503,13 +505,14 @@ test('a tool inside a popover is listed within 500 ms of showPopover() and unlis
   })
   const p = await openPage(t, site.origin + '/items/')
   const listed = async () => (await names(p)).includes('insidePopover')
+  // by the page's own clock: its timers keep their order however busy the computer is
   const pop = (m: string) =>
-    p.evaluate(`document.querySelector('[popover]').${m}()`)
+    p.evaluate<boolean>(
+      `(async () => { document.querySelector('[popover]').${m}(); await new Promise(r => setTimeout(r, 500)); return (await document.modelContext.getTools()).some(t => t.name === 'insidePopover') })()`,
+    )
   assert.equal(await listed(), false, 'listed while closed')
-  await pop('showPopover')
-  await until(async () => (await listed()) === true, 'not listed once open')
-  await pop('hidePopover')
-  await until(async () => (await listed()) === false, 'listed once closed')
+  assert.equal(await pop('showPopover'), true, 'not listed once open')
+  assert.equal(await pop('hidePopover'), false, 'listed once closed')
 })
 
 test('a modal dialog hides the tools behind it', async t => {
@@ -3684,7 +3687,7 @@ test('a tool on the button of a row finds the row by its field, presses it and a
         await edit(dir, 'pages/items.json', ['root', 'children', 99], node)
     },
   })
-  const p = await openPage(t, site.origin + '/items/')
+  const p = await openPage(t, site.origin + '/items/', NO_TEN)
   const invalid = { ok: false, reason: 'invalid', field: 'title' }
   const sent = () =>
     site.backend.calls.filter(c => c.path === '/save').map(c => c.body)
