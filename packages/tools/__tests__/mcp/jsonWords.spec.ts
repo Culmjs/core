@@ -119,6 +119,30 @@ test("accept is refused as a person's to write, wherever an agent puts it", asyn
   assert.equal((await call('describe')).json.revision, before)
 })
 
+test('accept as HTML has it on an input is answered as a setting no field has', async () => {
+  const { said } = await open()
+  const field = { kind: 'field', id: 'photo', name: 'photo', label: 'Photo' }
+  const form = (more: Obj) =>
+    insert({ kind: 'form', id: 'f', children: [{ ...field, ...more }] })
+  for (const op of [
+    form({ accept: 'image/*' }),
+    form({ props: { accept: 'image/*' } }),
+  ]) {
+    const m = await said(op)
+    assert.match(m, /"accept" is not a setting of "field" \(its settings: /)
+    assert.match(m, /No field takes a file/)
+    assert.doesNotMatch(m, /only a person/)
+  }
+  for (const op of [
+    { op: 'update', id: 'intro', accept: 'image/*' },
+    { op: 'update', id: 'intro', props: { accept: 'image/*' } },
+  ]) {
+    const m = await said(op)
+    assert.match(m, /accept/)
+    assert.doesNotMatch(m, /only a person/)
+  }
+})
+
 test('a colour of the site made in the same write is there for a later op, and its bare name says how to write it', async () => {
   const { said, ops } = await open()
   const theme = { op: 'theme', value: { colors: { sand: '#ddccaa' } } }
@@ -165,6 +189,43 @@ test('an insert after addPage in a write that names no page says that it went to
   })
   assert.equal(placed.error, false, JSON.stringify(placed.json))
   assert.doesNotMatch(placed.json.warning ?? '', /went to the page/)
+  // each block by the page made before it
+  const two = await said(page('n8'), text('b8'), page('n9'), text('b9'))
+  assert.match(two, /^This write names no page, so "b8", "b9" went to the page/)
+  assert.match(two, /\("b8": page:"n8"; "b9": page:"n9"\)/)
+  // two pages made before the first block: which one was meant is not known
+  const either = await said(page('n1'), page('n2'), text('c1'))
+  assert.match(either, /"c1" went to the page "home"/)
+  assert.doesNotMatch(either, /n1|n2/)
+  const kept = await said(
+    page('n3'),
+    page('n4'),
+    { op: 'removePage', page: 'n4' },
+    text('c3'),
+  )
+  assert.match(kept, /\("c3": page:"n3"\)/)
+  // a place of its own on the page that is written still says nothing of which page
+  assert.match(
+    await said(page('n5'), { ...text('c5'), index: 0 }),
+    /\("c5": page:"n5"\)/,
+  )
+  // no block of the new page is left on the home page, or its place was chosen
+  for (const list of [
+    [page('q1'), text('a1'), { op: 'remove', id: 'a1' }],
+    [page('q2'), { op: 'removePage', page: 'q2' }, text('a2')],
+    [page('q3'), text('a3'), { op: 'removePage', page: 'q3' }],
+    [
+      page('q4'),
+      text('a4'),
+      { op: 'move', id: 'a4', parent: 'homeroot', index: 0 },
+    ],
+    [page('q5'), text('a5'), { op: 'move', id: 'a5', index: 0 }],
+  ])
+    assert.doesNotMatch(
+      await said(...list),
+      /went to the page/,
+      JSON.stringify(list[0]),
+    )
   // before it, nobody can take the new page for the one that is written
   assert.equal(await said(text('six'), page('press')), '')
 })
@@ -208,8 +269,18 @@ test('in --sections an edited draft holds the one op a write there takes', async
     JSON.stringify((await call('find', { id: 'slipped' })).json.matches ?? []),
     /slipped/,
   )
-  const named = await write({
+  // one it takes is written, as when it is sent whole
+  const limits = await write({
     draft,
+    edits: [
+      { op: 'replace', path: '/ops/0', value: { op: 'limits', css: 50000 } },
+    ],
+  })
+  assert.equal(limits.error, false, JSON.stringify(limits.json))
+  assert.deepEqual(limits.json.limits, { css: 50000 })
+  const again = await write({ ops: [{ op: 'site', name: '' }] })
+  const named = await write({
+    draft: again.json.draft,
     edits: [{ op: 'replace', path: '/ops/0/name', value: 'Bakery' }],
   })
   assert.equal(named.error, false, JSON.stringify(named.json))

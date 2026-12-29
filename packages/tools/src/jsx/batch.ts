@@ -479,7 +479,11 @@ export function buildRequest(
       error(path + '.id', 'Name the node to change.')
       return
     }
-    if (p.accept !== undefined || (isObj(p.props) && 'accept' in p.props))
+    if (
+      [p.accept, isObj(p.props) ? p.props.accept : undefined].some(
+        x => x !== undefined && typeof x !== 'string',
+      )
+    )
       return void error(`${path}.accept`, NO_ACCEPT)
     fields(p, ['id', ...UPDATE_KEYS], path)
     const r = root(),
@@ -770,13 +774,16 @@ export function buildRequest(
       )
     return r
   }
-  /** The last page an `addPage` of this write made, and the blocks inserted after it by a write that names no page. */
-  let made: unknown
-  const strays: string[] = []
+  /** The pages the `addPage`s since the last insert made, and each block a write that names no page inserted after them, with those pages. */
+  let made: string[] = []
+  let used = false
+  const strays = new Map<string, string[]>()
+  const there = (id: string) => id !== page && doc.pages.some(p => p.id === id)
   const inserted = () => {
     const id = root()?.children?.at(-1)?.id
-    if (a.page === undefined && made !== undefined && made !== page && id)
-      strays.push(id)
+    made = made.filter(there)
+    used = true
+    if (a.page === undefined && made.length && id) strays.set(id, made)
   }
   /** Ops the compact write adds by reading one op as several; with the ops sent they stay within what the write takes. */
   let extra = 0
@@ -831,8 +838,6 @@ export function buildRequest(
         const before = out.errors.length
         orderedItem({ ...rest, node: placed }, path)
         if (out.errors.length > before) return
-        // a parent is a block of the page: whoever names it knows which page this is
-        if (typeof parent === 'string') strays.pop()
         say('insert had parent/index; applied as insert then move.', path)
         const home = root()
         const into = typeof parent === 'string' ? parent : home?.id
@@ -844,7 +849,10 @@ export function buildRequest(
                 find(home, into)?.children?.filter(c => c.id !== node.id)
                   .length) ||
               0
+        const stray = strays.get(node.id)
         orderedItem({ op: 'move', id: node.id, parent: into, index: at }, path)
+        // a parent is a block of the page: whoever names it knows which page this is; an index alone says nothing of it
+        if (stray && parent === undefined) strays.set(node.id, stray)
         if (slot !== undefined)
           orderedItem({ op: 'update', id: node.id, slot }, path)
         return
@@ -1040,6 +1048,7 @@ export function buildRequest(
       case 'move':
       case 'remove': {
         const move = edit.op === 'move'
+        strays.delete(String(edit.id))
         if (
           typeof edit.id === 'string' &&
           /^(header|footer)\./.test(edit.id) &&
@@ -1101,7 +1110,10 @@ export function buildRequest(
           path,
         )
         project([{ ...edit }], path)
-        made = doc.pages.find(p => p.slug === edit.slug)?.id
+        const id = doc.pages.find(p => p.slug === edit.slug)?.id
+        if (used) made = []
+        used = false
+        if (id !== undefined) made = [...made, id]
         break
       }
       case 'removePage': {
@@ -1152,11 +1164,20 @@ export function buildRequest(
     }
   }
   edits.forEach((edit, i) => fromEdit(i, () => orderedItem(edit, `ops[${i}]`)))
-  if (strays.length)
+  const left = [...strays]
+    .map(([id, pages]) => [id, pages.filter(there)] as const)
+    .filter(([, pages]) => pages.length)
+  if (left.length) {
+    // the page a block was most likely meant for, where one page was made before it
+    const by = new Map<string, string[]>()
+    for (const [id, [to, more]] of left)
+      if (more === undefined) by.set(to!, [...(by.get(to!) ?? []), `"${id}"`])
+    const meant = [...by].map(([to, ids]) => `${ids.join(', ')}: page:"${to}"`)
     say(
-      `${strays.map(id => `"${id}"`).join(', ')} went to the page "${page}", as this write names no page: addPage does not choose the page that is written. If ${strays.length > 1 ? 'they belong' : 'it belongs'} on "${String(made)}", remove ${strays.length > 1 ? 'them' : 'it'} here and insert again with page:"${String(made)}" beside ops.`,
+      `This write names no page, so ${left.map(([id]) => `"${id}"`).join(', ')} went to the page "${page}": addPage does not choose the page that is written. To have ${left.length > 1 ? 'them' : 'it'} on a new page, remove ${left.length > 1 ? 'them' : 'it'} here and insert again in a write with page beside ops${meant.length ? ` (${meant.join('; ')})` : ''}.`,
       'ops',
     )
+  }
   // one note per font role for the whole write, not one per node
   const roles = new Set<string>()
   out.warnings = out.warnings.filter(w => {

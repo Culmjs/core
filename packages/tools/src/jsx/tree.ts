@@ -91,7 +91,7 @@ export const inJson = (message: string) =>
       (_, name: string, rest: string) => `{kind:"${kindWord(name)}",${rest}}`,
     )
     .replace(/<([A-Z]\w*)>/g, (_, name: string) => `"${kindWord(name)}"`)
-/** `accept` lets `culm check` pass a finding, so no write takes it. */
+/** `accept` lets `culm check` pass a finding, so no write takes it. As a text it is the attribute of an HTML input, which no field has. */
 export const NO_ACCEPT =
   'accept is what only a person writes, in the file of the page, about a finding they looked at: ask them, or change the block so that the finding goes.'
 export const ELEMENTS = Object.keys(KINDS)
@@ -242,6 +242,21 @@ function attribute(
   convert = false,
 ) {
   const v = a.value
+  const notSetting = (k: string, more = '') =>
+    say(
+      `"${k}" is not a setting of <${el.name}> (its settings: ${Object.keys(spec.props).join(', ') || 'none'})${more}`,
+      a.at,
+      true,
+    )
+  const noAccept = (x: unknown) =>
+    typeof x !== 'string'
+      ? say(NO_ACCEPT, a.at, true)
+      : notSetting(
+          'accept',
+          w.kind === 'field'
+            ? '. No field takes a file: link to a service that does'
+            : '',
+        )
   /** A layer may come in parts (`style` and a style written as an attribute, `states` and `open`): they add up, and nothing is given twice. */
   const put = (layer: string, x: unknown) => {
     const had = w.layers[layer]
@@ -299,9 +314,12 @@ function attribute(
   } else if (name === 'props') {
     need(a, name, isObj(v), 'an object')
     const { accept, ...props } = v as Obj
-    Object.assign(w.props, Object.hasOwn(spec.props, 'accept') ? v : props)
-    if (accept !== undefined && !Object.hasOwn(spec.props, 'accept'))
-      say(NO_ACCEPT, a.at, true)
+    if (accept === undefined || Object.hasOwn(spec.props, 'accept'))
+      Object.assign(w.props, v)
+    else {
+      Object.assign(w.props, props)
+      noAccept(accept)
+    }
   } else if (
     convert &&
     name === 'origin' &&
@@ -333,7 +351,7 @@ function attribute(
   )
     w.props[name] = v
   else if (Object.hasOwn(spec.props, name)) w.props[name] = v
-  else if (name === 'accept') say(NO_ACCEPT, a.at, true)
+  else if (name === 'accept') noAccept(v)
   else if (name === 'name' && typeof v === 'string') {
     w.name = v
     say("name is the node's name; written nodeName", a.at)
@@ -378,12 +396,7 @@ function attribute(
   ) {
     put('base', { [name]: v })
     say(`${name} is a style; written in style={{...}}`, a.at)
-  } else
-    say(
-      `"${name}" is not a setting of <${el.name}> (its settings: ${Object.keys(spec.props).join(', ') || 'none'})`,
-      a.at,
-      true,
-    )
+  } else notSetting(name)
 }
 
 /** The node an `add` operation takes; `deep` false leaves the children to later operations (when some of them are existing nodes to move in). */

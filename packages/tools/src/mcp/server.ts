@@ -1613,6 +1613,7 @@ export function createMcpServer(o: McpOptions): Server {
         const amended = drafts.amend(a)
         if ('error' in amended) return fail([bad(amended.error, 'draft')])
         a = amended.input
+        if (writesProject(a.ops)) return writeProject(a)
       }
       if (
         o.sections &&
