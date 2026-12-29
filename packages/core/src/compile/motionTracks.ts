@@ -104,13 +104,19 @@ export function prepareTracks(
     // histories, even when the packed target token is 0 for all of them.
     const histories = new Map<Part | undefined, Map<number, Frame>>()
     const text: TextPlan = {}
+    // a letter that waits beside its box would show in the room
+    const room = bound.some(({ step: { from, to } }) =>
+      [from.xPx, from.xPercent, to.xPx, to.xPercent].some(Boolean),
+    )
+      ? ''
+      : ' cm-room'
     for (const { part, step } of bound)
       if (part && part !== 'path')
         text[part] ||= !step.mask
           ? ''
           : bound.every(b => b.part === part && b.step.mask)
-            ? 'cm-clip'
-            : 'cm-' + part
+            ? 'cm-clip' + room
+            : 'cm-' + part + room
     const endpoints = new Map<string, string>()
     const seen = new Set<string>()
     let clipped = new Set<Part>()
@@ -127,7 +133,7 @@ export function prepareTracks(
         histories.set(unit, scales)
         // a step beside another keeps the other's mask on
         const next = new Set(s.with && clipped)
-        if (unit && text[unit] !== 'cm-clip' && s.mask) next.add(unit)
+        if (unit && !text[unit]?.startsWith('cm-clip') && s.mask) next.add(unit)
         const f: Keyframe = {}
         for (const u of clipped) if (!next.has(u)) f['--cm-' + u] = 'visible'
         for (const u of next) if (!clipped.has(u)) f['--cm-' + u] = 'hidden'

@@ -8,17 +8,21 @@ export const rect = (el: Element | Range) => el.getBoundingClientRect()
 export function rejectMeasurement(c: unknown) {
   if (c) throw 0
 }
-/** Presence requests that layer; a nonempty value is its stationary clip class. */
+/** Presence requests that layer; a nonempty value is its stationary clip class, with ` cm-room` where nothing comes in from the side. */
 export type TextPlan = Partial<Record<Unit, string>>
 
 const enum Kind {
   Atom = 'cm-frag',
   Clip = 'cm-clip',
+  Room = 'cm-room',
   Source = 'cm-source',
 }
 function styles(cls: string) {
   if (cls === Kind.Atom) return 'display:inline-block'
   if (cls === Kind.Clip) return 'display:inline-flex;overflow:hidden'
+  // tight letter spacing (-0.1em at most) narrows the last letter's box too, and an r or an italic f reaches past its own: room that takes no space
+  if (cls === Kind.Room)
+    return 'padding-inline-end:.2em;margin-inline-end:-.2em'
   if (cls === Kind.Source)
     return 'position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap;user-select:none'
   return `display:inline-flex;overflow:var(--${cls},visible)`
@@ -31,7 +35,11 @@ export function textRules(plan: TextPlan) {
   return [
     Kind.Atom,
     Kind.Source,
-    ...new Set(Object.values(plan).filter(Boolean)),
+    ...new Set(
+      Object.values(plan)
+        .flatMap(c => c.split(' '))
+        .filter(Boolean),
+    ),
   ]
     .map(cls => `.${cls}{${styles(cls)}}`)
     .concat('.cm-run,.cm-run span{text-decoration:inherit}')

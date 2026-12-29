@@ -924,3 +924,46 @@ test('a balanced heading with words of another size is split and keeps its lines
         )
       }
 })
+
+test('a mask cuts no letter once a text with tight letters has risen, and moves nothing', async () => {
+  for (const target of ['lines', 'words', 'letters'] as const) {
+    const up = {
+      ...reveal,
+      target,
+      mask: true,
+      staggerMs: 0,
+      durationMs: 50,
+      from: { yPercent: 100 },
+      to: { yPercent: 0 },
+    }
+    const h = heading('Fewer output tokens', [up])
+    ;(h.motion as Motion).trigger = 'load'
+    await fixture(
+      [h],
+      async p => {
+        let boxes = 0
+        for (let n = 0; n < 40 && !boxes; n++) {
+          await p.evaluate('tick()')
+          boxes = await p.evaluate(`h().querySelectorAll('.cm-clip').length`)
+        }
+        assert.ok(boxes, target)
+        await p.evaluate(
+          `Promise.all(document.getAnimations().map(a => (a.finish(), a.finished))).then(tick)`,
+        )
+        const cut = await p.screenshot()
+        // the same boxes with nothing cut are what the visitor should see
+        await p.evaluate(
+          `document.head.append(Object.assign(document.createElement('style'),{textContent:'.cm-clip{overflow:visible!important}'})),tick()`,
+        )
+        assert.ok(
+          Buffer.from(cut).equals(Buffer.from(await p.screenshot())),
+          target,
+        )
+      },
+      {
+        width: 1280,
+        css: 'h2{font:800 64px/1.3 Arial!important;letter-spacing:-.1em}',
+      },
+    )
+  }
+})
