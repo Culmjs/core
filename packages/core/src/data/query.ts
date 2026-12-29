@@ -62,13 +62,45 @@ const ownField = (x: Row, field: string): unknown =>
     ? x[field]
     : undefined
 
+/** The letters Persian adds stand after the whole Arabic block; each belongs behind its neighbour, and its yeh and kaf are the Arabic ones. */
+const NEAR: Record<string, string> = {
+  پ: 'ب\uffff',
+  چ: 'ج\uffff',
+  ژ: 'ز\uffff',
+  ک: 'ك',
+  گ: 'ك\uffff',
+  ی: 'ي',
+}
+
+/**
+ * A text to sort by: no capitals, a whole number by its size ("N2" before "N10"; digits after a point stay digits), the Persian letters in their place.
+ * It reads no language data, which differs between computers: the same rows give the same page everywhere. So an accented letter stands after z.
+ */
+const sortKey = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[٠-٩۰-۹]/g, c => String(c.charCodeAt(0) & 15))
+    .replace(
+      /(?<![.\d])0*(\d+)/g,
+      // the longer number is the larger one
+      (_, n: string) => String.fromCharCode(48 + n.length) + n,
+    )
+    .replace(/[پچژکگی]/g, c => NEAR[c]!)
+
 function sorted(rows: Row[], field: string, dir: 'asc' | 'desc'): Row[] {
   const miss = (v: unknown) =>
     v == null || v === '' || (typeof v === 'number' && Number.isNaN(v))
+  const keys = new Map<string, string>()
+  const key = (s: string) => {
+    let k = keys.get(s)
+    if (k === undefined) keys.set(s, (k = sortKey(s)))
+    return k
+  }
+  const by = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0)
   const cmp = (a: unknown, b: unknown) =>
     typeof a === 'number' && typeof b === 'number'
       ? a - b
-      : ((x, y) => (x < y ? -1 : x > y ? 1 : 0))(String(a), String(b))
+      : by(key(String(a)), key(String(b))) || by(String(a), String(b))
   // Array.prototype.sort is stable.
   return [...rows].sort((x, y) => {
     const xv = ownField(x, field)

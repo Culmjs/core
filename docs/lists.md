@@ -270,7 +270,7 @@ A live list is filtered by its backend: keep the choice in a site value and send
 
 On a `select`, `{ "on": "change", "do": { "sort": "buses" } }` takes the order from the chosen option, whose `value` is a field, or a field and ` desc`: `"charge desc"`. The empty choice is the order the page was built in. When a button sorts the list, the select says that order, or its empty choice where it has no option for it.
 
-Numbers sort as numbers and the rest by the page's language. A row without the field is last both ways, and equal rows keep the built order. (`repeat.sort` orders texts by their characters when the page is built, so "N10" stands before "N2" until a visitor sorts.) The rows move in the page itself, so reading and Tab order follow.
+Numbers sort as numbers and the rest by the page's language. A row without the field is last both ways, and equal rows keep the built order. The field that `repeat.sort` names keeps the order of the page as it was built, or its reverse. The build knows no language, so that the same rows give the same page on every computer: capitals make no difference, "N2" stands before "N10", and the Persian letters stand in their place, but an accented letter stands after z, and و after ه. Where that matters, sort by a field of your own, such as a number. The rows move in the page itself, so reading and Tab order follow.
 
 A table that is filtered, sorted, or shown a few rows at a time has one row above the one it repeats, its header, or none.
 

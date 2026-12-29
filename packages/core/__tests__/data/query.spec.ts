@@ -215,3 +215,27 @@ test('filter, exclude, sort and group never read prototype properties and sort p
     ['ten', 'two', 'bad', 'missing'],
   )
 })
+
+test('texts sort with no regard to capitals, a number by its size, and the Persian letters in their place', () => {
+  const sorted = (all: string[], dir: 'asc' | 'desc' = 'asc') =>
+    rowsOf(
+      all.map(v => ({ v })),
+      { source: 's', sort: { field: 'v', dir } },
+    ).map(x => x.v)
+  for (const want of [
+    ['apple', 'Banana', 'cherry', 'Zebra'],
+    ['N1', 'n2', 'N9', 'N10', 'N10b', 'N100'],
+    ['Bus ۲', 'Bus ۱۰', 'Bus 11'],
+    ['بابک', 'پری', 'جواد', 'چمن', 'زهرا', 'ژاله', 'کامران', 'گیتی', 'لیلا'],
+    // days, and digits after a point
+    ['2026-01-31', '2026-02-01', '2026-10-01', '2026-10-01T09:00'],
+    ['0.25', '0.5', '2.5', '10.1'],
+    ['12345678901234567890', '12345678901234567891'],
+    // equal but for capitals, and for zeros in front
+    ['07', '7'],
+    ['A', 'a'],
+  ]) {
+    assert.deepEqual(sorted([...want].reverse()), want)
+    assert.deepEqual(sorted(want, 'desc'), [...want].reverse())
+  }
+})

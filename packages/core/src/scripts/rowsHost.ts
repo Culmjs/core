@@ -62,9 +62,6 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       }
       return words.get(r)!
     },
-    order = new Intl.Collator(d.documentElement.lang || undefined, {
-      numeric: true,
-    }),
     row = (e: Element): J => {
       const r = e.closest('[data-r]') as J
       return r && (r._R ||= js(r, 'data-r'))
@@ -74,7 +71,13 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       r.querySelectorAll(s).forEach(f)
     },
     put = (e: Element, k: string, on: boolean, to = '') =>
-      on ? e.setAttribute(k, to) : e.removeAttribute(k)
+      on ? e.setAttribute(k, to) : e.removeAttribute(k),
+    parts = (e: Element): J[] => [
+      ...e.querySelectorAll('input,select,textarea'),
+    ],
+    // what the fields in `e` hold
+    says = (e: Element) =>
+      JSON.stringify(parts(e).map(i => [i.value, i.checked]))
 
   /** The parts of a row that have the mark `k`; a live list in a sheet has rows of its own. */
   const at = (r: Element, k: string, f: (e: Element, v: string) => void) =>
@@ -171,7 +174,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     // a row that a sort moves is seen again as added; for a field that works on a list, what follows it when the browser gives it its text back
     wired = new WeakMap<Element, (() => void)[]>()
 
-  const draw = (t: J) => {
+  /** `first`: the list is only now wired. */
+  const draw = (t: J, first?: J) => {
     const l = lists.get(t),
       // a field may have any name, `toString` too
       picked: J = Object.create(null),
@@ -225,6 +229,10 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       const [f, way] = l.s || [],
         // a missing value is last both ways
         no = (x: J) => +(x == null || x === ''),
+        // by the language of the page, which a change of page in place may change
+        order = new Intl.Collator(d.documentElement.lang || undefined, {
+          numeric: true,
+        }),
         held = d.activeElement as HTMLElement | null
       t.append(
         ...(f
@@ -233,9 +241,15 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
                 y = own(row(b), f)
               return (
                 no(x) - no(y) ||
-                (typeof x == 'number' && typeof y == 'number'
-                  ? x - y
-                  : order.compare(txt(x), txt(y))) * (way == 'desc' ? -1 : 1)
+                // the field the list was built by keeps the order of the page, which knows no language
+                (l.b?.[0] == f
+                  ? txt(x) == txt(y)
+                    ? 0
+                    : (rows.indexOf(a) - rows.indexOf(b)) *
+                      (l.b[1] == 'desc' ? -1 : 1)
+                  : typeof x == 'number' && typeof y == 'number'
+                    ? x - y
+                    : order.compare(txt(x), txt(y))) * (way == 'desc' ? -1 : 1)
               )
             })
           : rows),
@@ -248,6 +262,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
           // a select says the order that another control chose, or its empty choice where it has no such option
           i.value = l.s == l.b ? '' : f + (way == 'desc' ? ' desc' : '')
           if (i.selectedIndex < 0) i.value = ''
+          e._rv = says(e)
         }
       }
     }
@@ -261,7 +276,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         put(h, 'aria-sort', on, way == 'desc' ? 'descending' : 'ascending')
     }
     if (t._b) (d as J)._V?.(t, t._D || '')
-    else
+    // until the list tools have it, a list that shows a few rows at a time stays as built
+    else if (!first || !ga(t, 'data-s-chunk'))
       rows.forEach(r => {
         r.hidden = r._N
         r.style.display = r._N ? 'none' : ''
@@ -302,8 +318,6 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         now.add(t)
         l[verb == 'sort' ? 'q' : 'f'].push([e, s])
         const pick = !b && verb == 'sort' ? e.querySelector('select') : 0
-        // what a select that sorts was last read as: another order may have been chosen by a button since
-        let read = ''
         const go = () => {
           if (verb == 'sort') {
             const [f, way] = b
@@ -312,21 +326,20 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
                   s.dir ||
                     (l.s?.[0] == s.field && l.s[1] != 'desc' ? 'desc' : 'asc'),
                 ]
-              : (read = pick.value).split(' ')
-            l.s = f ? [f, way] : l.b
+              : pick.value.split(' ')
+            l.s = f ? [f, way || 'asc'] : l.b
           } else if (b) l.p[s.field] = s.is
           draw(t)
+          ;(e as J)._rv = says(e)
         }
         e.addEventListener(b ? 'click' : 'input', go)
+        if (!b) back.push(go)
         // a select that starts on an order
-        const look = () => {
-          if (pick ? pick.value != read : !b) go()
-        }
-        back.push(look)
-        if (pick) look()
+        if (pick?.value) go()
       }
+      ;(e as J)._rv = says(e)
     })
-    now.forEach(draw)
+    now.forEach(t => draw(t, 1))
     each(r, '[data-r-sort]', e => {
       const [name, up, down] = js(e, 'data-r-sort'),
         root = d.documentElement,
@@ -370,6 +383,12 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     })
   }
 
+  /** Does what the filters and sorts under `r` do whose fields no longer hold what was last read from them. */
+  const again = (r: Element) =>
+    each(r, '[data-r-do]', e => {
+      if (e._rv != says(e)) wired.get(e)?.forEach(f => f())
+    })
+
   // a tool of a row's button, sent to its list: finds the row whose `field` is what the call names, presses, and answers once the block it loads has settled
   const pick = (t: Element, { name, rows: field, input, reply }: J) => {
     const no = (reason: string, k?: string) =>
@@ -380,25 +399,29 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
             (js(x, 'data-r-set') || [ga(x, 'data-l-on')]).join(' '),
           )?.[1] || '',
         ),
-      [x, twin] = [
-        ...t.querySelectorAll<HTMLButtonElement>('[data-r-tool]'),
-      ].filter(x => {
-        // a row drawn with the page has its own word in the button; the data of a live one is in memory
-        const v =
-          txt(
-            own(
-              row(x),
-              js(x, 'data-r-set')?.find((a: J) => typeof a != 'string')[1],
-            ),
-          ) || does(x, /click:value:[^:]+:to:(\S*)/)
-        return (
-          ga(x, 'data-r-tool') == name &&
-          v &&
-          v == '' + own(input, field) &&
-          // a row that is filtered out is not there
-          !x.closest('[hidden]')
-        )
-      })
+      all = [...t.querySelectorAll<HTMLButtonElement>('[data-r-tool]')].filter(
+        x => {
+          // a row drawn with the page has its own word in the button; the data of a live one is in memory
+          const v =
+            txt(
+              own(
+                row(x),
+                js(x, 'data-r-set')?.find((a: J) => typeof a != 'string')[1],
+              ),
+            ) || does(x, /click:value:[^:]+:to:(\S*)/)
+          return (
+            ga(x, 'data-r-tool') == name &&
+            v &&
+            v == '' + own(input, field) &&
+            // a row that is filtered out is not there
+            !x.closest('[hidden]')
+          )
+        },
+      ),
+      seen = (x: Element) => x.checkVisibility({ visibilityProperty: true }),
+      // nor is one that a style hides, beside one that shows
+      on = all.filter(seen),
+      [x = all[0], twin] = on
     if (!x)
       return no(
         // a row whose word is over 200 characters (`VALUE_WORD_MAX`) is drawn with no action in its button
@@ -418,11 +441,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     // `_s`: a call waits for this block. Asked first, as a button that waits for a write is marked `aria-disabled`
     if (to?._s || (to && state() == 'sending') || plan(x).busy)
       return no('busy')
-    if (
-      x.disabled ||
-      x.closest('[inert],[aria-disabled=true]') ||
-      !x.checkVisibility({ visibilityProperty: true })
-    )
+    if (x.disabled || x.closest('[inert],[aria-disabled=true]') || !seen(x))
       return no('not-ready')
     if (!to) {
       x.click()
@@ -478,10 +497,10 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     true,
   )
   // after Back a browser gives the fields what was typed in them, which some do when this has run
-  w.addEventListener('pageshow', () =>
-    each(d.documentElement, '[data-r-do]', e =>
-      wired.get(e)?.forEach(f => f()),
-    ),
+  w.addEventListener('pageshow', () => again(d.documentElement))
+  // a form is as built only after its `reset` event
+  d.addEventListener('reset', e =>
+    w.setTimeout(() => again(e.target as Element)),
   )
   const PRESSED = '[data-r-set],[data-r-to],[data-r-open]',
     nodes = () => [...d.querySelectorAll('[data-l]')] as J[]
@@ -497,12 +516,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
   const spoken = (sheet: Element) =>
     [...sheet.querySelectorAll('form')].flatMap(f => {
       const box = d.createElement('i'),
-        q = '[data-l-on]',
-        parts = (e: Element): J[] => [
-          ...e.querySelectorAll('input,select,textarea'),
-        ],
-        says = (e: Element) =>
-          JSON.stringify(parts(e).map(i => [i.value, i.checked]))
+        q = '[data-l-on]'
       box.append(f.cloneNode(true))
       reset(box)
       const built = box.querySelectorAll(q)

@@ -372,6 +372,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Search finds digits in any of the three forms: `1404`, `۱۴۰۴` and `١٤٠٤` are one word, and so are `ß` and `ss`, `ø` and `o`, `ł` and `l`, and a Persian or Arabic word with or without its joining line.
 - Search works on a list that also has an action of its own, on a page compiled alone with `compilePage` (its policy blocked the index), with the `lang` a host gives to `compileSite`, and with `under` where addresses end in `index.html` or `.html`. A hit goes to the `anchor` its author gave the heading, also where a button scrolls to it.
 - Search: Enter in an empty field sends no form, a hit opened in a new tab leaves the dialog open, and a shortcut opens the search that the width shows. Only `http`, `https`, `mailto` and relative addresses are set in a hit.
+- A list built with `repeat.sort` keeps one order: a visitor who sorts by the same field gets the order of the page, or its reverse. For that the build sorts texts better: capitals make no difference, "N2" stands before "N10", and پ چ ژ ک گ ی stand in their place in the alphabet. **Pages with `repeat.sort` or `group` on such texts are built in a new order.** An accented letter still stands after z in the built order.
+- Lists: resetting a form undoes its filters and sorts, Back keeps the rows that `more` had shown, a list with `showFirst` no longer shows all its rows for a moment while the page loads, a select that sorts up marks the button of the same order, and other fields sort by the language of the page after a change of page in place.
+- A tool on a row's button is no longer refused as `many` because of a row that a style hides.
 
 ### Compatibility
 

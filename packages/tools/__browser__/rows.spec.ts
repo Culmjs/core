@@ -3511,3 +3511,126 @@ test('whatever a live row holds, a press sends its own value or nothing, never t
     assert.deepEqual(p.errors, [])
   }
 })
+
+test('a list keeps the order it was built in for its own field, and sorts any other by the language of the page as it is now', async t => {
+  const { p } = await open(
+    t,
+    [
+      pressing('Code', { sort: 'trains', field: 'code' }),
+      pressing('Town', { sort: 'trains', field: 'to' }),
+      {
+        ...trains([said('t', 'code')]),
+        repeat: { source: 'trains', sort: { field: 'code', dir: 'asc' } },
+      },
+    ],
+    {
+      rows: ['Zb', 'éa', 'N2', 'eb', 'N9', 'n1'].map((code, i) => ({
+        code,
+        to: ['Åre', 'Zug', 'Bern'][i % 3],
+      })),
+    },
+  )
+  const now = async (label?: string) => {
+    if (label) await press(p, label)
+    return p.evaluate(
+      `[...document.querySelectorAll('main li')].map(e => e.textContent).join()`,
+    )
+  }
+  const built = 'eb,n1,N2,N9,Zb,éa'
+  assert.equal(await now(), built)
+  assert.equal(await now('Code'), built.split(',').reverse().join())
+  assert.equal(await now('Code'), built)
+  assert.equal(await now('Town'), 'eb,Zb,n1,N2,N9,éa')
+  // as after a change to a page in another language
+  await p.evaluate(`document.documentElement.lang = 'sv'`)
+  await now('Town')
+  assert.equal(await now('Town'), 'n1,N2,N9,éa,eb,Zb')
+})
+
+test('an order chosen in a select marks the button of the same order', async t => {
+  const { p } = await open(t, [
+    choice(
+      'by',
+      {
+        input: 'select',
+        placeholder: 'As built',
+        options: [{ label: 'Price', value: 'price' }],
+      },
+      { sort: 'trains' },
+    ),
+    pressing('Up', { sort: 'trains', field: 'price', dir: 'asc' }),
+    trains([said('t', 'code')]),
+  ])
+  await write(p, 'select', 'price')
+  assert.equal(
+    await p.evaluate(
+      `document.querySelector('button').getAttribute('aria-pressed')`,
+    ),
+    'true',
+  )
+})
+
+test('a form that is reset gives the list back as its fields then say', async t => {
+  const { p } = await open(t, [
+    node('fm', 'form', [
+      choice(
+        'find',
+        { input: 'search', key: 'find' },
+        { filter: 'trains', field: 'code' },
+      ),
+      choice(
+        'by',
+        {
+          input: 'select',
+          key: 'by',
+          placeholder: 'As built',
+          options: [{ label: 'Price', value: 'price' }],
+        },
+        { sort: 'trains' },
+      ),
+    ]),
+    counting,
+    trains([said('t', 'code')]),
+  ])
+  await write(p, 'select', 'price')
+  assert.equal(await seen(p), 'N2,N3,N1 3 of 3')
+  await write(p, 'input[type=search]', 'n3')
+  assert.equal(await seen(p), 'N3 1 of 3')
+  await p.evaluate(`document.querySelector('form').reset()`)
+  assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+})
+
+test('after Back a list keeps the rows it showed, and follows a field the browser filled again', async t => {
+  const { p } = await open(t, [
+    choice('find', { input: 'search' }, { filter: 'trains', field: 'code' }),
+    pressing('More', { more: 'trains' }),
+    trains([said('t', 'code')], {}, { props: { chunk: 1 } }),
+    counting,
+  ])
+  await press(p, 'More')
+  assert.equal(await seen(p), 'N1,N2 2 of 3')
+  const back = (value = '') =>
+    p.evaluate(
+      `document.querySelector('input').value = '${value}', dispatchEvent(new Event('pageshow'))`,
+    )
+  await back()
+  assert.equal(await seen(p), 'N1,N2 2 of 3')
+  await back('n3')
+  assert.equal(await seen(p), 'N3 1 of 3')
+})
+
+test('a list that shows its first rows does not show the rest before the list tools run', async t => {
+  const { p } = await open(
+    t,
+    [
+      choice('find', { input: 'search' }, { filter: 'trains', field: 'code' }),
+      pressing('More', { more: 'trains' }),
+      trains([said('t', 'code')], {}, { props: { chunk: 1, showFirst: true } }),
+      counting,
+    ],
+    { edit: h => h.replace(/<script[^>]*list-tools\.js[^>]*><\/script>/, '') },
+  )
+  assert.equal(await seen(p), 'N1 1 of 3')
+  await write(p, 'input', 'n')
+  assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+})
