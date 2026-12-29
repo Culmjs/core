@@ -650,3 +650,20 @@ test('a raw string of C# ends at as many quotes as it starts with, and a verbati
     ),
   )
 })
+
+test('a fence of Markdown ends at a line of as many marks or more, and not at one with a word', () => {
+  for (const s of [
+    '```js\na\n```',
+    '```js\na\n`````',
+    '```\na\n```js\nb\n```',
+    '~~~~\n~~~\na\n  ~~~~~  ',
+    '```\r\na\r\n````',
+  ])
+    assert.deepEqual(
+      codePieces(`${s}\n# T`, 'md').filter(p => p[1]),
+      [
+        [s, 'string'],
+        ['# T', 'keyword'],
+      ],
+    )
+})

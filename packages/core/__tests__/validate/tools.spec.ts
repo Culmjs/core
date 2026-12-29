@@ -2679,6 +2679,24 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     { filter: { brightness: 0 } },
     { opacity: 0.05 },
     { flip: { x: true, blur: 20 } },
+    { animate: 'spin' },
+    { filter: { brightness: 2 } },
+    ...['multiply', 'screen', 'overlay', 'darken', 'color-dodge'].map(
+      blend => ({ blend }),
+    ),
+    // the page cuts what stands out at its side
+    { margin: [0, 0, 0, 400] },
+    { margin: 400 },
+    { padding: [0, 400, 0, 0] },
+    { padding: len(100, '%') },
+    ...[0.5, 4].map(width => ({ textStroke: { width, color: '#00000000' } })),
+    { textStroke: { width: 1, color: '#11223340', hollow: true } },
+    // a clip too narrow for the value
+    ...[len(0), len(40), len(0, '%'), len(1, 'ch'), len(0, 'vw')].flatMap(n => [
+      { overflow: 'clip', width: n },
+      { overflow: 'clip', maxWidth: n },
+    ]),
+    { overflow: 'clip', maxWidth: { fillLess: 2000 } },
   ]
   const near: object[] = [
     { position: 'absolute', inset: { top: len(8), right: len(8) } },
@@ -2699,6 +2717,21 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     { color: '#112233cc' },
     { filter: { brightness: 0.9 } },
     { opacity: 0.5 },
+    { animate: 'pulse' },
+    { filter: { brightness: 1.2, contrast: 1.5 } },
+    { padding: [400, 24, 400, 24] },
+    { padding: [0, 0, 0, 100], margin: [400, 0, 400, 100] },
+    { padding: [350, 0, 0, 0] },
+    { padding: { step: '2xl' } },
+    { textStroke: { width: 1, color: 'ink' } },
+    // the letters themselves are still painted
+    { textStroke: { width: 1, color: '#00000000', hollow: false } },
+    // words that stand out of a narrow block are not cut
+    { width: len(0) },
+    { maxWidth: len(40) },
+    { overflow: 'clip', width: len(320) },
+    { overflow: 'clip', width: 'fill', maxWidth: 'none' },
+    { overflow: 'clip', width: len(25, '%'), maxWidth: { fillLess: 48 } },
   ]
   const onText = (style: object) => ({ ...says('code'), style: style as never })
   const onBox = (style: object, inner: Node = says('code')): Node => ({
@@ -2706,7 +2739,7 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     style: style as never,
   })
   // these are a text's own
-  const textOnly = (d: object) => 'textFill' in d
+  const textOnly = (d: object) => 'textFill' in d || 'textStroke' in d
   for (const [list, hides] of [
     [away, true],
     [near, false],
@@ -2730,6 +2763,111 @@ test('a style that takes the text out of sight is no proof, and a small one is',
   assert.ok(onRun({ color: '#11223300' }))
   assert.ok(onRun({ nowrap: true }))
   assert.ok(!onRun({ color: '#112233cc', weight: 700 }))
+  // a narrow block round a clip, and one in it
+  const [slim, clip] = [{ width: len(20) }, { overflow: 'clip' }]
+  const nest = (out: object, inside: object) =>
+    unseen(app([waiting([onBox({ base: out }, onText({ base: inside }))])]))
+  assert.ok(nest(slim, clip))
+  assert.ok(!nest(clip, slim))
+  // what each block takes adds up, from the page down
+  const deep = (blocks: object[], text: object = {}) =>
+    unseen(
+      app([
+        waiting([
+          blocks.reduceRight<Node>(
+            (kid, base, i) => ({
+              ...node(`n${i}`, 'columns' in base ? 'grid' : 'column', [kid]),
+              style: { base } as never,
+            }),
+            onText({ base: text }),
+          ),
+        ]),
+      ]),
+    )
+  const at = (n: number) => ({ padding: [0, 0, 0, n] })
+  const share = { width: len(40, '%') }
+  assert.ok(deep([at(200), at(200)]))
+  assert.ok(deep([at(130), { margin: [0, 0, 0, 130] }, at(130)]))
+  assert.ok(!deep([at(60), at(60), { padding: 24 }]))
+  assert.ok(deep([share, share, share, clip]))
+  assert.ok(!deep([share, share, share]))
+  assert.ok(!deep([{ width: len(80, '%') }, { width: len(80, '%') }, clip]))
+  assert.ok(
+    deep([
+      { maxWidth: { fillLess: 200 } },
+      { maxWidth: { fillLess: 170 }, ...clip },
+    ]),
+  )
+  assert.ok(deep([{ ...clip, width: len(120) }], { margin: [0, 0, 0, 120] }))
+  // room for a wide window that a phone takes back
+  assert.ok(
+    !unseen(
+      app([
+        waiting([
+          onBox({
+            base: { padding: [0, 320, 0, 320] },
+            phone: { padding: 16 },
+          }),
+        ]),
+      ]),
+    ),
+  )
+  // and one that only a wide window has too little of
+  assert.ok(
+    unseen(
+      app([
+        waiting([
+          onBox({
+            base: { ...clip, width: len(0) },
+            phone: { width: 'fill' },
+          }),
+        ]),
+      ]),
+    ),
+  )
+  // the column a text stands in, not the narrow one beside it
+  const cell = (columns: object[], before: Node[] = [], base: object = clip) =>
+    unseen(
+      app([
+        waiting([
+          {
+            ...node('g', 'grid', [...before, onText({ base })]),
+            style: { base: { columns } } as never,
+          },
+        ]),
+      ]),
+    )
+  const [line, rest] = [len(1), { fr: 1 }]
+  assert.ok(cell([line, rest]))
+  assert.ok(cell([{ min: len(0), max: len(12) }, rest]))
+  assert.ok(cell([len(2, '%'), rest]))
+  assert.ok(cell([rest, line], [node('x', 'box', [])]))
+  assert.ok(!cell([line, rest], [node('x', 'box', [])]))
+  assert.ok(!cell([rest, line, rest]))
+  assert.ok(!cell([{ min: len(0), max: 'fit' }, rest]))
+  assert.ok(!cell([line, rest], [], {}))
+  // a control cuts its words itself
+  const control = (base: object, around: object = {}) =>
+    problems(
+      app([
+        waiting(
+          [
+            onBox(
+              { base: around },
+              follower('b', { style: { base } } as never),
+            ),
+          ],
+          false,
+          sending(B),
+        ),
+      ]),
+    ).length
+  assert.equal(control(slim), 1)
+  assert.equal(control({}, slim), 1)
+  assert.equal(control({ width: len(96) }), 0)
+  assert.equal(control({ width: len(96) }, clip), 0)
+  assert.equal(control({ input: { width: 4 } }), 1)
+  assert.equal(control({ input: { width: 96 } }), 0)
   // in one width or scheme only
   assert.ok(unseen(app([waiting([onText({ phone: { opacity: 0.05 } })])])))
   assert.ok(unseen(app([waiting([onText({ dark: { rotate: 90 } })])])))
@@ -2740,6 +2878,295 @@ test('a style that takes the text out of sight is no proof, and a small one is',
   assert.ok(!twice({ opacity: 0.8 }))
   assert.ok(twice({ scale: 0.8 }))
   assert.ok(!twice({ scale: 0.9 }))
+})
+
+test('an ordinary layout of a waiting form leaves room for the value it sends, and a refusal names what takes it', () => {
+  const px = (n: number) => ({ n, unit: 'px' })
+  const pc = (n: number) => ({ n, unit: '%' })
+  const card = { overflow: 'clip', radius: 12 }
+  const box = (style: Record<string, unknown>, ...kids: Node[]): Node => ({
+    ...node(
+      'bx',
+      'columns' in ((style.base ?? {}) as object) ? 'grid' : 'column',
+      kids,
+    ),
+    style: style as never,
+  })
+  const wide = (min: number, decl: object, base: object = {}) => ({
+    base,
+    atWidth: [{ min, decl }],
+  })
+  const other = (id = 'x') => node(id, 'box', [])
+  const said = (style: object = {}): Node => ({
+    ...says('code'),
+    style: style as never,
+  })
+  const field = (style: object, input = 'text', more: object = {}): Node => {
+    const b: Node = follower('b', { style } as never)
+    return { ...b, props: { ...b.props, input, ...more } }
+  }
+  const select = (style: object) =>
+    field(style, 'select', { options: [{ value: 'a', label: 'A' }] })
+  const same = (f: Node) => f
+  const found = (form: Node, round: (f: Node) => Node) =>
+    problems(
+      app([
+        {
+          ...node('page', 'column', [round(form)]),
+          style: { base: { queryWidth: true } } as never,
+        },
+      ]),
+    )
+  const text = (inner: Node, round = same) => found(waiting([inner]), round)
+  const control = (inner: Node, round = same) =>
+    found(waiting([inner], false, sending(B)), round)
+  const round = (style: Record<string, unknown>) => (f: Node) => ({
+    ...box(style, f),
+    id: 'out',
+  })
+  const bar = (shut: object, open: object) => (f: Node) => ({
+    ...node('o', 'row', [
+      {
+        ...node('bar', 'column', [f]),
+        style: {
+          base: shut,
+          when: [{ state: 's', is: 'open', decl: open }],
+        } as never,
+      },
+    ]),
+    state: [{ name: 's', values: ['shut', 'open'], initial: 'shut' }],
+  })
+  const slim = (n: number) => ({ width: px(n) })
+  const sides = (n: number) => ({ padding: [8, n, 8, n] })
+  const fine: [string, string[]][] = [
+    ...[64, 72, 79, 96].flatMap(n =>
+      ['number', 'text'].map((input): [string, string[]] => [
+        `${input} of ${n} px`,
+        control(field({ base: slim(n) }, input)),
+      ]),
+    ),
+    ['maxWidth 72', control(field({ base: { maxWidth: px(72) } }))],
+    ['input.width 64', control(field({ base: { input: { width: 64 } } }))],
+    ['8ch', control(field({ base: { width: { n: 8, unit: 'ch' } } }))],
+    ['20 %', control(field({ base: { width: pc(20) } }))],
+    [
+      'a column of 72 px',
+      control(
+        box({ base: { columns: [{ fr: 1 }, px(72)] } }, other(), field({})),
+      ),
+    ],
+    ['a select of 80 px', control(select({ base: slim(80) }))],
+    ['a date of 80 px', control(field({ base: slim(80) }, 'date'))],
+    ...[12, 16].map((n): [string, string[]] => [
+      `96 px with ${n} px at each side`,
+      control(field({ base: { ...slim(96), ...sides(n) } })),
+    ]),
+    ['64 px with 8 px', control(field({ base: { ...slim(64), ...sides(8) } }))],
+    // a look that only a wide block has
+    [
+      'padding from 1000',
+      text(said(), round(wide(1000, { padding: [40, 300, 40, 300] }))),
+    ],
+    [
+      'margin from 600',
+      text(box(wide(600, { margin: [0, 0, 0, 300] }), said())),
+    ],
+    [
+      'maxWidth from 700',
+      text(box(wide(700, { maxWidth: { fillLess: 300 } }, card), said())),
+    ],
+    ['20 % from 900', text(box(wide(900, { width: pc(20) }, card), said()))],
+    ['a field of 20 % from 700', control(field(wide(700, { width: pc(20) })))],
+    // a side bar that opens, with the form in it
+    [
+      '0 to 320',
+      text(said(), bar({ ...slim(0), overflow: 'clip' }, slim(320))),
+    ],
+    [
+      '320 to 0',
+      text(said(), bar({ ...slim(320), overflow: 'clip' }, slim(0))),
+    ],
+    // cards, columns and pages
+    ['a card', text(box({ base: { ...card, padding: 24 } }, said()))],
+    [
+      'a card in a page',
+      text(
+        box({ base: { ...card, padding: 32 } }, said()),
+        round({ base: { padding: 24 } }),
+      ),
+    ],
+    [
+      'a wide page',
+      text(said(), round({ base: { padding: [80, 120, 80, 120] } })),
+    ],
+    [
+      'side room that a tablet takes back',
+      text(
+        said(),
+        round({
+          base: { padding: [80, 320, 80, 320] },
+          tablet: { padding: 24 },
+        }),
+      ),
+    ],
+    [
+      'three columns of cards',
+      text(
+        box(
+          { base: { columns: [{ fr: 1 }, { fr: 1 }, { fr: 1 }], gap: 16 } },
+          said({ base: { ...card, padding: 12 } }),
+          other('y'),
+          other(),
+        ),
+      ),
+    ],
+    [
+      'beside a label',
+      text(box({ base: { columns: [px(120), { fr: 1 }] } }, other(), said())),
+    ],
+    [
+      'beside a side bar',
+      text(said(), f =>
+        box(
+          {
+            base: { columns: [px(280), { fr: 1 }] },
+            tablet: { columns: [{ fr: 1 }] },
+          },
+          other(),
+          f,
+        ),
+      ),
+    ],
+    [
+      'beside a fixed bar',
+      text(said(), round({ base: { margin: [0, 0, 0, 256] } })),
+    ],
+    [
+      'an aside of 25 %',
+      text(said(), round({ base: { ...card, width: pc(25) } })),
+    ],
+    [
+      'out to the edges of a card',
+      text(
+        box(
+          {
+            base: {
+              ...card,
+              margin: [0, -24, 0, -24],
+              padding: [0, 24, 0, 24],
+            },
+          },
+          said(),
+        ),
+      ),
+    ],
+    [
+      'on paper',
+      text(box({ base: {}, print: { ...slim(0), overflow: 'clip' } }, said())),
+    ],
+    [
+      'fixed on a phone',
+      text(
+        said(),
+        round({ base: { padding: 16 }, phone: { position: 'fixed' } }),
+      ),
+    ],
+  ]
+  for (const [what, told] of fine) assert.deepEqual(told, [], what)
+  // and what cuts the value names the block, the style, the window and the room
+  const cut: [string, string[], RegExp][] = [
+    [
+      '56 px',
+      control(field({ base: slim(56) })),
+      /1025 px, the "width" of the block "b" .* 56 px are left of the 64 px/,
+    ],
+    [
+      'input.width',
+      control(field({ base: { input: { width: 40 } } })),
+      /"input\.width" of the block "b" .* 40 px are left of the 64 px/,
+    ],
+    [
+      'a select of 72 px',
+      control(select({ base: slim(72) })),
+      /"width" of the block "b" .* 72 px are left of the 80 px/,
+    ],
+    [
+      'a date of 72 px',
+      control(field({ base: slim(72) }, 'date')),
+      /of the 80 px/,
+    ],
+    ...[
+      [0, 0, 0, 340],
+      [0, 170, 0, 170],
+    ].map((padding): [string, string[], RegExp] => [
+      `its own padding ${padding}`,
+      control(field({ base: { padding } })),
+      /"padding" of the block "b"/,
+    ]),
+    [
+      '96 px with 40 px',
+      control(field({ base: { ...slim(96), ...sides(40) } })),
+      /"padding" of the block "b"/,
+    ],
+    [
+      'a page',
+      text(said(), round({ base: { padding: [0, 300, 0, 24] } })),
+      /"padding" of the block "out" .* 60 px are left of the 80 px/,
+    ],
+    [
+      'the padding of a card that is wide enough',
+      text(
+        box(
+          { base: { ...card, width: px(320), padding: [8, 8, 8, 260] } },
+          said(),
+        ),
+      ),
+      /"padding" of the block "bx"/,
+    ],
+    [
+      'a column',
+      text(
+        box({ base: { columns: [px(20), { fr: 1 }] } }, said({ base: card })),
+      ),
+      /"columns" of the block "bx"/,
+    ],
+    [
+      'from 1100',
+      text(box(wide(1100, { ...slim(0), overflow: 'clip' }), said())),
+      /1100 px, the "width" of the block "bx"/,
+    ],
+    [
+      'a rail with its button',
+      text(said(), bar({ ...slim(64), overflow: 'clip' }, slim(320))),
+      /"width" of the block "bar" .* 64 px are left/,
+    ],
+    [
+      'fixed on a phone only',
+      control(field({}), f =>
+        box(
+          { base: slim(40) },
+          { ...box({ phone: { position: 'fixed' } }, f), id: 'in' },
+        ),
+      ),
+      /"width" of the block "bx"/,
+    ],
+    [
+      'a first cell of two rows',
+      text(
+        box(
+          { base: { columns: [px(20), { fr: 1 }] } },
+          { ...said({ base: card }), slot: { rows: 2 } as never },
+          other(),
+        ),
+      ),
+      /"columns" of the block "bx"/,
+    ],
+  ]
+  for (const [what, told, says] of cut) {
+    assert.equal(told.length, 1, what)
+    assert.match(told[0]!, /waits for the visitor and sends/, what)
+    assert.match(told[0]!, says, what)
+  }
 })
 
 test('a text only a screen reader has, or one in a named colour or text style nobody can read, is no proof', () => {

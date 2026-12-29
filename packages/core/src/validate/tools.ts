@@ -298,17 +298,22 @@ function toolProblems(
       }
     }
   }
-  for (const { form, value, field, path } of unseenValues(
+  for (const { form, value, field, path, tight } of unseenValues(
     doc,
     registry,
     styles,
   )) {
     const add = `a text to the form with the run { "text": "", "bind": { "from": "value", "field": "${value}" } }, outside its steps, an island and anything that hides, folds, cuts or repeats, with nothing on or around the form that cuts it, and no style or motion that leaves it faint, moved, turned or small.`
+    const room =
+      tight &&
+      `has too little room there: in a window of ${tight.page} px, the "${tight.key}" of the block "${tight.id.slice(0, 41)}" takes the most, and ${tight.left} px are left of the ${tight.least} px it needs. Give it more room, or`
     tell(
       field ?? form,
-      field
-        ? `The field ${fieldSaid(field)} follows the site value "${value}" in the form "${form.id.slice(0, 41)}", which waits for the visitor, but a step, a state, a layer or a style can hide the field, so their press could send what they never saw. Move the field out of the steps and of what hides it, or add ${add}`
-        : `The form "${form.id.slice(0, 41)}" waits for the visitor and sends the site value "${value}", but no text in the form always shows it, so their press could send what they never saw. Add ${add} A field does not show it: to send what a field holds, send the field.`,
+      room
+        ? `The form "${form.id.slice(0, 41)}" waits for the visitor and sends the site value "${value}", but ${field ? `the field that shows it, ${fieldSaid(field)},` : 'the text that shows it'} ${room} add ${add}`
+        : field
+          ? `The field ${fieldSaid(field)} follows the site value "${value}" in the form "${form.id.slice(0, 41)}", which waits for the visitor, but a step, a state, a layer or a style can hide the field, so their press could send what they never saw. Move the field out of the steps and of what hides it, or add ${add}`
+          : `The form "${form.id.slice(0, 41)}" waits for the visitor and sends the site value "${value}", but no text in the form always shows it, so their press could send what they never saw. Add ${add} A field does not show it: to send what a field holds, send the field.`,
       path,
     )
   }

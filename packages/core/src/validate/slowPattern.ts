@@ -20,11 +20,11 @@ const PLACES = 3000
 const WORK = 1e6
 /** The steps that the search for the worst text looks ahead. */
 const AHEAD = 12
-/** The pairs of `\p{…}` and another class that are looked up in `wide`; the others are taken as having a character in common. */
+/** The pairs of `\p{…}` (under `(?i:…)` also of a class with letters past ASCII) and another class that are looked up in `wide`; the others are taken as having a character in common. */
 const PAIRS = 24
 
 const TOKEN =
-  /\[(?:\\.|[^\]\\])*\]|\\(?:u\{[^}]*\}|u[\da-f]{4}(?:\\u[\da-f]{4})?|x[\da-f]{2}|c[a-z]|[pk][{<][^}>]*[}>]|\d+|.)|\((?:\?(?:<?[=!]|<[^>]*>|[a-z-]*:))?|[*+?]\??|\{\d+(?:,\d*)?\}\??|./gisuy
+  /\[(?:\\.|[^\]\\])*\]|\\(?:u\{[^}]*\}|ud[89ab]..\\ud[c-f]..|u[\da-f]{4}|x[\da-f]{2}|c[a-z]|[pk][{<][^}>]*[}>]|\d+|.)|\((?:\?(?:<?[=!]|<[^>]*>|[a-z-]*:))?|[*+?]\??|\{\d+(?:,\d*)?\}\??|./gisuy
 
 /** The pattern as a tree, or nothing where this check cannot follow it. Only for a pattern that `RegExp` takes. */
 function read(pattern: string): Tree | undefined {
@@ -32,7 +32,8 @@ function read(pattern: string): Tree | undefined {
   if (tokens.join('') !== pattern) return
   let i = 0,
     back = 0
-  const group = (): Tree => {
+  /** `flags`: the i and s of the (?i:…) and (?s:…) around it, which widen what an atom takes. */
+  const group = (flags = ''): Tree => {
     const any: Tree[] = []
     let all: Tree[] = [],
       before = 0
@@ -61,14 +62,21 @@ function read(pattern: string): Tree | undefined {
         before = back
         if (t[0] === '(') {
           i++
-          const inner = group()
+          const [, on = '', off = ''] = /^\(\?([a-z]*)-?([a-z]*):/.exec(t) ?? []
+          const inner = group(
+            [...new Set(flags + on)]
+              .filter(f => 'is'.includes(f) && !off.includes(f))
+              .join(''),
+          )
           all.push(/^\(\?<?[=!]/.test(t) ? { look: inner } : inner)
         } else {
           const again = /^\\([1-9]|k<)/.test(t)
           if (again) back++
           // what reads no character of its own still has its place, for a repeat after it
           all.push(
-            again || /^(\^|\$|\\b)$/i.test(t) ? { all: [] } : { atom: t },
+            again || /^(\^|\$|\\b)$/i.test(t)
+              ? { all: [] }
+              : { atom: flags ? `(?${flags}:${t})` : t },
           )
         }
       }
@@ -136,39 +144,45 @@ export function slowPattern(pattern: string): boolean {
     else ('any' in t ? t.any : t.all).forEach(visit)
   }
   visit(tree)
-  // (?i:…) and (?s:…) widen what an atom takes: each is tried with and without them
-  const wider = ['i', 's'].filter(f =>
-      new RegExp(`\\(\\?[a-z]*${f}[a-z]*[-:]`).test(pattern),
-    ),
-    list = [...atoms.keys()],
-    tests = list.map(a =>
-      ['u', ...(wider.length ? [`u${wider.join('')}`] : [])].map(
-        f => new RegExp(`^${a}$`, f),
-      ),
-    ),
+  const list = [...atoms.keys()],
+    tests = list.map(a => new RegExp(`^${a}$`, 'u')),
     ascii = Array.from({ length: 95 }, (_, k) => String.fromCharCode(32 + k))
+  const near = named(pattern)
   // one character for each set of atoms that take it
   const tries = new Map<string, boolean[]>()
   const put = (takes: boolean[]) => {
     if (takes.includes(true)) tries.set(takes.join(), takes)
   }
-  const tryOut = (c: string) => put(tests.map(r => r.some(x => x.test(c))))
+  const tryOut = (c: string) => put(tests.map(r => r.test(c)))
   for (const c of [
     ...ascii,
     ...'éÜñжЖ漢一あ한שمی۳٣ก€“😀\ue000',
+    // what s and k take too where the case does not count
+    ...'ſ\u212a',
     // all that \s takes
     ...'\t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff',
-    ...named(pattern),
+    ...near,
+    // all that are the same letter as one of them where the case does not count
+    ...(list.some(a => /^\(\?s?i/.test(a))
+      ? (wide().match(
+          new RegExp(
+            `(?i:[${near.map(c => `\\u{${c.codePointAt(0)!.toString(16)}}`).join('')}])`,
+            'gu',
+          ),
+        ) ?? [])
+      : []),
   ])
     tryOut(c)
   // a class by property has characters that no list here names
   const classes = list.flatMap((a, k) =>
-    /^(\[|\\[pdws]|\.$)/i.test(a) ? [k] : [],
+    /^(\(\?[a-z]+:)?(\[|\\[pdws]|\.\)?$)/i.test(a) ? [k] : [],
   )
+  // under (?i:…) a range takes the other case of its letters too, which can stand far from its ends
+  const broad = (a: string) => /\\p|^\(\?s?i.*([^\0-\x7f]|\\[ux])/is.test(a)
   let pairs = 0
   for (const a of classes)
     for (const b of classes) {
-      if (!/\\p/i.test(list[a]!) || (b < a && /\\p/i.test(list[b]!))) continue
+      if (!broad(list[a]!) || (b < a && broad(list[b]!))) continue
       if ([...tries.values()].some(t => t[a] && t[b])) continue
       const c =
         pairs++ < PAIRS
