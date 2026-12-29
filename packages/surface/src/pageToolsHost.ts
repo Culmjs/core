@@ -25,7 +25,6 @@ export function hostPageTools(d: any, w: any) {
       .slice(0, n)
       .replace(/\p{Cs}$/u, '')
   const no = (reason: string, field?: string) => ({ ok: false, reason, field })
-  const tick = (c: any) => /kb|di/.test(c.type)
   /** The controls of a form's field, or of one that stands alone. A question with no box does not show, so it is not asked. */
   const asked = ({ x }: any, k?: string) =>
     [...x.querySelectorAll(':is(input,select,textarea):enabled')].filter(
@@ -53,17 +52,24 @@ export function hostPageTools(d: any, w: any) {
             only: x.localName == 'button' && a.input?.properties.value.enum[0],
           }
     })
-    // buttons with a value of their own are one tool; any other node is one, whatever its rows
+    // buttons outside a row, each with its own value, are one tool; any other node is one, with its rows. So value and row name one button
+    // the space is in no name, and so no key is one that every object has
     const by: any = {}
-    // with a space in each key, none is a name that every object has
     for (const a of all)
-      (by[a.name + ' ' + (a.only ? '' : a.node)] ||= []).push(a)
-    const groups: any[] = Object.values(by)
-    for (const g of groups) {
+      (by[
+        a.name +
+          ' ' +
+          (a.only &&
+          a.row == null &&
+          !all.some((o: any) => o != a && o.name == a.name && o.only == a.only)
+            ? ''
+            : a.node)
+      ] ||= []).push(a)
+    for (const [key, g] of Object.entries<any>(by)) {
       const [a] = g
       const input = (a.input ??= { properties: {} })
       const properties = input.properties
-      input.required = input.required?.filter((k: string) =>
+      input.required = (input.required ?? []).filter((k: string) =>
         g.every((a: any) => asked(a, k)[0]),
       )
       let row = 'row'
@@ -85,11 +91,11 @@ export function hostPageTools(d: any, w: any) {
           while (at(r.parentElement).row == a.row) r = r.parentElement
           return words(r, 60)
         })
-        input.required = [...(input.required ?? []), row]
+        input.required.push(row)
       }
       out.set(
-        !a.only && groups.some(o => o != g && o[0].name == a.name)
-          ? a.name + '.' + a.node
+        all.some((o: any) => o.name == a.name && !g.includes(o))
+          ? key.trim().replace(' ', '.')
           : a.name,
         { g, row, d: { description: a.description, input } },
       )
@@ -122,82 +128,81 @@ export function hostPageTools(d: any, w: any) {
       const before = last()
       const { x } = a
       const form = x.localName == 'form'
-      let back: any = no
-      if (x.localName == 'button') x.click()
-      else {
-        // `_sm`: what the mount knows of a control. A group comes after its radios, as an event of one clears the mark of the group
-        const old = [x, ...x.querySelectorAll('*')]
-          .map(c => [c, c.value, c.checked, c._sm])
-          .reverse()
-        const tell = (c: any) =>
-          ['input', 'change'].map(t =>
-            c.dispatchEvent(new Event(t, { bubbles: true })),
-          )
-        // nothing is waited for before this, so no change of the visitor's can lie between
-        back = (why: string, field?: string) => {
-          for (const [c, value, checked, mark] of old) {
-            if (c.value != value || c.checked != checked) {
-              c.value = value
-              c.checked = checked
-              tell(c)
-            }
-            c._sm = mark
-          }
-          return no(why, field)
-        }
-        // of a radio group, the choice with the value given, or the one made
-        const one = (k: string) =>
-          asked(a, k).find(
-            c =>
-              c.type != 'radio' ||
-              (k in input ? c.value == input[k] : c.checked),
-          )
-        const holds = (c: any, v: any) =>
-          tick(c)
-            ? c.checked == (c.type == 'radio' || v)
-            : c.value == ('' + v).replace(/\r\n?/g, '\n')
-        const given = Object.keys(input).filter(k => k != t.row)
-        // once: a surface has no state that follows a field, so no answer opens another question
-        for (const k of given) {
-          const c = one(k)
-          if (!c || holds(c, input[k])) continue
-          // folded away, the visitor would not see the tick that is sent as theirs
-          if (tick(c)) {
-            if (c.checkVisibility()) c.click()
-          } else {
-            c.value = input[k]
-            tell(c)
-          }
-        }
+      let button = x
+      if (x.localName != 'button') {
+        // judged on copies, in a form that is never in the page: a call that is refused has touched nothing. What shows, and what is
+        // switched off, only the control in the page can say
+        const f = d.createElement('form')
+        const copies = new Map<any, any>(
+          asked(a).map(c => {
+            const copy = f.appendChild(c.cloneNode(true))
+            // the choice of a select is not copied
+            copy.value = c.value
+            return [c, copy]
+          }),
+        )
         for (const [k, p] of Object.entries<any>(a.input.properties)) {
-          const c = one(k)
-          if (given.includes(k)) {
-            if (!c || !holds(c, input[k])) return back('invalid', k)
-          } else if (c && (tick(c) ? c.checked : c.value) != (p.default ?? ''))
-            (kept ??= []).push(k)
-        }
-        const bad = asked(a).find(c => !c.checkValidity())
-        if (bad) return back('invalid', form ? attr(bad, 'data-key') : 'value')
-        if (form) {
-          // the button, as the mount judges a form by itself only after a press on it
-          const b = [...x.querySelectorAll('[type=submit]:enabled')].find(b =>
-            b.checkVisibility(),
+          if (k == t.row) continue
+          const given = Object.hasOwn(input, k)
+          const v = input[k]
+          // of a radio group, the choice with the value given, or the one made
+          const c = asked(a, k).find(
+            c => c.type != 'radio' || (given ? c.value == v : c.checked),
           )
-          if (!b) return back('not-ready')
-          b.click()
+          const copy = copies.get(c)
+          const is = /kb|di/.test(c?.type) ? 'checked' : 'value'
+          if (!given) {
+            if (c && c[is] != (p.default ?? '')) (kept ??= []).push(k)
+            continue
+          }
+          if (c) copy[is] = c.type == 'radio' || v
+          if (
+            !c ||
+            (is == 'value'
+              ? copy.value != ('' + v).replace(/\r\n?/g, '\n')
+              : // folded away, the visitor would not see the tick that is sent as theirs
+                copy.checked != c.checked && !c.checkVisibility())
+          )
+            return no('invalid', k)
         }
+        for (const [c, copy] of copies)
+          if (!copy.checkValidity())
+            return no('invalid', form ? attr(c, 'data-key') : 'value')
+        // the button, as the mount judges a form by itself only after a press on it
+        button = [...x.querySelectorAll('[type=submit]:enabled')].find(b =>
+          b.checkVisibility(),
+        )
+        if (form && !button) return no('not-ready')
+        // a change of this field that the server did not take: this one takes its place, though the field holds the value already
+        const [busy, waiting] = s.asks()
+        const lost = waiting.findIndex(
+          (e: any) => e?.node == a.node && e.row == a.row,
+        )
+        const again = !busy && lost >= 0
+        if (again) {
+          waiting.splice(lost, 1)
+          for (const c of [x, ...copies.keys()]) c._st = {}
+        }
+        for (const [c, copy] of copies)
+          if (c.checked != copy.checked) c.click()
+          else if (c.value != copy.value || again) {
+            c.value = copy.value
+            for (const t of ['input', 'change'])
+              c.dispatchEvent(new Event(t, { bubbles: true }))
+          }
       }
+      button?.click()
       const e = last()
       if (!e || e == before || e.action != a.name)
-        return back('invalid', form || back == no ? undefined : 'value')
+        return no('invalid', button ? undefined : 'value')
       s.b = true
       for (;;) {
         const [busy, waiting, tried] = s.asks()
         if (on.get(el) != s) return no('not-ready')
-        const waits = waiting.includes(e)
-        if (!waits || !busy) {
+        if (!busy || !waiting.includes(e)) {
           s.b = false
-          if (waits || !tried.has(e.id)) return no('failed')
+          // a failure takes away the ids of all that waited
+          if (!tried.has(e.id)) return no('failed')
           break
         }
         await new Promise(r => setTimeout(r, 30))

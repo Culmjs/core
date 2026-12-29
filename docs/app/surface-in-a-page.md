@@ -189,24 +189,24 @@ A visiting agent can use the surface as a person does. Give its island one act, 
 
 The page's island node then has `"acts": ["practice"]`. The act has `"changes": true` and the class `"send"`, as each call is a press that your server hears. What the surface offers now becomes the tools:
 
-| On the surface                                     | Tool                                                                                                   |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| A form, a field or a button with an `action`       | `practice.<action name>`, with the action's description and input                                      |
-| The same one in several rows                       | One tool with a required `row`, whose description gives the first words of each row                    |
-| Several buttons with one name and their own values | One tool, with all the values                                                                          |
-| Two other blocks with one name                     | One tool each, `practice.<name>.<block id>`                                                            |
-| Always                                             | `practice.read`: the words it shows, 4,000 characters at most. It is `read_` where an action is `read` |
+| On the surface                                                    | Tool                                                                                                   |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| A form, a field or a button with an `action`                      | `practice.<action name>`, with the action's description and input                                      |
+| The same one in the rows of a list                                | One tool with a required `row`, whose description gives the first words of each row                    |
+| Buttons outside a list with one name, each with its own value     | One tool, with all the values                                                                          |
+| Other blocks with one name, such as a button in each of two lists | One tool each, `practice.<name>.<block id>`                                                            |
+| Always                                                            | `practice.read`: the words it shows, 4,000 characters at most. It is `read_` where an action is `read` |
 
 - **A call is a press.** It fills the form and presses its button, so your server gets the same event as from a person, and checks it the same way. It waits for the answer of the server and says `{ "ok": true, "text": "…" }` with the words the surface then shows, and `kept`, the fields the agent left out that hold something, which were sent too.
-- **What it does not do** it says in `reason`. `invalid`: with the `field`, or because there was nothing to send. `busy`: another call is on its way, or a form of the page waits for the visitor. `not-ready`: what it was for is no longer on show. `failed`: the server did not take it. `timeout`: no answer in 10 seconds. A call that sent nothing gives each field back what it held, and a box counts as ticked by the visitor only if it did before. After `failed`, `timeout`, or a `not-ready` because the surface went during the call, your server may have heard the press.
+- **What it does not do** it says in `reason`. `invalid`: with the `field`, or because there was nothing to send. `busy`: another call is on its way, or a form of the page waits for the visitor. `not-ready`: what it was for is no longer on show. `failed`: the server did not take it. `timeout`: no answer in 10 seconds. A call is judged before anything on the page is touched, so one that is refused changes no field and tells your server nothing. One case is left: a listener of your own page that stops the press. Then the answer is `invalid` too, the fields hold what the agent gave, and a field with an action of its own has told its change. After `failed`, `timeout`, or a `not-ready` because the surface went during the call, your server may have heard the press. A change of a field with an action of its own that `failed` may still arrive with the next press, as a visitor's does; the same call again takes its place, so it arrives once.
 - A question that does not show is not asked for, and a box in a closed `details` is not ticked. A form or a field with a required tick box has no tool: only the visitor ticks it.
 - **No words of one person reach the call of another.** A call that began on a surface which another has taken the place of, or that is gone, answers `not-ready` and gives no text. In each tool's schema `$comment` is the number of the surface on this page, 1 for the first: it is how a tool of an earlier surface is known, and says nothing else.
 - If a script of yours replaces `window._culmTool` and does not call the function that was there, the tools of the surface answer `not-ready`.
-- It is `_culm/surface-tools.js`, 3,993 bytes, with a ceiling of its own of 4,000, only on a page that offers the act. It counts in `scriptBytes.tool` and not in `appScripts`. Every browser runs it, as the page does not know which has an agent: on a surface of 134 elements with 60 buttons in rows it took 4.5 ms at each change.
+- It is `_culm/surface-tools.js`, 3,984 bytes, with a ceiling of its own of 4,000, only on a page that offers the act. It counts in `scriptBytes.tool` and not in `appScripts`. Every browser runs it, as the page does not know which has an agent: on a surface of 134 elements with 60 buttons in rows it took 4.5 ms at each change.
 
 ## Size
 
-The module is 29,490 bytes (11,905 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. `culm build` and `culm check` print its size when a page has a surface, and the `measure` tool returns it as `surface`. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
+The module is 29,440 bytes (11,842 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. `culm build` and `culm check` print its size when a page has a surface, and the `measure` tool returns it as `surface`. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
 
 ## Not possible
 

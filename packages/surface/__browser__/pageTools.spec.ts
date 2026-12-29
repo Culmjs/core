@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net'
 import { extname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { Data, Node } from '@culmjs/core'
+import { API_VERSION, type Data, type Node } from '@culmjs/core'
 import { copyFixture } from '../../tools/__tests__/fixtures.ts'
 import { buildSite } from '../../tools/src/build/bundle.ts'
 import { openProject } from '../../tools/src/folder/project.ts'
@@ -19,7 +19,7 @@ import {
   sleep,
 } from '../../webmcp/__browser__/fixtures/site.ts'
 import { n, surfaceDoc } from '../../core/__tests__/surfaceKit.ts'
-import { make, rows } from '../__tests__/kit.ts'
+import { make, registry, rows } from '../__tests__/kit.ts'
 import { answerPage, type Surface, type SurfaceEvent } from '../src/index.ts'
 
 const listen = async (t: TestContext, server: Server) => {
@@ -45,31 +45,63 @@ const button = (id: string, label: string, more: object = {}) =>
 const field = (id: string, props: object, more: object = {}) =>
   n(id, 'field', { props: { label: id, key: id, ...props }, ...more })
 
+/** With a second source that has keys, so that two lists can hold rows of one key. */
+const withGoods = () => {
+  const r = registry()
+  r.use({
+    name: 'goods',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    sources: [
+      {
+        name: 'goods',
+        fields: { id: 'text', title: 'text' },
+        sample: [],
+        key: 'id',
+      },
+    ],
+  })
+  return r
+}
+
 type Got = Pick<SurfaceEvent, 'kind'> & Record<string, unknown>
 type Options = {
   /** What the surface of this person holds. */
-  open(who: string): Node[]
+  open(who: string, lesson?: unknown): Node[]
   onEvent?(s: Surface, e: SurfaceEvent): void
   /** A form of the page beside the surface that waits for the visitor. */
   form?: boolean
   /** The island stays over a change of page, and the home page offers it too. */
   kept?: boolean
+  /** A second surface on the page, of lesson `two`, whose tools are `other.*`. */
+  two?: boolean
   /** Runs in each document before the page's own scripts. */
   before?: string
   data?: Data
 }
 async function start(
   t: TestContext,
-  { open, onEvent, form, kept, before, data }: Options,
+  { open, onEvent, form, kept, two, before, data }: Options,
 ) {
   const got: Got[] = []
   const server = () => {
     return answerPage({
-      open: ({ person }: { person?: unknown }) =>
+      open: ({
+        person,
+        settings,
+      }: {
+        person?: unknown
+        settings: { lesson?: unknown }
+      }) =>
         make({
           id: undefined,
           look: undefined,
-          document: surfaceDoc(...open(person as string)) as never,
+          registry: withGoods(),
+          document: surfaceDoc(
+            ...open(person as string, settings.lesson),
+          ) as never,
           ...(data && { data }),
         }),
       onEvent: (s: Surface, e: SurfaceEvent) => {
@@ -147,6 +179,7 @@ async function start(
       sources: ['practice'],
       size: { h: 200 },
       load: 'now',
+      settings: [{ key: 'lesson', label: 'Lesson', type: 'text' }],
       ...(kept && { persistent: true }),
       acts: [
         { name: 'practice', description: 'Now', class: 'send', changes: true },
@@ -206,10 +239,17 @@ async function start(
       },
     ],
   }
+  const second = {
+    ...island,
+    id: 'other',
+    props: { island: 'practice', settings: { lesson: 'two' } },
+    acts: [{ act: 'practice', name: 'other', description: 'The other' }],
+    children: [{ ...island.children[0], id: 'otherf' }],
+  }
   await edit('pages/about.json', s =>
     s.replace(
       '"children": [',
-      `"children": [${form ? JSON.stringify(waits) + ',' : ''}${JSON.stringify(island)},`,
+      `"children": [${form ? JSON.stringify(waits) + ',' : ''}${two ? JSON.stringify(second) + ',' : ''}${JSON.stringify(island)},`,
     ),
   )
   if (kept)
@@ -273,7 +313,7 @@ async function until(p: Page, expression: string) {
     `${expression}: ${JSON.stringify(p.errors)} ${await p.evaluate<string>(`${ROOT}?.querySelector('.s-site')?.innerText + ' ' + document.querySelector('[data-i=practice]')?.dataset.acts`)}`,
   )
 }
-const ROOT = `document.querySelector('[data-i=practice] > div')?.shadowRoot`
+const ROOT = `document.querySelector('[data-tm~=practice] > div')?.shadowRoot`
 /** Whether the surface shows these words. */
 const shows = (t: string) =>
   `${ROOT}?.querySelector('.s-site')?.innerText.includes(${JSON.stringify(t)})`
@@ -715,46 +755,296 @@ for (const [name, byHand] of [
     assert.deepEqual(inputs(got), [{ mail: '', ...(byHand && { news: true }) }])
   })
 
-for (const refused of [false, true])
-  test(`a field that was sent still follows the server${refused ? ' after a refused call' : ''}`, async t => {
-    const { p, got } = await order(
-      t,
-      [
-        n('f', 'form', {
-          action: act('order'),
-          children: [
-            field('name', {}),
-            field('mail', { input: 'email' }),
-            button('fb', 'Order'),
-          ],
-        }),
+for (const sent of [false, true])
+  for (const refused of [false, true])
+    test(`what the server says a field starts with shows, ${sent ? 'sent' : 'not sent'} before, ${refused ? 'after a refused call' : 'with no call'}`, async t => {
+      const list = [
+        { value: 'a', label: 'A' },
+        { value: 'b', label: 'B' },
+        { value: 'c', label: 'C' },
+      ]
+      const starts = (v: string, checked: boolean) => ({
+        text: { value: v },
+        area: { name: 'message', value: v },
+        pick: { input: 'select', options: list, value: v },
+        one: { input: 'radio', options: list, value: v },
+        box: { input: 'checkbox', checked },
+      })
+      const { p } = await order(
+        t,
+        [
+          n('f', 'form', {
+            action: act('order'),
+            children: [
+              ...Object.entries(starts('a', true)).map(([k, v]) => field(k, v)),
+              field('mail', { input: 'email' }),
+              button('fb', 'Order'),
+            ],
+          }),
+          button('b', 'Next', { action: act('next') }),
+        ],
+        {
+          onEvent: (s: Surface, e: SurfaceEvent) => {
+            if (e.kind === 'submit') return
+            const r = s.apply(
+              Object.entries(starts('b', false)).map(([id, props]) => ({
+                op: 'setProps',
+                id,
+                props: { label: id, key: id, ...props },
+              })) as never,
+            )
+            assert.ok(r.ok, JSON.stringify(r))
+          },
+        },
+      )
+      const held = () =>
+        p.evaluate(
+          `[${value('text')}, ${value('area')}, ${value('pick')}, ${inside('[data-key=one]:checked')}?.value, ${inside('[data-key=box]')}.checked]`,
+        )
+      if (sent) assert.equal((await call(p, 'order', {})).ok, true)
+      if (refused)
+        assert.deepEqual(
+          await call(p, 'order', {
+            text: 'c',
+            area: 'c',
+            pick: 'c',
+            one: 'c',
+            box: false,
+            mail: 'no',
+          }),
+          { ok: false, reason: 'invalid', field: 'mail' },
+        )
+      assert.deepEqual(await held(), ['a', 'a', 'a', 'a', true])
+      assert.equal((await call(p, 'next')).ok, true)
+      assert.deepEqual(await held(), ['b', 'b', 'b', 'b', false])
+    })
+
+const list = (id: string, source: string, ...children: Node[]) =>
+  n(id, 'list', {
+    repeat: { source },
+    children: [
+      n(id + 'row', 'box', {
+        children: [
+          n(id + 't', 'text', {
+            props: {
+              runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+            },
+          }),
+          ...children,
+        ],
+      }),
+    ],
+  })
+const TWO: Data = {
+  rows: {
+    tasks: [
+      { id: 'r1', title: 'Tea' },
+      { id: 'r2', title: 'Cake' },
+    ],
+    goods: [
+      { id: 'r1', title: 'Soap' },
+      { id: 'r2', title: 'Milk' },
+    ],
+  },
+}
+const table = (p: Page) =>
+  p.evaluate<
+    {
+      n: string
+      i: {
+        properties: Record<string, { enum?: string[]; description: string }>
+      }
+    }[]
+  >(`JSON.parse(document.querySelector('#culm-tools').textContent)`)
+
+for (const first of [true, false])
+  test(`a button in a row and one outside it with the same name are two tools, the row ${first ? 'first' : 'last'}`, async t => {
+    const nodes = [
+      list(
+        'l',
+        'tasks',
+        button('in', 'Basil', { action: act('pick', { value: 'basil' }) }),
+      ),
+      button('out', 'Garlic', { action: act('pick', { value: 'garlic' }) }),
+    ]
+    const { p, got, names } = await start(t, {
+      data: TWO,
+      open: () => [
+        ...(first ? nodes : nodes.reverse()),
         button('b', 'Next', { action: act('next') }),
       ],
-      {
-        onEvent: (s: Surface, e: SurfaceEvent) => {
-          if (e.kind === 'submit') return
-          const r = s.apply([
-            {
-              op: 'setProps',
-              id: 'name',
-              props: { label: 'name', key: 'name', value: 'Zed' },
-            },
-          ] as never)
-          assert.ok(r.ok, JSON.stringify(r))
-        },
-      },
+    })
+    await until(
+      p,
+      `document.querySelector('#culm-tools').textContent.includes('practice.pick')`,
     )
-    assert.equal((await call(p, 'order', { name: 'Ann' })).ok, true)
-    if (refused)
-      assert.equal(
-        (await call(p, 'order', { name: 'Bob', mail: 'no' })).ok,
-        false,
-      )
-    assert.equal(await p.evaluate(value('name')), 'Ann')
-    assert.equal((await call(p, 'next')).ok, true)
-    assert.equal(got.length, 2)
-    assert.equal(await p.evaluate(value('name')), 'Zed')
+    await sleep(300)
+    assert.deepEqual(await names(), ['next', 'pick', 'pick.in', 'read'])
+    assert.equal((await call(p, 'pick', { value: 'garlic' })).ok, true)
+    assert.equal(
+      (await call(p, 'pick.in', { value: 'basil', row: 'r2' })).ok,
+      true,
+    )
+    assert.deepEqual(got, [
+      { kind: 'press', node: 'out', action: 'pick', value: 'garlic' },
+      { kind: 'press', node: 'in', row: 'r2', action: 'pick', value: 'basil' },
+    ])
+    assert.deepEqual(p.errors, [])
   })
+
+test('a call presses the button whose words its tool showed: two lists with the same keys, two buttons with the same value', async t => {
+  const x = { action: act('delete', { value: 'x' }) }
+  const { p, got, names } = await start(t, {
+    data: TWO,
+    open: () => [
+      list('a', 'tasks', button('del1', 'Delete', x)),
+      list('c', 'goods', button('del2', 'Delete', x)),
+      button('u1', 'Undo tea', { action: act('undo', { value: 'x' }) }),
+      button('u2', 'Undo milk', { action: act('undo', { value: 'x' }) }),
+    ],
+  })
+  await until(
+    p,
+    `document.querySelector('#culm-tools').textContent.includes('practice.delete')`,
+  )
+  await sleep(300)
+  assert.deepEqual(await names(), [
+    'delete.del1',
+    'delete.del2',
+    'read',
+    'undo.u1',
+    'undo.u2',
+  ])
+  const tools = await table(p)
+  for (const node of ['del1', 'del2']) {
+    const { row } = tools.find(e => e.n === 'practice.delete.' + node)!.i
+      .properties
+    assert.match(row!.description, node === 'del1' ? /r2 = Cake/ : /r2 = Milk/)
+    assert.equal(
+      (await call(p, 'delete.' + node, { value: 'x', row: 'r2' })).ok,
+      true,
+    )
+    assert.deepEqual(got.splice(0), [
+      { kind: 'press', node, row: 'r2', action: 'delete', value: 'x' },
+    ])
+  }
+  assert.equal((await call(p, 'undo.u2', { value: 'x' })).ok, true)
+  assert.equal(got[0]!.node, 'u2')
+})
+
+test('a refused call tells the server nothing, also of a field with an action of its own', async t => {
+  const { p, got } = await order(t, [
+    n('f', 'form', {
+      action: act('order'),
+      children: [
+        field('name', {}, { action: act('naming') }),
+        field('mail', { input: 'email' }),
+        field('box', { input: 'checkbox' }),
+        button('fb', 'Order'),
+      ],
+    }),
+  ])
+  // an `input` is what makes the page say, after a restart, that something typed was lost
+  await p.evaluate(`{
+    window.heard = []
+    for (const e of ['input', 'change'])
+      document.querySelector('[data-tm~=practice]').addEventListener(e, () => heard.push(e))
+    ;${inside('form')}.addEventListener('change', () => heard.push('in the form'))
+  }`)
+  assert.deepEqual(
+    await call(p, 'order', { name: 'Ann', box: true, mail: 'no' }),
+    {
+      ok: false,
+      reason: 'invalid',
+      field: 'mail',
+    },
+  )
+  await sleep(600)
+  assert.deepEqual(got, [])
+  assert.deepEqual(await p.evaluate('heard'), [])
+  assert.equal(
+    (await call(p, 'order', { name: 'Ann', mail: 'a@b.c' })).ok,
+    true,
+  )
+  assert.deepEqual(
+    got.map(e => (e as Got).action),
+    ['naming', 'order'],
+  )
+})
+
+test('a change the server did not take is sent once by the same call again', async t => {
+  const { api, p, got } = await start(t, {
+    data: TWO,
+    open: () => [
+      field('colour', { input: 'text' }, { action: act('colour') }),
+      field('news', { input: 'checkbox' }, { action: act('news') }),
+      field(
+        'one',
+        {
+          input: 'radio',
+          options: [
+            { value: 'a', label: 'A' },
+            { value: 'b', label: 'B' },
+          ],
+        },
+        { action: act('one') },
+      ),
+      list(
+        'l',
+        'tasks',
+        field('note', { input: 'text' }, { action: act('note') }),
+      ),
+    ],
+  })
+  await until(
+    p,
+    `document.querySelector('#culm-tools').textContent.includes('practice.one')`,
+  )
+  await sleep(300)
+  for (const [name, input] of [
+    ['colour', { value: 'red' }],
+    ['news', { value: true }],
+    ['one', { value: 'b' }],
+    ['note', { value: 'hot', row: 'r1' }],
+  ] as const) {
+    api.status = 500
+    assert.deepEqual(
+      await call(p, name, input),
+      { ok: false, reason: 'failed' },
+      name,
+    )
+    api.status = 200
+    const r = await call(p, name, input)
+    assert.equal(r.ok, true, name + JSON.stringify(r))
+    // nothing was left out
+    assert.equal(r.kept, undefined, name)
+    assert.deepEqual(
+      got.splice(0).map(e => [e.action, e.value]),
+      [[name, input.value]],
+    )
+  }
+})
+
+test('two surfaces with the same tools: each call reaches its own', async t => {
+  const { p } = await start(t, {
+    two: true,
+    open: (_, lesson) => [
+      words('w', lesson === 'two' ? 'The second' : 'The first'),
+      button('b', 'Next', { action: act('next') }),
+    ],
+  })
+  const has = (n: string) =>
+    `document.querySelector('#culm-tools').textContent.includes('${n}.next')`
+  await until(p, `${has('practice')} && ${has('other')}`)
+  await sleep(300)
+  for (const name of ['read', 'next']) {
+    const [one, two] = await p.evaluate<Said[]>(
+      `Promise.all([${calling(name)}, ${calling('/other.' + name)}])`,
+    )
+    assert.match(one!.text!, /^The first/, name)
+    assert.match(two!.text!, /^The second/, name)
+  }
+})
 
 test('a call that sends nothing does not say that it did', async t => {
   const { api, p, got } = await order(t, [
@@ -798,7 +1088,8 @@ test('a call that sends nothing does not say that it did', async t => {
     ok: false,
     reason: 'invalid',
   })
-  assert.equal(await p.evaluate(value('name')), '')
+  // the press was made: what the visitor sees is what was pressed
+  assert.equal(await p.evaluate(value('name')), 'Ann')
   assert.deepEqual(got, [])
 })
 
