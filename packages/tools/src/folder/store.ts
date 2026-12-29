@@ -1,5 +1,4 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
 import {
   access,
   link,
@@ -30,7 +29,12 @@ import { fileEdits } from './write.ts'
 import { isObj } from '../shared.ts'
 import { shaderInput, shaderParentOk, shaderPath } from './shaders.ts'
 import { inside, resolveFile } from './files.ts'
-import { linkedFolder, linkedHistory, refuseLinkedHistory } from './links.ts'
+import {
+  linkedFolder,
+  linkedHistory,
+  NO_LINK,
+  refuseLinkedHistory,
+} from './links.ts'
 import { signingKey } from './signingKey.ts'
 
 // After a look change the loader re-derives the look-derived `fonts` and site `styles` from the new look (load.ts:731-735, siteStyles.ts:50-55) and the plan keeps the old ones, so only then are those two left out; an unchanged look compares everything.
@@ -159,11 +163,7 @@ const isPlain = (path: string) =>
 async function plainText(path: string) {
   if (!(await lstat(path)).isFile())
     throw new Error(`${path} is not a plain file.`)
-  // Windows has no such flag, and 0 is none
-  return readFile(path, {
-    encoding: 'utf8',
-    flag: constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
-  })
+  return readFile(path, { encoding: 'utf8', flag: NO_LINK })
 }
 
 /** What a culm.json text says beside `limits.css` and `favicon`, the two settings a commit may write; undefined when it does not parse. */

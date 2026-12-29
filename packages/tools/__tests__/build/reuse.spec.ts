@@ -6,7 +6,9 @@ import {
   mkdir,
   readdir,
   readFile,
+  rename,
   rm,
+  symlink,
   truncate,
   writeFile,
 } from 'node:fs/promises'
@@ -188,6 +190,25 @@ test('build: pages another account or computer kept are compiled again, and none
   assert.deepEqual((await build(dir)).reused, { pages: 3, of: 3 })
   process.env.HOME = join(dir, 'node_modules')
   assert.equal(await pagesOnDisk(await openProject(dir)), undefined)
+})
+
+test('build: a kept page that is a link is compiled again, and none is kept in a cache folder that became a link', async t => {
+  const dir = await folder()
+  const out = await folder()
+  t.after(() => rm(out, { recursive: true, force: true }))
+  await build(dir)
+  const kept = join(dir, KEPT)
+  const name = (await readdir(kept))[0]!
+  await rename(join(kept, name), join(out, name))
+  await symlink(join(out, name), join(kept, name))
+  assert.deepEqual((await build(dir)).reused, { pages: 2, of: 3 })
+  const pages = (await pagesOnDisk(await openProject(dir)))!
+  await rm(kept, { recursive: true })
+  await symlink(out, kept)
+  const before = await readdir(out)
+  pages.set('a'.repeat(64), {} as never)
+  await pages.keep()
+  assert.deepEqual(await readdir(out), before)
 })
 
 test('build: nothing is kept without a node_modules, or with a code plug-in', async () => {

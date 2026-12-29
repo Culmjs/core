@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -85,6 +87,19 @@ test('a plug-in in TypeScript inside the project runs from --plugin, after those
     )
   }
 })
+
+test(
+  'a pipe that a link in the folder of a plug-in leads to is not read',
+  { timeout: 20_000 },
+  async t => {
+    const { dir } = await ground(t)
+    execFileSync('mkfifo', [join(dir, 'pipe')])
+    symlinkSync('../pipe', join(dir, 'plugin/data.txt'))
+    symlinkSync('../gone', join(dir, 'plugin/gone.txt'))
+    const p = await openProject(dir, { plugins: ['./plugin'] })
+    assert.deepEqual(p.loaded.problems, [])
+  },
+)
 
 test('culm.json still cannot name a plug-in inside the project, and only dev, build and check take --plugin', async t => {
   const { dir, put } = await ground(t, ['./plugin'])

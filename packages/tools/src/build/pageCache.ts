@@ -1,5 +1,5 @@
 import { createHash, createHmac } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import {
   mkdir,
   mkdtemp,
@@ -81,7 +81,9 @@ export async function pagesOnDisk(
     salt: `${saltOf(project)} ${await coreHash()}`,
     get(key) {
       try {
-        const text = readFileSync(join(dir, `${key}.json`), 'utf8')
+        const file = join(dir, `${key}.json`)
+        if (!lstatSync(file).isFile()) return undefined
+        const text = readFileSync(file, 'utf8')
         const at = text.indexOf('\n')
         const body = text.slice(at + 1)
         if (text.slice(0, at) !== sign(key, body)) return undefined
@@ -96,6 +98,7 @@ export async function pagesOnDisk(
     /** Writes the new pages and removes those this build did not use. A folder that cannot be written keeps nothing, and the build stands. */
     async keep() {
       let staging: string | undefined
+      if (await linkedFolder(modules, '.cache/culm/pages')) return
       try {
         await mkdir(dir, { recursive: true })
         staging = await mkdtemp(join(dirname(dir), 'pages-'))

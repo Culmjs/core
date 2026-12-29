@@ -1,6 +1,10 @@
+import { constants } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Located } from './plugins.ts'
+
+/** The flag to open a file that was just seen to be a plain one: a link put there since is not followed. Windows has no such flag, and 0 is none. */
+export const NO_LINK = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)
 
 /**
  * The first folder of the relative path `rel` (`/` separators, a folder itself) that is there and is not a real folder: a symbolic

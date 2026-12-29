@@ -39,9 +39,11 @@ async function filesOf(dir: string, into: Files = new Map()): Promise<Files> {
     const path = join(dir, e.name)
     if (e.isDirectory()) await filesOf(path, into)
     else if (e.isFile() || e.isSymbolicLink()) {
+      // a link can lead to a pipe or a device, whose read never ends
+      const s = await stat(path).catch(() => undefined)
+      if (!s?.isFile()) continue
       const text = await readFile(path).catch(() => '')
-      const time = (await stat(path).catch(() => undefined))?.mtimeMs ?? 0
-      into.set(path, { sum: sha(text), time })
+      into.set(path, { sum: sha(text), time: s.mtimeMs })
     }
   }
   return into

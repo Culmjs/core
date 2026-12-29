@@ -17,7 +17,7 @@ import { drawing } from './drawing.ts'
 import { readPackages } from '../packages/read.ts'
 import { isObj } from '../shared.ts'
 import { parseFile } from './jsonc.ts'
-import { linkedFolder, linkedHistory, notPlain } from './links.ts'
+import { linkedFolder, linkedHistory, NO_LINK, notPlain } from './links.ts'
 import { loadFiles, readFolder, type Loaded } from './load.ts'
 import { loadPlugins } from './plugins.ts'
 import { stamp, withFolderLock, writeAtomic } from './store.ts'
@@ -54,7 +54,7 @@ export async function keptFiles(dir: string, folder: string) {
 async function look(abs: string): Promise<Buffer | 'odd' | undefined> {
   const s = await lstat(abs).catch(() => undefined)
   if (!s) return undefined
-  return s.isFile() ? readFile(abs) : 'odd'
+  return s.isFile() ? readFile(abs, { flag: NO_LINK }) : 'odd'
 }
 
 /** Gives the file `from` the name `to` as well, all of it at once, where nothing has that name; a disk with no such links takes a copy. */
