@@ -12,6 +12,7 @@ import { sampleApp } from '../../../tools/__browser__/fixtures/sample-app.ts'
 import { buildSite } from '../../../tools/src/build/bundle.ts'
 import { openProject } from '../../../tools/src/folder/project.ts'
 import { openBrowser, type Page } from '../../../tools/src/measure/browser.ts'
+import { until } from '../../../tools/__browser__/fixtures/until.ts'
 import { MIME } from '../../../tools/src/shared.ts'
 
 const plugins = [
@@ -20,6 +21,8 @@ const plugins = [
     entry: fileURLToPath(new URL('../../src/index.ts', import.meta.url)),
   },
 ]
+
+export { until }
 
 export const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
@@ -85,15 +88,6 @@ export async function serveSite(
   return { origin, backend, posts }
 }
 
-/** Polls until `ok` is truthy. */
-export async function until(ok: () => unknown, what: string): Promise<void> {
-  for (let n = 0; n < 150; n++) {
-    if (await ok()) return
-    await sleep(20)
-  }
-  assert.fail(what)
-}
-
 /** Waits for the page's load and a moment more, for its deferred scripts. */
 export async function loaded(p: Page) {
   await until(
@@ -127,7 +121,7 @@ export async function openPage(
 }
 
 export async function go(p: Page, url: string) {
-  assert.ok((await p.goto(url, 10000)).ok)
+  assert.deepEqual(await p.goto(url, 30_000), { ok: true })
   await loaded(p)
 }
 

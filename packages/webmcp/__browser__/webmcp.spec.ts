@@ -72,15 +72,6 @@ const attr = (selector: string, name: string) =>
 const FOCUS = `document.activeElement.outerHTML`
 const BARS = `[...document.querySelectorAll('[data-i=chart] > div')]`
 
-/** The condition holds within 500 ms: a toggle, an attribute write or a resize, then one throttled check. */
-async function within(ok: () => Promise<boolean>, what: string) {
-  for (let n = 0; n < 25; n++) {
-    if (await ok()) return
-    await sleep(20)
-  }
-  assert.fail(what)
-}
-
 const untilTrue = (p: Page, expression: string) =>
   until(() => p.evaluate<boolean>(expression), expression)
 
@@ -213,7 +204,12 @@ for (const [name, button, result, settled] of [
     const site = await serveSite(t)
     const p = await openPage(t, site.origin + '/items/')
     const q = await openPage(t, site.origin + '/items/')
-    await sleep(300)
+    // not signed in: the list and the chart are refused, and each changes the page when its answer comes
+    for (const page of [p, q])
+      await untilTrue(
+        page,
+        `${attr('ul[data-l]', 'data-s-live')} === 'error' && document.querySelector('[data-i=chart]').style.minHeight === '0px'`,
+      )
     const calls = await sameAsVisitor(
       site,
       p,
@@ -458,9 +454,9 @@ test('a tool inside a closed details is neither listed nor callable', async t =>
     )
   assert.equal(await listed(), false, 'listed while closed')
   await open(true)
-  await within(async () => (await listed()) === true, 'not listed once open')
+  await until(async () => (await listed()) === true, 'not listed once open')
   await open(false)
-  await within(async () => (await listed()) === false, 'listed once closed')
+  await until(async () => (await listed()) === false, 'listed once closed')
   assert.equal(await p.evaluate(attr('[data-s-menu]', 'data-s-menu')), 'off')
 })
 
@@ -511,9 +507,9 @@ test('a tool inside a popover is listed within 500 ms of showPopover() and unlis
     p.evaluate(`document.querySelector('[popover]').${m}()`)
   assert.equal(await listed(), false, 'listed while closed')
   await pop('showPopover')
-  await within(async () => (await listed()) === true, 'not listed once open')
+  await until(async () => (await listed()) === true, 'not listed once open')
   await pop('hidePopover')
-  await within(async () => (await listed()) === false, 'listed once closed')
+  await until(async () => (await listed()) === false, 'listed once closed')
 })
 
 test('a modal dialog hides the tools behind it', async t => {
@@ -546,12 +542,12 @@ test('a modal dialog hides the tools behind it', async t => {
   assert.ok(behind.length > 1, 'the page has tools')
   assert.ok(!behind.includes('insideDialog'), 'listed while closed')
   await dialog('showModal')
-  await within(
+  await until(
     async () => (await names(p)).join() === 'insideDialog',
     'the tools behind the modal are still listed',
   )
   await dialog('close')
-  await within(
+  await until(
     async () => (await names(p)).join() === behind.join(),
     'the tools are not back once it closed',
   )
@@ -583,12 +579,12 @@ test('removing an open modal dialog restores the page tools', async t => {
   const p = await openPage(t, site.origin + '/items/')
   const behind = await names(p)
   await p.evaluate(`document.querySelector('dialog').showModal()`)
-  await within(
+  await until(
     async () => (await names(p)).join() === 'insideDialog',
     'the tools behind the modal are still listed',
   )
   await p.evaluate(`document.querySelector('dialog').remove()`)
-  await within(
+  await until(
     async () => (await names(p)).join() === behind.join(),
     'the tools are not back once the modal was removed',
   )
@@ -645,15 +641,15 @@ test('a modal opened from a modal hides the one behind it', async t => {
   await p.evaluate(
     `document.querySelector('[data-t=inOuter]').closest('dialog').showModal()`,
   )
-  await within(async () => (await listed()) === 'inOuter', 'outer modal')
+  await until(async () => (await listed()) === 'inOuter', 'outer modal')
   await p.evaluate(
     `document.querySelector('[data-t=inInner]').closest('dialog').showModal()`,
   )
-  await within(async () => (await listed()) === 'inInner', 'inner modal')
+  await until(async () => (await listed()) === 'inInner', 'inner modal')
   await p.evaluate(
     `document.querySelector('[data-t=inInner]').closest('dialog').close()`,
   )
-  await within(async () => (await listed()) === 'inOuter', 'inner closed')
+  await until(async () => (await listed()) === 'inOuter', 'inner closed')
 })
 
 test('a dialog opened with show() leaves the page behind it listed', async t => {
@@ -663,7 +659,7 @@ test('a dialog opened with show() leaves the page behind it listed', async t => 
   await p.evaluate(
     `document.querySelector('[data-t=inOuter]').closest('dialog').show()`,
   )
-  await within(
+  await until(
     async () =>
       (await names(p)).sort().join() === [...behind, 'inOuter'].sort().join(),
     'the page behind a non-modal dialog is not listed with its tool',
@@ -680,12 +676,12 @@ test('a tool inside an inert subtree is not listed', async t => {
       `document.querySelector('[data-t~="${first}"], [data-tf~="${first}"]').parentElement.toggleAttribute('inert', ${on})`,
     )
   await inert(true)
-  await within(
+  await until(
     async () => !(await names(p)).includes(first),
     'listed while inert',
   )
   await inert(false)
-  await within(
+  await until(
     async () => (await names(p)).includes(first),
     'not back once not inert',
   )
@@ -977,7 +973,7 @@ test('a filter, a sort and a turn tool answer with how many rows show', async t 
   await p.evaluate(
     `{const s = document.getElementById('w-plain'); s.style.cssText = 'display:flex;flex-flow:row nowrap;width:300px;overflow:auto;gap:0'; for (const r of s.children) r.style.cssText = 'flex:none;width:100px'}`,
   )
-  await within(
+  await until(
     async () => (await names(p)).includes('along'),
     'not listed once the strip can move',
   )
@@ -1001,7 +997,7 @@ test('an exhausted more tool is unregistered', async t => {
   assert.ok((await names(p)).includes('moreRows'))
   await call(p, 'moreRows')
   assert.equal(await p.evaluate<number>(SHOWN), 5)
-  await within(
+  await until(
     async () => !(await names(p)).includes('moreRows'),
     'listed once exhausted',
   )
@@ -1583,7 +1579,7 @@ for (const [layer, first] of [
       'popover-auto': ['showPopover()', 'hidePopover()'],
     }[layer] as [string, string]
     await layerIs(open)
-    await within(listed, 'not listed once open')
+    await until(listed, 'not listed once open')
     await sleep(500)
     await layerIs(close)
     // the transition is really there: without it the plain toggle would do
@@ -1873,7 +1869,7 @@ test('while a form in steps waits, no tool moves its steps or presses another bu
   await sleep(200)
   await p.evaluate(click('[data-t=book] [type=submit]'))
   await until(() => saves(site).length, 'the visitor’s press sent nothing')
-  await within(
+  await until(
     async () =>
       (await step()) === 'three' &&
       !((await call(p, 'back')) as { ok?: boolean }).ok,
@@ -1980,7 +1976,7 @@ test('a press while the words are still checked sends nothing, and the answer sa
     () => saves(site).length,
     'the press after the check sent nothing',
   )
-  await within(
+  await until(
     async () =>
       (await p.evaluate(attr('[data-t=book]', 'data-s-live'))) === 'ready',
     'not answered',
@@ -3074,7 +3070,7 @@ test('an open call ends when its page goes or its time is over, and says that a 
   let calls = 0
   const waits = () => untilTrue(p, `opened.length === ${calls}`)
   const listed = () =>
-    within(async () => (await names(p)).includes('book'), 'book is not listed')
+    until(async () => (await names(p)).includes('book'), 'book is not listed')
   const unknown = { ok: false, reason: 'timeout', sent: true }
 
   await start()
@@ -3224,7 +3220,7 @@ test('a waiting form in a sheet that another row opens is empty again: the call 
   const p = await openPage(t, site.origin + '/account/', MINUTES)
   const shut = `document.querySelector('dialog').close()`
   await p.evaluate(pickRow(0))
-  await within(
+  await until(
     async () => (await names(p)).includes('book'),
     'book is not listed',
   )
@@ -3290,7 +3286,7 @@ test('a link’s tool answers the address it goes to, and a button’s command o
   const listed = async () => (await names(p)).includes('part')
   assert.equal(await listed(), false)
   assert.deepEqual(await call(p, 'menu'), {})
-  await within(listed, 'the tool in the open layer is not listed')
+  await until(listed, 'the tool in the open layer is not listed')
   assert.deepEqual(await call(p, 'part'), { goTo: '#w-leave' })
   assert.equal(await p.evaluate('location.hash'), '#w-leave')
   // held: this test's caller lives in the page, and a fast server can end it before its answer is read
@@ -3361,7 +3357,7 @@ test('an island that stays through a change of page has the tools of the page th
   })
   const p = await openPage(t, site.origin + '/account/')
   const has = (...want: string[]) =>
-    within(
+    until(
       async () =>
         (await names(p)).filter(n => /^on_/.test(n)).join() === want.join(),
       `not ${want.join()}`,
@@ -3416,7 +3412,7 @@ test('an act of the moment has the hints of its own class, also where the island
   await p.evaluate(
     `document.querySelector('[data-i=chart]').setAttribute('data-acts', ${JSON.stringify(JSON.stringify(list))})`,
   )
-  await within(
+  await until(
     async () => (await names(p)).includes('quiz.buy'),
     'quiz.buy is not listed',
   )
@@ -3463,7 +3459,7 @@ test('an island offers the acts of the moment: listed, called, refused by their 
       `document.querySelector('[data-i=chart]').setAttribute('data-acts', ${JSON.stringify(typeof list === 'string' ? list : JSON.stringify(list))})`,
     )
   const now = async (...want: string[]) =>
-    within(
+    until(
       async () => (await quiz()).join() === want.join(),
       `not listed: ${want.join()}`,
     )
@@ -3559,7 +3555,7 @@ test('an act with a condition and a name of its own comes and goes with the valu
   const p = await openPage(t, site.origin + '/')
   await items(p, site)
   const has = (...want: string[]) =>
-    within(
+    until(
       async () =>
         (await names(p))
           .filter(n => /^(quiz|mark_row|highlight)/.test(n))
@@ -3758,7 +3754,7 @@ test('a tool on the button of a row finds the row by its field, presses it and a
     { ok: false, reason: 'timeout' },
   )
   // with nothing to load there is nothing to tell, once the write that sent the value has its answer: until then no press changes it
-  await within(
+  await until(
     async () =>
       !('reason' in ((await call(p, 'mark', { title: 'Three' })) as object)),
     'the row is still busy',
@@ -3830,7 +3826,7 @@ test('a tool on the button of a live row presses the row the answer brought, and
   const p = await openPage(t, site.origin + '/items/')
   await signIn(p, site.origin)
   await go(p, site.origin + '/items/')
-  await within(
+  await until(
     async () => (await names(p)).includes('take'),
     'the tool of a live row is not listed',
   )

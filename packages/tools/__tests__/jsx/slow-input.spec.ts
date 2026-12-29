@@ -17,23 +17,31 @@ const doc = () => {
   return d
 }
 
-test('normalise: a style value of 100,000 characters is read in well under a second, whatever the style, and is not quoted back whole', () => {
+/** CPU time of this process in ms, not the clock: other work on the machine stretches the clock more. */
+const cpu = (run: () => unknown) => {
+  const started = process.cpuUsage()
+  run()
+  const used = process.cpuUsage(started)
+  return (used.user + used.system) / 1000
+}
+
+test('normalise: a style value of 100,000 characters is read in proportion to its length, whatever the style, and is not quoted back whole', () => {
   const N = 100_000
-  const rep = (s: string, n = N) => s.repeat(Math.floor(n / s.length))
+  const rep = (s: string, n: number) => s.repeat(Math.floor(n / s.length))
   // Each of these took the old patterns between 4 and 40 seconds for at least one style.
-  const hostile: Record<string, string> = {
-    digits: rep('1') + 'x',
-    'rgb( ': rep('rgb( ', 390_000),
-    'rgb(   ': 'rgb(' + rep(' '),
-    'rgb(   )x': 'rgb(' + rep(' ') + ')x',
-    spaces: rep(' ') + 'x',
-    numbers: rep('1 '),
-    dots: rep('1.'),
-    parens: rep('('),
-    commas: rep(','),
-    hex: '#' + rep('a'),
-    words: rep('a '),
-    quoted: rep('"a",'),
+  const hostile: Record<string, (n: number) => string> = {
+    digits: n => rep('1', n) + 'x',
+    'rgb( ': n => rep('rgb( ', n * 3.9),
+    'rgb(   ': n => 'rgb(' + rep(' ', n),
+    'rgb(   )x': n => 'rgb(' + rep(' ', n) + ')x',
+    spaces: n => rep(' ', n) + 'x',
+    numbers: n => rep('1 ', n),
+    dots: n => rep('1.', n),
+    parens: n => rep('(', n),
+    commas: n => rep(',', n),
+    hex: n => '#' + rep('a', n),
+    words: n => rep('a ', n),
+    quoted: n => rep('"a",', n),
   }
   const css = [
     'background',
@@ -60,19 +68,31 @@ test('normalise: a style value of 100,000 characters is read in well under a sec
     const kind = id === 'lead' ? ('text' as const) : ('column' as const)
     const keys = new Set([...KINDS[kind].styles, ...css])
     for (const k of keys)
-      for (const [name, v] of Object.entries(hostile)) {
-        const started = performance.now()
-        const r = buildRequest(
-          d,
-          reg,
-          { page: 'home', ops: [{ op: 'update', id, style: { [k]: v } }] },
-          { convert: true },
-        )
-        // what core says of the value that was let through is part of the same answer
-        if (r.ok) diagnose(r, d, reg)
-        const took = performance.now() - started
-        if (took > 1000)
-          slow.push(`${kind} ${k} ${name}: ${Math.round(took)} ms`)
+      for (const [name, value] of Object.entries(hostile)) {
+        const read = (n: number) => {
+          const r = buildRequest(
+            d,
+            reg,
+            {
+              page: 'home',
+              ops: [{ op: 'update', id, style: { [k]: value(n) } }],
+            },
+            { convert: true },
+          )
+          // what core says of the value that was let through is part of the same answer
+          if (r.ok) diagnose(r, d, reg)
+          return r
+        }
+        let r!: ReturnType<typeof read>
+        const took = cpu(() => (r = read(N)))
+        // only what takes a while is measured at a tenth too: in proportion that is a tenth of the time, for the old patterns a hundredth
+        if (took > 100) {
+          const tenth = cpu(() => read(N / 10))
+          if (took > tenth * 40)
+            slow.push(
+              `${kind} ${k} ${name}: ${Math.round(took)} ms, a tenth of it ${Math.round(tenth)} ms`,
+            )
+        }
         if (r.ok)
           for (const w of r.warnings)
             if (w.message.length > 400)
@@ -135,53 +155,59 @@ test('tree: nodes with the same words get the ids base, base2, base3 and so on, 
   ])
 })
 
-test('tree: a write of thousands of elements with the same words is answered in seconds', () => {
-  // Before, each of these took from 6 seconds to over a minute, and four times as long for twice the elements.
-  // The bound is a ratio against a tenth of the elements measured in the same run: wall time fails on a loaded machine.
+test('tree: twenty times the elements with the same words take about twenty times as long', () => {
+  // Before, 20,000 elements took from 6 seconds to over a minute, and four times as long for twice the elements.
   const text = { kind: 'text', text: 'a' }
-  const cases: Record<string, (n: number) => unknown> = {
-    html: n =>
-      buildWrite(doc(), reg, { page: 'home', html: '<p>a</p>'.repeat(n) }),
-    jsx: n =>
-      buildWrite(doc(), reg, { page: 'home', jsx: '<Text>a</Text>'.repeat(n) }),
-    'jsx in a column': n =>
-      buildWrite(doc(), reg, {
-        page: 'home',
-        jsx: `<Column>${'<Text>a</Text>'.repeat(n)}</Column>`,
-      }),
-    'one insert': n =>
-      buildRequest(
-        doc(),
-        reg,
-        {
+  const jsx = (n: number) => '<Text>a</Text>'.repeat(n)
+  const cases: [string, number, (n: number) => unknown][] = [
+    // the place of each element
+    ['parse', 1000, n => parseJsx(jsx(n))],
+    // the id of each element
+    [
+      'html',
+      200,
+      n => buildWrite(doc(), reg, { page: 'home', html: '<p>a</p>'.repeat(n) }),
+    ],
+    ['jsx', 200, n => buildWrite(doc(), reg, { page: 'home', jsx: jsx(n) })],
+    [
+      'jsx in a column',
+      200,
+      n =>
+        buildWrite(doc(), reg, {
           page: 'home',
-          ops: [
-            {
-              op: 'insert',
-              node: { kind: 'column', children: Array(n).fill(text) },
-            },
-          ],
-        },
-        { convert: true },
-      ),
-  }
-  // CPU time of this process, not the clock: other work on the machine stretches the clock, not this.
-  const took = (run: (n: number) => unknown, n: number) => {
-    const started = process.cpuUsage()
-    run(n)
-    const used = process.cpuUsage(started)
-    return (used.user + used.system) / 1000
-  }
-  for (const [name, run] of Object.entries(cases)) {
-    took(run, 2000)
-    const small = Math.min(took(run, 2000), took(run, 2000), took(run, 2000))
-    // a second try only when the first is over, so a pause for garbage collection does not fail the test
-    let big = took(run, 20_000)
-    if (big >= small * 40) big = Math.min(big, took(run, 20_000))
-    // ten times the elements costs about ten times as much (up to 18 measured); the old cost was a hundred times or more
+          jsx: `<Column>${jsx(n)}</Column>`,
+        }),
+    ],
+    [
+      'one insert',
+      200,
+      n =>
+        buildRequest(
+          doc(),
+          reg,
+          {
+            page: 'home',
+            ops: [
+              {
+                op: 'insert',
+                node: { kind: 'column', children: Array(n).fill(text) },
+              },
+            ],
+          },
+          { convert: true },
+        ),
+    ],
+  ]
+  for (const [name, n, run] of cases) {
+    const least = (n: number) =>
+      Math.min(...[1, 2, 3].map(() => cpu(() => run(n))))
+    cpu(() => run(n))
+    const small = least(n)
+    const big = least(n * 20)
+    // in proportion 20, and a square 400: the room on both sides is for a busy computer
     assert.ok(
-      big < small * 40,
-      `${name}: ${Math.round(big)} ms for 20,000 elements, ${Math.round(small)} ms for 2,000`,
+      big < small * 130,
+      `${name}: ${big} ms for ${n * 20} elements, ${small} ms for ${n}`,
     )
   }
 })

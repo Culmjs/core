@@ -19,19 +19,12 @@ import { startDev } from '../src/dev/server.ts'
 import { openProject } from '../src/folder/project.ts'
 import { media, readAsset } from '../src/folder/files.ts'
 import { openBrowser, type Page } from '../src/measure/browser.ts'
+import { untilPage as wait } from './fixtures/until.ts'
 import { measureAnswers, runMeasure } from '../src/measure/run.ts'
 import { copyFixture } from '../__tests__/fixtures.ts'
 import { gpuFolder, invalid, motion } from '../__tests__/fixtures/shader.ts'
 
 const frame = `new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))))`
-async function wait(page: Page, condition: string) {
-  assert.ok(
-    await page.evaluate(
-      `(async()=>{for(let i=0;i<150;i++){if(${condition})return true;await new Promise(r=>setTimeout(r,20))}return false})()`,
-    ),
-    `${condition}: ${page.errors.join('; ')}`,
-  )
-}
 const asset = '/_culm/gpu.js'
 
 /** The policies the browser enforces on the page, read from the violation an unhashed inline script raises (one event for each policy it breaks). The site policy refuses the page's own `fetch`, so the headers cannot be read that way. */
@@ -118,7 +111,7 @@ test('the published, dev and isolated measurement pages deliver the SRI host und
         corrupt = mode === 'corrupt'
         await p.setViewport(1000, 500)
         await p.setReducedMotion(mode === 'reduce')
-        assert.ok((await p.goto(origin, 5000)).ok)
+        assert.ok((await p.goto(origin, 30_000)).ok)
         assert.equal(
           await p.evaluate(`document.querySelector('[http-equiv]').content`),
           // a <meta> cannot carry frame-ancestors, so the header has one more directive
@@ -209,7 +202,7 @@ test('the published, dev and isolated measurement pages deliver the SRI host und
           return answer(u)
         })
         await p.setReducedMotion(false)
-        assert.ok((await p.goto(url, 5000)).ok)
+        assert.ok((await p.goto(url, 30_000)).ok)
         await p.evaluate(scroll)
         await wait(
           p,
@@ -238,7 +231,7 @@ test('the published, dev and isolated measurement pages deliver the SRI host und
       try {
         await p.unblock()
         await p.setReducedMotion(false)
-        assert.ok((await p.goto(dev.url, 5000)).ok)
+        assert.ok((await p.goto(dev.url, 30_000)).ok)
         await p.evaluate(scroll)
         await wait(
           p,

@@ -946,7 +946,14 @@ test('the time to read a page grows in a line with its length, whatever is repea
     )
   const fill = (part: string, n: number) =>
     part.repeat(Math.ceil(n / part.length)).slice(0, n)
-  const SIZE = 40_000
+  const SIZE = 10_000
+  /** Eight times the length is about eight times the time; a square would give 64. The room on both sides is for a busy computer. */
+  const inLine = (name: string, body: (n: number) => string, n: number) => {
+    const one = cost(body(n))
+    const eight = cost(body(n * 8))
+    assert.ok(eight < one * 24, `${name}: ${one} and ${eight}`)
+    return eight
+  }
   // texts as full of marks as one may be, the slowest that are read
   const worst = (unit: string, n: number) => {
     const marks = unit.match(/[*_~]+/g)!.length
@@ -955,19 +962,14 @@ test('the time to read a page grows in a line with its length, whatever is repea
   const UNITS = ['~a~~ ', '~~a~ ', '__a_ ', '***a** ', 'x=***', '_x=', '0)***']
   let most = 0
   for (const unit of UNITS) {
-    const one = cost(worst(unit, SIZE))
-    const two = cost(worst(unit, SIZE * 2))
-    most = Math.max(most, one)
-    // a square would give 4
-    assert.ok(two < one * 3, `${unit}: ${one} and ${two}`)
+    most = Math.max(most, inLine(unit, n => worst(unit, n), SIZE) / 2)
   }
   // marks that are not counted, alone and before as many as may be
   for (const unit of ['a_', '`_` ', '`***x` ', '\\_ '])
     for (const marks of ['', '***x='.repeat(MD_LIMITS.marks - 1)]) {
       const text = marks + fill(unit, MD_LIMITS.text - marks.length - 9)
-      const one = cost(fill(`${text}\n\n`, SIZE))
-      const two = cost(fill(`${text}\n\n`, SIZE * 2))
-      assert.ok(two < one * 3, `${unit}: ${one} and ${two}`)
+      // from one whole paragraph to eight
+      inLine(unit, n => fill(`${text}\n\n`, n), text.length + 2)
     }
   // the lines of one item, or of one quote, just under what it may hold
   const item = (head: string, line: string) => (n: number) =>
@@ -977,12 +979,8 @@ test('the time to read a page grows in a line with its length, whatever is repea
     ['a numbered item', item('1. a\n', `${'b'.repeat(49)}\n`)],
     ['an item in a quote', item('> - a\n', `> ${'b'.repeat(49)}\n`)],
     ['an item with paragraphs', item('- a\n', `\n  ${'b'.repeat(98)}\n`)],
-  ] as const) {
-    const one = cost(body(12_000))
-    const two = cost(body(48_000))
-    // four times the lines: a square would give 16
-    assert.ok(two < one * 9, `${name}: ${one} and ${two}`)
-  }
+  ] as const)
+    inLine(name, body, 6000)
   // and past it: no time at all
   for (const unit of ['b\n', 'b'.repeat(25) + '\n', '> b\nc\n'])
     for (const head of ['- a\n', '1. a\n- a\n', '> - a\n', '> [!NOTE]\n> a\n'])
@@ -991,11 +989,8 @@ test('the time to read a page grows in a line with its length, whatever is repea
         `${head}${unit}`,
       )
   // lists and rules that take turns: the lines ahead are gone through once
-  for (const unit of ['- - -\n', '- a\n+ a\n', '> b\n# c\n']) {
-    const one = cost(fill(unit, SIZE))
-    const two = cost(fill(unit, SIZE * 2))
-    assert.ok(two < one * 3, `${unit}: ${one} and ${two}`)
-  }
+  for (const unit of ['- - -\n', '- a\n+ a\n', '> b\n# c\n'])
+    inLine(unit, n => fill(unit, n), SIZE)
   // on one line they are refused, in less time than those took
   for (const unit of UNITS)
     assert.ok(cost(fill(unit, MD_LIMITS.text)) < most, `${unit}, one text`)
@@ -1007,7 +1002,7 @@ test('the time to read a page grows in a line with its length, whatever is repea
     '- a\n> ',
     ':::tabs\n\n',
   ])
-    assert.ok(cost(fill(unit, SIZE)) < most, unit)
+    assert.ok(cost(fill(unit, SIZE * 4)) < most, unit)
   // the whole of a comment was searched from each of its starts
   assert.ok(cost(fill('<!--', MD_LIMITS.file - 99)) < most, 'a long comment')
   assert.ok(

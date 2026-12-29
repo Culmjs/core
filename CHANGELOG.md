@@ -362,6 +362,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The parts of a motion keep one clock in a slow browser.** A staggered motion, a split text or a loop is paused until it is seen, and Chrome under load could start one part up to 350 ms before the others. Each time the motion comes into view all its parts now go on from one place at one time. A motion whose state a script switches on just as its tab is shown again starts at its beginning; it had counted the time the tab was hidden.
 - The keyboard focus takes a pinned scene to what it is on. Before, the focus could go to a link in a room outside the window, or to one still at opacity 0, and a row in `overflow: scroll-x` moved twice.
 - An address (`#id`) of something in a pinned scene takes the page to the part of the scene that shows it. It showed an earlier part, or with `"overflow": "scroll-x"` an empty window once the visitor scrolled on.
+- A stop (Ctrl+C, or a signal) at the very start of `culm check` or `culm render` could leave an empty browser profile, a folder `culm-chrome-…`, in the temporary folder. It is removed now.
 
 ### Compatibility
 
