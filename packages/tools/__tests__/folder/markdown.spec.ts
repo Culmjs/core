@@ -712,6 +712,71 @@ const SEARCH = {
     ],
   },
 }
+test('a comment that starts inside a line is left out to its end, over empty lines too, and code keeps its own', async () => {
+  const md = [
+    'Buy now. <!-- SECRET is 80%\n\nask SECRET\n\n- SECRET -->   Or later.',
+    '## Title <!-- SECRET\n\nSECRET -->',
+    '## Two <!-- SECRET\nSECRET -->',
+    '- one <!-- SECRET\n\n  SECRET -->\n- two <!-- SECRET\n\nSECRET -->\n- three',
+    '> quote <!-- SECRET\n>\n> SECRET -->',
+    '| a |\n|---|\n| cell <!-- SECRET\n\nSECRET --> |',
+    // what is code below it is code only once this is gone
+    'x <!-- SECRET\n\n```\nSECRET -->',
+    '```html\nkept1 <!-- kept2\n\nkept3 -->\n```',
+    '`kept4 <!--` and \\<!-- kept5 --> y <!-- SECRET\n\nSECRET -->',
+    '    kept6 <!-- kept7\n\n    kept8 -->',
+    '**bold <!-- SECRET\n\nSECRET --> end',
+    'last',
+  ].join('\n\n')
+  const l = await load({ pages: { 'a.md': T + md, 'c.json': SEARCH } })
+  assert.deepEqual(l.problems, [])
+  const r = compileSite(l.doc!, { registry: l.registry }, { llms: true })
+  assert.deepEqual(r.problems, [])
+  const file = (p: string) => r.files.find(f => f.path === p)!.content
+  for (const f of [
+    'a/index.html',
+    'a/index.html.md',
+    'llms-full.txt',
+    '_culm/search.en.json',
+  ]) {
+    assert.doesNotMatch(file(f), /SECRET/, f)
+    assert.match(file(f), /Or later/, f)
+    assert.match(file(f), /three/, f)
+  }
+  for (let i = 1; i <= 8; i++)
+    assert.ok(file('a/index.html').includes(`kept${i}`), `${i}`)
+  // a line after it is still named by its own number
+  assert.deepEqual(
+    await refusals({
+      pages: { 'a.md': `${T}a <!-- x\n\ny --> b\n\n<br>\n` },
+    }),
+    [
+      'pages/a.md:8 HTML is not read in a Markdown page: "<br>". Use a culm block for it.',
+    ],
+  )
+  // many that may each hide a fence
+  assert.deepEqual(
+    await refusals({
+      pages: { 'a.md': T + 'a <!-- x\n\n- ` -->\n\n'.repeat(40) },
+    }),
+    [],
+  )
+  const from = performance.now()
+  await refusals({
+    pages: { 'a.md': T + 'a <!-- x\n\n` -->\n\n'.repeat(20_000) },
+  })
+  assert.ok(performance.now() - from < 10_000, `${performance.now() - from}`)
+})
+
+test('a picture may have a comment on its line, and a heading one after its own address', async () => {
+  const [picture, head] = (await body(
+    '![a](../assets/x.png) <!-- note -->\n\n## Install {#ins} <!-- one --> <!-- two -->\n',
+  )) as { kind: string; props: { anchor?: string; runs?: object } }[]
+  assert.equal(picture!.kind, 'image')
+  assert.equal(head!.props.anchor, 'ins')
+  assert.deepEqual(head!.props.runs, [{ text: 'Install' }])
+})
+
 test('the search index and a link follow the address a heading gives itself', async () => {
   const l = await load({
     pages: {
@@ -876,7 +941,7 @@ test('what a Markdown page cannot hold is refused at its line', async () => {
     ],
     ['a\nb <b onclick="x()">c</b>\n', 5, /"<b onclick="x\(\)">"/],
     ['## A <img src=x onerror=y>\n', 4, /HTML is not read/],
-    ['a\n\n<!-- open\n\nb\n', 6, /^This comment has no end: add "-->"\.$/],
+    ['a\n\n<!-- open\n\nb\n', 6, /^This comment has no end: add "-->"/],
     [
       '<!-- a\nb --> words\n',
       5,
@@ -884,6 +949,11 @@ test('what a Markdown page cannot hold is refused at its line', async () => {
     ],
     ['<!-- a --><b>x</b>\n', 4, /HTML is not read in a Markdown page: "<b>"/],
     ['## A {#Top}\n', 4, /^"\{#Top\}" is no address of a heading: 1 to 64/],
+    ['## A {#a b}\n', 4, /^"\{#a b\}" is no address of a heading/],
+    ['x <!-- never\n\ny\n', 4, /^This comment has no end: add "-->"/],
+    ['a\n\n- x\n- b **c <!-- never** d\n', 7, /^This comment has no end/],
+    ['## A <!-- never\n', 4, /^This comment has no end/],
+    ['> [!NOTE] A <!-- never\n> b\n', 4, /^This comment has no end/],
     ['## A {#main}\n', 4, /is no address of a heading/],
     ['## A {#b}\n\n## C {#b}\n', 6, /has the anchor "b" on this page already/],
     ['> a\n>\n> - b\n> - <i>c</i>\n', 7, /HTML is not read/],
