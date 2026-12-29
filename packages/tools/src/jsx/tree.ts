@@ -78,6 +78,22 @@ export const nameOf = (kind: string) =>
     .split('-')
     .map(s => s[0]!.toUpperCase() + s.slice(1))
     .join('')
+const kindWord = (name: string) =>
+  name.replace(/(?!^)[A-Z]/g, c => `-${c}`).toLowerCase()
+/** A message about elements and attributes, in the words of an author who wrote JSON nodes. */
+export const inJson = (message: string) =>
+  message
+    .replace(/(\w+)=\{(\{.*?\}|\[.*?\]|\d+)\}/g, '$1:$2')
+    .replace(/\{\{(.*?)\}\}/g, '{$1}')
+    .replace(/\b(type|input|name)="/g, '$1:"')
+    .replace(
+      /<([A-Z]\w*) ([^<>]*)>/g,
+      (_, name: string, rest: string) => `{kind:"${kindWord(name)}",${rest}}`,
+    )
+    .replace(/<([A-Z]\w*)>/g, (_, name: string) => `"${kindWord(name)}"`)
+/** `accept` lets `culm check` pass a finding, so no write takes it. */
+export const NO_ACCEPT =
+  'accept is what only a person writes, in the file of the page, about a finding they looked at: ask them, or change the block so that the finding goes.'
 export const ELEMENTS = Object.keys(KINDS)
   .filter(k => k !== 'instance')
   .map(nameOf)
@@ -156,7 +172,9 @@ export function want(
   if (!kind) {
     errs.push(
       new JsxError(
-        `Unknown element <${el.name}>. Elements: ${ELEMENTS.join(', ')}, and <Site> first.`,
+        el.sourcePath
+          ? `Unknown kind "${kindWord(el.name)}". Kinds: ${ELEMENTS.map(kindWord).join(', ')}.`
+          : `Unknown element <${el.name}>. Elements: ${ELEMENTS.join(', ')}, and <Site> first.`,
         el.at,
         path,
       ),
@@ -206,7 +224,7 @@ function words(w: Want, el: El, kind: string) {
     throw new JsxError(`<${el.name}> holds no text; put it in a <Text>.`, el.at)
   if (key in w.props)
     throw new JsxError(
-      `<${el.name}> has ${key} and text between the tags; give one.`,
+      `<${el.name}> has ${key} and text${el.sourcePath ? '' : ' between the tags'}; give one.`,
       el.at,
     )
   if (key === 'label' && el.parts)
@@ -280,7 +298,10 @@ function attribute(
     put(name, v)
   } else if (name === 'props') {
     need(a, name, isObj(v), 'an object')
-    Object.assign(w.props, v)
+    const { accept, ...props } = v as Obj
+    Object.assign(w.props, Object.hasOwn(spec.props, 'accept') ? v : props)
+    if (accept !== undefined && !Object.hasOwn(spec.props, 'accept'))
+      say(NO_ACCEPT, a.at, true)
   } else if (
     convert &&
     name === 'origin' &&
@@ -312,6 +333,7 @@ function attribute(
   )
     w.props[name] = v
   else if (Object.hasOwn(spec.props, name)) w.props[name] = v
+  else if (name === 'accept') say(NO_ACCEPT, a.at, true)
   else if (name === 'name' && typeof v === 'string') {
     w.name = v
     say("name is the node's name; written nodeName", a.at)
@@ -345,7 +367,7 @@ function attribute(
     )
   } else if (/^on[A-Z]|^dangerouslySetInnerHTML$/.test(name))
     throw new JsxError(
-      `"${name}" would run code, and a Culm page has none. Use on={{...}} for actions, or a Button link.`,
+      `"${name}" would run code, and a Culm page has none. Use on={[...]} for actions, or link on a <Button>.`,
       a.at,
     )
   else if (

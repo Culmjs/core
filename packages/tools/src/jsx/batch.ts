@@ -14,7 +14,7 @@ import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
 import { linkValue, normalise, splitLost, type FontNeed } from './normalise.ts'
-import { canon, WHOLE_LISTS, type Want } from './tree.ts'
+import { canon, inJson, NO_ACCEPT, WHOLE_LISTS, type Want } from './tree.ts'
 import {
   buildWrite,
   italicFonts,
@@ -479,6 +479,8 @@ export function buildRequest(
       error(path + '.id', 'Name the node to change.')
       return
     }
+    if (p.accept !== undefined || (isObj(p.props) && 'accept' in p.props))
+      return void error(`${path}.accept`, NO_ACCEPT)
     fields(p, ['id', ...UPDATE_KEYS], path)
     const r = root(),
       n =
@@ -534,6 +536,7 @@ export function buildRequest(
         else error(`${path}.${k}`, `${k} must be a list of objects or null.`)
       }
     const needs = new Map<string, FontNeed | 'cat'>()
+    const warns: Good['warnings'] = []
     const inheritedLevel =
       w.props.level === undefined && n.props?.level !== undefined
     if (inheritedLevel) w.props.level = n.props!.level
@@ -548,15 +551,17 @@ export function buildRequest(
       registry,
       siteRefs: new Set(),
       needs,
-      warns: out.warnings,
+      warns,
       convert: opts.convert,
       fetchFonts: opts.fetchFonts,
       fixedKind: true,
     })
     if (inheritedLevel) delete w.props.level
     if (inheritedScene) delete w.props.geometry
-    const lost = splitLost(out.warnings)
-    out.warnings = lost.warnings
+    const lost = splitLost(
+      warns.map(x => ({ ...x, message: inJson(x.message) })),
+    )
+    out.warnings.push(...lost.warnings)
     out.errors.push(...lost.problems.map(x => ({ ...x, path })))
     const ops: Obj[] = []
     if (needs.size)
@@ -765,6 +770,14 @@ export function buildRequest(
       )
     return r
   }
+  /** The last page an `addPage` of this write made, and the blocks inserted after it by a write that names no page. */
+  let made: unknown
+  const strays: string[] = []
+  const inserted = () => {
+    const id = root()?.children?.at(-1)?.id
+    if (a.page === undefined && made !== undefined && made !== page && id)
+      strays.push(id)
+  }
   /** Ops the compact write adds by reading one op as several; with the ops sent they stay within what the write takes. */
   let extra = 0
   const grow = (n: number, path: string) => {
@@ -818,6 +831,8 @@ export function buildRequest(
         const before = out.errors.length
         orderedItem({ ...rest, node: placed }, path)
         if (out.errors.length > before) return
+        // a parent is a block of the page: whoever names it knows which page this is
+        if (typeof parent === 'string') strays.pop()
         say('insert had parent/index; applied as insert then move.', path)
         const home = root()
         const into = typeof parent === 'string' ? parent : home?.id
@@ -864,11 +879,12 @@ export function buildRequest(
             )
           const rest = { ...edit }
           delete rest.op
-          return void insertUse(
+          insertUse(
             rest,
             path,
             'Send {op:"insert",node:{...}} to create a custom section.',
           )
+          return inserted()
         }
         fields(edit, ['op', 'node'], path, INSERT_HINT)
         if (
@@ -884,6 +900,7 @@ export function buildRequest(
               : 'Insert takes one custom JSON node with optional children.',
           )
         add({ page, append: true, json: edit.node }, path)
+        inserted()
         break
       }
       case 'replace': {
@@ -1083,8 +1100,8 @@ export function buildRequest(
           ],
           path,
         )
-        const opObj = { ...edit }
-        project([opObj], path)
+        project([{ ...edit }], path)
+        made = doc.pages.find(p => p.slug === edit.slug)?.id
         break
       }
       case 'removePage': {
@@ -1135,6 +1152,11 @@ export function buildRequest(
     }
   }
   edits.forEach((edit, i) => fromEdit(i, () => orderedItem(edit, `ops[${i}]`)))
+  if (strays.length)
+    say(
+      `${strays.map(id => `"${id}"`).join(', ')} went to the page "${page}", as this write names no page: addPage does not choose the page that is written. If ${strays.length > 1 ? 'they belong' : 'it belongs'} on "${String(made)}", remove ${strays.length > 1 ? 'them' : 'it'} here and insert again with page:"${String(made)}" beside ops.`,
+      'ops',
+    )
   // one note per font role for the whole write, not one per node
   const roles = new Set<string>()
   out.warnings = out.warnings.filter(w => {
