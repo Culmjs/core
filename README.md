@@ -20,6 +20,7 @@
 <p align="center">
   <a href="https://culm.dev">Website</a> ·
   <a href="https://docs.culm.dev">Documentation</a> ·
+  <a href="https://culm.dev/examples">Examples</a> ·
   <a href="docs/comparison/README.md">Culm and Astro, side by side</a> ·
   <a href="https://github.com/Culmjs/core/issues">Issues</a>
 </p>
@@ -46,6 +47,12 @@ Built pages are tested in Chromium only. [Browsers](docs/overview.md#browsers) l
 - **Agents already know how to talk to it.** `culm mcp` serves the site over [MCP](https://docs.culm.dev/mcp-server): `describe`, `write`, `find`, `measure`, `render` and `build`. Each `write` takes up to 32 ordered edits.
 - **It checks what it builds.** `culm check` loads each page in Chrome, at desktop and phone width, and reports layout problems before anyone sees them.
 - **Everything beyond static is opt-in, and each part states its limit.** [Live data](https://docs.culm.dev/live-data), [islands](https://docs.culm.dev/islands), [packages](https://docs.culm.dev/packages) and [declared tools for browser agents](https://docs.culm.dev/actions) are off until you turn them on. The limits are in each page, so read them before you rely on one.
+
+## Examples
+
+[The gallery](https://culm.dev/examples) shows 64 complete examples: websites, sites with tools for agents, and surfaces. 56 of them run live, and the [source of all](https://github.com/Culmjs/examples) is open.
+
+<a href="https://culm.dev/examples"><img alt="The examples gallery: first screens of 64 sites and apps built with Culm" src="https://culm.dev/assets/examples-social.jpg" width="800"></a>
 
 ## Connect an agent
 
