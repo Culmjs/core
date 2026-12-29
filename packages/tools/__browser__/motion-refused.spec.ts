@@ -206,18 +206,20 @@ test('culm check says why a text is not split: joined letters, or words that run
     split('word', 'مرحبا', 'words'),
     split('arabic', 'مرحبا بكم في الدار', 'words'),
   ]
-  const seen = async (dir: 'ltr' | 'rtl') =>
-    (
-      await check(nodes, [1280, 390], {
-        languages: [
-          {
-            code: dir === 'rtl' ? 'ar' : 'en',
-            name: 'x',
-            ...(dir === 'rtl' && { dir }),
-          },
-        ],
-      })
-    ).map(f => `${f.nodes[0]} ${f.width} ${f.observed}`)
+  const told: string[] = []
+  const seen = async (dir: 'ltr' | 'rtl') => {
+    const found = await check(nodes, [1280, 390], {
+      languages: [
+        {
+          code: dir === 'rtl' ? 'ar' : 'en',
+          name: 'x',
+          ...(dir === 'rtl' && { dir }),
+        },
+      ],
+    })
+    told.push(...found.map(f => `${f.expected} | ${f.message}`))
+    return found.map(f => `${f.nodes[0]} ${f.width} ${f.observed}`)
+  }
   assert.deepEqual(await seen('ltr'), [
     'joined 1280 joined',
     'arabic 1280 against',
@@ -230,4 +232,10 @@ test('culm check says why a text is not split: joined letters, or words that run
     'latin 390 against',
     'joined 390 joined',
   ])
+  // no block here has a shader
+  for (const m of told)
+    assert.match(
+      m,
+      /^text that splits \| Text ".*" is not split, so it does not move: /,
+    )
 })

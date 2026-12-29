@@ -752,7 +752,7 @@ export function runChecks(input: Input): Finding[] {
 
   for (const r of input.refused ?? []) {
     const [cause, fix] = REFUSED[r.reason]!
-    const text = r.reason === 'split'
+    const text = ['split', 'joined', 'against'].includes(r.reason)
     push(
       'motion-refused',
       2,
