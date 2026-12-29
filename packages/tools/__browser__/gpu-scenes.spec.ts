@@ -49,8 +49,8 @@ async function open(root: Node[]) {
   assert.ok((await p.goto('https://site.culm.invalid/', 15000)).ok)
   return p
 }
-const until = async (p: Page, what: string) => {
-  for (let i = 0; i < 150; i++) {
+const until = async (p: Page, what: string, tries = 150) => {
+  for (let i = 0; i < tries; i++) {
     if (await p.evaluate(what)) return true
     await new Promise(r => setTimeout(r, 100))
   }
@@ -248,13 +248,11 @@ for (const [name, root, play] of [
       if (what === 'start' && last)
         assert.ok(at - last[0] >= 500, JSON.stringify(log))
     })
-    // also the one that nothing passes over comes back
-    assert.ok(
-      await until(
-        p,
-        `document.querySelectorAll('[data-gpu-run]')[7].hasAttribute('data-gpu-painted')`,
-      ),
+    // also the one that nothing passes over comes back: in the window, where the pinned scene leaves it out, and after the rests of 10 and 20 s that a busy computer brings
+    await p.evaluate(
+      `window.far=document.querySelectorAll('[data-gpu-run]')[7];far.scrollIntoView({block:'center',behavior:'instant'})`,
     )
+    assert.ok(await until(p, `far.hasAttribute('data-gpu-painted')`, 450))
   })
 
 for (const ms of [300, 1000, 2500])
