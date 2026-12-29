@@ -214,6 +214,28 @@ test('a sent number or date is emptied the same way', async () => {
   }
 })
 
+// Safari's engine holds a form for a date that a script emptied once, and says nothing
+test('a date that the server empties lets the form go: typed and sent, only typed, never touched', async () => {
+  for (const how of ['sent', 'typed', 'untouched']) {
+    const s = await shown(
+      field('item', { input: 'date', value: '2027-05-14' }),
+      field('note', { input: 'text' }),
+    )
+    if (how !== 'untouched') await type('item', '2027-06-01')
+    if (how === 'sent')
+      assert.deepEqual(await submit(), { item: '2027-06-01', note: '' })
+    await set(s, 'item', { value: null })
+    if (how === 'typed')
+      await p.send(ok(s.apply([{ op: 'reset', id: 'item' }])).patch)
+    assert.equal(await read(`at('item').value`), '', how)
+    // nor does it draw it as wrong
+    assert.equal(await read(`at('item').matches(':invalid')`), false, how)
+    const before = (await p.events()).length
+    assert.deepEqual(await submit(), { item: '', note: '' }, how)
+    assert.equal((await p.events()).length, before + 1, how)
+  }
+})
+
 test('text typed after the submit is never replaced, and its focus and caret stay', async () => {
   const s = await shown(field('item', { input: 'text' }))
   await type('item', 'milk')

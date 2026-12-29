@@ -188,6 +188,7 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * A run repeats until nothing changes, at most once for each state and once more, so a chain settles in any order and a circle ends. It then drops what it wrote from the observer, or a circle would start the next run for ever.
  * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
+ * `put` empties a control twice: a date emptied once by a script holds its form in Safari's engine, with no message.
  * `_B`: a tool's call was refused and its fields put back. It gives each control with its mark (`_fu`) from before the call, so a field follows again unless the visitor had changed it. A choice made in advance that the call uncovered is made again when its question next shows (`_fp`): on a control nobody changed that alters nothing else.
  * The history entry leaves out a form with `autocomplete` off, which the browser gives nothing back; a tool's call can switch it off.
  * It keeps which fields the visitor changed (`f`: its name, or its key in a live form, and its place among those of the same), never what is in them. On a page they come back to, those fields hold what the browser gives back, also when that is empty
@@ -222,7 +223,7 @@ if(i.type=="checkbox")i.checked=v=="true";
 else if(i.type=="radio")i.checked=i.value==v;
 else{
 i.value=v;
-if(i.options&&!i.value)i.value="";
+if(!i.value)i.value="";
 if(i._cz)i._cz()
 }
 },
@@ -507,7 +508,7 @@ if(busy)return;
 var t=Date.parse(i.value),x=at(t||0);
 if(!i.value||no(t)||x[0]<y1||x[0]>y2)x=["","",i.value=""];
 S.year.value=x[0];S.month.value=x[1];fill();S.day.value=x[2];
-need(i.value)
+need(i.value);i.setCustomValidity("")
 };
 g.className="s-cal";g.setAttribute("role","group");
 A("aria-labelledby")?g.setAttribute("aria-labelledby",A("aria-labelledby")):g.setAttribute("aria-label",A("aria-label")||l.firstChild.textContent);
