@@ -394,16 +394,18 @@ export function openOutline(
   const feed = (s: string) => {
     const o = over!
     o.length += s.length
-    for (let i = 0; o.head === undefined && i < s.length; i++) {
-      if (s[i] === ' ') o.indented = true
-      else o.head = s[i]
-    }
+    if (o.head !== undefined) return
+    o.indented ||= s[0] === ' '
+    o.head = /[^ ]/.exec(s)?.[0]
   }
-  /** The line as take reads it: its start, kept past the limit, as long as what was received. */
-  const overLine = () => {
+  /** Hands take the line as it reads it: its start, one character past the limit, however much was received, with how much that was. */
+  const takeOver = () => {
     const o = over!
     over = undefined
-    return `${o.indented ? ' ' : ''}${o.head ?? ''}`.padEnd(o.length, ' ')
+    take(
+      `${o.indented ? ' ' : ''}${o.head ?? ''}`.padEnd(MAX + 1, ' '),
+      o.length,
+    )
   }
   let line = 0
   // the highest n<k> already on the page plus the nodes and blocks written so far: an unnamed one is n<written + 1>,
@@ -670,7 +672,7 @@ export function openOutline(
     group.items.push({ ...n, line: at })
   }
 
-  const take = (raw: string) => {
+  const take = (raw: string, length = raw.length) => {
     const text = raw.endsWith('\r') ? raw.slice(0, -1) : raw
     if (raw.length <= MAX && !text.trim()) return
     const at = ++line
@@ -682,7 +684,9 @@ export function openOutline(
       else flush()
       skipping = true
       // the core stream refuses it as too long
-      return void send(raw, at)
+      const r = send(raw, at)
+      if (r && !r.ok) r.problems[0]!.measured = length
+      return
     }
     try {
       decode(text, at)
@@ -725,7 +729,7 @@ export function openOutline(
         if (dropping) dropping = false
         else if (over) {
           feed(part)
-          take(overLine())
+          takeOver()
         } else {
           const raw = buffer + part
           buffer = ''
@@ -741,7 +745,7 @@ export function openOutline(
         buffer = ''
       } else feed(chunk.slice(start))
       if (over.head !== undefined) {
-        take(overLine())
+        takeOver()
         dropping = true
       }
       return ended()
@@ -753,7 +757,7 @@ export function openOutline(
           // the lines before it are whole: their section is applied, and only the line the answer stopped in is left out
           flush()
           if (!halted) refuse({ ...CUT }, ++line)
-        } else if (over) take(overLine())
+        } else if (over) takeOver()
         else if (!dropping && buffer) take(buffer)
         if (!halted) flush()
       }

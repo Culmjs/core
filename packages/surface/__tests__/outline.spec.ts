@@ -1458,3 +1458,13 @@ test('after the bar a style that is on or off may be a bare word, and any other 
     assert.ok(m[0]!.endsWith(QUOTES), m[0])
   }
 })
+
+test('a line of nothing but spaces, longer than a text can be, is refused as any long one', () => {
+  const stream = make().stream({ spelling: 'outline' })
+  // a text of one engine holds at most about 536 million characters
+  const spaces = ' '.repeat(2 ** 28)
+  for (let i = 0; i < 3; i++) assert.deepEqual(stream.write(spaces).lines, [])
+  const { lines } = stream.write('\nHello\n')
+  assert.deepEqual(codes({ lines }), [[1, 'RESOURCE_LIMIT_EXCEEDED']])
+  assert.equal(!lines[0]!.ok && lines[0]!.problems[0]!.measured, 3 * 2 ** 28)
+})
