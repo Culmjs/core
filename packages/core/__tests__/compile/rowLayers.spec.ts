@@ -108,10 +108,10 @@ test('a layer on a field the row lacks, on no row and on a value of another type
         : [{ ...node('c', 'column'), ...dressed([x]) }],
     )
   assert.deepEqual(one({ ...DELAYED, state: 'item.colour' }), [
-    'Its style reacts to "item.colour", a field the row does not have. The row has "code", "to", "status", "seats", "full", "price", "tags", "secretNote", "link", "photo".',
+    'Its style reacts to "item.colour", a field the row does not have. The row has "code", "to", "status", "seats", "full", "price", "tags", "secretNote", "link", "photo", "years".',
   ])
   assert.deepEqual(one({ ...DELAYED, state: 'item.stops' }), [
-    'Its style reacts to "item.stops", a field that holds rows and is compared with nothing. The row has "code", "to", "status", "seats", "full", "price", "tags", "secretNote", "link", "photo".',
+    'Its style reacts to "item.stops", a field that holds rows and is compared with nothing. The row has "code", "to", "status", "seats", "full", "price", "tags", "secretNote", "link", "photo", "years".',
   ])
   assert.deepEqual(one(DELAYED, false), [
     'Its style reacts to a field of a row, and this block is in no row: put it inside a list that repeats a source.',
