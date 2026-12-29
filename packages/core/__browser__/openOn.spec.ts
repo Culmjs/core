@@ -563,6 +563,7 @@ test('openOn: Escape from inside a manual layer closes the layer before a state 
 
 test('a link shows its card on hover and on keyboard focus; its click goes to its page, Tab reaches the card and Escape closes it', async () => {
   const kids = [
+    btn('first'),
     btn('go', {
       opens: 'c1',
       openOn: 'hover',
@@ -587,7 +588,8 @@ test('a link shows its card on hover and on keyboard focus; its click goes to it
     await away(p)
     await sleep(700)
     assert.equal(await shown(p), '')
-    await p.evaluate(`document.activeElement.blur()`)
+    // the jump made the heading the start of the next Tab, and nothing follows it: Chrome 159 and later leave the page there first
+    await p.evaluate(`${el('first')}.focus()`)
     await p.tab()
     await sleep(100)
     assert.equal(await shown(p), 'c1')
