@@ -1987,6 +1987,44 @@ test('a tool on a button of a row takes the field the button sets a site value f
     assert.deepEqual(plansOf(at([rows([pick, loads]), block]), known), [
       { ...plan, class: 'send' },
     ])
+  // the value alone sets off a write, or only a read
+  const now = (id: string, source: string, value: string, more = {}): Node => ({
+    ...node(id, 'column', [text(id + 't', 'x')]),
+    live: { source, load: 'view', send: { t: { value } }, ...more },
+  })
+  const second = {
+    ...at([]).values![0]!,
+    name: 'second',
+  }
+  for (const [kids, sort] of [
+    [[now('a', 'save', 'chosen')], 'send'],
+    [
+      [
+        now('a', 'read', 'chosen', {
+          then: [{ store: 'second', from: 'title' }],
+        }),
+        now('b', 'save', 'second'),
+      ],
+      'send',
+    ],
+    [
+      [
+        form('a', [button('as', { props: { label: 'Send' } })], {
+          live: {
+            source: 'save',
+            load: 'submit',
+            send: { t: { value: 'chosen' } },
+          },
+        }),
+      ],
+      'page',
+    ],
+    [[now('a', 'read', 'chosen')], 'page'],
+  ] as const) {
+    const doc = at([rows([pick]), ...kids])
+    doc.values!.push(second)
+    assert.deepEqual(plansOf(doc, known)[0], { ...plan, class: sort })
+  }
 
   const twice = [
     'tool',

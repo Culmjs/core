@@ -721,7 +721,11 @@ function rowButton(
       list: lists(spot)[0]!.node,
       field: to.field,
       type: type === 'number' || type === 'boolean' ? type : 'string',
-      class: block?.node.live && !onlyReads(block.node, doc) ? 'send' : 'page',
+      class:
+        (block?.node.live && !onlyReads(block.node, doc)) ||
+        sendsAlone(pick.do, { doc, spots })
+          ? 'send'
+          : 'page',
     },
   }
 }
