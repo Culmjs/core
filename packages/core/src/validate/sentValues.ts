@@ -357,8 +357,11 @@ const squeezed = (
           d.minWidth === 'fill' ? free : px(d.minWidth, 0),
         ),
       )
-      // a form, or a side bar round it, that is shut to nothing hides the button too
-      const open = i < form ? wides : wides.filter(w => w > 0)
+      // a form, or a side bar round it, that is shut to nothing and clips hides the button too
+      const open =
+        i < form
+          ? wides
+          : wides.filter((w, n) => w > 0 || looks[n]!.overflow !== 'clip')
       const wide = open.length ? Math.min(...open) : 0
       const key = looks.some(d => px(d.width, free) === wide)
         ? 'width'

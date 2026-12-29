@@ -3136,6 +3136,11 @@ test('an ordinary layout of a waiting form leaves room for the value it sends, a
       /1100 px, the "width" of the block "bx"/,
     ],
     [
+      'a side bar with no width that does not clip: its button shows',
+      text(said({ base: { overflow: 'clip' } }), bar(slim(0), slim(320))),
+      /0 px are left/,
+    ],
+    [
       'a rail with its button',
       text(said(), bar({ ...slim(64), overflow: 'clip' }, slim(320))),
       /"width" of the block "bar" .* 64 px are left/,
