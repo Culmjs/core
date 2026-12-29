@@ -42,8 +42,12 @@ const VIEWS = [
   ['sm', ENDS.phone + 1],
   ['phone', 360],
 ] as const
-/** The px that the page, a clip or a field, which cuts its words itself, has to leave for a value. */
+/** The px that the page, a clip or a control, which cuts its words itself, has to leave for a value. */
 const LEAST = 80
+/** The same for a control of plain words, such as a quantity or a short code: a number of four digits shows whole in it. */
+const LEAST_TYPED = 64
+/** The side padding of its own, left and right together, that a control has room for within that. */
+const INNER = 32
 /** A text as wide as the page turns and grows from its middle, so its first letters go furthest. */
 const TURN = 5
 const SMALLEST = 0.75
@@ -193,13 +197,16 @@ const held = (own: Decl[]) =>
   own.some(d => d.inset?.top !== undefined) &&
   own.some(d => d.inset?.bottom !== undefined)
 
-/** What holds on a block in one window: its base with the width layers there, and each state, scheme or container width over that. */
-const looksIn = (s: Node['style'], view: string): Decl[] => {
+/** What holds on a block in one window: its base with the width layers there, and each state, scheme or container width that fits it over that. */
+const looksIn = (s: Node['style'], view: string, page: number): Decl[] => {
   const widths: readonly string[] = WIDTH_LAYERS.slice(
     0,
     WIDTH_LAYERS.indexOf(view as WidthLayer) + 1,
   )
-  const all = declPaths(s).map(([path, d]) => [path.slice(6), d] as const)
+  const wider = s?.atWidth?.filter(x => x.min > page).map(x => x.decl)
+  const all = declPaths(s)
+    .filter(([, d]) => !wider?.includes(d))
+    .map(([path, d]) => [path.slice(6), d] as const)
   const base = Object.assign(
     {},
     ...all.flatMap(([k, d]) => (k === 'base' || widths.includes(k) ? [d] : [])),
@@ -212,14 +219,51 @@ const looksIn = (s: Node['style'], view: string): Decl[] => {
   ]
 }
 
+/** Why a value has too little room: the block and the style that take the most of it, the px left of the px needed, and the window. */
+type Tight = {
+  id: string
+  key: string
+  left: number
+  least: number
+  page: number
+}
+
 /**
- * Whether widths, side margins and side paddings, from the page down to the text, leave less than `least` px of it in the page or in a clip.
+ * Where widths, side margins and side paddings, from the page down to the text, leave too little of it in the page, in a clip or in a control.
  * An estimate: a share of a row or of a grid (`fr`, `fit`) counts as all the room there is.
  */
-const squeezed = (up: Spot[], { styles }: Site, control: boolean) =>
-  VIEWS.some(([view, page]) => {
+const squeezed = (
+  up: Spot[],
+  { styles }: Site,
+  form: number,
+): Tight | undefined => {
+  const [{ node: said }] = up as [Spot]
+  const control = said.kind === 'field' && !tickOf(said.props, said.style).tick
+  const least =
+    control && !/^(select|date|time)/.test(String(said.props?.input))
+      ? LEAST_TYPED
+      : LEAST
+  const views: (readonly [string, number])[] = [
+    ...VIEWS,
+    // a block with a look of its own from some width has it in a window as narrow as that
+    ...up.flatMap(({ node }) =>
+      (node.style?.atWidth ?? []).flatMap(({ min }) => {
+        const view = VIEWS.find(([, page]) => page <= min)
+        return view ? [[view[0], min] as const] : []
+      }),
+    ),
+  ]
+  for (const [view, page] of views) {
     let room: number = page
     let cuts = [{ wide: room, left: 0, right: 0 }]
+    let took: { id: string; key: string; px: number }[] = []
+    /** A width is the reason only where it is too small itself; in one with room enough, what the sides take is. */
+    const narrow = (id: string, key: string, from: number, to: number) =>
+      took.push({
+        id,
+        key,
+        px: from >= least && to < least ? Infinity : 0,
+      })
     const px = (x: unknown, none: number): number =>
       typeof x === 'number'
         ? x
@@ -254,7 +298,7 @@ const squeezed = (up: Spot[], { styles }: Site, control: boolean) =>
         const { cols: span = 1, rows = 1 } = (k.slot ?? {}) as GridSlot
         if (
           d.areas ||
-          rows > 1 ||
+          (rows > 1 && k !== node) ||
           k.repeat ||
           k.showIf ||
           k.showIfAny ||
@@ -277,15 +321,21 @@ const squeezed = (up: Spot[], { styles }: Site, control: boolean) =>
       return Math.max(...each)
     }
     for (const [i, { node }] of [...up.entries()].reverse()) {
-      const looks = looksIn(node.style, view)
+      const looks = looksIn(node.style, view, page)
       const around = up[i + 1]?.node
-      if (node.props?.layer || looks.some(d => d.position === 'fixed')) {
+      if (node.props?.layer || looks.every(d => d.position === 'fixed')) {
         room = page
         cuts = [{ wide: room, left: 0, right: 0 }]
-      } else if (around?.kind === 'grid')
+        took = []
+      } else if (around?.kind === 'grid') {
+        const all = room
         room = Math.min(
-          ...looksIn(around.style, view).map(d => column(around, d, node)),
+          ...looksIn(around.style, view, page).map(d =>
+            column(around, d, node),
+          ),
         )
+        narrow(around.id, 'columns', all, room)
+      }
       const side = (key: 'margin' | 'padding', at: 1 | 3) =>
         Math.max(
           0,
@@ -297,37 +347,53 @@ const squeezed = (up: Spot[], { styles }: Site, control: boolean) =>
           c.left += left
           c.right += right
         }
+        took.push({ id: node.id, key, px: left + right })
         return left + right
       }
       const free = room - push('margin')
-      const wide = Math.min(
-        ...looks.map(d =>
-          Math.max(
-            Math.min(px(d.width, free), px(d.maxWidth, page)),
-            d.minWidth === 'fill' ? free : px(d.minWidth, 0),
-          ),
+      const wides = looks.map(d =>
+        Math.max(
+          Math.min(px(d.width, free), px(d.maxWidth, page)),
+          d.minWidth === 'fill' ? free : px(d.minWidth, 0),
         ),
       )
-      if (looks.some(d => d.overflow === 'clip') || (control && !i))
-        cuts.push({ wide, left: 0, right: 0 })
-      room = Math.max(0, wide - (control && !i ? 0 : push('padding')))
+      // a form, or a side bar round it, that is shut to nothing hides the button too
+      const open = i < form ? wides : wides.filter(w => w > 0)
+      const wide = open.length ? Math.min(...open) : 0
+      const key = looks.some(d => px(d.width, free) === wide)
+        ? 'width'
+        : 'maxWidth'
+      narrow(node.id, key, free, wide)
+      if (control && !i) {
+        const own = side('padding', 1) + side('padding', 3)
+        took.push({ id: node.id, key: 'padding', px: own })
+        const inner = Math.max(0, own - INNER)
+        cuts.push({ wide: wide - inner, left: 0, right: 0 })
+        for (const { input } of looks)
+          if (input?.width !== undefined) {
+            narrow(node.id, 'input.width', wide, input.width)
+            cuts.push({ wide: input.width, left: 0, right: 0 })
+          }
+      } else {
+        if (looks.some(d => d.overflow === 'clip'))
+          cuts.push({ wide, left: 0, right: 0 })
+        room = Math.max(0, wide - push('padding'))
+      }
     }
-    return cuts.some(c => c.wide - Math.max(c.left, c.right) < LEAST)
-  })
+    const left = Math.min(...cuts.map(c => c.wide - Math.max(c.left, c.right)))
+    if (left < least) {
+      const { id, key } = took.reduce((a, b) => (b.px > a.px ? b : a))
+      return { id, key, left: Math.max(0, Math.round(left)), least, page }
+    }
+  }
+  return undefined
+}
 
 /**
- * Whether the text, the form or any block around them can cut the text off while the button still shows: by a shape, by too little room (`squeezed`), or by a clip whose own height, or that of a block between it and the text, has a limit, or that has such a block out of the flow. The clipping block itself may be, unless it is `held`: it grows with its words. What hides or folds the form hides the button too, and what scrolls can be scrolled.
+ * Whether the text, the form or any block around them can cut the text off while the button still shows: by a shape, or by a clip whose own height, or that of a block between it and the text, has a limit, or that has such a block out of the flow. The clipping block itself may be, unless it is `held`: it grows with its words. What hides or folds the form hides the button too, and what scrolls can be scrolled.
  */
-const cutOff = (up: Spot[], site: Site) => {
-  const [{ node: said }] = up as [Spot]
-  const control = said.kind === 'field' && !tickOf(said.props, said.style).tick
-  if (
-    squeezed(up, site, control) ||
-    (control &&
-      declsOf(said.style).some(d => (d.input?.width ?? LEAST) < LEAST))
-  )
-    return true
-  return up.some(({ node }, i) => {
+const cutOff = (up: Spot[]) =>
+  up.some(({ node }, i) => {
     const own = declsOf(node.style)
     return (
       own.some(cropped) ||
@@ -347,7 +413,6 @@ const cutOff = (up: Spot[], site: Site) => {
           up.slice(0, i).some(a => declsOf(a.node.style).some(loose))))
     )
   })
-}
 
 /**
  * Where a motion can leave the text, the form or a block between them, each with its place in `up`. One that plays once leaves it where it
@@ -421,18 +486,28 @@ const faded = (up: Spot[], form: number, frames: ReturnType<typeof framesOf>) =>
         ) < least,
   )
 
-/** Whether a text or a field is there with the form, whole and in sight, in every state. */
-const inSight = (form: Spot, spots: Spot[], s: Spot, site: Site) => {
+/** Whether a text or a field is there with the form, whole and in sight, in every state. Where only the room is missing, `tight` gets the reason. */
+const inSight = (
+  form: Spot,
+  spots: Spot[],
+  s: Spot,
+  site: Site,
+  tight: Tight[],
+) => {
   const up = chain(s)
   const at = up.indexOf(form)
   const frames = framesOf(up, at, spots, site.registry)
-  return (
-    at >= 0 &&
-    up.slice(0, at).every(a => drawn(a.node, site)) &&
-    !cutOff(up, site) &&
-    frames.every(f => rests(f.frame, site)) &&
-    !faded(up, at, frames)
+  if (
+    at < 0 ||
+    !up.slice(0, at).every(a => drawn(a.node, site)) ||
+    cutOff(up) ||
+    !frames.every(f => rests(f.frame, site)) ||
+    faded(up, at, frames)
   )
+    return false
+  const why = squeezed(up, site, at)
+  if (why) tight.push(why)
+  return !why
 }
 
 /**
@@ -450,7 +525,13 @@ const faintLink = (run: Record<string, unknown>, s: Spot, site: Site) => {
   ].some(({ links }) => links?.color !== 'inherit' && faint(links?.color, site))
 }
 
-const shows = (form: Spot, spots: Spot[], value: string, site: Site) =>
+const shows = (
+  form: Spot,
+  spots: Spot[],
+  value: string,
+  site: Site,
+  tight: Tight[],
+) =>
   spots.some(s => {
     const runs = s.node.props?.runs
     return (
@@ -469,7 +550,7 @@ const shows = (form: Spot, spots: Spot[], value: string, site: Site) =>
           !displaced((r.style ?? {}) as Decl, site) &&
           !faintLink(r, s, site),
       ) &&
-      inSight(form, spots, s, site)
+      inSight(form, spots, s, site, tight)
     )
   })
 
@@ -498,22 +579,34 @@ export const unseenValues = (
     const { spots } = compose(asDrawn(doc, p), registry, p.id)!
     const site = { registry, styles }
     return spots.filter(waits).flatMap(s => [
-      ...Object.entries(s.node.live?.send ?? {}).flatMap(([sent, x]) =>
-        'value' in x && !shows(s, spots, x.value, site)
+      ...Object.entries(s.node.live?.send ?? {}).flatMap(([sent, x]) => {
+        const tight: Tight[] = []
+        return 'value' in x && !shows(s, spots, x.value, site, tight)
           ? [
               {
                 form: s.node,
                 field: undefined,
                 value: x.value,
                 path: `live.send.${sent}`,
+                tight: tight[0],
               },
             ]
-          : [],
-      ),
-      ...following(s, spots).flatMap(({ field, value }) =>
-        inSight(s, spots, field, site) || shows(s, spots, value, site)
+          : []
+      }),
+      ...following(s, spots).flatMap(({ field, value }) => {
+        const tight: Tight[] = []
+        return inSight(s, spots, field, site, tight) ||
+          shows(s, spots, value, site, tight)
           ? []
-          : [{ form: s.node, value, field: field.node, path: 'bind' }],
-      ),
+          : [
+              {
+                form: s.node,
+                value,
+                field: field.node,
+                path: 'bind',
+                tight: tight[0],
+              },
+            ]
+      }),
     ])
   })
