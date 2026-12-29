@@ -405,10 +405,19 @@ test('patterned first exposure, mixed trusted regions, nonfinite channels, alloc
       await p.evaluate('ticks(1)')
       const resized = await sample(p)
       assert.deepEqual(resized[0], active[0])
-      // A blocked neighbour does not reset this displayed history.
+      // A neighbour that a filter stops takes this one with it, and it starts again from its poster after the wait.
       await p.evaluate(`hero.nextElementSibling.style.filter='invert(1)'`)
-      await p.evaluate('ticks(1)')
-      assert.deepEqual((await sample(p))[0], resized[0])
+      await p.evaluate(`{const cb=f;f=null;cb(time+=1000/60)}`)
+      assert.deepEqual((await sample(p))[0], poster[0])
+      assert.equal(await p.evaluate(`document.querySelector('canvas')`), null)
+      await p.evaluate('new Promise(r=>setTimeout(r,700))')
+      await p.evaluate('ticks(3)')
+      assert.deepEqual(
+        await p.evaluate(
+          `[...document.querySelectorAll('[data-culm-gpu]')].map(e=>!!e.querySelector('canvas'))`,
+        ),
+        [true, false],
+      )
       await p.evaluate(
         '(async()=>{for(let i=0;i<40&&!resting();i++)await ticks(1,120)})()',
       )

@@ -98,7 +98,7 @@ export function hostGpu(
     point: number[] | undefined,
     worker: Worker
   const drop = (r: Row) => {
-    // A stop gives up what the slow climb gained, so it may be a large change. No region starts within half a second of one: that leaves two stops a second at any point, also where two regions take turns.
+    // A stop gives up what the slow climb gained, so it may be a large change. No region starts within half a second of one, and those that draw stop together: that leaves two stops a second at any point, also where regions take turns or pass over one another.
     if (r[2]) {
       r[2].remove()
       start = max(start, Date.now() + 500)
@@ -217,7 +217,8 @@ export function hostGpu(
           el.dataset.gpuRefused = by
             ? word + by.closest<HTMLElement>('[data-id]')?.dataset.id
             : ''
-        if (by) return (drop(row), (blocked = 1))
+        // All that draw stop in the same picture: cards that pass over one another would else each stop at the same place on the screen, one after the other.
+        if (by) return ((row[2] ? rows : [row]).map(drop), (blocked = 1))
         let seed: number[] | undefined
         if (!row[2]) {
           const s = getComputedStyle(el),
@@ -303,8 +304,11 @@ export function hostGpu(
               if (!bmp) return (drop(row), (row[3] = 1))
               if (!row[4]) return
               if (!row[2]) {
-                // the first drawing is the background as it was: when that changed since, it starts again from the new one
-                if (getComputedStyle(row[0]).background !== row[5])
+                // another region stopped while this drawing was on its way; or the background, which the first drawing repeats, changed since: it starts again later
+                if (
+                  Date.now() < start ||
+                  getComputedStyle(row[0]).background !== row[5]
+                )
                   return drop(row)
                 row[2] = Object.assign(doc.createElement('canvas'), {
                   className: 'culm-plane',

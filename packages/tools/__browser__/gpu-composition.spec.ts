@@ -469,7 +469,8 @@ test('a drawing that was asked for before its region was stopped is not shown af
   await p.evaluate(`owners[0].style.filter='invert(1)'`)
   await tick(1, 16)
   await p.evaluate(`owners[0].style.filter='';held=false;release()`)
-  assert.deepEqual(await p.evaluate(marked), [false, true])
+  // the other one stopped with it
+  assert.deepEqual(await p.evaluate(marked), [false, false])
   assert.deepEqual(await samples(p, at), [153])
   await p.evaluate('skip(500)')
   await tick(3, 16)
@@ -540,6 +541,10 @@ test('a filter, a blend mode or grain that could change the drawing stops it; a 
     ['owners[0].querySelector("h1")', 'backdrop-filter:contrast(3)'],
   ] as const) {
     await p.evaluate(`${where}.style.cssText+=';${style}'`)
+    await tick(3, 16)
+    // both stop in the same picture, and the one that nothing changes comes back
+    assert.deepEqual(await p.evaluate(marked), [false, false], style)
+    await p.evaluate('skip(500)')
     await tick(3, 16)
     assert.deepEqual(await p.evaluate(marked), [false, true], style)
     await p.evaluate(
@@ -688,12 +693,56 @@ for (const [name, holder, mixer, inner, mix, stops] of [
     await p.evaluate(`mixer.style.cssText+=${JSON.stringify(';' + mix)}`)
     assert.equal((await shot()) !== plain, stops, 'the fixture')
     await tick(3, 16)
-    // a blend may reach every region; a filter of what lies behind stays in its box, which is over the first one alone when it is short
+    assert.deepEqual(await p.evaluate(marked), [!stops, !stops])
+    // a blend may reach every region; a filter of what lies behind stays in its box, which is over the first one alone when it is short: the other comes back
+    await p.evaluate('skip(500)')
+    await tick(3, 16)
     assert.deepEqual(await p.evaluate(marked), [
       !stops,
       !stops || (mix !== BLEND && holder === 'BESIDE'),
     ])
   })
+test('a region that leaves the window, or a hidden tab, stops no other', async t => {
+  const { p, start, tick } = await setup(t, middle)
+  await start()
+  await tick(3, 16)
+  await p.evaluate(`document.querySelectorAll('canvas').forEach(c=>c.first=1)`)
+  const kept = `[...document.querySelectorAll('canvas')].map(c=>c.first)`
+  await p.evaluate(`owners[0].style.cssText+=';position:relative;left:-5000px'`)
+  await tick(3, 16)
+  assert.deepEqual(await p.evaluate(kept), [1, 1])
+  await p.evaluate(
+    `Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))`,
+  )
+  await tick(3, 16)
+  assert.deepEqual(await p.evaluate(kept), [1, 1])
+})
+test('a region that the list of the page does not hold stays as it is, and the others draw', async t => {
+  const { p, start, tick } = await setup(t, middle)
+  await p.evaluate(`owners[0].dataset.culmGpu='9'`)
+  await start()
+  await tick(3, 16)
+  assert.deepEqual(await p.evaluate(marked), [false, true])
+})
+test('a drawing that is on its way when another region stops waits half a second too', async t => {
+  const { p, start, tick } = await setup(t, middle)
+  await p.evaluate(`owners[1].style.visibility='hidden'`)
+  await start()
+  await tick(30, 16)
+  await p.evaluate(
+    `owners[1].style.visibility='visible';window.timers=setTimeout;window.setTimeout=(f,ms)=>ms===1500?1e9:timers(f,ms);held=true`,
+  )
+  await tick(1, 16)
+  await p.evaluate(`owners[0].style.filter='invert(1)'`)
+  await tick(1, 16)
+  await p.evaluate(`owners[0].style.filter='';held=false;release()`)
+  assert.deepEqual(await p.evaluate(marked), [false, false])
+  await tick(28, 16)
+  assert.deepEqual(await p.evaluate(marked), [false, false])
+  await p.evaluate('skip(60)')
+  await tick(3, 16)
+  assert.deepEqual(await p.evaluate(marked), [true, true])
+})
 test('a region that changes size has the others drawn on a new grid only a few times, and never on a finer one again', async t => {
   const { p, start } = await setup(t, middle, false, 2560)
   await p.evaluate(
@@ -753,7 +802,7 @@ test('a region of 2560 x 1440 on a screen of scale 2 is drawn at every pixel of 
 // A stop throws the slow climb of the limiter away, so it is the one change of light that may be large. A loop that passes over a region every 217 ms would make ten of them in a second.
 for (const where of [
   'alone',
-  'beside one that goes on',
+  'beside another one',
   'over another one',
   'where storage is denied',
 ])
@@ -795,8 +844,10 @@ for (const where of [
       waits.every(ms => ms >= 500),
       JSON.stringify(waits),
     )
-    if (where === 'beside one that goes on')
-      assert.equal(turns.filter(([owner]) => owner === 1).length, 1)
+    // nothing passes over that one, and it stops in the same picture each time
+    if (where === 'beside another one')
+      for (const at of new Set(stops.map(q => q[2])))
+        assert.equal(stops.filter(q => q[2] === at).length, 2)
     if (where === 'over another one')
       assert.deepEqual([...new Set(stops.map(q => q[0]))].sort(), [0, 1])
   })
@@ -1084,6 +1135,9 @@ test('of two regions that overlap, the first one draws; two that only touch both
   await tick(3)
   assert.deepEqual(await p.evaluate(marked), [true, true])
   await p.evaluate(`owners[1].style.marginTop='-40px'`)
+  await tick(2)
+  assert.deepEqual(await p.evaluate(marked), [false, false])
+  await p.evaluate('skip(500)')
   await tick(2)
   assert.deepEqual(await p.evaluate(marked), [true, false])
   // the second one draws while the first cannot, and gives way again

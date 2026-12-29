@@ -345,12 +345,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A resize keeps the visitor's place in a pinned scene.
 - Letters of a scaled text are split.
 - An icon with a link and no drawing, such as one of a set the site does not hold, took its link away. The link stays and shows its label, its tip or its address. A linked block that holds only such an icon shows the same words. An icon button with an empty label does the same with its tip or the icon's name.
-- A shader that something stops again and again, such as a block with a filter that moves over it in a loop, no longer flashes: after each stop no shader of the page starts for half a second. The wait held only when no other shader on the page was drawing.
+- A shader that something stops again and again, such as a block with a filter that moves over it in a loop, no longer flashes: all shaders of the page stop together, and none starts for half a second. In 0.0.1-beta.10 the wait holds only when no other shader on the page is drawing, so there it can flash.
+- A shader no longer hides the words over it in a block that has faded in, uses `appearAfter`, or has an opacity transition that waits. 0.0.1-beta.10 has this fault.
+- A region of a page that the page's own list of shaders does not hold stays at its background, and the others draw.
 - A button that a `when` entry disables at the start plays its `hover` or `press` motion once it is switched on. The motion was left out of the page. One that is disabled later, or by its row, no longer plays it while it is off.
 - In Safari a motion of a block's opacity counts beside `appearAfter`, as in Chrome: the block came in at full opacity. The reveal and the motion each move a part of their own, and the page multiplies them.
 
 ### Compatibility
 
+- **Code that writes a `Look` with a font family from a plain `string` no longer compiles.** Check the name against `LOOK_FAMILIES`, or cast it (`as LookFamily`).
 - **A page with a shader and a blend mode may now show the shader's fallback.** A blend stops every shader it can reach, also when its own box lies elsewhere, because a child, a shadow or a block of the footer could turn the shader's small changes into a flash. Before, it stopped only a shader that its own box covered. `culm build` and `culm check` (`motion-refused`) name the blend. Take it off, or put it in a block that is a layer of its own and does not hold the shader: one of kind `free` or with `grain` ([folder-sites.md](docs/folder-sites.md)).
 - **An app in client mode passes its icons.** `@culmjs/surface/client` knows the names of Culm's icons and no longer holds their drawings. Without them an icon's place is empty, and a link or a button shows its words. Server mode needs nothing.
 
