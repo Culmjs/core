@@ -12,7 +12,9 @@
 - **Conditional CSP (`scriptPolicy`):** `'wasm-unsafe-eval'` is emitted only when a compiled live page actually runs a `wasm` region inside `<main>`. Pages using only `contours` or custom GLSL omit `'wasm-unsafe-eval'`; plain pages omit both `'wasm-unsafe-eval'` and `worker-src blob:`. `_culm/gpu.js` is lazy-loaded via IntersectionObserver with Subresource Integrity and skipped under `prefers-reduced-motion: reduce` or `Save-Data`.
 - **Flash & adaptive limits:** The last-pass limiter bounds linear-light changes to **0.25 units/channel/s** (elapsed capped at **33 ms**), downgrades scale on sustained slow frames (`> 25 ms`), persists slow flags per effect in `localStorage` inside `try/catch`, and falls back cleanly on watchdog (`1,500 ms`) or context loss.
 
-## Production script budgets (`npm run gen:scripts`)
+## Production script budgets of Stage 4 (`npm run gen:scripts`)
+
+Measured on `host-c3f76b6df86ca585`. In 0.0.1-beta.11 the host with its worker (`host-15362fb904ced523`) is 8,143 bytes; [overview.md](../overview.md) has the present size of each script, and the ceilings of this table no longer refuse a page ([limits.md](limits.md)). The two mixed pages were not measured again.
 
 | Artifact / mixed fixture                          | Measured bytes | Ceiling | Remaining |
 | ------------------------------------------------- | -------------: | ------: | --------: |
