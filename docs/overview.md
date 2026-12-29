@@ -1301,7 +1301,7 @@ The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm
 
 | File                  | Bytes |
 | --------------------- | ----- |
-| `_culm/live.js`       | 5,109 |
+| `_culm/live.js`       | 5,104 |
 | `_culm/nav.js`        | 2,496 |
 | `_culm/islands.js`    | 2,852 |
 | `_culm/pointer.js`    | 1,036 |
@@ -1311,7 +1311,7 @@ The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm
 
 A page has one of the three files of list tools, with 275 bytes more when it has a scheme button. A frame's runtime is 714 bytes for each frame on a page.
 
-- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 10,457, so a page with them passes the default `appScripts` of 12,073 until its island modules and frames add 1,617 bytes. Live, islands, pointer and `tools.js` are 12,690 (12,965 with a scheme button), over 12,073 before any module or frame; with `page.js` they are 10,477.
+- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 10,452, so a page with them passes the default `appScripts` of 12,073 until its island modules and frames add 1,622 bytes. Live, islands, pointer and `tools.js` are 12,685 (12,960 with a scheme button), over 12,073 before any module or frame; with `page.js` they are 10,472.
 - A host raises `limits.appScripts` ([Plug-ins](#plug-ins)); a folder site sets it in `culm.json`. See [app/live-data.md](app/live-data.md).
 
 The tool script (`_culm/agent.js`) is also a separate file with an integrity hash; its bytes are reported and are not counted against `appScripts`, and it is held to 3,456 bytes when its plug-in registers.

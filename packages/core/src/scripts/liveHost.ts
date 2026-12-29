@@ -91,8 +91,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
           // a key that is gone is a sign-out: a good answer to before it stores nothing else either, for it may hold the person's name.
           // A refusal may still say why where the same press sent it, as a sign-out's own does; an earlier request's stores nothing.
           // The rows of a block that asks with the key go, and that answer draws none; it does not ask by itself
-          // A key set after it is another person's, who is told nothing of the one before: after that press the mark goes above 1, and where there is none it is no number
-          if (x) e._a.z *= e._a.n
+          // A key set after it is another person's: after that press the mark goes above 2, and nothing of the answer is done, for it would clear their values or move them.
+          // Where there is no mark the key only changed, as by a refresh, and the mark is no number
+          if (x) e._a.z *= e._a.n ** 2
           else {
             e._a.z = e._a.n
             if (C.s[e._c.source]?.[0] == v[3]) {
@@ -218,7 +219,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
                     else {
                       // an address from an answer: a link may be http, https or mailto, an image http or https; anything else is not set.
                       // Anything but a text has no trim to call, and is no address
-                      const u = v.trim() && new URL(v, w.location.href).href
+                      const u = v.trim() && new URL(v, d.URL).href
                       if (u.match('^https?:' + (at < 's' ? '|^mailto:' : '')))
                         a.setAttribute(at, u)
                     }
@@ -248,8 +249,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       )
       // the replies, in their order, with the `goTo` last
       const said = (c[bad ? 'else' : 'then'] || []).filter(
-          // `z`: a key went, in the press that sent this (1) or later (2)
-          (r: J) => !me[r.store + 0] && !(r.store && me.z > !!bad),
+          // `z`: a key went, in the press that sent this (1) or later (2), and another was set since (above 2)
+          (r: J) => !(me[r.store + 0] || me.z > (r.store ? !!bad : 2)),
         ),
         all = said.filter((r: J) => (r.status ?? no) == no)
       // the reason of an earlier refusal, of another status too, does not stand for this one; the same one again is no change

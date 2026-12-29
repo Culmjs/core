@@ -255,6 +255,7 @@ function rig(
   }
   const doc = {
     _P: o.put,
+    URL: w.location.href,
     documentElement: html,
     body,
     createElement: (tag: string) => new El(tag),
@@ -1718,6 +1719,57 @@ test('after a sign-out a refusal of an earlier request stores nothing, and what 
   )
   // with no sign-out it says why
   assert.deepEqual(await send(() => {}), [say.error, '"Ada"'])
+})
+
+test('once another person has signed in, a late answer to the one before does nothing: no clear, show, close or goTo', async () => {
+  const replies = [
+    { clear: 'token' },
+    { clear: 'who' },
+    { show: 'step', is: 'done' },
+    { close: true },
+    { goTo: 'next' },
+  ]
+  // whether the press that sent the request signs out too, as a sign-out does, or a later one
+  for (const own of [true, false])
+    for (const answer of [
+      (c: Call) => c.ok({}),
+      (c: Call) => c.bad(401, { error: 'ended' }),
+    ])
+      for (const other of [true, false]) {
+        const f = poster({ then: replies, else: replies })
+        const dialog = new El('dialog', { 'data-s-step': 'asked' }, [f])
+        let closed = 0
+        Object.assign(dialog, { close: () => closed++ })
+        const r = rig({
+          config: cfg({ who: ['text', '', 'visits'] }),
+          html: [dialog],
+        })
+        const set = (n: string, x: string) => r.culm().set(n, x)
+        set('token', 'T1')
+        f.fire('submit')
+        if (own) set('token', '')
+        await r.tick(1)
+        if (!own) set('token', '')
+        await r.tick(1)
+        if (other) {
+          set('token', 'G1')
+          set('who', 'Grace')
+        }
+        answer(r.calls[0]!)
+        await flush()
+        assert.deepEqual(
+          [
+            r.culm().get('token'),
+            r.culm().get('who'),
+            dialog.getAttribute('data-s-step'),
+            closed,
+            r.nav,
+          ],
+          other
+            ? ['set', 'Grace', 'asked', 0, []]
+            : ['unset', '', 'done', 1, ['/next/']],
+        )
+      }
 })
 
 test('a refusal takes away the reason of another status, and the same reason again changes nothing', async () => {
