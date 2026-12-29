@@ -4,8 +4,10 @@ import {
   access,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -166,6 +168,70 @@ test('render refuses an out path that is not an image file', async () => {
   } finally {
     await client.close()
   }
+})
+
+test('render writes over a file only through no link, outside what Culm keeps, and with a copy of it', async () => {
+  const dir = await makeDir()
+  const away = await makeDir()
+  const render = (out: string, text = 'SEAL', more: object = {}) =>
+    renderImage(
+      { out, node: { kind: 'shape', stamp: { text } }, ...more },
+      { cwd: dir, containInDir: true },
+    )
+  const refused = async (out: string, why: RegExp, more?: object) => {
+    const r = await render(out, 'SEAL', more)
+    assert.ok(!r.ok, out)
+    assert.equal(r.problems[0]!.path, 'out', out)
+    assert.match(r.problems[0]!.message, why, out)
+  }
+  for (const d of ['assets/icons/x', 'assets/gen', 'site/a', 'real'])
+    await mkdir(join(dir, d), { recursive: true })
+  await writeFile(join(dir, 'assets/icons/x/star.svg'), 'ICON')
+  await writeFile(
+    join(dir, 'site/culm-manifest.json'),
+    JSON.stringify({ build: 'a'.repeat(64) }),
+  )
+  await writeFile(join(dir, 'real/mine.svg'), 'MINE')
+  await writeFile(join(away, 'theirs.svg'), 'THEIRS')
+  await symlink('real/mine.svg', join(dir, 'link.svg'))
+  await symlink(join(away, 'gone.svg'), join(dir, 'dangling.svg'))
+  await symlink('real', join(dir, 'folder'))
+  await refused('assets/icons/x/star.svg', /culm add icon/)
+  await refused('Assets/ICONS/x/star.svg', /culm add icon/)
+  await refused('assets/gen/a.svg', /culm add icon/)
+  await refused('site/a/x.svg', /site\/, which culm build writes/)
+  await refused('link.svg', /not a plain file/)
+  await refused('dangling.svg', /not a plain file/)
+  await refused('folder/new.svg', /symbolic link/)
+  await refused('x.svg', /ends in \.svg and the picture is png/, {
+    format: 'png',
+  })
+  await refused('x.png', /ends in \.png and the picture is svg/, {
+    format: 'svg',
+  })
+  assert.equal(await readFile(join(dir, 'real/mine.svg'), 'utf8'), 'MINE')
+  assert.deepEqual(await readdir(away), ['theirs.svg'])
+
+  // a file a person put there is kept; a picture of this session is not
+  const first = await render('real/mine.svg', 'ONE')
+  assert.ok(first.ok, JSON.stringify(first))
+  const kept =
+    /kept as (\.culm\/replaced\/real\/mine\.svg\.[0-9a-f]{64})\.$/.exec(
+      first.note ?? '',
+    )?.[1]
+  assert.ok(kept, first.note)
+  assert.equal(await readFile(join(dir, kept), 'utf8'), 'MINE')
+  const second = await render('real/mine.svg', 'TWO')
+  assert.ok(second.ok && second.note === undefined)
+  assert.equal((await readdir(join(dir, '.culm/replaced/real'))).length, 1)
+  assert.ok(!(await readdir(join(dir, '.culm'))).includes('lock'))
+
+  // no history through a link, and no lock left
+  await rm(join(dir, '.culm'), { recursive: true })
+  await symlink(away, join(dir, '.culm'))
+  const linked = await render('new.svg')
+  assert.ok(!linked.ok)
+  assert.match(linked.problems[0]!.message, /\.culm is a symbolic link/)
 })
 
 test('CLI culm render works standalone outside a project folder for SVG specs', async () => {

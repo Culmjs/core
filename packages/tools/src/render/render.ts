@@ -42,9 +42,11 @@ import {
   type LayoutRaw,
 } from '@culmjs/core/measure'
 import { plan } from '@culmjs/core/ops'
+import { ownsOutput } from '../build/bundle.ts'
 import { inside, readAsset } from '../folder/files.ts'
 import { fetchFor } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
+import { pictureRefused, writePicture } from '../folder/writeFile.ts'
 import type { TrackerOptions } from '../folder/trackers.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { buildRequest } from '../jsx/batch.ts'
@@ -103,7 +105,7 @@ export type RenderResult =
       sha256: string
       svg?: string
       findings: Finding[]
-      /** The compact profile: what was converted (nothing written, svg read as png). */
+      /** The compact profile: what was converted (nothing written, svg read as png). Or where the file a picture replaced is kept. */
       note?: string
     }
   | { ok: false; problems: Problem[] }
@@ -241,7 +243,7 @@ const fold = (s: string) => s.toUpperCase().toLowerCase()
 const inNodeModules = (rel: string) =>
   rel.split('/').some(s => fold(s) === 'node_modules')
 const imageOut = (rel: string): { ok: false; problem: Problem } | undefined =>
-  /\.(svg|png|jpe?g|webp)$/i.test(rel) &&
+  /\.(svg|png|webp)$/i.test(rel) &&
   !/^(\.culm|islands|packages)(\/|$)/.test(fold(rel)) &&
   !inNodeModules(rel)
     ? undefined
@@ -249,7 +251,7 @@ const imageOut = (rel: string): { ok: false; problem: Problem } | undefined =>
         ok: false,
         problem: bad(
           'POLICY_VIOLATION',
-          'out must be an image file (.svg, .png, .jpg, .webp) outside .culm, node_modules, islands and packages.',
+          'out must be an image file (.svg, .png, .webp) outside .culm, node_modules, islands and packages.',
           'out',
         ),
       }
@@ -269,13 +271,28 @@ async function inScratch(abs: string): Promise<boolean> {
   return false
 }
 
+/** The refusal of a path inside an output of `culm build`: the next build replaces that folder whole. */
+async function builtOut(root: string, rel: string) {
+  for (let at = dirname(rel); at !== '.'; at = dirname(at))
+    if (await ownsOutput(join(root, at)))
+      return {
+        ok: false as const,
+        problem: bad(
+          'POLICY_VIOLATION',
+          `out may not be in ${at}/, which culm build writes; ${OUT_HINT}`,
+          'out',
+        ),
+      }
+  return undefined
+}
+
 async function resolveOutPath(
   cwd: string | undefined,
   out: string,
   contain: boolean,
   lenient = false,
 ): Promise<
-  | { ok: true; abs: string; rel: string }
+  | { ok: true; abs: string; rel: string; root?: string }
   | { ok: true; scratch: true }
   | { ok: false; problem: Problem }
 > {
@@ -293,8 +310,19 @@ async function resolveOutPath(
       return lenient && isAbsolute(out) && (await inScratch(abs))
         ? { ok: true, scratch: true }
         : { ok: false, problem: outsideProject() }
-    const rel = relative(rootReal, outReal).split(sep).join('/')
-    return imageOut(rel) ?? { ok: true, abs: outReal, rel }
+    const posix = (p: string) => p.split(sep).join('/')
+    // as it was named, links not followed, so that a link on the way is seen; a path that comes in from outside has only its real name
+    const root = [resolve(base), rootReal].find(r => inside(r, abs))
+    const rel = posix(root ? relative(root, abs) : relative(rootReal, outReal))
+    const no =
+      imageOut(posix(relative(rootReal, outReal))) ??
+      imageOut(rel) ??
+      (await builtOut(rootReal, rel))
+    if (no) return no
+    const problem = await pictureRefused(rootReal, rel)
+    return problem
+      ? { ok: false, problem }
+      : { ok: true, abs: outReal, rel, root: rootReal }
   }
   return { ok: true, abs, rel: out }
 }
@@ -463,7 +491,7 @@ export async function renderImage(
   if (!dims.ok) return { ok: false, problems: [dims.problem] }
   const { width, height } = dims
 
-  let outInfo: { abs: string; rel: string } | undefined
+  let outInfo: { abs: string; rel: string; root?: string } | undefined
   let note: string | undefined
   if (input.out !== undefined) {
     const o = await resolveOutPath(
@@ -475,7 +503,20 @@ export async function renderImage(
     if (!o.ok) return { ok: false, problems: [o.problem] }
     if ('scratch' in o)
       note = `Nothing written: ${input.out.slice(0, 120)} is outside the project; ${OUT_HINT}`
-    else outInfo = { abs: o.abs, rel: o.rel }
+    else {
+      if (o.root && extname(o.rel).toLowerCase() !== `.${format}`)
+        return {
+          ok: false,
+          problems: [
+            bad(
+              'INVALID_OPERATION',
+              `out ends in ${extname(o.rel)} and the picture is ${format}: name it .${format}, or set format to match.`,
+              'out',
+            ),
+          ],
+        }
+      outInfo = { abs: o.abs, rel: o.rel, root: o.root }
+    }
   } else if (format !== 'svg') {
     if (!env.lenient)
       return {
@@ -489,6 +530,16 @@ export async function renderImage(
         ],
       }
     note = 'Nothing written: pass out:"shots/home.png" to keep the image.'
+  }
+
+  /** Writes the picture where one was asked for: the problem, when it was not written. */
+  const put = async (bytes: Uint8Array): Promise<Problem | undefined> => {
+    if (!outInfo) return undefined
+    if (!outInfo.root) return void (await writeAtomicFile(outInfo.abs, bytes))
+    const w = await writePicture(outInfo.root, outInfo.rel, bytes)
+    if (!w.ok) return w.problem
+    if (w.kept) note = `The file that was there is kept as ${w.kept}.`
+    return undefined
   }
 
   const registry = env.registry ?? createRegistry()
@@ -646,7 +697,8 @@ export async function renderImage(
     if (format === 'svg') {
       const svg = frame.svg!
       const bytes = Buffer.from(svg, 'utf8')
-      if (outInfo) await writeAtomicFile(outInfo.abs, bytes)
+      const unwritten = await put(bytes)
+      if (unwritten) return { ok: false, problems: [unwritten] }
       const svgFindings = frame.problems.length
         ? runChecks({
             revision: 0,
@@ -759,7 +811,8 @@ export async function renderImage(
         }
       const svg = frame.svg!
       const bytes = Buffer.from(svg, 'utf8')
-      if (outInfo) await writeAtomicFile(outInfo.abs, bytes)
+      const unwritten = await put(bytes)
+      if (unwritten) return { ok: false, problems: [unwritten] }
       const svgFindings = frame.problems.length
         ? runChecks({
             revision: 0,
@@ -940,7 +993,8 @@ export async function renderImage(
       scale,
       transparent: input.transparent,
     })
-    if (outInfo) await writeAtomicFile(outInfo.abs, bytes)
+    const unwritten = await put(bytes)
+    if (unwritten) return { ok: false, problems: [unwritten] }
     return {
       ok: true,
       ...(outInfo ? { out: outInfo.rel } : {}),
