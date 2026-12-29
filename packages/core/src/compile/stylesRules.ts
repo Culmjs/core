@@ -373,6 +373,7 @@ export const markerRules =
     reversed: boolean,
     count: number,
     prefix: string,
+    rtl: boolean,
   ) =>
   (cls: string) => {
     const s = `${prefix}s${cls.slice(prefix.length + 1)}`
@@ -389,7 +390,9 @@ export const markerRules =
         : `counter(${s},${m}) ". "`)
     // Bullet glyphs draw about 45% smaller than the browser's native disc. The origin keeps them on the first line's middle.
     const grow =
-      m in BULLETS ? ';transform:scale(1.45);transform-origin:100% 50%' : ''
+      m in BULLETS
+        ? `;transform:scale(1.45);transform-origin:${rtl ? 0 : '100%'} 50%`
+        : ''
     // As in HTML, `start` is the first item's number. The counter steps before each item, so it is reset one
     // step back. A reversed list with no `start` begins at the item count.
     const reset = reversed

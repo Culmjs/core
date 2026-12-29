@@ -133,9 +133,11 @@ const fileOf = (b: Build, id: unknown, prop = 'assetId') => {
 
 /** The marks that open a quotation. */
 const OPENS_QUOTE = /^\s*([“‘"'«‹„‚「『])/
-/** The words of a text with its opening quote mark in an element of its own, which `hangQuotes` moves out. Words the live script writes keep theirs. */
+/** The words of a text with its opening quote mark in an element of its own, which `hangQuotes` moves out; so in each wording of a text with several. Words the live script writes keep theirs. */
 const hangMark = (list: (HtmlNode | string)[]): (HtmlNode | string)[] => {
   const [first, ...rest] = list
+  if (typeof first === 'string' && !first.trim() && rest.length)
+    return [first, ...hangMark(rest)]
   if (typeof first !== 'string') {
     const a = first?.attrs
     return !first?.children ||
@@ -162,7 +164,9 @@ export function textElement(b: Build): HtmlNode | null {
       const body =
         attrs['data-l-text'] === undefined &&
         declsOf(w.style).some(d => d.hangQuotes)
-          ? hangMark(words)
+          ? (p.runs as WordRun[] | undefined)?.some(r => r?.w)
+            ? words.flatMap(x => hangMark([x]))
+            : hangMark(words)
           : words
       // the heading's own address is its id; one that has an id already (a layer it names, a link to the block) holds a mark with it
       const anchor =

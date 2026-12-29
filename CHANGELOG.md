@@ -258,6 +258,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- `dropCap: "none"` in a layer takes back the colour and font of the first letter as well as its size. `hangQuotes` hangs the opening mark in each wording of a text that `when` changes, and after an empty run. On a right-to-left page the bullet of a `list` keeps its distance from the words, and a form no longer adds an empty stretch to scroll to.
 - `setPage` on a Markdown page with no front matter gives it one, where it wrote the new line into the last lines of the text; a file whose lines end in a carriage return alone, or in more than one way, keeps every line.
 - A line of several strokes that a motion draws in part (`draw` under 1) prints whole where no script ran, not as dots.
 - A row's picture may be named by a file with letters of any script, brackets, or `@2x` in its name; it was left out of the page before.

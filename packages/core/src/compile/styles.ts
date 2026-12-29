@@ -1617,8 +1617,15 @@ export function prepareStyles(
     const rows = w.kind === 'menu' && props.rows === 'lines'
     const own0 = MARKERS.has(marker)
       ? {
-          key: `${marker}|${start}|${reversed}|${count}`,
-          rules: markerRules(marker as string, start, reversed, count, prefix),
+          key: `${marker}|${start}|${reversed}|${count}${rtl ? '|rtl' : ''}`,
+          rules: markerRules(
+            marker as string,
+            start,
+            reversed,
+            count,
+            prefix,
+            rtl,
+          ),
         }
       : currentMark
         ? {
@@ -1791,8 +1798,7 @@ export function prepareStyles(
         fold && ['icon', 'box', 'outline'].includes(props.toggle as string)
           ? (props.toggle as string)
           : undefined
-      const turned =
-        !!fold && (!!listed || declsOf(st).some(d => d.direction))
+      const turned = !!fold && (!!listed || declsOf(st).some(d => d.direction))
       more.push({
         key: `${fold ? `dropdown|${fold}` : 'dropdown'}${toggle ? `|${toggle}` : ''}${turned ? '|turned' : ''}`,
         rules: dropdownRules(fold, toggle, turned),
