@@ -492,6 +492,7 @@ export function checkTrees(
   checkLinked(c, trees, composed, components)
   checkDisabled(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
+  c.site?.checkComposedLayers?.(c, trees, composed)
   c.site?.checkHeadingAnchors?.(c, trees, composed, doc)
   c.site?.checkPageMenus?.(c, trees, doc)
   c.site?.checkSearch?.(c, trees, composed)
@@ -718,31 +719,6 @@ function checkComposedTrees(
     if (given.size) walk(tree, x => void here.set(x.id, x))
     const parentMap = new Map<Node, Node | null>()
     const scopes = new Map<Node, StateScope>()
-    // the blocks as composed, for what asks which row one is in
-    const writtenAs = new Map(t.entries.map(e => [e.w, e]))
-    const entryOf = new Map<Node, Entry>()
-    walk(tree, (x, up) => {
-      const parent = (up && entryOf.get(up)) ?? null
-      const { depth = 0, items = [] } = writtenAs.get(x) ?? {}
-      entryOf.set(x, { w: x, parent, depth, items })
-    })
-    const whole: TCtx = {
-      ...t,
-      targets,
-      here,
-      closers: new Set<unknown>(),
-      entries: [...entryOf.values()],
-    }
-    /** The block of this tree that a composed one is, or came with. */
-    const owner = (composedId: string) => {
-      let id =
-        t.comp && composedId !== tree.id
-          ? composedId.slice(tree.id.length + 1)
-          : composedId
-      while (!authored.has(id) && id.includes('.'))
-        id = id.slice(0, id.lastIndexOf('.'))
-      return id
-    }
     walk(tree, (w, parent) => {
       parentMap.set(w, parent)
       const say = (message: string, path?: string, code?: Code) =>
@@ -860,25 +836,14 @@ function checkComposedTrees(
               ? 'props.opens'
               : 'props.command',
           )
-        // two blocks of one piece, or two of this tree, were judged where they were written
-        else if (
-          owner(w.id) !== owner(pr.opens) &&
-          (authored.get(w.id)?.kind ?? 'instance') === 'instance'
-        ) {
-          const e = entryOf.get(w)!
-          if (otherRow(c, whole, e, pr.opens)) say(OTHER_ROW, 'props.opens')
-          else if (pr.command !== 'close' && pr.command !== 'hide-popover') {
-            const no = sheetBad(whole, e, pr.opens)
-            if (no) say(no, 'props.opens')
-          }
-        }
       }
       const scope = { w, parent: (parent && scopes.get(parent)) ?? null }
       scopes.set(w, scope)
       if (given.has(w.id)) {
+        const at = { ...t, targets, here, closers: new Set<unknown>() }
         w.on?.forEach((trig, i) => {
-          const m = triggerBad(c, whole, scope as Entry, trig)
-          const read = m ? undefined : listRead(c, whole, trig)
+          const m = triggerBad(c, at, scope as Entry, trig)
+          const read = m ? undefined : listRead(c, at, trig)
           if (read) say(listReadSaid(read), `on.${i}.do`)
           else if (typeof m === 'string') say(m, `on.${i}`)
           else if (m)
@@ -2448,12 +2413,6 @@ function checkQuestions(
     for (const [k, v] of Object.entries(f)) {
       const bad = propBad(c, props[k]!, v, k, () => 'ok')
       if (bad) return say(`Its ${k} ${bad.message}`, `${at}.${k}`)
-      // it has no field on the page for the script that knows the visitor's day, and a date input takes no such word
-      if (v === 'today' && (k === 'min' || k === 'max'))
-        return say(
-          `Its ${k} cannot be "today": only a date field on the page knows the visitor's day. Leave ${k} out, say the limit in the description, and let the server check it.`,
-          `${at}.${k}`,
-        )
     }
     checkField({ w: { props: f } } as unknown as Entry, (message, path) =>
       say(message, path?.replace('props', at)),

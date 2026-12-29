@@ -11,6 +11,7 @@ import {
   checkRawDialog,
 } from './dialogs.ts'
 import type { SiteChecks } from './common.ts'
+import { checkComposedLayers } from './composedLayers.ts'
 import { checkComposedStarts } from './consent.ts'
 import { checkFollows } from './follows.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
@@ -33,6 +34,7 @@ export const SITE: SiteChecks = {
   checkMotion,
   checkComposedMotions,
   checkComposedRows,
+  checkComposedLayers,
   own,
   ownerOf,
   hasSignIn,

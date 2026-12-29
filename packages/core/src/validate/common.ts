@@ -44,6 +44,7 @@ import type {
   linkedHover,
   withEffects,
 } from './motion.ts'
+import type { checkComposedLayers } from './composedLayers.ts'
 import type { checkComposedRows, own, ownerOf } from './rows.ts'
 import type { allProblems } from './all.ts'
 import type { checkedRegistrations } from './gpu.ts'
@@ -100,6 +101,7 @@ export type SiteChecks = {
   checkMotion?: typeof checkMotion
   checkComposedMotions?: typeof checkComposedMotions
   checkComposedRows?: typeof checkComposedRows
+  checkComposedLayers?: typeof checkComposedLayers
   own?: typeof own
   hasSignIn?: typeof hasSignIn
   ownerOf?: typeof ownerOf

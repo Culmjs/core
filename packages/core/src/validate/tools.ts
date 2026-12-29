@@ -15,7 +15,7 @@ import {
   TOOL_NAME_RULE,
 } from '../document/tools.ts'
 import type { Registry } from '../registry/index.ts'
-import { addComposed, type Ctx, type Tree } from './common.ts'
+import { add, addComposed, type Ctx, type Tree } from './common.ts'
 import { unseenValues } from './sentValues.ts'
 import {
   originsOf,
@@ -404,6 +404,25 @@ export function checkTools(
     addComposed(c, c.header!, authored, c.header!.root, w, message, path, code)
     const ot = treeOf.get(c.out[before]?.nodeId ?? '')
     if (ot) c.site?.own?.(c.out, before, ot.origRoot ?? ot.root)
+  }
+  // a question has no field on the page for the script that knows the visitor's day, and a date input takes no such word
+  for (const t of trees) {
+    const before = c.out.length
+    for (const { w } of t.entries) {
+      const fields: unknown = isObj(w.tool) ? w.tool.fields : undefined
+      if (!Array.isArray(fields)) continue
+      fields.forEach((f, i) => {
+        for (const k of ['min', 'max'])
+          if (isObj(f) && f.input === 'date' && f[k] === 'today')
+            add(
+              c,
+              w,
+              `Its ${k} cannot be "today": only a date field on the page knows the visitor's day. Leave ${k} out, say the limit in the description, and let the server check it.`,
+              `tool.fields.${i}.${k}`,
+            )
+      })
+    }
+    c.site?.own?.(c.out, before, t.origRoot ?? t.root)
   }
   toolProblems(doc, reg, c.styles, saySite)
   postNameProblems(doc, reg, saySite)
