@@ -85,6 +85,7 @@ e.preventDefault();a[f].focus({focusVisible:true})
  * outermost block that hides it inwards, a dialog, a popover or a details opens, and a state takes the first value some control around it (a step, a tab, a
  * toggle) gives it that shows the block, or the one it had before the first press (a form with no way back names it nowhere). The states script does the write (`_P`), so every control stays in step.
  * The second tool script sends the event to the label of a field with words the visitor has yet to see: it is shown, and nothing is said of it.
+ * A reset takes the words off too: a field back at a value that is right would hold its form with them.
  * A button with `data-valid` acts only when the fields of its form that show are right.
  */
 export const FORM_SOURCE = `;document._A||(document._A=1,(function(){
@@ -113,6 +114,7 @@ if(!told&&(shows(t)||show(t))){told=1;setTimeout(()=>told=0)}
 var t=e.target;
 if(t.form&&t.setCustomValidity)(t.type=="radio"&&t.name?[...t.form.querySelectorAll("[type=radio]")].filter(x=>x.name==t.name):[t]).map(x=>x.setCustomValidity(""))
 }));
+on("reset",e=>e.target.querySelectorAll("input,select,textarea").forEach(x=>x.setCustomValidity("")));
 on("click",e=>{
 var b=e.target.closest&&e.target.closest("[data-valid]"),f=b&&b.closest("form");
 if(f&&![...f.querySelectorAll("input,select,textarea")].every(x=>!shows(x)||x.reportValidity()))return e.preventDefault(),e.stopImmediatePropagation();
@@ -188,10 +190,12 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * A run repeats until nothing changes, at most once for each state and once more, so a chain settles in any order and a circle ends. It then drops what it wrote from the observer, or a circle would start the next run for ever.
  * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
+ * Where the field sets that value too, a reset gives the value back what it held before the visitor's first change (`_fo`), unless something else has set it since the last one (`_fn`, read in the bubble phase, once the live script has heard the field).
  * `put` empties a control twice: a date emptied once by a script holds its form in Safari's engine, with no message.
  * `_B`: a tool's call was refused and its fields put back. It gives each control with its mark (`_fu`) from before the call, so a field follows again unless the visitor had changed it. A choice made in advance that the call uncovered is made again when its question next shows (`_fp`): on a control nobody changed that alters nothing else.
- * The history entry leaves out a form with `autocomplete` off, which the browser gives nothing back; a tool's call can switch it off.
- * It keeps which fields the visitor changed (`f`: its name, or its key in a live form, and its place among those of the same), never what is in them. On a page they come back to, those fields hold what the browser gives back, also when that is empty
+ * `_K` is the days part: it judges a date before the date is read here, whichever of the two hears the event first.
+ * The history entry leaves out a form or a field with `autocomplete` off, which the browser gives nothing back; a tool's call can switch it off.
+ * It keeps which fields the visitor changed (`f`: its name, or its key in a live form, and its place among those of the same), never what is in them. The lists of a calendar (`_cs`) are not counted: they are not there yet when the page is read again. On a page they come back to, those fields hold what the browser gives back, also when that is empty
  * or not ticked, and the script writes to none of them. Each change saves at once, and so does each step over a `#` link: its entry has a state of its own, empty or with an older list. A page nobody changed writes nothing, and a state that is no object is another script's and stays. As the page goes it saves again only where another script has taken the entry's state since: in WebKit a write at that time can fall on the entry the visitor steps to, always on `pagehide`, and on `beforeunload` when they step on at once. An iPhone fires no `beforeunload`, so there, and only where another script has replaced the state after the last change, the list is lost. The browser knows a changed field by its default, so `put` leaves the default alone and a reset puts value and choice again.
  * Chrome gives the text back after the scripts have run, and never to a control that is switched off: until `pageshow` a hidden one is marked only (`soft`). A press or a send ends that at once, so a hidden answer is never sent.
  * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
@@ -201,10 +205,10 @@ var d=document,E=Element.prototype,C="input,select,textarea",on=(n,g)=>EventTarg
 all=(s,f,e)=>[...E.querySelectorAll.call(e||d.documentElement,s)].forEach(f),up=(e,s)=>E.closest.call(e,s),A=(e,k)=>E.getAttribute.call(e,k),S=(e,k,v)=>E.setAttribute.call(e,k,v),
 first=t=>E.querySelector.call(up(t,"fieldset")||up(t,"label")||t,C)||t,
 mark=i=>i.name||A(i,"data-key"),
-like=k=>[...E.querySelectorAll.call(d.documentElement,C)].filter(i=>mark(i)==k),
+like=k=>[...E.querySelectorAll.call(d.documentElement,C)].filter(i=>!i._cs&&mark(i)==k),
 save=e=>{
 var f=[],s=history.state||{};
-all(C,i=>{if(i._fu&&(i.form||0).autocomplete!="off")f.push([mark(i),like(mark(i)).indexOf(i)])});
+all(C,i=>{if(i._fu&&i.autocomplete!="off"&&(i.form||0).autocomplete!="off")f.push([mark(i),like(mark(i)).indexOf(i)])});
 if(typeof s!="object"||e&&(s.f?e.type<"c":!f[0]))return;
 try{history.replaceState(Object.assign({},history.state,{f:f}),"")}catch(e){}
 },
@@ -228,6 +232,7 @@ if(i._cz)i._cz()
 }
 },
 run=()=>{
+d._K&&d._K();
 var n=2,m=1;
 all("[data-vf]",e=>{
 var v=at(e);
@@ -282,12 +287,23 @@ M=new MutationObserver(l=>{
 if(l.some(m=>m.attributeName=="autocomplete"))save();
 if(l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName)))run()
 });
-["input","change"].map(n=>on(n,e=>{
-var i=e.target;
-if(i.localName&&!(i=first(i))._fu){i._fu=1;save()}
+["input","change"].map(n=>{
+on(n,e=>{
+var i=e.target,v;
+if(i.localName&&!(i=first(i))._fu){i._fu=1;save();if(v=up(i,"[data-vf]"))v._fo=at(v)}
 run()
+});
+EventTarget.prototype.addEventListener.call(d,n,e=>{var v=e.target.localName&&up(e.target,"[data-vf]");if(v)v._fn=at(v)})
+});
+on("reset",e=>setTimeout(()=>{
+all(C,i=>i._fu=i._fp=0,e.target);
+all("[data-vf]",x=>{
+x._fv=null;
+if(x._fo!=null&&x._fo!=x._fn&&at(x)==x._fn)window.__culm.set(A(x,"data-vf"),x._fo);
+x._fo=null
+},e.target);
+save();run()
 }));
-on("reset",e=>setTimeout(()=>{all(C,i=>i._fu=i._fp=0,e.target);all("[data-vf]",x=>x._fv=null,e.target);save();run()}));
 d._B=l=>{l.forEach(x=>{var i=x[0],e=up(i,"[data-vf]");i._fu=x[3];i._fp=0;if(e)e._fv=null});save({type:"x"});run()};
 var back=(performance.getEntriesByType("navigation")[0]||{}).type=="back_forward",soft=back,hard=()=>{if(soft){soft=0;run()}};
 on("click",hard);
@@ -449,10 +465,10 @@ if(!ok){location.reload();d.body.textContent="";wait()}
 
 /**
  * Added only for a date field with `"today"` or `days`. `data-day` on its input: `{ min?: 1, max?: 1, days?: <0 is Sunday>[], say? }`.
- * It listens in the bubble phase: the form part clears a field's message in the capture phase of the same event.
+ * It listens in the bubble phase: the form part clears a field's message in the capture phase of the same event. `_K` is its look at every date, which the follow part calls before it reads one, so this part stands before that one.
  */
-export const DAYS_SOURCE = `;document._K||(document._K=1,(function(){
-var d=document,L=d.documentElement.lang||"en",
+export const DAYS_SOURCE = `;document._K||(document._K=(function(){
+var d=document,L,
 now=()=>{var t=new Date;return new Date(t-t.getTimezoneOffset()*6e4).toISOString().slice(0,10)},
 name=n=>new Intl.DateTimeFormat(L,{weekday:"long",timeZone:"UTC"}).format(Date.UTC(2023,0,1+n)),
 set=e=>{
@@ -463,24 +479,27 @@ if(o.days&&e.value&&!o.days.includes(new Date(e.value+"T00:00Z").getUTCDay())){
 e._dy=1;e.setCustomValidity(o.say.replace("{days}",new Intl.ListFormat(L,{type:"disjunction"}).format(o.days.map(name))))
 }
 },
-all=()=>{try{d.querySelectorAll("input[data-day]").forEach(set)}catch(e){}};
+all=()=>{try{L=d.documentElement.lang||"en";d.querySelectorAll("input[data-day]").forEach(set)}catch(e){}};
 ["input","change","focusin"].map(n=>EventTarget.prototype.addEventListener.call(d,n,all));
+EventTarget.prototype.addEventListener.call(d,"reset",()=>setTimeout(all));
 new MutationObserver(all).observe(d.documentElement,{childList:true,subtree:true});
-all()
+all();
+return all
 })())`
 
 /**
  * Added only for a date field with a `calendar` (`data-cal` on its input): three selects, day, month and year, stand in for the browser's own
  * control, which stays in the form out of sight and holds the day as YYYY-MM-DD. Names and digits come from `Intl` in the page's language.
  * The days part runs before it, so a `min` of today is there to read. `_cz` on the input shows its value in the selects: the follow part calls it.
+ * A link to the field and a click on its words go to the first list: the control they were for does not show.
  * Once one of the three is chosen the others are required, or a half date would be sent as none.
  * A browser that does not know the calendar, or a word for the three, leaves this before anything is changed and keeps its own control.
  */
 export const CALENDAR_SOURCE = `;document._Z||(document._Z=1,(function(){
-var d=document,L=d.documentElement.lang||"en",D=864e5,
+var d=document,L,D=864e5,
 F=(l,o)=>new Intl.DateTimeFormat(l+"-u-ca-persian",Object.assign({timeZone:"UTC"},o)),P,
 at=t=>{var o={};(P=P||F("en",{year:"numeric",month:"numeric",day:"numeric"})).formatToParts(t).forEach(p=>o[p.type]=parseInt(p.value));return[o.year,o.month,o.day]},
-start=y=>{for(var t=Date.UTC(y+621,2,18);;t+=D){var a=at(t);if(a[1]==1&&a[2]==1)return t}},
+start=y=>{for(var t=new Date(0).setUTCFullYear(y+621,2,18);;t+=D){var a=at(t);if(a[1]==1&&a[2]==1)return t}},
 day=(y,m)=>start(y)+(m<7?(m-1)*31:186+(m-7)*30)*D,
 size=(y,m)=>m<7?31:m<12?30:(start(y+1)-day(y,12))/D,
 num=n=>new Intl.NumberFormat(L,{useGrouping:false}).format(n),
@@ -489,14 +508,16 @@ make=i=>{
 if(F(L,{}).resolvedOptions().calendar!="persian")return;
 var g=d.createElement("span"),l=i.closest("label"),A=k=>i.getAttribute(k),S={},busy,rq=i.required,dr=A("data-req")!=null,
 a=i.min?Date.parse(i.min):-9e15,b=i.max?Date.parse(i.max):9e15,wd=JSON.parse(A("data-day")||"{}").days,
-no=t=>t<a||t>b||wd&&!wd.includes(new Date(t).getUTCDay()),
-y1=i.min?at(a)[0]:at(Date.now())[0]-100,y2=i.max?at(b)[0]:at(Date.now())[0]+10,
+st=Math.max(1,Math.round(+i.step||1)),z=Date.parse(i.min||i.defaultValue)||0,
+no=t=>t<a||t>b||(t-z)/D%st||wd&&!wd.includes(new Date(t).getUTCDay()),
+now=at(Date.now()-new Date().getTimezoneOffset()*6e4)[0],
+y1=i.min?at(a)[0]:Math.min(now,i.max?at(b)[0]:now)-100,y2=i.max?at(b)[0]:Math.max(now,y1)+10,
 opt=(s,l)=>{var v=s.value;s.replaceChildren(new Option(s.getAttribute("aria-label"),""),...l.map(x=>{var o=new Option(x[1],x[0]);o.disabled=!!x[2];return o}));s.value=l.some(x=>x[0]==v&&!x[2])?v:""},
-fill=()=>{var y=+S.year.value,m=+S.month.value;opt(S.day,[...Array(y&&m?size(y,m):31)].map((_,k)=>[k+1,num(k+1),y&&m&&no(day(y,m)+k*D)]))},
+fill=()=>{var y=S.year.value,m=+S.month.value,f=y&&m&&day(+y,m);opt(S.day,[...Array(f?size(+y,m):31)].map((_,k)=>[k+1,num(k+1),f&&no(f+k*D)]))},
 need=x=>{for(var k in S){S[k].setCustomValidity("");if(!dr)S[k].required=rq||!!x}},
 out=()=>{
 fill();
-var y=+S.year.value,m=+S.month.value,x=+S.day.value,v=y&&m&&x?new Date(day(y,m)+(x-1)*D).toISOString().slice(0,10):"";
+var y=S.year.value,m=+S.month.value,x=+S.day.value,v=y&&m&&x?new Date(day(+y,m)+(x-1)*D).toISOString().slice(0,10):"";
 need(y||m||x);
 if(i.value==v)return;
 i.value=v;busy=1;
@@ -520,13 +541,15 @@ s.setAttribute("aria-label",name(k));
 s.required=i.required;s.disabled=i.disabled;s._fd=i._fd;s._cs=1;g.append(s)
 });
 opt(S.month,[...Array(12)].map((_,k)=>[k+1,F(L,{month:"long"}).format(day(1400,k+1))]));
-opt(S.year,[...Array(y2-y1+1)].map((_,k)=>[y1+k,num(y1+k)]));
-["required","min","max","data-day","data-req"].map(k=>i.removeAttribute(k));
+opt(S.year,[...Array(Math.max(0,y2-y1+1))].map((_,k)=>[y1+k,num(y1+k)]));
+if(i.id){S.day.id=i.id;i.removeAttribute("id")}
+if(l)l.addEventListener("click",e=>g.contains(e.target)||S.day.focus());
+["required","min","max","step","data-day","data-req"].map(k=>i.removeAttribute(k));
 i.setCustomValidity("");i.style.display="none";i.after(g);i._cz=show;show();
 g.addEventListener("change",e=>{e.stopPropagation();out()});
 ["input","change"].map(n=>i.addEventListener(n,show))
 },
-all=()=>d.querySelectorAll("input[data-cal]").forEach(i=>{if(!i._cd){i._cd=1;try{make(i)}catch(e){}}});
+all=()=>{L=d.documentElement.lang||"en";d.querySelectorAll("input[data-cal]").forEach(i=>{if(!i._cd){i._cd=1;try{make(i)}catch(e){}}})};
 EventTarget.prototype.addEventListener.call(d,"reset",()=>setTimeout(()=>d.querySelectorAll("input[data-cal]").forEach(i=>i._cz&&i._cz())));
 new MutationObserver(all).observe(d.documentElement,{childList:true,subtree:true});
 try{all()}catch(e){}
@@ -534,16 +557,18 @@ try{all()}catch(e){}
 
 /**
  * Added only when the page has a video with `autoplay` (`data-auto`, which names the attribute of the state it writes). It plays while it is in view and the tab is shown, never by itself under reduced motion or Save-Data, and not again once the visitor has stopped it.
+ * Where it does not start, by itself or because the browser refuses, its state says so, whatever it started at. A film that a swap took away lets go of its listeners.
  * A pause button that its own state hides hands the focus to the button that takes its place. A swap runs this text again: a video already wired is left alone, and one that the swap's parser made, with no address of its own to load from, is loaded again.
  */
 export const FILM_SOURCE = `;document.querySelectorAll("video[data-auto]").forEach(v=>{
 if(v._film)return;
 v._film=1;
 if(v.error)v.load();
-var d=document,k=v.getAttribute("data-auto"),h=k&&v.closest("["+k+"]"),still=matchMedia("(prefers-reduced-motion:reduce)"),net=navigator.connection||{},seen,off,own,
+var d=document,k=v.getAttribute("data-auto"),h=k&&v.closest("["+k+"]"),still=matchMedia("(prefers-reduced-motion:reduce)"),net=navigator.connection||{},seen,off,own,a=new AbortController,
 go=()=>{
+if(!v.isConnected)return a.abort(),eye.disconnect();
 if(!seen||d.hidden||still.matches){if(!v.paused)own=1,v.pause()}
-else if(!off&&!net.saveData&&v.paused)v.muted=true,v.play().catch(()=>{})
+else if(!off&&!net.saveData&&v.paused)v.muted=true,v.play().catch(()=>v.paused&&say())
 },
 say=()=>{
 var s=v.paused?"off":"on",b=d.activeElement,q='[data-s-on~="click:play:'+v.id+'"],[data-s-on~="click:pause:'+v.id+'"]',x=e=>e.getClientRects().length;
@@ -553,7 +578,9 @@ if(b&&b.matches(q)&&!x(b)&&(b=[...d.querySelectorAll(q)].find(x)))b.focus()
 };
 v.addEventListener("pause",()=>{if(!own)off=1;own=0;say()});
 v.addEventListener("play",()=>{off=0;say()});
-new IntersectionObserver(e=>{seen=e.pop().isIntersecting;go()}).observe(v);
-d.addEventListener("visibilitychange",go);
-still.addEventListener("change",go)
+var eye=new IntersectionObserver(e=>{seen=e.pop().isIntersecting;go()});
+eye.observe(v);
+d.addEventListener("visibilitychange",go,{signal:a.signal});
+still.addEventListener("change",go,{signal:a.signal});
+if(v.paused&&(still.matches||net.saveData))say()
 })`

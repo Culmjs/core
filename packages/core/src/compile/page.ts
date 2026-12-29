@@ -1298,12 +1298,13 @@ export function build(
       (hover ? HOVER_SCRIPT : '') +
       (forms ? FORM_SCRIPT : '') +
       (layers ? LAYER_SCRIPT : '') +
+      // the follow part reads a date as this one has judged it
+      (days ? DAYS_SCRIPT : '') +
       (follows ? FOLLOW_SCRIPT : '') +
       (says ? SAY_SCRIPT : '') +
       (site.attrs?.['data-share'] ? SHARE_SCRIPT : '') +
       (tabs ? TABS_SCRIPT : '') +
       (back ? BACK_SCRIPT : '') +
-      (days ? DAYS_SCRIPT : '') +
       (calendar ? CALENDAR_SCRIPT : '') +
       (reads ? READ_SCRIPT : '') +
       (films ? FILM_SCRIPT : '')

@@ -27,7 +27,7 @@ const spacer = (id: string): Node => ({
   style: { base: { height: { n: 2000, unit: 'px' } } },
 })
 /** A film without controls between a pause and a play button, of which the state it writes shows one. */
-const reel = (n = ''): Node => ({
+const reel = (n = '', initial = 'off'): Node => ({
   ...node('hold' + n, 'column', [
     {
       ...node('reel' + n, 'video'),
@@ -52,10 +52,12 @@ const reel = (n = ''): Node => ({
       style: { when: [{ state: 'reelon', is: 'on', decl: { hidden: true } }] },
     }),
   ]),
-  state: [{ name: 'reelon', values: 'on-off', initial: 'off' }],
+  state: [{ name: 'reelon', values: 'on-off', initial }],
 })
-function site(): SiteDocument {
-  const doc = siteWith([reel(), spacer('s1')], { navigation: 'swap' })
+function site(initial?: string): SiteDocument {
+  const doc = siteWith([reel('', initial), spacer('s1')], {
+    navigation: 'swap',
+  })
   doc.header.children = [
     button('go', { props: { label: 'Next', link: { page: '/next' } } }),
   ]
@@ -70,8 +72,13 @@ function site(): SiteDocument {
 }
 
 const SEEN = `(()=>{const v=document.querySelector('video'),shown=[...document.querySelectorAll('main button')].filter(b=>b.getClientRects().length).map(b=>b.textContent);return [v.paused?'still':'plays',...shown]})()`
-async function open(t: TestContext, reduce = false, saveData = false) {
-  const built = compileSite(site(), {
+async function open(
+  t: TestContext,
+  reduce = false,
+  saveData = false,
+  initial?: string,
+) {
+  const built = compileSite(site(initial), {
     registry,
     links: {
       page: s => (s === '/' ? '/' : `${s}/`),
@@ -180,6 +187,42 @@ test('under reduced motion a film waits for the visitor', async t => {
   await settle()
   await until(p, STILL)
   assert.deepEqual(p.errors, [])
+})
+
+test('a film that does not start by itself says so, though its state starts at on', async t => {
+  for (const [reduce, saveData] of [
+    [true, false],
+    [false, true],
+  ] as const) {
+    const p = await open(t, reduce, saveData, 'on')
+    await until(p, STILL)
+    await press(p, 'start')
+    await until(p, PLAYS)
+  }
+  // a browser that refuses to start it
+  const p = await open(t, true, false, 'on')
+  await until(p, STILL)
+  await p.evaluate(
+    `document.querySelector('video').play=()=>Promise.reject(Error('no'));document.querySelector('[data-s-reelon]').setAttribute('data-s-reelon','on')`,
+  )
+  await p.setReducedMotion(false)
+  await until(p, STILL)
+})
+
+test('a film that a swap took away listens no more', async t => {
+  const p = await open(t)
+  await until(p, PLAYS)
+  await p.evaluate(
+    `window.old=document.querySelector('video');document.querySelector('a[href="/next/"]').click()`,
+  )
+  await until(p, ['plays', 'stop2'])
+  await settle()
+  assert.equal(
+    await p.evaluate(
+      `(()=>{let n=0;Object.defineProperty(old,'isConnected',{get(){n++;return false}});Object.defineProperty(old,'paused',{get(){n++;return false}});Object.defineProperty(document,'hidden',{configurable:true,value:true});for(let i=0;i<3;i++)document.dispatchEvent(new Event('visibilitychange'));return n})()`,
+    ),
+    0,
+  )
 })
 
 test('the film of a page that was swapped in plays too', async t => {

@@ -1961,3 +1961,296 @@ test('a Persian date in a question that an answer hides is asked, held and sent 
     },
   )
 })
+
+/** Waits for what a page does after an event: its timers and its observers. */
+const settled = (p: Page, js: string) =>
+  p.evaluate(`(${js}, new Promise(r => setTimeout(r, 20)))`)
+/** A block of `fields` in a form with a state that follows `follows`, and what that state is. */
+const followed = (fields: Node[], follows: string, props: object = {}): Node =>
+  ({
+    ...node('fm', 'form', [
+      node('blk', 'column', fields),
+      button('go', { label: 'Send', type: 'submit' }),
+    ]),
+    props: { formId: 'F', ...props },
+    state: [{ name: 'ok', values: 'on-off', initial: 'off', follows }],
+  }) as Node
+const OK = `document.querySelector('main form').dataset.sOk`
+
+test('a state follows a date by its days, at each choice and after a reset', async () => {
+  // with words of its own for a wrong field the form part is on the page too
+  for (const labels of [undefined, { wrong: 'Not right' }])
+    await openDoc(
+      browser,
+      [
+        followed(
+          [
+            // a Tuesday
+            field('day', {
+              input: 'date',
+              days: ['tue'],
+              value: '2026-03-24',
+            }),
+          ],
+          'day',
+        ),
+      ],
+      { site: { languages: [{ code: 'en', ...(labels && { labels }) }] } },
+      async p => {
+        await p.evaluate(watch)
+        assert.equal(await p.evaluate(OK), 'on')
+        const pick = async (day: string) => {
+          await p.evaluate(type('day', day))
+          return p.evaluate(OK)
+        }
+        assert.equal(await pick('2026-03-25'), 'off')
+        assert.equal(await pick('2026-03-31'), 'on')
+        assert.equal(await pick('2026-03-26'), 'off')
+        await settled(p, `document.querySelector('form').reset()`)
+        assert.equal(await p.evaluate(OK), 'on')
+        assert.equal(
+          ((await p.evaluate(send)) as { day: string } | undefined)?.day,
+          '2026-03-24',
+        )
+      },
+    )
+})
+
+test('a reset takes the words for an empty field off one that has its value again', async () => {
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          field('who', { value: 'Ada', required: true }),
+          button('go', { label: 'Send', type: 'submit' }),
+        ]),
+        props: { formId: 'F' },
+      } as Node,
+    ],
+    {
+      site: {
+        languages: [{ code: 'en', labels: { missing: 'Fill this in' } }],
+      },
+    },
+    async p => {
+      await p.evaluate(watch)
+      await p.evaluate(type('who', ''))
+      assert.equal(await p.evaluate(send), undefined)
+      await settled(p, `document.querySelector('form').reset()`)
+      assert.equal(
+        ((await p.evaluate(send)) as { who: string } | undefined)?.who,
+        'Ada',
+      )
+    },
+  )
+})
+
+test('half a Persian date switches off what waits for its block', async () => {
+  await openDoc(
+    browser,
+    [followed([field('day', { input: 'date', calendar: 'persian' })], 'blk')],
+    {},
+    async p => {
+      const list = (v: string) =>
+        settled(
+          p,
+          `(s => { s.value = '${v}'; for (const n of ['input', 'change']) s.dispatchEvent(new Event(n, { bubbles: true })) })(document.querySelector('.s-cal select'))`,
+        )
+      assert.equal(await p.evaluate(OK), 'on')
+      await list('3')
+      assert.equal(await p.evaluate(OK), 'off')
+      await list('')
+      assert.equal(await p.evaluate(OK), 'on')
+    },
+  )
+})
+
+test('a reset gives a value back what it held before its field changed it', async () => {
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          {
+            ...field('city', { key: 'city' }),
+            bind: { value: { from: 'value', field: 'city' } },
+            on: [{ on: 'change', do: { value: 'city', from: 'city' } }],
+          } as Node,
+        ]),
+        props: { formId: 'F' },
+        required: false,
+      } as Node,
+    ],
+    {
+      site: {
+        values: [{ name: 'city', type: 'text', initial: '', keep: 'view' }],
+      },
+    },
+    async p => {
+      const both = `[${q('city')}.value, __culm.get('city')]`
+      const reset = `document.querySelector('form').reset()`
+      await settled(p, `__culm.set('city', 'Oslo')`)
+      await p.evaluate(type('city', 'Ro'))
+      await p.evaluate(type('city', 'Rome'))
+      assert.deepEqual(await p.evaluate(both), ['Rome', 'Rome'])
+      await settled(p, reset)
+      assert.deepEqual(await p.evaluate(both), ['Oslo', 'Oslo'])
+      // a field nobody changed gives nothing back
+      await settled(p, `__culm.set('city', 'Bonn')`)
+      await settled(p, reset)
+      assert.deepEqual(await p.evaluate(both), ['Bonn', 'Bonn'])
+      // what something else has set since stays
+      await p.evaluate(type('city', 'Rome'))
+      await settled(p, `__culm.set('city', 'Kyiv')`)
+      await settled(p, reset)
+      assert.deepEqual(await p.evaluate(both), ['Kyiv', 'Kyiv'])
+    },
+  )
+})
+
+test('a Persian date offers the days of its step, and any years its ends name', async () => {
+  const cal = (id: string, props: object = {}) =>
+    field(id, { input: 'date', calendar: 'persian', ...props })
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          cal('week', { min: '2026-03-21', max: '2028-03-19', step: 7 }),
+          cal('early', { min: '0050-03-21', max: '0052-03-21' }),
+          cal('zero', { min: '0621-04-01', max: '0622-04-01' }),
+          cal('far', { min: '2090-01-01' }),
+          cal('past', { max: '1850-01-01' }),
+          cal('none', { min: 'today', max: '2020-01-01' }),
+          button('go', { label: 'Send', type: 'submit' }),
+        ]),
+        props: { formId: 'F' },
+      } as Node,
+    ],
+    {},
+    async p => {
+      await p.evaluate(watch)
+      const lists = (id: string) => `${q(id)}.nextElementSibling.children`
+      const choose = async (id: string, ...at: number[]) => {
+        for (const i of [2, 1, 0])
+          await p.evaluate(
+            `(s => { s.value = '${at[i]}'; s.dispatchEvent(new Event('change', { bubbles: true })) })(${lists(id)}[${i}])`,
+          )
+        return p.evaluate(`${q(id)}.value`)
+      }
+      const years = (id: string) =>
+        p.evaluate(
+          `(o => [o.length, o[0]?.value, o.at(-1)?.value])([...${lists(id)}[2].options].slice(1))`,
+        )
+      assert.equal(await choose('week', 8, 1, 1405), '2026-03-28')
+      // the ninth is no whole week after the start
+      assert.equal(
+        await p.evaluate(`${lists('week')}[0].options[9].disabled`),
+        true,
+      )
+      assert.equal(
+        ((await p.evaluate(send)) as { week: string } | undefined)?.week,
+        '2026-03-28',
+      )
+      assert.equal(await choose('early', 1, 1, -571), '0050-03-21')
+      assert.equal(await choose('zero', 15, 1, 0), '0621-04-04')
+      assert.equal(((await years('far')) as unknown[])[0], 11)
+      assert.deepEqual(((await years('past')) as unknown[])[0], 101)
+      assert.deepEqual(((await years('none')) as unknown[])[0], 0)
+    },
+  )
+})
+
+test('the words of a Persian date and a link to it go to its first list, and a new language is heard', async () => {
+  await openDoc(
+    browser,
+    [
+      button('to', {
+        label: 'To the date',
+        link: { url: '#day' },
+      }),
+      {
+        ...node('fm', 'form', [
+          field('day', { input: 'date', calendar: 'persian', label: 'Trip' }),
+        ]),
+        props: { formId: 'F' },
+      } as Node,
+    ],
+    {},
+    async p => {
+      const at = `(e => e.closest('.s-cal') && [...e.parentElement.children].indexOf(e))(document.activeElement)`
+      await p.evaluate(`${q('day')}.closest('label').click()`)
+      assert.equal(await p.evaluate(at), 0)
+      // a list that is pressed keeps the focus
+      await p.evaluate(
+        `(s => { s.focus(); s.click() })(document.querySelectorAll('.s-cal select')[1])`,
+      )
+      assert.equal(await p.evaluate(at), 1)
+      await settled(
+        p,
+        `(document.activeElement.blur(), document.querySelector('main a').click())`,
+      )
+      assert.equal(
+        await p.evaluate(`document.querySelector(':target')?.localName`),
+        'select',
+      )
+      // as a change of page in place does it
+      await settled(
+        p,
+        `(document.documentElement.lang = 'fa', document.querySelector('main form').insertAdjacentHTML('beforeend', '<label>L<input type="date" name="later" data-cal="persian"></label>'))`,
+      )
+      assert.equal(
+        await p.evaluate(
+          `${q('later')}.nextElementSibling.children[0].getAttribute('aria-label')`,
+        ),
+        'روز',
+      )
+    },
+  )
+})
+
+test('after Back a field that asks for no autocomplete follows its value, and one with no name is known beside a Persian date', async () => {
+  const bound = (id: string, props: object = {}) =>
+    ({
+      ...node(id, 'field'),
+      props: { label: id, ...props },
+      on: [{ on: 'change', do: { clear: 'other' } }],
+      ...(id !== 'day' && {
+        bind: { value: { from: 'value', field: 'city' } },
+      }),
+    }) as Node
+  await openDoc(
+    browser,
+    [
+      bound('day', { input: 'date', calendar: 'persian' }),
+      bound('off', { autocomplete: 'off' }),
+      bound('mine'),
+      bound('left'),
+    ],
+    {
+      site: {
+        values: ['city', 'other'].map(name => ({
+          name,
+          type: 'text',
+          initial: 'oslo',
+          keep: 'tab',
+        })),
+      },
+    },
+    async p => {
+      const texts = `[...document.querySelectorAll('main input:not([type=date])')]`
+      await settled(p, `__culm.set('city', 'rome')`)
+      await p.evaluate(
+        `${texts}.slice(0, 2).forEach(e => { e.value = 'typed'; e.dispatchEvent(new Event('input', { bubbles: true })) })`,
+      )
+      await goBack(p, `window.__culm && ${loaded}`)
+      await settled(p, `__culm.set('city', 'bonn')`)
+      assert.deepEqual(await p.evaluate(`${texts}.map(e => e.value)`), [
+        'bonn',
+        'typed',
+        'bonn',
+      ])
+    },
+  )
+})

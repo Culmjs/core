@@ -210,7 +210,7 @@ There is no field for a file.
 
 Another day is refused with "Choose Tuesday, Wednesday, or Sunday.": the browser names the days in the page's language, and the [label](folder-sites.md#sitejson) `wrongDay` is the sentence, with `{days}` where they go. The browser's calendar cannot grey out a day of the week, so the visitor hears of it on choosing one. Both need a script: the server checks the day too, which it must for a page with scripts off.
 
-`"calendar": "persian"` on a `date` puts three lists in place of the browser's control: day, month and year, with the names and digits of the page's language. The form still sends `YYYY-MM-DD`. The years run from `min` to `max`, or from 100 years back to 10 ahead, and a day outside `min`, `max` and `days` cannot be chosen. With scripts off, or in a browser that does not know the calendar, the browser's own control stays.
+`"calendar": "persian"` on a `date` puts three lists in place of the browser's control: day, month and year, with the names and digits of the page's language. The form still sends `YYYY-MM-DD`. The years run from `min` to `max`, or from 100 years back to 10 ahead, and a day outside `min`, `max`, `days` and `step` cannot be chosen. With scripts off, or in a browser that does not know the calendar, the browser's own control stays.
 
 ## A field that starts from data
 
@@ -225,7 +225,7 @@ Another day is refused with "Choose Tuesday, Wednesday, or Sunday.": the browser
 }
 ```
 
-- **`"from": "value"`** follows a [site value](app/live-data.md). The field shows the value until the visitor changes the field; then it is the visitor's, until the form is reset. To fill a form with a saved record, load the record, `store` its fields in values, and bind each field to its value.
+- **`"from": "value"`** follows a [site value](app/live-data.md). The field shows the value until the visitor changes the field; then it is the visitor's, until the form is reset. Where the field also sets the value (`on: "change"`), a reset gives the value back what it held before the visitor changed the field, unless something else has set it since. To fill a form with a saved record, load the record, `store` its fields in values, and bind each field to its value.
 - **`"from": "item"` and `"from": "site"`** fill the field when the page is built, or when a surface is drawn: one checkbox for each row of a list, ticked where the row says so. A live list cannot fill the fields of its rows.
 
 `checked` needs a field that is true or false. A `value` that is none of the options chooses nothing. A field takes `value` or a binding of it, not both. A required checkbox or switch takes no binding and no `"checked": true`, since only the visitor may tick it (a [surface](app/surfaces.md) refuses both too), and a secret fills no field. With scripts off the field holds the value's `initial`.
