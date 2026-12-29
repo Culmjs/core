@@ -3065,6 +3065,29 @@ test('an ordinary layout of a waiting form leaves room for the value it sends, a
       text(box({ base: {}, print: { ...slim(0), overflow: 'clip' } }, said())),
     ],
     [
+      'its own padding that a tablet takes back',
+      control(
+        field({ base: { padding: [0, 170, 0, 170] }, tablet: { padding: 14 } }),
+      ),
+    ],
+    [
+      'always fixed, in a narrow block',
+      control(field({}), f =>
+        box({ base: slim(40) }, round({ base: { position: 'fixed' } })(f)),
+      ),
+    ],
+    ['fixed when open', text(said(), bar(slim(320), { position: 'fixed' }))],
+    [
+      'a first cell of two rows in a wide column',
+      text(
+        box(
+          { base: { columns: [{ fr: 1 }, px(20)] } },
+          { ...said({ base: card }), slot: { rows: 2 } as never },
+          other(),
+        ),
+      ),
+    ],
+    [
       'fixed on a phone',
       text(
         said(),
