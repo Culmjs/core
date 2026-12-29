@@ -167,6 +167,70 @@ test('culm dev loads the plug-in again on a save; with a mistake in it the last 
   assert.match(await about(), />Second the data</)
 })
 
+test('one save is not reloaded for ever when the plug-in writes in its own folder as it loads', async t => {
+  for (const [what, most, write] of [
+    ['the same text', 2, "writeFileSync(at, '{}')"],
+    ['another text each time', 3, 'writeFileSync(at, `${performance.now()}`)'],
+    [
+      'another text, a little later',
+      3,
+      'setTimeout(() => writeFileSync(at, `${performance.now()}`), 100)',
+    ],
+    [
+      'another text, and throws',
+      3,
+      "writeFileSync(at, `${performance.now()}`); throw new Error('boom ' + performance.now())",
+    ],
+  ] as [string, number, string][]) {
+    const { dir, put } = await ground(t)
+    const dev = await startDev(dir, { port: 0, plugins: ['./plugin'] })
+    const stop = new AbortController()
+    const events: string[] = []
+    const stream = await fetch(`${dev.url}/__culm/events`, {
+      signal: stop.signal,
+    })
+    void (async () => {
+      const from = stream.body!.getReader()
+      for (let r = await from.read(); !r.done; r = await from.read())
+        events.push(Buffer.from(r.value).toString())
+    })().catch(() => {})
+    const quiet = async (ms: number) => {
+      await new Promise(r => setTimeout(r, ms))
+      return (
+        events
+          .splice(0)
+          .join('')
+          .match(/event: /g)?.length ?? 0
+      )
+    }
+    try {
+      await quiet(300)
+      put(
+        'plugin/word.ts',
+        `import { writeFileSync } from 'node:fs'
+const at = new URL('./generated.json', import.meta.url)
+${write}
+export const word: string = 'Second '`,
+      )
+      const n = await quiet(3000)
+      assert.ok(n >= 1 && n <= most, `${what}: ${n} reloads`)
+      assert.equal(await quiet(1000), 0, what)
+      // and the next save is still seen
+      put('plugin/word.ts', "export const word: string = 'Third '")
+      assert.ok((await quiet(1000)) >= 1, what)
+      put('plugin/beside.txt', what)
+      assert.ok((await quiet(1000)) >= 1, what)
+      assert.match(
+        await (await fetch(`${dev.url}/about`)).text(),
+        new RegExp(`>Third ${what}<`),
+      )
+    } finally {
+      stop.abort()
+      await dev.close()
+    }
+  }
+})
+
 /** A folder with nothing but a plug-in in it: one block, whose size setting reads the size of its text. */
 const alone = async (
   t: TestContext,

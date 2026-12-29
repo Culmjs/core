@@ -1,6 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Plugin } from '@culmjs/core'
@@ -21,20 +29,57 @@ export type PluginFolder = {
   plugin: Plugin
 }
 
-/** The path, size and time of each file under a folder, without `node_modules` and what starts with a dot. */
-async function stampOf(dir: string): Promise<string[]> {
+type Files = Map<string, { sum: string; time: number }>
+
+/** The contents and time of each file under a folder, without `node_modules` and what starts with a dot. */
+async function filesOf(dir: string, into: Files = new Map()): Promise<Files> {
   const list = await readdir(dir, { withFileTypes: true }).catch(() => [])
-  const parts = await Promise.all(
-    list
-      .filter(e => e.name !== 'node_modules' && !e.name.startsWith('.'))
-      .map(async e => {
-        const path = join(dir, e.name)
-        if (e.isDirectory()) return stampOf(path)
-        const s = await stat(path).catch(() => undefined)
-        return [`${path} ${s?.size} ${s?.mtimeMs}`]
-      }),
-  )
-  return parts.flat().sort()
+  for (const e of list) {
+    if (e.name === 'node_modules' || e.name.startsWith('.')) continue
+    const path = join(dir, e.name)
+    if (e.isDirectory()) await filesOf(path, into)
+    else if (e.isFile() || e.isSymbolicLink()) {
+      const text = await readFile(path).catch(() => '')
+      const time = (await stat(path).catch(() => undefined))?.mtimeMs ?? 0
+      into.set(path, { sum: sha(text), time })
+    }
+  }
+  return into
+}
+const sha = (text: string | Uint8Array) =>
+  createHash('sha256').update(text).digest('hex').slice(0, 16)
+
+/** The last load of each folder in this process: its code, the files beside it, when it ended, and how many loads in a row the plug-in seems to have asked for itself. */
+const loads = new Map<
+  string,
+  { code: string; files: Files; hash: string; end: number; own: number }
+>()
+const OWN_MS = 500
+const OWN_LOADS = 2
+
+/**
+ * The load of a folder as it is now: `hash` is another one when the code or a file beside it has other contents. A plug-in may write in its
+ * folder as it loads, and other contents each time, which would load it again for ever.
+ * shortcut: after two loads in a row for files written within half a second of the last one, the module stays until a later save; follow which files a plug-in writes when three quick saves of a data file matter.
+ */
+async function nextLoad(root: string, bundle: Uint8Array) {
+  const code = sha(bundle)
+  const files = await filesOf(root)
+  const last = loads.get(root)
+  const all = [...files].sort(([a], [b]) => (a < b ? -1 : 1))
+  const hash = sha(JSON.stringify([code, all.map(([p, f]) => [p, f.sum])]))
+  if (last?.hash === hash) return last
+  const changed = all.filter(([p, f]) => last?.files.get(p)?.sum !== f.sum)
+  const own =
+    last?.code === code &&
+    changed.length &&
+    changed.every(([, f]) => f.time < last.end + OWN_MS)
+      ? last.own + 1
+      : 0
+  if (last && own > OWN_LOADS) return last
+  const load = { code, files, hash, end: Date.now(), own }
+  loads.set(root, load)
+  return load
 }
 
 /**
@@ -87,17 +132,10 @@ export async function loadPluginFolder(
       logLevel: 'silent',
     })
     const code = outputFiles[0]!.contents
-    const hash = createHash('sha256')
-      .update(code)
-      .update((await stampOf(found.root)).join('\n'))
-      .digest('hex')
-      .slice(0, 16)
+    const load = await nextLoad(found.root, code)
     const cache = join(dir, 'node_modules/.cache/culm')
     // one file for each folder; the query makes an edited one a new module
-    const file = join(
-      cache,
-      `plugin-${createHash('sha256').update(found.root).digest('hex').slice(0, 16)}.mjs`,
-    )
+    const file = join(cache, `plugin-${sha(found.root)}.mjs`)
     const linked = await linkedFolder(join(dir, 'node_modules'), '.cache/culm')
     if (linked)
       return refuse(
@@ -112,14 +150,14 @@ export async function loadPluginFolder(
     } finally {
       await rm(tmp, { force: true })
     }
-    const mod = (await import(`${pathToFileURL(file).href}?${hash}`)) as {
-      default?: Plugin
-    }
+    const mod = (await import(
+      `${pathToFileURL(file).href}?${load.hash}`
+    ).finally(() => (load.end = Date.now()))) as { default?: Plugin }
     return {
       name,
       version: found.version,
       root: found.root,
-      hash,
+      hash: load.hash,
       plugin: mod.default as Plugin,
     }
   } catch (e) {
