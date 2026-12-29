@@ -2130,6 +2130,14 @@ test('a field that follows a site value in a form that waits is itself the proof
   )
   // by its own style
   assert.equal(form_([follower('b', hidden)]).length, 1)
+  // a low control in a card that clips holds its words itself; one that clips them is no proof
+  const low = { height: { n: 44, unit: 'px' } }
+  const card = (b: object) => ({
+    ...node('card', 'column', [follower('b', { style: { base: b } as never })]),
+    style: { base: { overflow: 'clip', radius: 12 } } as never,
+  })
+  assert.deepEqual(form_([card(low)]), [])
+  assert.equal(form_([card({ ...low, overflow: 'clip' })]).length, 1)
   // a static form posts every field, a live one those it names
   assert.match(
     form_([inStep(follower())], { live: undefined }).at(-1)!,

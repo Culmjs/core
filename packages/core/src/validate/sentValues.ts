@@ -151,7 +151,14 @@ const cutOff = (up: Spot[]) =>
       (own.some(d => d.overflow === 'clip') &&
         (own.some(d => d.height === 'fill') ||
           held(own) ||
-          up.slice(0, i + 1).some(a => declsOf(a.node.style).some(limits)) ||
+          up
+            .slice(0, i + 1)
+            // a control holds its words itself, however low it is
+            .some(
+              a =>
+                (a.node.kind !== 'field' || a.node === node) &&
+                declsOf(a.node.style).some(limits),
+            ) ||
           up.slice(0, i).some(a => declsOf(a.node.style).some(loose))))
     )
   })

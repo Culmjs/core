@@ -53,7 +53,8 @@ export function hostAgent(d: Document, w: Window) {
     act = async (e: any, input: any): Promise<any> => {
       const press = shown(e) as any,
         ek = e.k,
-        x = ek == 't' ? find(e.n) : press
+        // for any other kind, what is pressed
+        x = find(e.n) as any
       if (!press || !x) return fail('not-ready')
       // the browser does not check input against the schema
       if (Object(input) !== input || Array.isArray(input))
@@ -77,17 +78,19 @@ export function hostAgent(d: Document, w: Window) {
           return fail('invalid', k)
       }
       if (ek == 'a') {
-        let reply: (v: any) => void
-        const got = new Pr(r => (reply = r)),
-          ev = new CustomEvent('culm-act', {
-            cancelable: true,
-            detail: { ...e.a, input, reply: reply! },
-          })
-        press.dispatchEvent(ev)
         // a reply is passed on as a JSON copy; one that cannot be copied is null
-        return ev.defaultPrevented
-          ? got.then(v => JSON.parse(JSON.stringify(v))).catch(() => null)
-          : fail('not-ready')
+        return new Pr(
+          reply =>
+            press.dispatchEvent(
+              new CustomEvent('culm-act', {
+                cancelable: true,
+                detail: { ...e.a, input, reply },
+              }),
+              // nobody took it
+            ) && reply(fail('not-ready')),
+        )
+          .then(v => JSON.parse(JSON.stringify(v)))
+          .catch(() => null)
       }
       // a list button is busy while its rows are on the way, and a live node that writes ignores a second press.
       // `_s`: a call waits for this node. `loading` cannot say so, as a page is written with it
@@ -115,43 +118,36 @@ export function hostAgent(d: Document, w: Window) {
         on(press, press instanceof F && ek != 'c' ? 'requestSubmit' : 'click')
       // a click returns once the button is not busy
       if (ek == 'c')
-        return wait(() => {
-          if (busy()) return
-          const h = e.s && on(x, 'closest', '[' + e.s + ']')
-          // with no state to tell, the result's JSON is {}. The scheme is no attribute: it is the second class of `.s-site`
-          return {
-            state: h && (on(h, 'getAttribute', e.s) || h.classList[1].slice(9)),
-          }
-        })
-      const form = (
-        ek == 't' ? on(x, 'closest', 'form') : x
-      ) as HTMLFormElement | null
+        return wait(
+          (h: any) =>
+            !busy() && {
+              // with no state to tell, the result's JSON is {}. The scheme is no attribute: it is the second class of `.s-site`
+              state:
+                (h = e.s && on(x, 'closest', '[' + e.s + ']')) &&
+                (on(h, 'getAttribute', e.s) || h.classList[1].slice(9)),
+            },
+        )
+      const form = on(x, 'closest', 'form') as HTMLFormElement | null
       if (form) {
         const tell = (f: Element) =>
             ['input', 'change'].map(t =>
               f.dispatchEvent(new Event(t, { bubbles: true })),
             ),
-          // what is no control has neither, so it never differs. `_fu`: the visitor changed it, so it follows no site value
-          was = [...on(form, 'querySelectorAll', '*')].map(c => [
-            c,
-            c.value,
-            c.checked,
-            c._fu,
-          ]),
           // a refused call leaves every field as it was: no tick the visitor did not give, no value the next call would send
-          refuse = (k?: string, why = 'invalid') => {
-            for (const [c, value, checked] of was)
+          // `old`: its own events take entries out of `was`
+          refuse = (k?: string, why = 'invalid', old = was) => {
+            for (const [c, value, checked] of old)
               if (c.value != value || c.checked != checked) {
                 c.value = value
                 c.checked = checked
                 tell(c)
               }
             // the script of `data-vf` takes the marks back: those events were not the visitor's
-            ;(d as any)._B?.(was)
+            ;(d as any)._B?.(old)
             return fail(why, k)
-          }
-        // the table's selector passes over the spam trap and what is switched off, such as a question that does not show now
-        const at = (k: string) => {
+          },
+          // the table's selector passes over the spam trap and what is switched off, such as a question that does not show now
+          at = (k: string) => {
             const all = (
               [...on(form, 'querySelectorAll', e.p[k])] as HTMLInputElement[]
             ).filter(
@@ -161,17 +157,24 @@ export function hostAgent(d: Document, w: Window) {
                 (has(input, k) ? c.value == input[k] : c.checked),
             )
             // a live script reads the first match; by name, a visible control is preferred
-            return e.l ? all[0] : all.find(seen) || all[0]
+            return (!e.l && all.find(seen)) || all[0]
           },
           // a checkbox (a switch is one) or a radio
           tick = (f: any) => /kb|di/.test(f.type)
-        // an answer may open the question of another, whatever their order: each is written once, when its question is there, until no more open
-        let left = Object.keys(props),
-          n
+        // what is no control has neither, so it never differs. `_fu`: the visitor changed it, so it follows no site value
+        let was = [...on(form, 'querySelectorAll', '*')].map(c => [
+            c,
+            c.value,
+            c.checked,
+            c._fu,
+          ]),
+          // an answer may open the question of another, whatever their order: each is written once, when its question is there
+          left = Object.keys(props)
         // no other call may fill it meanwhile
         ;(x as any)._s = 1
-        do {
-          n = left.length
+        // once for each is enough for a chain of them
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars -- counted only
+        for (const _ of left) {
           left = left.filter(k => {
             const f = at(k),
               given = input[k]
@@ -187,7 +190,7 @@ export function hostAgent(d: Document, w: Window) {
           })
           // the page may answer a change a moment later (a mutation observer)
           await 0
-        } while (left.length < n)
+        }
         ;(x as any)._s = 0
         for (const k in e.p) {
           const got = has(input, k),
@@ -214,7 +217,14 @@ export function hostAgent(d: Document, w: Window) {
         }
         if (miss) return refuse(miss)
         // where the form waits, what is no parameter is the visitor's to put right; the second script put its own function here
-        if (e.w) return e.w(form, input, at, refuse, kept)
+        if (e.w) {
+          // that script looks for the words up to a second: what the visitor changes meanwhile stays theirs, a choice with its whole group
+          form.oninput = (ev: any) => {
+            const group = ev.target.closest('fieldset,label:not(fieldset *)')
+            was = was.filter(r => !group?.contains(r[0]))
+          }
+          return e.w(form, input, at, refuse, kept)
+        }
         if (!on(form, 'checkValidity')) return refuse()
         // a form whose every submit button is switched off is not the visitor's to send now
         if (
@@ -223,7 +233,7 @@ export function hostAgent(d: Document, w: Window) {
           on(form, 'querySelector', '[type=submit]') &&
           !on(form, 'querySelector', '[type=submit]:enabled')
         )
-          return refuse(undefined, 'not-ready')
+          return refuse(miss, 'not-ready')
       } else if (e.p) return fail('invalid')
       // the live script writes data-s-live during the gesture, then once more when it settles. `loading` again is a later request,
       // which aborted this one: the outcome is unknown
@@ -289,8 +299,9 @@ export function hostAgent(d: Document, w: Window) {
     }, 99)
   }
   register()
-  ;['resize', 'toggle', 'culm:nav'].map((t, i) =>
-    w.addEventListener(t, i > 1 ? register : again, true),
+  ;['resize', 'toggle', 'culm:nav'].map(t =>
+    // the last one at once
+    w.addEventListener(t, t > 'd' ? again : register, true),
   )
   new MutationObserver(again).observe(d.documentElement, {
     attributes: true,

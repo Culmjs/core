@@ -99,6 +99,8 @@ A page carries something only when all of these hold: the build is of a publishe
 - **`"text"`** answers the words the node shows, at most 4,000 characters.
 - **Beside `confirm: "visitor"`**, on a live form, the call fills the form, leaves the focus where it is and stays open until the visitor has sent it and the server has answered. After 5 minutes it answers `{ "pending": "visitor" }`; so does a call that a later one replaces, whose page is left, or whose form is emptied, as in a sheet that another row opens. The input schema says that the call stays open. Without `returns` the call answers `{ "pending": "visitor" }` at once.
 
+- **A refused call puts the form back:** each field as it was, with the site value it follows and the choices made in advance. What the visitor changed meanwhile stays. Two things are not put back: a site value that the `change` trigger of a field set, unless the field sets it back, and the step that the page opened to show the wrong field.
+
 ## A waiting form shows the values it sends
 
 The press of a form with `confirm: "visitor"` also sends the site values its `send` names. Whatever sets one (a tool, another page, another tab, a block that scrolls into sight), the visitor must be able to see it. So each of them stands in a text inside the form:

@@ -1338,6 +1338,59 @@ test('a field in a hidden step goes on following its site value after a refused 
   assert.deepEqual(saves(site), [{ password: 'two', table: 'bar', guests: 2 }])
 })
 
+test('what the visitor changes while a call waits to be refused stays, and the rest is put back', async t => {
+  const site = await serveSite(t, {
+    prepare: followingForm({}, { password: 'one', table: 'bar' }),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const one = (key: string) => `[data-t=book] [data-key=${key}]`
+  await p.evaluate(
+    `document.querySelector('${one('guests')}').style.opacity = 0`,
+  )
+  const now = () =>
+    p.evaluate(
+      `[...document.querySelectorAll('[data-t=book] [data-key]')].map(c => /kb|di/.test(c.type) ? c.checked : c.value)`,
+    )
+  const [before] = [(await now()) as unknown[]]
+  assert.deepEqual(before, ['one', false, true, false, false, 'bar', ''])
+  const got = call(p, 'book', {
+    password: 'agent',
+    ok: true,
+    news: false,
+    room: 'bar',
+    table: 'hall',
+    guests: 2,
+  })
+  await untilTrue(p, `document.querySelector('${one('guests')}').value === '2'`)
+  await p.evaluate(set(one('password'), 'mine'))
+  await p.evaluate(click(`${one('room')}[value=hall]`))
+  await p.evaluate(click(one('news')))
+  assert.deepEqual(await got, failed('invalid', 'guests'))
+  // the text, the other room and the switch are the visitor's; the tick, the table and the guests were the call's
+  const after = ['mine', false, true, false, true, 'bar', '']
+  assert.deepEqual(await now(), after)
+  // their field follows no more, the one put back does
+  await put(p, 'password', 'two')
+  await put(p, 'table', 'hall')
+  await sleep(100)
+  assert.deepEqual(await now(), after.with(5, 'hall'))
+})
+
+test('a refused call that changed no mark leaves the history entry alone', async t => {
+  const site = await serveSite(t, {
+    prepare: followingForm({}, { password: 'one' }),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  await p.evaluate(
+    `document.querySelector('[data-key=guests]').disabled = true`,
+  )
+  assert.deepEqual(
+    await call(p, 'book', { guests: 2 }),
+    failed('invalid', 'guests'),
+  )
+  assert.equal(await p.evaluate(`history.state?.f ?? null`), null)
+})
+
 test('a refused call leaves the choices made in advance to a question it opened', async t => {
   const rooms = [
     { value: 'bar', label: 'The bar' },
