@@ -188,14 +188,14 @@ def largest_step(clip, summary):
             (x0, y0, w0, h0), (x1, y1, w1, h1) = (
                 [round(v * scale) for v in f[i : i + 4]] for f in (frames[n - 1], at)
             )
-            assert x0 == x1
-            w, h = min(w0, w1, 1024 - x1), min(h0, h1)
+            left, right = max(0, -min(x0, x1)), min(w0, w1, 1024 - max(x0, x1))
             top = max(0, header - min(y0, y1), -min(y0, y1))
-            end = min(h, 768 - max(y0, y1))
-            if end <= top:
+            end = min(h0, h1, 768 - max(y0, y1))
+            # out of the window in one of the two pictures
+            if end <= top or right <= left:
                 continue
-            a = before[y0 + top : y0 + end, x0 : x0 + w].astype(np.int16)
-            b = now[y1 + top : y1 + end, x1 : x1 + w].astype(np.int16)
+            a = before[y0 + top : y0 + end, x0 + left : x0 + right].astype(np.int16)
+            b = now[y1 + top : y1 + end, x1 + left : x1 + right].astype(np.int16)
             step = int(np.abs(a - b).max())
             worst, changed, leaps = max(worst, step), changed + (step > 0), leaps + (step > 1)
         before = now
@@ -257,7 +257,14 @@ def main(app, settings, captures, out):
                 "overall": overall,
             }
             print("  one phase alone", dict(counts), overall, flush=True)
+        save(file, report, runs)
         clip.unlink()  # 850 MB each; the hash and the script make it again
+    save(file, report, runs)
+    raise SystemExit(not report["passed"])
+
+
+def save(file, report, runs):
+    """After each clip, before it is deleted: what comes later may fail. A full disk leaves the last file as it was."""
     for clip, r in runs.items():
         scene, colour, role = clip.split("-")
         still = runs.get(f"{scene}-{colour}-still")
@@ -286,8 +293,9 @@ def main(app, settings, captures, out):
             r["asExpected"] = True
     report["runs"] = [runs[k] for k in sorted(runs)]
     report["passed"] = all(r["asExpected"] for r in report["runs"])
-    file.write_text(json.dumps(report, indent=2) + "\n")
-    raise SystemExit(not report["passed"])
+    part = file.with_suffix(".part")
+    part.write_text(json.dumps(report, indent=2) + "\n")
+    part.replace(file)
 
 
 if __name__ == "__main__":
