@@ -20,6 +20,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -50,6 +51,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 166,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -84,6 +86,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -114,6 +117,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 166,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -144,6 +148,7 @@
       "largestStepInARegion": 150,
       "picturesThatChange": 827,
       "picturesOverOneCode": 86,
+      "picturesCompared": [359, 271, 281, 291, 301, 311, 77],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 27,
@@ -174,6 +179,7 @@
       "largestStepInARegion": 114,
       "picturesThatChange": 793,
       "picturesOverOneCode": 88,
+      "picturesCompared": [359, 271, 281, 291, 301, 311, 77],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 3,
@@ -204,6 +210,7 @@
       "largestStepInARegion": 150,
       "picturesThatChange": 827,
       "picturesOverOneCode": 86,
+      "picturesCompared": [359, 271, 281, 291, 301, 311, 77],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 1,
@@ -234,6 +241,7 @@
       "largestStepInARegion": 114,
       "picturesThatChange": 793,
       "picturesOverOneCode": 88,
+      "picturesCompared": [359, 271, 281, 291, 301, 311, 77],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 1,
@@ -266,6 +274,7 @@
       "largestStepInARegion": 11,
       "picturesThatChange": 168,
       "picturesOverOneCode": 168,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 11,
@@ -296,6 +305,7 @@
       "largestStepInARegion": 0,
       "picturesThatChange": 0,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -328,6 +338,7 @@
       "largestStepInARegion": 11,
       "picturesThatChange": 168,
       "picturesOverOneCode": 168,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 1,
@@ -358,6 +369,7 @@
       "largestStepInARegion": 11,
       "picturesThatChange": 168,
       "picturesOverOneCode": 168,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 11,
@@ -388,6 +400,7 @@
       "largestStepInARegion": 0,
       "picturesThatChange": 0,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -420,6 +433,7 @@
       "largestStepInARegion": 11,
       "picturesThatChange": 168,
       "picturesOverOneCode": 168,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 1,
@@ -452,6 +466,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 61,
       "picturesOverOneCode": 61,
+      "picturesCompared": [359, 0],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 11,
@@ -482,6 +497,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 0],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -516,6 +532,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 61,
       "picturesOverOneCode": 61,
+      "picturesCompared": [359, 0],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 11,
@@ -546,6 +563,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 0],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -578,6 +596,7 @@
       "largestStepInARegion": 153,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -608,6 +627,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -642,6 +662,7 @@
       "largestStepInARegion": 153,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -672,6 +693,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -704,6 +726,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 120,
       "picturesOverOneCode": 120,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -734,6 +757,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 330,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -768,6 +792,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 120,
       "picturesOverOneCode": 120,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -798,6 +823,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 330,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -828,6 +854,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 120,
       "picturesOverOneCode": 120,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -858,6 +885,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 331,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -888,6 +916,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 120,
       "picturesOverOneCode": 120,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -918,6 +947,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 331,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -950,6 +980,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 64,
       "picturesOverOneCode": 64,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 12,
@@ -980,6 +1011,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 167,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 1,
@@ -1014,6 +1046,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 64,
       "picturesOverOneCode": 64,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 12,
@@ -1044,6 +1077,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 167,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1076,6 +1110,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 12,
@@ -1106,6 +1141,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 165,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 4,
@@ -1136,6 +1172,7 @@
       "largestStepInARegion": 0,
       "picturesThatChange": 0,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 4,
@@ -1170,6 +1207,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 12,
@@ -1200,6 +1238,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 165,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 4,
@@ -1230,6 +1269,7 @@
       "largestStepInARegion": 0,
       "picturesThatChange": 0,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 4,
@@ -1262,6 +1302,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 58,
       "picturesOverOneCode": 58,
+      "picturesCompared": [351],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 20,
@@ -1292,6 +1333,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 161,
       "picturesOverOneCode": 0,
+      "picturesCompared": [351],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 12,
@@ -1322,6 +1364,7 @@
       "largestStepInARegion": 0,
       "picturesThatChange": 0,
       "picturesOverOneCode": 0,
+      "picturesCompared": [351],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 12,
@@ -1356,6 +1399,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 58,
       "picturesOverOneCode": 58,
+      "picturesCompared": [351],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 20,
@@ -1386,6 +1430,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 161,
       "picturesOverOneCode": 0,
+      "picturesCompared": [351],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 12,
@@ -1416,6 +1461,7 @@
       "largestStepInARegion": 0,
       "picturesThatChange": 0,
       "picturesOverOneCode": 0,
+      "picturesCompared": [351],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 12,
@@ -1448,6 +1494,7 @@
       "largestStepInARegion": 11,
       "picturesThatChange": 168,
       "picturesOverOneCode": 168,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 11,
@@ -1478,6 +1525,7 @@
       "largestStepInARegion": 0,
       "picturesThatChange": 0,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1510,6 +1558,7 @@
       "largestStepInARegion": 11,
       "picturesThatChange": 168,
       "picturesOverOneCode": 168,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 1,
@@ -1540,6 +1589,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 120,
       "picturesOverOneCode": 120,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 15,
@@ -1584,6 +1634,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 331,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1626,6 +1677,7 @@
       "largestStepInARegion": 0,
       "picturesThatChange": 0,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1668,6 +1720,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 120,
       "picturesOverOneCode": 120,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 15,
@@ -1714,6 +1767,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 331,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1756,6 +1810,7 @@
       "largestStepInARegion": 0,
       "picturesThatChange": 0,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1798,6 +1853,7 @@
       "largestStepInARegion": 6,
       "picturesThatChange": 179,
       "picturesOverOneCode": 25,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1828,6 +1884,7 @@
       "largestStepInARegion": 6,
       "picturesThatChange": 56,
       "picturesOverOneCode": 8,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1860,6 +1917,7 @@
       "largestStepInARegion": 6,
       "picturesThatChange": 179,
       "picturesOverOneCode": 25,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1891,6 +1949,7 @@
       "largestStepInARegion": 6,
       "picturesThatChange": 56,
       "picturesOverOneCode": 8,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1921,6 +1980,7 @@
       "largestStepInARegion": 6,
       "picturesThatChange": 358,
       "picturesOverOneCode": 50,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1951,6 +2011,7 @@
       "largestStepInARegion": 6,
       "picturesThatChange": 112,
       "picturesOverOneCode": 16,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -1983,6 +2044,7 @@
       "largestStepInARegion": 6,
       "picturesThatChange": 358,
       "picturesOverOneCode": 50,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -2014,6 +2076,7 @@
       "largestStepInARegion": 6,
       "picturesThatChange": 112,
       "picturesOverOneCode": 16,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -2044,6 +2107,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -2088,6 +2152,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -2130,6 +2195,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -2176,6 +2242,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -2220,6 +2287,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 180,
       "picturesOverOneCode": 180,
+      "picturesCompared": [359, 359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -2264,6 +2332,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 497,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -2308,6 +2377,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 180,
       "picturesOverOneCode": 180,
+      "picturesCompared": [359, 359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -2354,6 +2424,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 497,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359, 359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -2398,6 +2469,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -2428,6 +2500,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -2460,6 +2533,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 10,
@@ -2490,6 +2564,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -2522,6 +2597,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 16,
@@ -2552,6 +2628,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 165,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 6,
@@ -2582,6 +2659,7 @@
       "largestStepInARegion": 0,
       "picturesThatChange": 0,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 4,
@@ -2616,6 +2694,7 @@
       "largestStepInARegion": 255,
       "picturesThatChange": 60,
       "picturesOverOneCode": 60,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 15,
@@ -2646,6 +2725,7 @@
       "largestStepInARegion": 1,
       "picturesThatChange": 165,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 6,
@@ -2676,6 +2756,7 @@
       "largestStepInARegion": 0,
       "picturesThatChange": 0,
       "picturesOverOneCode": 0,
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 4,
@@ -2706,6 +2787,7 @@
       "largestStepInARegion": 5,
       "picturesThatChange": 106,
       "picturesOverOneCode": 16,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -2736,6 +2818,7 @@
       "largestStepInARegion": 5,
       "picturesThatChange": 106,
       "picturesOverOneCode": 16,
+      "picturesCompared": [359, 359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,

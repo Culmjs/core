@@ -97,6 +97,11 @@ test('the scenes that move, stop, overlap and mix have reports for the same rend
   const holds = ['stop-grey', 'stops-grey']
   for (const run of report.runs) {
     const [scene, colour, role] = run.clip.split('-')
+    // the largest step means nothing when no region was compared with itself; one that never comes into the window has 0
+    assert.ok(
+      run.picturesCompared?.some((n: number) => n > 0),
+      run.clip,
+    )
     // of a control the line in the summary is all there is
     if (role !== 'control') {
       const capture = json(`${run.clip}.json`)
