@@ -55,6 +55,8 @@ function blendsThatReach(trees: readonly Node[], regions: readonly Node[]) {
     id: string
     path: string
     region: string
+    /** a layer keeps it from every shader, in Chromium */
+    held: boolean
     /** it is a popover or a dialog, which no layer holds */
     top: boolean
   }[] = []
@@ -75,11 +77,13 @@ function blendsThatReach(trees: readonly Node[], regions: readonly Node[]) {
       const region = regions.find(
         r => !around.some(n => layer(n) && !holds(n, r)),
       )
-      if (region)
+      const near = region ?? regions[0]
+      if (near)
         out.push({
           id: w.id,
           path: path + '.blend',
-          region: region.id,
+          region: near.id,
+          held: !region,
           top: from === depth,
         })
     })

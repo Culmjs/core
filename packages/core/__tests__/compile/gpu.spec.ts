@@ -748,12 +748,22 @@ test('the build names a blend that can reach a shader, and passes one that a lay
     message!,
     /a layer of its own .*"free" or with "grain"\. In Chrome and Edge .* in Safari and Firefox /,
   )
+  // those that reach a shader in every browser; one that a layer holds is told in other words
   const names = (...a: Parameters<typeof notices>) =>
-    notices(...a).map(([id]) => id)
+    notices(...a).flatMap(([id, said]) =>
+      /can reach the shader/.test(said!) ? [id] : [],
+    )
   const grainy = {
     ...node('row', 'row', [light]),
     style: { base: { grain: 0.2 } },
   }
+  const [[heldId, heldSaid], ...rest] = notices([grainy]) as string[][] &
+    [string[]]
+  assert.deepEqual([heldId, rest], ['light', []])
+  assert.match(
+    heldSaid!,
+    /^Its blend is in a block that is a layer .* the shader of "hero"\. In Chrome and Edge that keeps both; in Safari and Firefox /,
+  )
   // an open popover or dialog lies above every layer around it; a layer in it still holds
   const over = (more: Partial<Node>, kids: Node[] = []): Node => ({
     ...node('row', 'row', [

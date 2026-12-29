@@ -1889,11 +1889,13 @@ export function build(
       p.apart.length ||
       gpu?.blends.length) && {
       notices: [
-        ...(gpu?.blends ?? []).map(({ id, path, region, top }) => ({
+        ...(gpu?.blends ?? []).map(({ id, path, region, held, top }) => ({
           code: 'UNSUPPORTED_CAPABILITY' as const,
           nodeId: id,
           path,
-          message: `Its blend can reach the shader of "${region}", which shows its own background for as long: a blend could turn a small change of light into a flash. ${top ? 'Take the blend off: an open popover or dialog lies above the page, and no block around it holds its blend.' : 'Take the blend off, or put it in a block that is a layer of its own and does not hold the shader: one of kind "free" or with "grain". In Chrome and Edge that keeps both; in Safari and Firefox the shader then shows its own background all the same.'}`,
+          message: held
+            ? `Its blend is in a block that is a layer of its own and does not hold the shader of "${region}". In Chrome and Edge that keeps both; in Safari and Firefox the shader then shows its own background all the same.`
+            : `Its blend can reach the shader of "${region}", which shows its own background for as long: a blend could turn a small change of light into a flash. ${top ? 'Take the blend off: an open popover or dialog lies above the page, and no block around it holds its blend.' : 'Take the blend off, or put it in a block that is a layer of its own and does not hold the shader: one of kind "free" or with "grain". In Chrome and Edge that keeps both; in Safari and Firefox the shader then shows its own background all the same.'}`,
         })),
         ...p.apart.map(({ id, path, list }) => ({
           code: 'INVALID_NODE' as const,
