@@ -57,6 +57,13 @@ async function look(abs: string): Promise<Buffer | 'odd' | undefined> {
   return s.isFile() ? readFile(abs) : 'odd'
 }
 
+/** Gives the file `from` the name `to` as well, all of it at once, where nothing has that name; a disk with no such links takes a copy. */
+const place = (from: string, to: string) =>
+  link(from, to).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'EEXIST') throw e
+    return copyFile(from, to, constants.COPYFILE_EXCL)
+  })
+
 /** The name on disk of the first part of `path` that is there in other letters: a Mac or Windows takes `data/Menu.json` for `data/menu.json`, and the site reads names letter by letter. */
 async function otherLetters(dir: string, path: string) {
   let at = ''
@@ -255,6 +262,7 @@ export async function writeFolderFile(
     if (!same) {
       const staged = `.culm/tmp/${randomUUID()}`
       const hold = join(dir, `${staged}.old`)
+      let keep = false
       try {
         // all that takes time comes first, so that nearly nothing is between the last look at the file and the write
         if (text !== null) await writeAtomic(dir, staged, text)
@@ -279,24 +287,36 @@ export async function writeFolderFile(
           }
           if (!moved?.equals(old!)) {
             // the same file again, not a copy: an editor that has it open goes on writing to it
-            await link(away, abs).catch((e: NodeJS.ErrnoException) => {
-              if (e.code === 'EEXIST') throw e
-              return copyFile(away, abs, constants.COPYFILE_EXCL)
-            })
+            await place(away, abs)
             return changed(moved)
           }
         } else if (old) {
           // a second name for the old file: a save into it after the last look is still found there, and is put back
           await link(abs, hold).catch(() => {})
           await rename(join(dir, staged), abs)
+          // until it is back, or known to be the old file, this is the only copy of that save
+          keep = true
           const late = await look(hold)
           if (late instanceof Buffer && !late.equals(old)) {
+            const top = await look(abs)
+            // a second save, into the new file, is the later one
+            if (!(top instanceof Buffer) || sha(top) !== sha(text))
+              return no(
+                `${path} was saved by hand while it was written, more than once. The last save is in the file, and the one before it in ${staged}.old.`,
+              )
             await rename(hold, abs)
+            keep = false
             return changed(late)
           }
-        } else await copyFile(join(dir, staged), abs, constants.COPYFILE_EXCL)
+          keep = false
+        } else await place(join(dir, staged), abs)
+      } catch (e) {
+        if (!keep) throw e
+        return no(
+          `${path} was written, but a save by hand at that moment could not be looked at or put back. The file as it was then is ${staged}.old: compare the two.`,
+        )
       } finally {
-        for (const f of [join(dir, staged), hold])
+        for (const f of keep ? [join(dir, staged)] : [join(dir, staged), hold])
           await rm(f, { force: true }).catch(() => {})
       }
     }
