@@ -14,6 +14,8 @@ import { sha256BytesHex } from './sha256.ts'
 export const ISLAND_MODULE_MAX = 20_000
 /** The most bytes the page module of `@culmjs/surface` may be (`BUDGETS.surface` is this). */
 export const SURFACE_MODULE_MAX = 30_000
+/** The most bytes the script may be that makes page tools of a surface (`BUDGETS.surfaceTools` is this). */
+export const SURFACE_TOOLS_MAX = 4_000
 /** The most bytes a plug-in's tool script may be (`BUDGETS.toolScript` is this). */
 export const TOOL_SCRIPT_MAX = 3_456
 /** The shape of tool table this core writes; a tool script says which it reads (`Plugin.toolScript.table`). */
@@ -64,6 +66,8 @@ export type IslandDef = {
   acts?: IslandAct[]
   /** Its module is the page module of `@culmjs/surface`, which counts as `scriptBytes.surface` and not in `appScripts`. The folder loader sets it; no file can. */
   surface?: true
+  /** The script that makes page tools of this surface, `_culm/surface-tools.js`: a page loads it that offers the act of the island. The folder loader sets it too. */
+  tools?: string
 }
 /** An island the page that mounts a surface draws (`mountSurface`'s `islands`). Culm holds no code for it, so a plug-in of any trust may declare it; a page of a site has none. */
 export type HostIslandDef = Pick<IslandDef, 'name' | 'settings' | 'guide'> & {

@@ -177,6 +177,7 @@ import {
   persistentProblems,
   usedFrames,
   usedIslands,
+  type IslandUse,
 } from './islands.ts'
 import { siteStateOk } from '../document/app.ts'
 import { formSource, sitePolicy } from './policy.ts'
@@ -777,6 +778,28 @@ const anyElement = (
   typeof e !== 'string' &&
   (f(e) || (e.children ?? []).some(c => anyElement(c, f)))
 
+/** The script that makes page tools of a surface, where one on the page offers its act: every surface of a site has the same. */
+function surfaceTools(site: HtmlNode, islands: IslandUse[]) {
+  const code = islands.find(
+    ({ def }) =>
+      def.tools &&
+      anyElement(
+        site,
+        e => e.attrs?.['data-i'] === def.name && !!e.attrs?.['data-tm'],
+      ),
+  )?.def.tools
+  if (!code) return []
+  const data = new TextEncoder().encode(code)
+  return [
+    {
+      path: '_culm/surface-tools.js',
+      integrity: integrityOf(data),
+      bytes: data.length,
+      code,
+    },
+  ]
+}
+
 /** An IP address (the parser writes v4 as four numbers and v6 in brackets) or this machine: no DNS server is asked for it. */
 const NO_LOOKUP = /^\[|^[\d.]+$|(?:^|\.)localhost$/
 const hostOf = (url: unknown) => {
@@ -1144,12 +1167,18 @@ export function build(
         },
       ],
     }
-  // the second one stands first, so its tools are there when the first one looks
-  const agentFiles =
-    tools && agent ? [...(tools.more ? [agent.more!] : []), agent] : []
   if (keep) keep.tree = site
   // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
   const islands = mode === 'live' && !p.ids ? usedIslands(site, p.islands) : []
+  // the second one stands first, so its tools are there when the first one looks; the one of a surface wraps what the second one set
+  const agentFiles =
+    tools && agent
+      ? [
+          ...(tools.more ? [agent.more!] : []),
+          agent,
+          ...surfaceTools(site, islands),
+        ]
+      : []
   // a frame is granted the sources a person wrote for it, and no more: the page's grant table and the sources the live script then knows
   const frames = mode === 'live' && !p.ids ? usedFrames(site, p.islands) : []
   const grants = new Map(
@@ -1524,7 +1553,8 @@ export function build(
     })
   for (const f of agentFiles)
     scripts.push({
-      name: f === agent ? 'tool' : 'tool-more',
+      name:
+        f === agent ? 'tool' : f === agent!.more ? 'tool-more' : 'tool-surface',
       src: `/${f.path}`,
       integrity: f.integrity,
     })

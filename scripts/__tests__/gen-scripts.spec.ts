@@ -16,6 +16,7 @@ import {
   renderGpuWorker,
   renderMount,
   renderPage,
+  renderPageTools,
   renderFrame,
   SURFACE_WITHOUT,
 } from '../gen-scripts.ts'
@@ -659,6 +660,19 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
     /innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment|document\.write|setHTMLUnsafe/,
   )
   assert.doesNotMatch(js, /ui\/open-link|clientInfo/)
+})
+
+test('the script that makes page tools of a surface is generated and under its ceiling', async t => {
+  const text = readFileSync(
+    new URL('../../packages/surface/src/pageTools.js', import.meta.url),
+    'utf8',
+  )
+  assert.equal(text, renderPageTools(), 'run `npm run gen:scripts`')
+  // the first line says where the file comes from; the page is not sent it
+  const sent = byteLength(text.slice(text.indexOf('\n') + 1))
+  t.diagnostic(`surface-tools.js: ${sent} bytes`)
+  assert.ok(sent <= BUDGETS.surfaceTools)
+  assert.equal(BUDGETS.surfaceTools, 4_000)
 })
 
 test('the module of a surface in a page is generated, self-contained and under its ceiling', async t => {

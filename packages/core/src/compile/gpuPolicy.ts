@@ -50,6 +50,7 @@ export type PageScript =
         | 'search'
         | 'tool'
         | 'tool-more'
+        | 'tool-surface'
         | 'islands'
         | `islands/${string}`
       src: string

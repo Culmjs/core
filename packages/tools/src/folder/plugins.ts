@@ -1086,8 +1086,8 @@ export async function loadPlugins(
     })
   }
   // The islands of the folder are the person's own files: they run in the page, so they are a plug-in of their own, in-page.
-  const islands = loadIslands(files, read, problems, notices, () =>
-    surfacePage(dir),
+  const islands = loadIslands(files, read, problems, notices, name =>
+    surfacePage(dir, name),
   )
   if (islands.length)
     try {

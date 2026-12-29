@@ -569,7 +569,9 @@ A scroll range, steps that run together, a resize that keeps the visitor's place
 
 ## A surface in a page
 
-`BUDGETS.surface` is 30,000: the page module of `@culmjs/surface`, on a page with a [surface](surface-in-a-page.md). It is 29,506 bytes (11,876 Brotli), most of it the mount, so it could not be an ordinary island module: those stop at 20,000 and count in `appScripts`. It is reported as `scriptBytes.surface`, once for a page however many surfaces it has, and is not part of `appScripts`, as the tool script is not. A built page with one surface and no other live part has 4,000 bytes and more of `appScripts` free. No other limit moved. Only the folder loader marks a module as this one, from the installed package: a file of the site cannot.
+`BUDGETS.surface` is 30,000: the page module of `@culmjs/surface`, on a page with a [surface](surface-in-a-page.md). It is 29,550 bytes (11,871 Brotli), most of it the mount, so it could not be an ordinary island module: those stop at 20,000 and count in `appScripts`. It is reported as `scriptBytes.surface`, once for a page however many surfaces it has, and is not part of `appScripts`, as the tool script is not. A built page with one surface and no other live part has 4,000 bytes and more of `appScripts` free. No other limit moved. Only the folder loader marks a module as this one, from the installed package: a file of the site cannot.
+
+`SURFACE_TOOLS_MAX` is 4,000: `_culm/surface-tools.js`, the script that makes [page tools](surface-in-a-page.md#page-tools) of a surface, on a page that offers its act. It is 3,988 bytes (2,090 Brotli), reported in `scriptBytes.tool` with the two tool scripts, and is not part of `appScripts`.
 
 Later in the same release a block took several motions, a block could go along a line (`along`), and the keyboard focus took a pinned scene to what it is on. A third text, `TRIGGERS_TIMELINE_SCRIPT`, goes to a page with neither a pin nor an `along`, so such a page got smaller:
 

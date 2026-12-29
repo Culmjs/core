@@ -218,7 +218,11 @@ export const searchText = (search: CompiledSite['search'] = []): string =>
 /** The size of the page module of `@culmjs/surface`, on a site with a surface; empty on any other. */
 export const surfaceText = (s: CompiledSite['surface']): string =>
   s
-    ? `surface script: ${s.bytes} of ${s.limit} bytes, apart from appScripts, on ${s.pages.length} ${s.pages.length === 1 ? 'page' : 'pages'}\n`
+    ? `surface script: ${s.bytes} of ${s.limit} bytes, apart from appScripts, on ${s.pages.length} ${s.pages.length === 1 ? 'page' : 'pages'}\n${
+        s.tools
+          ? `script of its page tools: ${s.tools.bytes} of ${s.tools.limit} bytes, apart from appScripts\n`
+          : ''
+      }`
     : ''
 
 /** What a build says of the tools it shipped, or that it could ship none; empty when there is nothing to say. */

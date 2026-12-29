@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { surfaceText } from '../../src/cli/print.ts'
 import test from 'node:test'
 import { BUDGETS, buildIdentity } from '@culmjs/core'
 import { buildSite } from '../../src/build/bundle.ts'
@@ -514,6 +515,64 @@ test('a descriptor that names the module of @culmjs/surface is an island with no
   ])
 })
 
+const ACTS = [
+  { name: 'practice', description: 'Now', class: 'send', changes: true },
+]
+
+test('a surface may offer one act, for what it can do now: its script is held to its ceiling and is an input of the build', async () => {
+  const load = async (acts?: unknown) => {
+    const dir = await withIsland(null, {
+      ...SURFACE,
+      ...(acts ? { acts } : {}),
+    })
+    await install(dir)
+    return { dir, p: await openProject(dir) }
+  }
+  const { dir, p } = await load(ACTS)
+  assert.deepEqual(p.loaded.problems, [])
+  const isl = p.registry.island('counter')!
+  assert.match(isl.tools!, /culm:surface/)
+  assert.doesNotMatch(isl.tools!, /Generated/)
+  assert.ok(Buffer.byteLength(isl.tools!) <= BUDGETS.surfaceTools)
+  assert.deepEqual(await islandHashes(dir, p.registry), [
+    { path: '@culmjs/surface/page', sha256: sha(isl.module) },
+    { path: '@culmjs/surface/page-tools', sha256: sha(isl.tools!) },
+  ])
+  assert.equal((await load()).p.registry.island('counter')!.tools, undefined)
+
+  for (const acts of [
+    [],
+    [...ACTS, { name: 'b', description: 'B', class: 'send' }],
+    [{ ...ACTS[0], changes: undefined }],
+    [{ ...ACTS[0], class: 'read' }],
+    [{ ...ACTS[0], class: 'page' }],
+    [null],
+    {},
+  ])
+    assert.deepEqual(
+      (await load(acts)).p.loaded.problems.map(x => x.message),
+      [
+        '"@culmjs/surface/page" has one act, with "changes": true and "class": "send": it stands for what the surface offers now.',
+      ],
+      JSON.stringify(acts),
+    )
+})
+
+test('an older @culmjs/surface, which has no script for the tools, is named', async () => {
+  const dir = await withIsland(null, { ...SURFACE, acts: ACTS })
+  const at = join(dir, 'node_modules/@culmjs/surface')
+  await mkdir(at, { recursive: true })
+  await writeFile(
+    join(at, 'package.json'),
+    JSON.stringify({ exports: { './page': './page.js' } }),
+  )
+  await writeFile(join(at, 'page.js'), 'export default () => {}')
+  assert.deepEqual(
+    (await openProject(dir)).loaded.problems.map(x => x.message),
+    ['Its acts need the @culmjs/surface of the same version as Culm.'],
+  )
+})
+
 test('each wrong descriptor of a surface says what to do', async () => {
   for (const [descriptor, js, message] of [
     [
@@ -617,4 +676,14 @@ test('culm build and culm check name the bytes of the surface script, apart from
   const line = `surface script: ${Buffer.byteLength(module)} of ${BUDGETS.surface} bytes, apart from appScripts, on 1 page`
   assert.deepEqual(await said(dir, 'build'), [line])
   assert.deepEqual(await said(dir, 'check'), [line])
+  // and the script of its page tools, where a page has it
+  assert.equal(
+    surfaceText({
+      bytes: 1,
+      limit: 2,
+      pages: ['a'],
+      tools: { bytes: 3, limit: 4 },
+    }),
+    'surface script: 1 of 2 bytes, apart from appScripts, on 1 page\nscript of its page tools: 3 of 4 bytes, apart from appScripts\n',
+  )
 })

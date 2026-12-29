@@ -72,7 +72,13 @@ export type CompiledSite = {
   /** On a site with `navigation: "swap"`: how many pages are built, and those that load in full, with why. Not written to the manifest. */
   swap?: { pages: number; full: { title: string; why: string[] }[] }
   /** The page module of `@culmjs/surface`: its bytes, its ceiling and the pages that load it; absent when none does. Not written to the manifest. */
-  surface?: { bytes: number; limit: number; pages: string[] }
+  surface?: {
+    bytes: number
+    limit: number
+    pages: string[]
+    /** The bytes and the ceiling of the script that makes page tools of it, where a page offers its act. */
+    tools?: { bytes: number; limit: number }
+  }
   /** The `Cache-Control` of each page whose `cache` is set, at the address `_headers` names; absent when none is. */
   cache?: { path: string; value: string }[]
   /** The index of the search in each language that has a search list: its file, its bytes and its sections. */
@@ -339,6 +345,16 @@ export function compileSite(
         limit: BUDGETS.surface,
         pages: [],
       }).pages.push(page.id)
+    const makes = r.assets?.find(
+      a =>
+        a.path ===
+        r.scripts.find(s => s.name === 'tool-surface')?.src?.slice(1),
+    )
+    if (surface && makes)
+      surface.tools = {
+        bytes: byteLength(makes.content),
+        limit: BUDGETS.surfaceTools,
+      }
     if (r.stats.gpuData)
       (manifest.gpuData ??= []).push({ page: page.id, ...r.stats.gpuData })
     manifest.styles.push({

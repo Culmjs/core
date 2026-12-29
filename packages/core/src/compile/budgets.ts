@@ -2,6 +2,7 @@ import type { Problem } from '../document/index.ts'
 import {
   ISLAND_MODULE_MAX,
   SURFACE_MODULE_MAX,
+  SURFACE_TOOLS_MAX,
   TOOL_SCRIPT_MAX,
 } from '../registry/island.ts'
 import { HOST_LIMITS } from '../registry/limits.ts'
@@ -16,6 +17,8 @@ export const BUDGETS = {
   surface: SURFACE_MODULE_MAX,
   /** The one tool script of a site; checked when its plug-in registers, so `checkBudgets` has no row for it. */
   toolScript: TOOL_SCRIPT_MAX,
+  /** The script of `@culmjs/surface` that makes page tools of a surface; checked when the folder loads, so `checkBudgets` has no row for it. */
+  surfaceTools: SURFACE_TOOLS_MAX,
   /** Inline shader source per page. WASM sizes are enforced at registration. */
   gpuShaderData: 16_384,
   css: 40_000,
@@ -73,7 +76,7 @@ export type PageStats = {
     modules?: number
     /** The page module of `@culmjs/surface`, once, however many surfaces the page has. It has its own ceiling and is not part of `appScripts`. */
     surface?: number
-    /** The site's tool script, on a page that carries a tool table, and the second one where a tool of the page needs it. Reported, and not part of `appScripts`. */
+    /** The site's tool script, on a page that carries a tool table, the second one where a tool of the page needs it, and the one of a surface that offers its act. Reported, and not part of `appScripts`. */
     tool?: number
     /** The scripts a host adds, together. Reported, and not part of `appScripts`: the host sets its own ceiling. */
     host?: number
