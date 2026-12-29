@@ -16,7 +16,13 @@ import {
   slugProblems,
 } from '../build/bundle.ts'
 import { pagesInMemory } from '../build/pageCache.ts'
-import { inside, media, refusal, resolveFile } from '../folder/files.ts'
+import {
+  inside,
+  media,
+  notServed,
+  refusal,
+  resolveFile,
+} from '../folder/files.ts'
 import { linkedHistory } from '../folder/links.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
@@ -296,7 +302,9 @@ export async function startDev(
 
   async function file(res: ServerResponse, base: string, rest: string) {
     // the same rule as build and check, on every request: a link can change while dev runs
-    const real = await resolveFile(root, base, rest)
+    const real = notServed(`${base}/${rest}`)
+      ? undefined
+      : await resolveFile(root, base, rest)
     if (!real) return end(res, 404)
     try {
       const ext = extname(real).toLowerCase()

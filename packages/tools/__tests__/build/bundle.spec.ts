@@ -86,6 +86,22 @@ test('build writes index.html, menu/index.html, about/index.html, assets/ and cu
   for (const f of r.files) assert.ok(await exists(join(r.out, f)), f)
 })
 
+test('dotfiles and the prompts of generated pictures stay out of the output and of its hash', async () => {
+  const dir = await site()
+  await mkdir(join(dir, 'assets/gen'), { recursive: true })
+  await writeFile(join(dir, 'assets/gen/kiln.png'), 'P')
+  const before = await buildSite(await openProject(dir))
+  assert.ok(before.ok)
+  await mkdir(join(dir, 'assets/.git'))
+  for (const f of ['.env', '.DS_Store', '.git/config', 'gen/kiln.json'])
+    await writeFile(join(dir, 'assets', f), 'SECRET')
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok)
+  assert.equal(r.manifest.build, before.manifest.build)
+  assert.deepEqual(await readdir(join(r.out, 'assets/gen')), ['kiln.png'])
+  assert.ok(!(await all(r.out)).some(f => /(^|\/)\./.test(f)))
+})
+
 test('a picture whose assetId differs from the file name in letter case is refused, on every file system', async () => {
   const dir = await site()
   const about = join(dir, 'pages/about.json')

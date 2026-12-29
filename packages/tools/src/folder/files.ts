@@ -105,12 +105,16 @@ export type MediaFile = {
   height?: number
 }
 
-/** Every file under assets/ and fonts/ with the SHA-256 of its bytes (and a picture's size), in path order; the links refused. */
+/** A file of assets/ or fonts/ that is no part of the site: a dotfile, or one in a dot folder, and the prompt kept beside a generated picture. */
+export const notServed = (rel: string) =>
+  /(^|\/)\./.test(rel) || /^assets\/gen\/[^/]+\.json$/i.test(rel)
+
+/** Every file under assets/ and fonts/ that the site may serve, with the SHA-256 of its bytes (and a picture's size), in path order; the links refused. */
 export async function media(dir: string) {
   const { files, refused } = await walkFiles(
     dir,
     ['fonts', 'assets'],
-    () => true,
+    rel => !notServed(rel),
     true,
   )
   // one at a time: each digest holds an open file

@@ -382,6 +382,9 @@ test('a path that resolves outside assets/ and fonts/ is 404', async () => {
         '/assets/',
         '/assets',
         '/fonts/x.woff2',
+        '/assets/.env',
+        '/assets/%2eenv',
+        '/assets/gen/kiln.json',
       ]) {
         const r = await raw(dev.port, p)
         assert.equal(r.status, 404, p)
@@ -393,6 +396,9 @@ test('a path that resolves outside assets/ and fonts/ is 404', async () => {
     async dir => {
       await mkdir(join(dir, 'assets'))
       await mkdir(join(dir, 'fonts'))
+      await mkdir(join(dir, 'assets/gen'))
+      await writeFile(join(dir, 'assets/.env'), 'E')
+      await writeFile(join(dir, 'assets/gen/kiln.json'), '{}')
       await writeFile(join(dir, 'assets/a.txt'), 'A')
       await writeFile(join(dir, 'fonts/x.woff2'), 'F')
     },
