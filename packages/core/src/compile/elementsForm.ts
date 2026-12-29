@@ -174,7 +174,16 @@ function form(b: Build): HtmlNode {
   // A surface sends nothing: no address (`links.form` is not asked), no form id or trap, no names.
   const inner = b.kids()
   unname(inner, 'details')
-  return el('form', { ...b.attrs, method: 'dialog' }, inner)
+  return el(
+    'form',
+    {
+      ...b.attrs,
+      method: 'dialog',
+      // the mount says it where a hidden box holds the form back; a surface is in its first language
+      'data-missing': b.ctx.doc.languages?.[0]?.labels?.missing,
+    },
+    inner,
+  )
 }
 
 /** Takes the `name` off every control below, so a native submit would carry nothing. An element with the tag `keep` is no control and keeps its own. */

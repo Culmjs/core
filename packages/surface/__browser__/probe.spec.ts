@@ -78,11 +78,16 @@ test('without a root the probe gives the same output as before on the measure fi
     JSON.stringify(await p.page.evaluate(`(${script})(document, window, 1400)`))
   const before = await run(PROBE_BEFORE)
   assert.ok(before.includes('"wide":[{"id":"past"'), before)
-  // the one thing it says more: where each line of a text is drawn
+  // the two things it says more: where each line of a text is drawn, and its first words
   const now = await run(PROBE_SCRIPT)
   assert.match(now, /"rects":\[\[/)
+  assert.match(now, /"said":"A heading of several words"/)
   assert.equal(
-    JSON.stringify(JSON.parse(now, (k, v) => (k === 'rects' ? undefined : v))),
+    JSON.stringify(
+      JSON.parse(now, (k, v) =>
+        ['rects', 'said'].includes(k) ? undefined : v,
+      ),
+    ),
     before,
   )
 })

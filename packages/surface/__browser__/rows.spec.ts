@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Node } from '@culmjs/core'
 import { n, surfaceDoc } from '../../core/__tests__/surfaceKit.ts'
-import { make, rows } from '../__tests__/kit.ts'
+import { heldForm, make, rows } from '../__tests__/kit.ts'
 import { openProduct, type Product } from './fixtures/page.ts'
 
 let p: Product
@@ -523,6 +523,151 @@ test('a box ticked while it showed holds the form back once a state, a width or 
     }
   } finally {
     await p.page.setScheme('light')
+  }
+})
+
+const alert = () =>
+  p.page.evaluate<unknown>(`(() => {
+    const all = [...window.root.querySelectorAll('[role=alert]')]
+    return all.map(e => [e.textContent, e.checkVisibility(), getComputedStyle(e).direction, e.parentElement.dataset.id])
+  })()`)
+const by = (id: string) =>
+  p.page.evaluate(`window.root.querySelector('[data-id="${id}"]').click()`)
+
+test('a form that a hidden box holds back says so, in the words of the surface, until it may be sent', async () => {
+  const s = make({
+    look: undefined,
+    document: heldForm({ missing: 'أجب عن هذا:' }),
+  })
+  // an open page of beta.10 is not sent the attribute
+  assert.equal(s.snapshot().nodes.fm!.attrs['data-missing'], undefined)
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  assert.deepEqual(await alert(), [])
+  const said = [['أجب عن هذا: I agree', true, 'rtl', 'fm']]
+  for (let i = 0; i < 2; i++) {
+    await by('b')
+    assert.deepEqual(await alert(), said, 'said once')
+  }
+  // a patch of something else leaves it
+  const other = s.apply([
+    { op: 'setProps', id: 'show', props: { label: 'More' } },
+  ])
+  assert.ok(other.ok)
+  await p.send(other.patch)
+  assert.deepEqual(await alert(), said)
+  assert.deepEqual(
+    (await p.events()).filter(e => (e as { kind: string }).kind === 'submit'),
+    [],
+  )
+  // the box shows
+  await by('show')
+  assert.deepEqual(await alert(), [])
+  // at a box that shows the browser speaks
+  await by('b')
+  assert.deepEqual(await alert(), [])
+  // hidden again, and a patch says that it need not be ticked
+  await by('show')
+  await by('b')
+  assert.deepEqual(await alert(), said)
+  const free = s.apply([
+    { op: 'setProps', id: 'agree', props: { required: false } },
+  ])
+  assert.ok(free.ok, JSON.stringify(free))
+  await p.send(free.patch)
+  assert.deepEqual(await alert(), [])
+  await by('b')
+  assert.equal(
+    (await p.events()).filter(e => (e as { kind: string }).kind === 'submit')
+      .length,
+    1,
+  )
+})
+
+test("with no words of its own the message is the browser's with the name of the box, and it goes with the box", async () => {
+  const s = make({ look: undefined, document: heldForm() })
+  const before = p.page.errors.length
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await by('b')
+  const [[words, , dir]] = (await alert()) as [[string, boolean, string]]
+  assert.match(words, /^\S.+ I agree$/)
+  assert.equal(dir, 'ltr')
+  const gone = s.apply([{ op: 'remove', id: 'agree' }])
+  assert.ok(gone.ok, JSON.stringify(gone))
+  await p.send(gone.patch)
+  assert.deepEqual(await alert(), [])
+  assert.deepEqual(p.page.errors.slice(before), [])
+})
+
+test('the message goes when another surface is drawn in its place', async () => {
+  const labels = { missing: 'Answer this:' }
+  const one = make({
+    look: undefined,
+    id: 'one',
+    document: heldForm(labels),
+  })
+  const two = make({
+    look: undefined,
+    id: 'two',
+    document: heldForm(labels, { label: 'I am Bob and agree' }),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(one.snapshot())
+  await by('b')
+  assert.equal(((await alert()) as unknown[]).length, 1)
+  await p.send(two.snapshot())
+  assert.deepEqual(await alert(), [])
+  await by('b')
+  assert.deepEqual(await alert(), [
+    ['Answer this: I am Bob and agree', true, 'rtl', 'fm'],
+  ])
+})
+
+test("a box that was ticked and then hidden, or is disabled, has the browser's message too", async () => {
+  for (const how of ['checked', 'disabled']) {
+    const s = make({ look: undefined, document: heldForm() })
+    await p.load()
+    await p.mount()
+    await p.send(s.snapshot())
+    await by('show')
+    await p.page.evaluate(
+      `window.root.querySelector('[type=checkbox]').${how} = true`,
+    )
+    await by('show')
+    await by('b')
+    const [[words]] = (await alert()) as [[string]]
+    assert.match(words, /^\S.+ I agree$/, how)
+    // the box itself is as the person left it
+    assert.equal(
+      await p.page.evaluate(
+        `window.root.querySelector('[type=checkbox]').${how}`,
+      ),
+      true,
+    )
+  }
+})
+
+test('the message names the box by its label alone, or by its placeholder', async () => {
+  const under = { hint: 'You can change it later', error: 'Please agree' }
+  for (const box of [
+    under,
+    { label: '', placeholder: 'I agree' },
+    { label: '', placeholder: 'I agree', ...under },
+  ]) {
+    const s = make({
+      look: undefined,
+      document: heldForm({ missing: 'Answer this:' }, box),
+    })
+    await p.load()
+    await p.mount()
+    await p.send(s.snapshot())
+    await by('b')
+    const [[words]] = (await alert()) as [[string]]
+    assert.equal(words, 'Answer this: I agree', JSON.stringify(box))
   }
 })
 

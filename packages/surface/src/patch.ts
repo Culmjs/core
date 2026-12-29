@@ -105,7 +105,7 @@ export function cssEdits(was: string, now: string): string | CssEdit[] {
 
 /** What the mount of 0.0.1-beta.10 refuses, and a drawing can do without: a page that was open over the server's update runs it. An attribute or a tag that the mount learns later goes here too. */
 const NEW_ATTRS = new Set(
-  'aria-describedby aria-invalid aria-pressed aria-sort clip-rule data-i data-i-c data-row dir fill-opacity fill-rule filterunits max min opacity scope step stroke-dasharray stroke-miterlimit stroke-opacity transform'.split(
+  'aria-describedby aria-invalid aria-pressed aria-sort clip-rule data-i data-i-c data-missing data-row dir fill-opacity fill-rule filterunits max min opacity scope step stroke-dasharray stroke-miterlimit stroke-opacity transform'.split(
     ' ',
   ),
 )
