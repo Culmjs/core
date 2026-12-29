@@ -814,6 +814,29 @@ test('a comment that starts inside a line is left out to its end, over empty lin
   assert.ok(performance.now() - from < 10_000, `${performance.now() - from}`)
 })
 
+test('the comments of a page are found in a time that grows with its length', () => {
+  const site = {
+    text: {},
+    slugOf: () => undefined,
+    hasPage: () => false,
+    answers: () => false,
+  }
+  for (const unit of ['\\', '\\\\<!--', '\\<!--', '<!--', '<!-- x\n\n'])
+    // in paragraphs, in a fence, and in one text that is too long to read
+    for (const [start, line] of [
+      ['a ', '\n\n'],
+      ['```\n<!--', '\n'],
+      ['a <!--', ''],
+    ] as const) {
+      const row = unit.repeat(5000 / unit.length) + line
+      const md = `${T}${start}${row.repeat(20)}`
+      const from = performance.now()
+      readMarkdown('pages/a.md', readFront(md), site)
+      const took = performance.now() - from
+      assert.ok(took < 1500, `${JSON.stringify(unit + line)} ${took}`)
+    }
+})
+
 test('a picture may have a comment on its line, and a heading one after its own address', async () => {
   const [picture, head] = (await body(
     '![a](../assets/x.png) <!-- note -->\n\n## Install {#ins} <!-- one --> <!-- two -->\n',

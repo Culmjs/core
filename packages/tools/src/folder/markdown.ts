@@ -275,8 +275,9 @@ const NO_END =
 const isComment = (t: Token | undefined) =>
   t?.type === 'html' && !afterComments(t.raw)
 
-/** Where `<!--` stands with no backslash before it. */
-const COMMENT = /(?<=(?<!\\)(?:\\\\)*)<!--/g
+/** Where each `<!--` stands that no backslash escapes. It goes forward over the escapes: to look back from each would read a long run of backslashes again and again. */
+const commentsIn = (s: string) =>
+  [...s.matchAll(/\\[^]|<!--/g)].flatMap(m => (m[0] === '<!--' ? m.index : []))
 /** For each of them in the order of the file, whether the lexer read it as words: a comment ends for it at an empty line, and a heading or a cell at the end of its line. */
 function readAsWords(t: Token): boolean[] {
   const { tokens, items, header, rows } = t as Tokens.Generic & {
@@ -287,7 +288,7 @@ function readAsWords(t: Token): boolean[] {
   const inner = header
     ? [header, ...rows!].flat().flatMap(cell => cell.tokens)
     : (items ?? tokens)
-  const here = t.raw.match(COMMENT)?.length ?? 0
+  const here = commentsIn(t.raw).length
   const found = inner?.flatMap(readAsWords) ?? []
   // what is left is in no words of it, such as the address of a link
   while (found.length < here) found.push(!inner && t.type === 'text')
@@ -301,7 +302,7 @@ function lexed(body: string): TokensList {
     if (round * body.length > 5 * MD_LIMITS.file || !body.includes('<!--'))
       return tokens
     const words = tokens.flatMap(readAsWords)
-    const starts = [...body.matchAll(COMMENT)].map(m => m.index)
+    const starts = commentsIn(body)
     let out = ''
     let at = 0
     if (words.length === starts.length)
