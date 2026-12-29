@@ -1667,3 +1667,79 @@ test('a close reply closes the dialog or the popover around the node', async () 
     assert.equal(closed, 1, tag)
   }
 })
+
+test('after a sign-out a refusal of an earlier request stores nothing, and what stores nothing still runs', async () => {
+  const f = poster({
+    else: [
+      { store: 'q', field: 'error' },
+      { store: 'who', field: 'name' },
+      { show: 'step', is: 'failed' },
+    ],
+  })
+  f.setAttribute('data-s-step', 'asked')
+  const r = rig({
+    config: cfg({ who: ['text', '', 'visits'] }),
+    html: [f],
+  })
+  const say = { error: 'Ada, your card was declined', name: 'Ada' }
+  const send = async (meanwhile: () => void, status = 402) => {
+    r.culm().set('token', 'T1')
+    f.fire('submit')
+    // the press is over
+    await r.tick(1)
+    meanwhile()
+    r.calls.at(-1)!.bad(status, say)
+    await flush()
+    return [r.culm().get('q'), r.store.local.m.get('culm-v-who')]
+  }
+  for (const status of [402, 500]) {
+    f.setAttribute('data-s-step', 'asked')
+    const out = await send(() => r.culm().set('token', ''), status)
+    assert.deepEqual(out, ['', undefined])
+    assert.equal(f.getAttribute('data-s-step'), 'failed')
+  }
+  // another person has signed in
+  const other = await send(() => {
+    r.culm().set('token', '')
+    r.culm().set('token', 'G1')
+  })
+  assert.deepEqual(other, ['', undefined])
+  // with no sign-out it says why
+  assert.deepEqual(await send(() => {}), [say.error, '"Ada"'])
+})
+
+test('a refusal takes away the reason of another status, and the same reason again changes nothing', async () => {
+  const f = poster({
+    else: [
+      { status: 422, store: 'q', field: 'error' },
+      { status: 429, store: 'who', field: 'error' },
+    ],
+  })
+  const near = list({
+    source: 'items',
+    load: 'view',
+    rows: 'rows',
+    send: { q: { value: 'q' } },
+  })
+  const r = rig({
+    config: cfg({ who: ['text', '', 'view'] }),
+    html: [f, near],
+  })
+  const refuse = async (status: number, body: unknown) => {
+    f.fire('submit')
+    r.calls.at(-1)!.bad(status, body)
+    await flush()
+    return [r.culm().get('q'), r.culm().get('who')]
+  }
+  assert.deepEqual(await refuse(422, { error: 'Full' }), ['Full', ''])
+  await r.tick(400)
+  r.calls.at(-1)!.ok({ rows: [{ title: 'a' }] })
+  await flush()
+  const asked = r.calls.length
+  assert.deepEqual(await refuse(422, { error: 'Full' }), ['Full', ''])
+  await r.tick(400)
+  assert.deepEqual(titles(near), ['a'])
+  assert.equal(r.calls.length, asked + 1)
+  assert.deepEqual(await refuse(429, { error: 'Slow down' }), ['', 'Slow down'])
+  assert.deepEqual(await refuse(500, {}), ['', ''])
+})

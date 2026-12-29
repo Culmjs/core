@@ -6,10 +6,8 @@ type H = HTMLElement & {
   _a?: J
   _d?: Element[]
   _t?: number | void
-  /** Marks: wired as a live node, wired for `data-l-on`; the view handlers and whether it was in view. */
-  _w?: 1
-  _x?: 1
-  _y?: (() => void)[][]
+  /** The view handlers and whether it was in view. */
+  _y?: ((out: boolean) => void)[]
   _j?: boolean
   /** A write (a POST a visitor sent) is on its way: a second press would write twice, so it waits for the answer. */
   _L?: boolean
@@ -32,7 +30,6 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   const C: J = { b: {}, s: {}, v: {}, pages: {} }
   const V = new Map<string, J>()
   let L: H[] = []
-  let io: IntersectionObserver | undefined
   const isA = Array.isArray,
     F = (w as J).HTMLFormElement,
     // call through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods or getters
@@ -52,9 +49,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       (w as J)[({ tab: 'session', visits: 'local' } as J)[v[2]] + 'Storage']
 
   // a value is mirrored on <html> (a secret only as set or unset) and in each element that shows it
-  const mirror = (n: string) => {
-    const v = C.v[n],
-      x = '' + V.get(n)
+  const mirror = (x: J, n: string) => {
+    const v = C.v[n]
+    x += ''
     d.documentElement.setAttribute('data-v-' + n, pub(v, x))
     if (!v[3])
       d.querySelectorAll('[data-v-text=' + n + ']').forEach(e => {
@@ -79,7 +76,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     } catch {
       /* storage refused: the value stays in memory */
     }
-    mirror(n)
+    mirror(x, n)
     ;(L = L.filter(e => cm(e))).forEach(e => {
       if (
         e._a &&
@@ -89,9 +86,10 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         e._a[n + 0] = 1
         if (v[3]) {
           // a key that is gone is a sign-out: a good answer to before it stores nothing else either, for it may hold the person's name.
+          // A refusal may still say why where the same press sent it, as a sign-out's own does; an earlier request's stores nothing.
           // The rows of a block that asks with the key go, and that answer draws none; it does not ask by itself
           if (!x) {
-            e._c.then?.forEach((r: J) => (e._a[r.store + 0] = r.store))
+            e._a.z = e._a.n || 1
             if (C.s[e._c.source]?.[0] == v[3]) {
               wipe(e)
               e._t = e._t || -1
@@ -126,12 +124,11 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
           ...cm(f, 'querySelectorAll', '[data-key=' + k + ']'),
         ] as HTMLInputElement[]
       ).find(x => !x.disabled && (x.type != 'radio' || x.checked))
-    if (!i) return
-    const t = i.type,
-      v = i.value
+    const t = i?.type,
+      v = i?.value as string
     if (noPass && t == 'password') return
-    if (/number|range/.test(t)) return v.trim() && isFinite(v as J) ? +v : null
-    return t == 'checkbox' ? i.checked : v
+    if (/number|range/.test(t!)) return v.trim() && isFinite(v as J) ? +v : null
+    return t == 'checkbox' ? i!.checked : v
   }
 
   /** One request to a source of this page: a secret goes only as Authorization, only to its own backend. */
@@ -153,7 +150,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       signal,
       body: get ? null : JSON.stringify(p),
       // a write of a block (it has a signal) goes on when the page is left. A browser refuses such a request above 64 KiB, all of a page together, so only a small one asks for it (`q` is ASCII and about as long as the body; an island may send objects, which it does not measure)
-      keepalive: !!signal && !get && !q[4e3],
+      keepalive: signal && !get && !q[4e3],
     })
     if (r.ok) return r.json()
     // a refusal may say why: its status and, where it is JSON, its body
@@ -178,6 +175,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     if (!here) return
     e._L = writes(e)
     const me: J = (e._a = new AbortController())
+    // no longer sent by the press that is still being handled
+    w.setTimeout(() => (me.n = 2), 0)
     cm(e, 'setAttribute', 'data-s-live', e._L ? 'sending' : 'loading')
     for (const k in c.send) {
       const s = c.send[k],
@@ -197,7 +196,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       // rows for a value that has changed since, perhaps another person's, are not drawn
       if (mx && (bad ? /40[13]/.test(no) : !e._t)) {
         wipe((by = e))
-        const t = cm(e, 'querySelector', 'template'),
+        const t = e.querySelector('template'),
           row = t?.content.firstElementChild
         if (row)
           e._d = (bad ? [] : rs).slice(0, mx).map((o: J) => {
@@ -243,11 +242,18 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         (i: Element) => ((i as HTMLInputElement).value = ''),
       )
       // the replies, in their order, with the `goTo` last
-      const all = ((bad ? c.else : c.then) || []).filter(
-        (r: J) => (r.status ?? no) == no && !me[r.store + 0],
-      )
-      // the reason of an earlier refusal does not stand for this one
-      if (bad) all.forEach((r: J) => clr(r.store))
+      const said = (c[bad ? 'else' : 'then'] || []).filter(
+          // `z`: a key went, in the press that sent this (1) or later (2)
+          (r: J) => !me[r.store + 0] && !(r.store && me.z > !!bad),
+        ),
+        all = said.filter((r: J) => (r.status ?? no) == no)
+      // the reason of an earlier refusal, of another status too, does not stand for this one; the same one again is no change
+      if (bad)
+        said.forEach(
+          (r: J) =>
+            all.some((a: J) => a.store == r.store && !none(own(j, a.field))) ||
+            clr(r.store),
+        )
       all.forEach((r: J) => {
         // a reply holds one of these; without its own, each does nothing
         set(r.store, own(j, r.field), by)
@@ -276,18 +282,16 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     call(c.source, p, me.signal).then(fin, x => fin(x.j, x))
   }
 
-  const view = (e: H, idx: number, f: () => void) => {
-    ;(e._y || (e._y = [[], []]))[idx].push(f)
-    ;(io =
-      io ||
-      new w.IntersectionObserver(es =>
-        es.forEach(({ target: t, isIntersecting: i }: J) => {
-          if (i || t._j) {
-            t._y[+!i].forEach((g: J) => g())
-            t._j = i
-          }
-        }),
-      )).observe(e)
+  const io = new w.IntersectionObserver(es =>
+    es.forEach(
+      ({ target: t, isIntersecting: i }: J) =>
+        (i || t._j) && (t._y.forEach((g: J) => g(!i)), (t._j = i)),
+    ),
+  )
+  // `f` is told whether it left
+  const view = (e: H, f: (out: boolean) => void) => {
+    ;(e._y = e._y || []).push(f)
+    io.observe(e)
   }
 
   /**
@@ -296,9 +300,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
    * brings its own) and declares its values that are new; a value already known keeps what it holds.
    */
   const scan = (r: ParentNode) => {
-    // the elements under `r` that match, and `r` itself when it does
+    // the elements under `r` that match, each once: the selector is the mark
     const all = (s: string, f: (e: J) => void) =>
-      cm(r, 'querySelectorAll', s).forEach(f)
+      cm(r, 'querySelectorAll', s).forEach((e: J) => e[s] || ((e[s] = 1), f(e)))
     try {
       const j = JSON.parse(cm(r, 'querySelector', '#culm-live').textContent)
       ;['b', 's', 'pages'].forEach(k => Object.assign(C[k], j[k]))
@@ -319,10 +323,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       /* no config, or not one: nothing new */
     }
     // the values it brought, and those that its elements show
-    V.forEach((_, n) => mirror(n))
+    V.forEach(mirror)
     all('[data-l-on]', el => {
-      if (el._x) return
-      el._x = 1
       cm(el, 'getAttribute', 'data-l-on')!
         .split(' ')
         .forEach((s: string) => {
@@ -346,7 +348,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
                 else set(n, v)
               }
             }
-          if (/-/.test(ev)) view(el, +(ev != 'enter-view'), f)
+          if (/-/.test(ev)) view(el, out => out == ev > 'f' && f())
           else
             cm(
               el,
@@ -357,8 +359,6 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         })
     })
     all('[data-l]', e => {
-      if (e._w) return
-      e._w = 1
       const c = (e._c = JSON.parse(cm(e, 'getAttribute', 'data-l'))),
         l = c.load
       L.push(e)
@@ -366,7 +366,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       const fm = cm(e, 'closest', 'form') as H | null
       if (fm)
         cm(fm, 'addEventListener', 'submit', (ev: Event) => ev.preventDefault())
-      if (l == 'enter-view') view(e, 0, () => e._a || run(e))
+      if (l == 'enter-view') view(e, out => out || e._a || run(e))
       else if (l == 'submit') cm(e, 'addEventListener', 'submit', () => run(e))
       else if (l != 'trigger') run(e)
       if (l.every) {
@@ -398,10 +398,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     true,
   )
   ;(w as unknown as { __culm: unknown }).__culm = {
-    get: (n: string) => {
-      const v = vd(n)
-      return v && pub(v, V.get(n))
-    },
+    get: (n: string) => pub(vd(n) || [], V.get(n)),
     set,
     load: async (s: string, p: J = {}) => {
       const j = await call(s, p),
