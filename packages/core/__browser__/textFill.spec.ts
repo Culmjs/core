@@ -577,3 +577,39 @@ test('with scripts off and under reduced motion the gradient is the block own, a
     assert.ok(apart(narrow, await shot(p)) < 0.08)
   })
 })
+
+test('a link in a colour with no alpha, and a block with no contrast, leave nothing to read', async () => {
+  const words = (base: object): Node =>
+    ({
+      ...node('box', 'column', [
+        {
+          ...text('t', ''),
+          props: {
+            level: 'p',
+            runs: [{ text: 'Words', link: { url: 'https://example.org' } }],
+          },
+        } as Node,
+      ]),
+      style: {
+        base: {
+          bg: '#ffffff',
+          ...base,
+          links: {
+            color: '#000000',
+            underline: false,
+            ...(base as { links?: object }).links,
+          },
+        },
+      },
+    }) as Node
+  /** How far apart the darkest and the lightest pixel are. */
+  const range = (base: object) =>
+    open([words(base)], async p => {
+      const all = (await shot(p)).all.map(x => x[1])
+      return Math.max(...all) - Math.min(...all)
+    })
+  assert.ok((await range({})) > 200)
+  assert.equal(await range({ links: { color: '#00000000' } }), 0)
+  assert.equal(await range({ filter: { contrast: 0 } }), 0)
+  assert.ok((await range({ filter: { contrast: 0.5 } })) > 100)
+})

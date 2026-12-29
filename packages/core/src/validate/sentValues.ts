@@ -2,7 +2,13 @@
  * A form that waits for the visitor shows each site value its press sends, whoever sets it: a tool, another page, another tab or a block that
  * comes into sight. The visitor could not see otherwise what they send.
  */
-import type { Color, Decl, Node, SiteDocument } from '../document/index.ts'
+import type {
+  Color,
+  Decl,
+  Node,
+  SiteDocument,
+  SiteStyles,
+} from '../document/index.ts'
 import type { Frame } from '../document/motion.ts'
 import { asDrawn } from '../document/languages.ts'
 import { declsOf } from '../document/layers.ts'
@@ -42,17 +48,29 @@ const far = (
   }
   return n !== undefined && (n < -back[unit!] || (!!max && n > max[unit!]!))
 }
-const faint = (c: Color | undefined, alpha = 1) =>
-  alpha *
-    (typeof c === 'string' && c.length === 9
-      ? parseInt(c.slice(7), 16) / 255
-      : isObj(c) && 'alpha' in c
-        ? c.alpha
-        : 1) <
-  FAINTEST
+/** What a block only names: the effects of the registry, and the styles of the site. */
+type Site = { registry: Registry; styles: SiteStyles }
+const hexAlpha = (hex = '') =>
+  hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1
+/** How much of a colour is painted, in the scheme that shows less of it. One derived for the dark keeps its alpha. */
+const alphaOf = (c: Color | undefined, { styles }: Site): number => {
+  if (typeof c === 'string') return hexAlpha(c)
+  if (!isObj(c)) return 1
+  const named = (id: string) => {
+    const own = styles.colors.find(x => x.id === id)
+    return Math.min(hexAlpha(own?.value), hexAlpha(own?.darkValue))
+  }
+  if ('mix' in c) {
+    const [a, b, percent] = c.mix
+    return (named(a.style) * (100 - percent) + named(b.style) * percent) / 100
+  }
+  return named(c.style) * ('alpha' in c ? c.alpha : 1)
+}
+const faint = (c: Color | undefined, site: Site, alpha = 1) =>
+  alpha * alphaOf(c, site) < FAINTEST
 
 /** Whether a style takes the text away from where it stands, turns or mirrors it, or paints it so that it is not to be read. */
-const displaced = (d: Decl) =>
+const displaced = (d: Decl, site: Site) =>
   Object.values(d.inset ?? {}).some(x => far(x, INSIDE)) ||
   far(d.move?.x ?? 0, NEAR) ||
   far(d.move?.y ?? 0, NEAR) ||
@@ -66,13 +84,17 @@ const displaced = (d: Decl) =>
   d.flip ||
   (d.z ?? 0) < 0 ||
   (d.filter?.brightness ?? 1) < FAINTEST ||
-  faint(d.color) ||
+  (d.filter?.contrast ?? 1) < FAINTEST ||
+  faint(d.color, site) ||
+  // the words in a field, and the first letter of a text
+  faint(d.input?.color, site) ||
+  (isObj(d.dropCap) && faint(d.dropCap.color, site)) ||
   (d.textFill &&
-    (faint(d.textFill.from, d.textFill.fromAlpha) ||
-      faint(d.textFill.to, d.textFill.toAlpha)))
+    (faint(d.textFill.from, site, d.textFill.fromAlpha) ||
+      faint(d.textFill.to, site, d.textFill.toAlpha)))
 
 /** Whether the end of a motion leaves the text to be seen. */
-const rests = (f: Frame) =>
+const rests = (f: Frame, site: Site) =>
   (f.opacity ?? 1) >= FAINTEST &&
   !sized(f.scale) &&
   !sized(f.scaleX) &&
@@ -85,7 +107,7 @@ const rests = (f: Frame) =>
   !f.clipRight &&
   !f.clipBottom &&
   !f.clipLeft &&
-  !faint(f.color) &&
+  !faint(f.color, site) &&
   // on a line of its own, wherever that leads
   f.along === undefined &&
   !turned(f.rotateDeg) &&
@@ -94,8 +116,10 @@ const rests = (f: Frame) =>
 const cropped = (d: Decl) => d.clip || d.cut || d.mask || d.fade
 
 /** Whether nothing in or on a block hides or cuts what it holds, in any width, scheme or state. */
-function drawn(n: Node): boolean {
-  const { layer, foldOn } = n.props ?? {}
+function drawn(n: Node, site: Site): boolean {
+  const { layer, foldOn, visuallyHidden, textStyle } = n.props ?? {}
+  const named =
+    n.kind === 'text' && site.styles.text.find(x => x.id === textStyle)?.decl
   return !(
     // its module empties it when it starts
     n.kind === 'island' ||
@@ -104,16 +128,18 @@ function drawn(n: Node): boolean {
     n.repeat ||
     n.each ||
     layer !== undefined ||
+    visuallyHidden === true ||
     // the visitor can fold it, also when it starts open
     (n.kind === 'details' ? foldOn : (foldOn ?? 'never')) !== 'never' ||
     reasonOf(n) ||
-    declsOf(n.style).some(
+    // the block's own base wins over the text style it names
+    [{ ...named, ...n.style?.base }, ...declsOf(n.style)].some(
       d =>
         d.clampLines !== undefined ||
         d.nowrap ||
         d.appearAfter !== undefined ||
         d.overflow?.startsWith('scroll') ||
-        displaced(d),
+        displaced(d, site),
     )
   )
 }
@@ -239,20 +265,35 @@ const faded = (up: Spot[], form: number, frames: ReturnType<typeof framesOf>) =>
   )
 
 /** Whether a text or a field is there with the form, whole and in sight, in every state. */
-const inSight = (form: Spot, spots: Spot[], s: Spot, registry: Registry) => {
+const inSight = (form: Spot, spots: Spot[], s: Spot, site: Site) => {
   const up = chain(s)
   const at = up.indexOf(form)
-  const frames = framesOf(up, at, spots, registry)
+  const frames = framesOf(up, at, spots, site.registry)
   return (
     at >= 0 &&
-    up.slice(0, at).every(a => drawn(a.node)) &&
+    up.slice(0, at).every(a => drawn(a.node, site)) &&
     !cutOff(up) &&
-    frames.every(f => rests(f.frame)) &&
+    frames.every(f => rests(f.frame, site)) &&
     !faded(up, at, frames)
   )
 }
 
-const shows = (form: Spot, spots: Spot[], value: string, registry: Registry) =>
+/**
+ * Whether a linked run is painted too faint: in its own colour, or in one that links may have there. A colour in the base of a block hides those
+ * further out; one in another layer does not, as they show when the layer does not hold.
+ */
+const faintLink = (run: Record<string, unknown>, s: Spot, site: Site) => {
+  if (!run.link && !run.bindHref) return false
+  if ((run.style as Decl | undefined)?.color !== undefined) return false
+  const up = chain(s).map(a => a.node.style)
+  const last = up.findIndex(x => x?.base?.links?.color !== undefined)
+  return [
+    ...up.slice(0, last < 0 ? undefined : last + 1).flatMap(declsOf),
+    ...(last < 0 ? [site.styles] : []),
+  ].some(({ links }) => links?.color !== 'inherit' && faint(links?.color, site))
+}
+
+const shows = (form: Spot, spots: Spot[], value: string, site: Site) =>
   spots.some(s => {
     const runs = s.node.props?.runs
     return (
@@ -268,9 +309,10 @@ const shows = (form: Spot, spots: Spot[], value: string, registry: Registry) =>
           r.bind.from === 'value' &&
           r.bind.field === value &&
           !(r.style as Decl | undefined)?.nowrap &&
-          !displaced((r.style ?? {}) as Decl),
+          !displaced((r.style ?? {}) as Decl, site) &&
+          !faintLink(r, s, site),
       ) &&
-      inSight(form, spots, s, registry)
+      inSight(form, spots, s, site)
     )
   })
 
@@ -290,12 +332,17 @@ const following = (form: Spot, spots: Spot[]) => {
 }
 
 /** Each site value that a waiting form sends and does not show, on the pages as composed. */
-export const unseenValues = (doc: SiteDocument, registry: Registry) =>
+export const unseenValues = (
+  doc: SiteDocument,
+  registry: Registry,
+  styles: SiteStyles,
+) =>
   doc.pages.flatMap(p => {
     const { spots } = compose(asDrawn(doc, p), registry, p.id)!
+    const site = { registry, styles }
     return spots.filter(waits).flatMap(s => [
       ...Object.entries(s.node.live?.send ?? {}).flatMap(([sent, x]) =>
-        'value' in x && !shows(s, spots, x.value, registry)
+        'value' in x && !shows(s, spots, x.value, site)
           ? [
               {
                 form: s.node,
@@ -307,7 +354,7 @@ export const unseenValues = (doc: SiteDocument, registry: Registry) =>
           : [],
       ),
       ...following(s, spots).flatMap(({ field, value }) =>
-        inSight(s, spots, field, registry) || shows(s, spots, value, registry)
+        inSight(s, spots, field, site) || shows(s, spots, value, site)
           ? []
           : [{ form: s.node, value, field: field.node, path: 'bind' }],
       ),

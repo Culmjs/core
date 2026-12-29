@@ -140,7 +140,7 @@ The button and the layer go in the same row. Everything in a layer counts toward
 
 ## One sheet for every row
 
-A long list shares one dialog or popover. `each` on a block with a `layer`, outside every list, names the source whose rows open it, and the blocks inside read the row whose button was pressed.
+A long list shares one dialog or popover. `each` on a block with a `layer`, outside every list, names the source whose rows open it, and the blocks inside read the row whose button was pressed. It may stand inside another block with `each`: one that is to open over a dialog must, as a dialog switches off all that is outside it. The button that opens it is in a row, also when the layer is in the header or the footer.
 
 ```json fragment
 {
@@ -266,7 +266,7 @@ A live list is filtered by its backend: keep the choice in a site value and send
 
 ## Sort
 
-`{ "sort": "buses", "field": "charge" }` on a button sorts up at the first press and turns the order round at the next. With `"dir": "asc"` or `"desc"` the button is one fixed order and is `aria-pressed` while it holds. In a header cell of the table such a button gives the cell its `aria-sort`.
+`{ "sort": "buses", "field": "charge" }` on a button sorts up at the first press and turns the order round at the next. With `"dir": "asc"` or `"desc"` the button is one fixed order and is `aria-pressed` while it holds, so it takes no `pressed` of its own. In a header cell of the table such a button gives the cell its `aria-sort`.
 
 On a `select`, `{ "on": "change", "do": { "sort": "buses" } }` takes the order from the chosen option, whose `value` is a field, or a field and ` desc`: `"charge desc"`. The empty choice is the order the page was built in. When a button sorts the list, the select says that order, or its empty choice where it has no option for it.
 

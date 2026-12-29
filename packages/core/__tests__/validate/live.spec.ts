@@ -2625,6 +2625,25 @@ test('a close reply needs a dialog or a popover around the node', () => {
     found(doc).filter(p => String(p[2]).startsWith('live'))
   assert.deepEqual(about(site([box('dialog')])), [])
   assert.deepEqual(about(site([box('popover')])), [])
+  // in a piece only its use can tell
+  const uses = (layer?: string) => {
+    const u = { ...node('u', 'instance'), component: 'card' }
+    const doc = site([
+      layer ? { ...box(layer), children: [text('h', 'Sign in'), u] } : u,
+    ])
+    doc.components = [
+      {
+        id: 'card',
+        name: 'Card',
+        root: node('c', 'column', [f]),
+        props: [],
+        variants: [],
+      },
+    ]
+    return found(doc).filter(p => String(p[2]).includes('live'))
+  }
+  assert.deepEqual(uses('dialog'), [])
+  assert.deepEqual(uses(), [['INVALID_NODE', 'u', 'parts.f.live.then.0.close']])
   one(
     withLive({ ...SIGN_IN, then: [{ close: 'box' }] }),
     'INVALID_NODE',

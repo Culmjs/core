@@ -292,7 +292,11 @@ test('an address of a page made from rows is judged when the rows are there', ()
 
 test('a compiled redirect takes the address the site links with, and no letter outside a header', () => {
   const r = compileSite(
-    site({ '/a': '/guide/install#بخش', '/b': 'https://x.org/é' }),
+    site({
+      '/a': '/guide/install#بخش',
+      '/b': 'https://x.org/é',
+      '/c': 'https://münchen.example/é?q=ü',
+    }),
     {
       registry: sampleRegistry(),
       links: {
@@ -304,6 +308,7 @@ test('a compiled redirect takes the address the site links with, and no letter o
   assert.deepEqual(r.redirects, [
     { from: '/a', to: '/docs/guide/install#%D8%A8%D8%AE%D8%B4' },
     { from: '/b', to: 'https://x.org/%C3%A9' },
+    { from: '/c', to: 'https://xn--mnchen-3ya.example/%C3%A9?q=%C3%BC' },
   ])
   assert.equal(
     compileSite(siteWith([]), { registry: sampleRegistry() }).redirects,

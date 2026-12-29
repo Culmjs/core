@@ -270,3 +270,114 @@ test('in a sheet, as in a live row, only a click takes a value from the row', ()
       on,
     )
 })
+
+const piece = (id: string, root: Node, props: object[] = []) =>
+  ({ id, name: id, root, props, variants: [] }) as never
+const use = (id: string, component: string, more: object = {}): Node => ({
+  ...node(id, 'instance'),
+  component,
+  ...more,
+})
+const FAR =
+  'This button opens "sheet", which shows a row of "trains", but the button is in no row of "trains".'
+const ROW =
+  'It opens a layer inside a list, and there is one of those for each row: put this button in the same row, or move the layer out of the list.'
+
+test('a sheet in the footer, or opened from inside a piece, needs a row as well', () => {
+  const footer = sheet([title])
+  assert.deepEqual(problems([details()], { footer }), [FAR])
+  assert.deepEqual(problems([trains([details()])], { footer }), [])
+  // a layer in a row of the footer has no one name for the page
+  const plain: Node = {
+    ...node('sheet', 'column', [node('in', 'text')]),
+    props: { layer: 'popover-auto' },
+  }
+  plain.children![0]!.props = { level: 'p', runs: [{ text: 'x' }] }
+  const show = details({
+    props: { label: 'A', opens: 'sheet', command: 'show-popover' },
+  })
+  const inRow = trains([node('cell', 'box', [plain])])
+  assert.deepEqual(problems([show], { footer: inRow }), [ROW])
+  // a button of a piece, told what it opens by the use
+  const opener = piece(
+    'opener',
+    { ...details(), props: { label: 'A', command: 'show-modal' } },
+    [
+      {
+        key: 'to',
+        label: 'To',
+        type: 'text',
+        part: 'details',
+        field: 'opens',
+      },
+    ],
+  )
+  const u = use('u', 'opener', { set: { to: 'sheet' } })
+  const components = [opener]
+  assert.deepEqual(problems([u, sheet([title])], { components }), [FAR])
+  assert.deepEqual(problems([trains([u]), sheet([title])], { components }), [])
+  const pop = piece(
+    'opener',
+    { ...details(), props: { label: 'A', command: 'show-popover' } },
+    [
+      {
+        key: 'to',
+        label: 'To',
+        type: 'text',
+        part: 'details',
+        field: 'opens',
+      },
+    ],
+  )
+  assert.deepEqual(problems([u, inRow], { components: [pop] }), [ROW])
+  // a whole menu in a piece, judged once, where it was written
+  const menu = piece(
+    'menu',
+    node('m', 'column', [trains([details()]), sheet([title])]),
+  )
+  assert.deepEqual(problems([use('u', 'menu')], { components: [menu] }), [])
+  const lost = piece('menu', node('m', 'column', [details(), sheet([title])]))
+  assert.deepEqual(problems([use('u', 'menu')], { components: [lost] }), [FAR])
+})
+
+test('a sheet may stand in a sheet, of the same source or another', () => {
+  const inner = sheet([{ ...title, id: 'sh2' }], { id: 'two' })
+  assert.deepEqual(problems([trains([details()]), sheet([title, inner])]), [])
+})
+
+test('a use that names what a button deep in a piece opens names it by its whole path', () => {
+  const go: Node = {
+    ...details({ id: 'go' }),
+    props: { label: 'A', command: 'show-modal' },
+  }
+  const inner = piece('inner', node('box', 'column', [go]), [
+    { key: 'to', label: 'To', type: 'text', part: 'go', field: 'opens' },
+  ])
+  const outer = piece(
+    'outer',
+    node('out', 'column', [
+      use('in', 'inner'),
+      { ...details({ id: 'go' }), props: { label: 'B' } },
+    ]),
+    [{ key: 'to', label: 'To', type: 'text', part: 'in', setting: 'to' }],
+  )
+  const plain: Node = {
+    ...node('sheet', 'column', [
+      { ...title, props: { level: 'h2', runs: [{ text: 'A' }] } },
+    ]),
+    props: { layer: 'dialog' },
+  }
+  const at = (more: object) =>
+    problems([use('u', 'outer', more), plain], { components: [inner, outer] })
+  const opens = { props: { opens: 'sheet' } }
+  const needs =
+    '"to" is not set, and the button "in.go" has a command that needs it. Give the id of the block it opens.'
+  assert.deepEqual(at({ set: { to: 'sheet' } }), [])
+  assert.deepEqual(at({ overrides: { 'in.go': opens } }), [])
+  assert.deepEqual(at({}), [needs])
+  assert.ok(
+    at({
+      overrides: { go: { props: { ...opens.props, command: 'show-modal' } } },
+    }).includes(needs),
+  )
+})

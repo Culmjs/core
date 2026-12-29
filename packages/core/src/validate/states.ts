@@ -656,7 +656,7 @@ export function triggerBad(
           : undefined
       if (typeof layer !== 'string' || !LAYERS.includes(layer))
         return `A trigger ${verb}s a node that is not a popover or dialog in this tree.`
-      if (otherRow(t, e, id as string)) return OTHER_ROW
+      if (otherRow(c, t, e, id as string)) return OTHER_ROW
       const no = verb === 'open' && sheetBad(t, e, id as string)
       if (no) return no
       if (trig.on === 'click') {

@@ -35,9 +35,17 @@ import { LOOK_VOCAB } from '../../../core/src/style/look.ts'
 import { MARKERS } from '../../../core/src/validate/data.ts'
 import {
   geometryBad,
+  NODE_KEYS,
   RUN_KEYS,
   RUN_STYLE,
 } from '../../../core/src/validate/tree.ts'
+import {
+  LABEL_KEYS,
+  LANGUAGE_KEYS,
+  LOOK_KEYS,
+  PAGE_KEYS,
+  TOP_KEYS,
+} from '../../../core/src/validate/validate.ts'
 import { EVENTS } from '../../../core/src/validate/states.ts'
 import { sampleBlocks } from '../fixtures/sample-blocks.ts'
 import { LOOK } from '../../../core/__tests__/kit.ts'
@@ -395,7 +403,7 @@ test("the schema holds a tool name to core's grammar", () => {
     assert.equal(named(name), false, JSON.stringify(name))
 })
 
-test('culm.json with only limits, host, images, packages, favicon, analytics or head is validated as culm.json, not rejected or masked by site', () => {
+test('culm.json with only limits, host, images, packages, favicon, forms, analytics or head is validated as culm.json, not rejected or masked by site', () => {
   const ok = check(createRegistry())
   for (const valid of [
     { limits: { css: 32000 } },
@@ -406,6 +414,8 @@ test('culm.json with only limits, host, images, packages, favicon, analytics or 
     { packages: { shop: { trusted: true, sources: { items: 'catalog' } } } },
     { favicon: 'assets/favicon.ico' },
     { favicon: 'assets/brand/mark.svg' },
+    { forms: { Contact: 'https://forms.example/a' } },
+    { forms: { 'Sign in': { to: '/sign-in', passwords: true } } },
     { analytics: { plausible: { domain: 'example.com' } } },
     {
       analytics: {
@@ -439,6 +449,8 @@ test('culm.json with only limits, host, images, packages, favicon, analytics or 
     { favicon: 'assets/sub\\favicon.ico' },
     { favicon: 'assets/bad\n.ico' },
     { favicon: 5 },
+    { forms: { Contact: '//forms.example/a' } },
+    { forms: { Contact: { passwords: true } } },
     { analytics: { gtag: {} } },
     { analytics: { plausible: {} } },
     { analytics: { plausible: { domain: 'a.com', site: 'x' } } },
@@ -2401,4 +2413,35 @@ test('the forms of a list and its rows have a shape, and the schema and the vali
     })
     assert.equal(r.ok, good, `${what} ${JSON.stringify(r.errors.at(-1))}`)
   }
+})
+
+test('every key the validator accepts on a site, a page, a node, a look and a language is in the schema', () => {
+  type Shape = { properties: Record<string, Shape>; items: Shape }
+  const { $defs } = authoringSchema(createRegistry()) as unknown as {
+    $defs: Record<string, Shape>
+  }
+  const site = $defs.site!.properties
+  const language = site.languages!.items.properties
+  // a folder holds its pieces in files of their own, the definition of each kind has its props and style, and only a surface takes `action`
+  const elsewhere = ['components', 'props', 'style', 'action']
+  for (const [name, keys, has] of [
+    ['site', TOP_KEYS, site],
+    ['page', PAGE_KEYS, $defs.page!.properties],
+    ['node', NODE_KEYS, $defs.plainNode!.properties],
+    ['look', LOOK_KEYS, site.look!.properties],
+    ['language', LANGUAGE_KEYS, language],
+    ['labels', LABEL_KEYS, language.labels!.properties],
+  ] as const)
+    assert.deepEqual(
+      [...keys].filter(k => !elsewhere.includes(k) && !Object.hasOwn(has, k)),
+      [],
+      name,
+    )
+  for (const [name, def] of Object.entries($defs))
+    if (
+      ['site', 'culm', 'page', 'piece', 'block', 'data', 'island'].includes(
+        name,
+      )
+    )
+      assert.ok(def.properties.$schema, name)
 })

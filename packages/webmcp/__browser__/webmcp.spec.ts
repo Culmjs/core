@@ -2419,29 +2419,31 @@ test('a block that scrolls into sight while a form waits: what it sets stands in
 })
 
 /** `book` with a trigger on its first field that keeps its words, and a form that sends them. */
-const keeps = (on: object[]) => async (dir: string) => {
-  await edit(dir, 'site.json', ['values', 99], {
-    name: 'kept',
-    type: 'text',
-    initial: '',
-    keep: 'view',
-  })
-  await below(on, ...second({ value: 'kept' }))(dir)
-  const file = join(dir, 'pages/account.json')
-  const page = getNodeValue(parseTree(await readFile(file, 'utf8'))!)
-  const find = (n: {
-    id?: string
-    props?: { key?: string }
-    children?: never[]
-    on?: object[]
-  }): void => {
-    if (n.props?.key === 'table')
-      n.on = [{ on: 'change', do: { value: 'kept', from: 'table' } }]
-    n.children?.forEach(find)
+const keeps =
+  (on: object[], page = below(on, ...second({ value: 'kept' }))) =>
+  async (dir: string) => {
+    await edit(dir, 'site.json', ['values', 99], {
+      name: 'kept',
+      type: 'text',
+      initial: '',
+      keep: 'view',
+    })
+    await page(dir)
+    const file = join(dir, 'pages/account.json')
+    const built = getNodeValue(parseTree(await readFile(file, 'utf8'))!)
+    const find = (n: {
+      id?: string
+      props?: { key?: string }
+      children?: never[]
+      on?: object[]
+    }): void => {
+      if (n.props?.key === 'table')
+        n.on = [{ on: 'change', do: { value: 'kept', from: 'table' } }]
+      n.children?.forEach(find)
+    }
+    find(built.root)
+    await writeFile(file, JSON.stringify(built))
   }
-  find(page.root)
-  await writeFile(file, JSON.stringify(page))
-}
 
 test('a call that fills a waiting form sends nothing through a trigger of its field, and a page where it could is refused', async t => {
   const site = await serveSite(t, { prepare: keeps([]) })
@@ -2570,6 +2572,62 @@ test('a search that moves the page is busy while a form waits; marked as read, i
       assert.deepEqual(saves(site), [])
     }
   }
+})
+
+test('words that a call fills into a waiting form leave with no press through a block they bring into sight, and the build refuses it', async t => {
+  // a second form whose field follows the value that the first field sets, and a block that this value shows
+  const [form2, also] = second({ field: 'copy' }) as [
+    { children: object[] },
+    object,
+  ]
+  const page = (does: object) =>
+    keeps(
+      [],
+      ending(
+        {
+          ...low([does]),
+          style: {
+            base: { hidden: true },
+            when: [{ state: 'site.kept', is: 'bar', decl: { hidden: false } }],
+          },
+        },
+        {
+          ...form2,
+          children: [
+            {
+              id: 'copy',
+              kind: 'field',
+              required: false,
+              props: { key: 'copy', label: 'Copy', required: false },
+              bind: { value: { from: 'value', field: 'kept' } },
+            },
+            ...form2.children,
+          ],
+        },
+        also,
+      ),
+    )
+  // accepted, then given what the build refuses
+  const site = await serveSite(t, {
+    prepare: page({ value: 'chosen', to: 'x' }),
+    patch: html =>
+      html.includes('from:table')
+        ? swap(
+            html,
+            'enter-view:value:chosen:to:x',
+            `enter-view:load:${secondId(html)}`,
+          )
+        : html,
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  await call(p, 'book', { table: 'bar' })
+  await p.evaluate(scrollDown)
+  await until(() => saves(site).length, 'nothing was sent')
+  assert.deepEqual(saves(site)[0], { kept: 'bar' })
+  await assert.rejects(
+    serveSite(t, { prepare: page({ load: 'second' }) }),
+    /a call that fills this field would already send with no press/,
+  )
 })
 
 test('a clip around a form with a limited height cuts its text off while the button shows, and the build refuses it as proof', async t => {

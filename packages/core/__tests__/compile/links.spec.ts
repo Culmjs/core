@@ -95,4 +95,9 @@ test('mailParts and linkProps hide a plain mailto address only when asked', () =
     text: 'ada [at] x.org',
   })
   assert.equal(mail.used, true)
+  // written in another case, the words are the address all the same
+  assert.equal(
+    linkProps('mailto:ada@x.org', mail, 'Ada@X.org').text,
+    'ada [at] x.org',
+  )
 })

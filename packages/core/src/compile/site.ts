@@ -472,7 +472,11 @@ export function compileSite(
     ...(doc.redirects && {
       redirects: Object.entries(doc.redirects).map(([from, to]) => {
         const at = to.startsWith('/') ? to.search(/#|$/) : 0
-        const next = at ? links.page(to.slice(0, at)) + to.slice(at) : to
+        const full = at ? links.page(to.slice(0, at)) + to.slice(at) : to
+        // a host name takes no percent escape: its letters go as punycode
+        const next = /^https:\/\/[^/?#]*[^\x21-\x7e/?#]/.test(full)
+          ? new URL(full).href
+          : full
         return {
           from,
           // it goes into a header and a list of plain lines

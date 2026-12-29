@@ -4,6 +4,7 @@ import {
   type Code,
   type Node,
   type SiteDocument,
+  type SiteStyles,
 } from '../document/index.ts'
 import { nameOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
@@ -14,7 +15,7 @@ import {
   TOOL_NAME_RULE,
 } from '../document/tools.ts'
 import type { Registry } from '../registry/index.ts'
-import { addComposed, type Ctx, type Tree } from './common.ts'
+import { add, addComposed, type Ctx, type Tree } from './common.ts'
 import { unseenValues } from './sentValues.ts'
 import {
   originsOf,
@@ -78,7 +79,7 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   unconfirmed:
     'It asks the visitor to confirm, but it can be sent without their press: a trigger other than a click loads it. Remove that trigger, or tool.confirm.',
   fieldSends:
-    'It asks the visitor to confirm, but a call that fills this field would already send: its change trigger loads a block that writes, or sets a value that such a block sends. Load that block with a button, or remove the trigger',
+    'It asks the visitor to confirm, but a call that fills this field would already send with no press: its change trigger, one that copies the field, or a block that it brings into sight loads a block that writes, sets a value that such a block sends, sets or clears a sign-in, or goes to another page, itself or by a reply. Do that with a button, or remove the trigger',
 }
 
 const RETURNS =
@@ -234,7 +235,12 @@ function pagesOf(doc: SiteDocument) {
 }
 
 /** Expects a tree that has passed the tree checks. A header or footer is judged on every page, and each problem is told once. */
-function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
+function toolProblems(
+  doc: SiteDocument,
+  registry: Registry,
+  styles: SiteStyles,
+  say: Say,
+) {
   if (!declared(doc)) return
   const told = new Set<string>()
   const tell: Say = (w, message, path, code) => {
@@ -292,7 +298,11 @@ function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
       }
     }
   }
-  for (const { form, value, field, path } of unseenValues(doc, registry)) {
+  for (const { form, value, field, path } of unseenValues(
+    doc,
+    registry,
+    styles,
+  )) {
     const add = `a text to the form with the run { "text": "", "bind": { "from": "value", "field": "${value}" } }, outside its steps, an island and anything that hides, folds, cuts or repeats, with nothing on or around the form that cuts it, and no style or motion that leaves it faint, moved, turned or small.`
     tell(
       field ?? form,
@@ -314,7 +324,7 @@ const FORM_OWN: ReadonlySet<string> = new Set(
     'form website action method elements submit reset requestSubmit checkValidity reportValidity addEventListener removeEventListener ' +
     'dispatchEvent click focus closest contains matches checkVisibility getAttribute setAttribute hasAttribute removeAttribute querySelector ' +
     'querySelectorAll tagName textContent innerText isConnected parentNode firstElementChild children className hidden cloneNode remove ' +
-    'replaceWith append insertBefore scrollIntoView getBoundingClientRect toString valueOf hasOwnProperty oninput'
+    'replaceWith append insertBefore scrollIntoView getBoundingClientRect toString valueOf hasOwnProperty oninput autocomplete'
   ).split(' '),
 )
 
@@ -395,6 +405,25 @@ export function checkTools(
     const ot = treeOf.get(c.out[before]?.nodeId ?? '')
     if (ot) c.site?.own?.(c.out, before, ot.origRoot ?? ot.root)
   }
-  toolProblems(doc, reg, saySite)
+  // a question has no field on the page for the script that knows the visitor's day, and a date input takes no such word
+  for (const t of trees) {
+    const before = c.out.length
+    for (const { w } of t.entries) {
+      const fields: unknown = isObj(w.tool) ? w.tool.fields : undefined
+      if (!Array.isArray(fields)) continue
+      fields.forEach((f, i) => {
+        for (const k of ['min', 'max'])
+          if (isObj(f) && f.input === 'date' && f[k] === 'today')
+            add(
+              c,
+              w,
+              `Its ${k} cannot be "today": only a date field on the page knows the visitor's day. Leave ${k} out, say the limit in the description, and let the server check it.`,
+              `tool.fields.${i}.${k}`,
+            )
+      })
+    }
+    c.site?.own?.(c.out, before, t.origRoot ?? t.root)
+  }
+  toolProblems(doc, reg, c.styles, saySite)
   postNameProblems(doc, reg, saySite)
 }

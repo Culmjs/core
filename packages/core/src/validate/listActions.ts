@@ -104,7 +104,7 @@ export function filterBad(
     'A filter names a list, a table or a grid of this page that repeats its rows.',
   )
   if (no) return no
-  if (otherRow(t, e, node!.id)) return at(OTHER_LIST)
+  if (otherRow(c, t, e, node!.id)) return at(OTHER_LIST)
   if (!only(d, ['filter', 'field', 'is', 'bound']))
     return at('A filter takes "field", "is" and "bound", and nothing else.')
   const row = rowIn(c, t, node!)
@@ -179,7 +179,7 @@ export function sortBad(
     'A sort names a list, a table or a grid of this page that repeats its rows.',
   )
   if (no) return no
-  if (otherRow(t, e, node!.id)) return at(OTHER_LIST)
+  if (otherRow(c, t, e, node!.id)) return at(OTHER_LIST)
   const row = rowIn(c, t, node!)
   if (!row) return null
   const can = Object.keys(row).filter(k => scalar(row[k]))

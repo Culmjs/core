@@ -135,6 +135,7 @@ test('a post name the form uses itself, or one that shadows a member of the form
     'tagName',
     'checkVisibility',
     'oninput',
+    'autocomplete',
   ])
     assert.deepEqual(refused(post), ['a'], post)
   assert.deepEqual(refused('phone'), [])

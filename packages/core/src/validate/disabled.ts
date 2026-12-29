@@ -108,8 +108,11 @@ function pressedProblem(w: Node): string | undefined {
     return 'A button that opens a popover or a dialog says whether that is open, not whether it is pressed: remove pressed.'
   if (w.props?.current || w.bind?.current)
     return 'A button is marked as the current page or as pressed, not both: remove pressed, or remove current.'
-  return does('filter') || does('scheme')
-    ? 'A filter or scheme button is already marked while it is the chosen one: remove pressed.'
+  return does('filter') ||
+    does('scheme') ||
+    // one with no `dir` goes up and then down, and marks its header cell instead
+    (does('sort') && does('dir'))
+    ? 'A filter, sort or scheme button is already marked while it is the chosen one: remove pressed.'
     : undefined
 }
 

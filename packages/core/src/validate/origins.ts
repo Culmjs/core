@@ -32,6 +32,7 @@ import {
   onlyReads,
   putsAway,
   quiet,
+  fillSends,
   sendsAlone,
   stirs,
   turns,
@@ -656,11 +657,7 @@ function originOf(
   const judged = { origin: { ...origin, left } }
   if (kind !== 'triggerLoaded' && node.tool?.confirm === 'visitor') {
     if (goesAlone(node, spots)) return { reason: 'unconfirmed' }
-    const alone = enabled.find(f =>
-      triggers(f.node).some(
-        t => t.on === 'change' && sendsAlone(t.do, { doc, spots }),
-      ),
-    )?.node
+    const alone = enabled.find(f => fillSends(f, { doc, spots }))?.node
     if (alone) return { reason: 'fieldSends', field: alone }
     const field = left.find(n => consents(n) && !describe(n))
     return field ? { reason: 'undescribed', field } : judged

@@ -104,6 +104,13 @@ test('pressed is refused on a button that says something else of itself', () => 
     )[0]![1]!,
     /^A filter/,
   )
+  const sorts = (d: object) =>
+    at(
+      b('a', {}, click({ sort: 'l', field: 'got', ...d } as never)),
+      row({ from: 'item', field: 'got' }),
+    )
+  assert.match(sorts({ dir: 'asc' })[0]![1]!, /^A filter, sort/)
+  assert.deepEqual(sorts({}), [])
   const tab = (to: string) => b(to, { tabs: 'tab' }, click({ set: 'tab', to }))
   const panel = (is: string): Node =>
     ({

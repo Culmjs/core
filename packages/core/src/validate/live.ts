@@ -342,6 +342,9 @@ function checkSend(c: Ctx, w: Node, send: unknown, say: Say) {
   }
 }
 
+export const NO_LAYER =
+  'It closes the dialog or popover this block is in, and it is in none.'
+
 function checkReplies(
   c: Ctx,
   t: TCtx,
@@ -438,11 +441,7 @@ function checkReplies(
       else if (!t.comp) {
         let a: Entry | null = e
         while (a && a.w.props?.layer === undefined) a = a.parent
-        if (!a)
-          say(
-            'It closes the dialog or popover this block is in, and it is in none.',
-            `${at}.close`,
-          )
+        if (!a) say(NO_LAYER, `${at}.close`)
       }
     } else if ('goTo' in r) {
       if (!only(r, ['goTo'])) say('A goTo reply is { goTo }.', at)

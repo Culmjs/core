@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { walk } from '../../src/document/tree.ts'
 import { toolPlans, toolsOf, validateSite } from '../../src/index.ts'
+import { defaultSiteStyles } from '../../src/style/siteStyles.ts'
 import { unseenValues } from '../../src/validate/sentValues.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { SITE } from '../../src/validate/siteChecks.ts'
@@ -1856,6 +1857,11 @@ test("a tool that only reads asks questions of its own, each checked as a field 
     ],
     [[{ ...q, input: 'select' }], 'tool.fields.0.options', /it needs them/],
     [[{ ...q, input: 'date', step: 0 }], 'tool.fields.0.step', /not above 0/],
+    [
+      [{ ...q, input: 'date', min: 'today' }],
+      'tool.fields.0.min',
+      /knows the visitor's day/,
+    ],
   ]
   for (const [fields, path, message] of cases) {
     const [first, ...rest] = says(reads(fields))
@@ -2079,6 +2085,7 @@ const says = (value: string): Node => ({
     runs: [{ text: '', bind: { from: 'value', field: value } }],
   },
 })
+const STYLES = { ...defaultSiteStyles(siteWith([]).look), colors: [] }
 const POSTS = {
   backends: [{ name: 'api', url: 'https://api.example.com' }],
   liveSources: [
@@ -2735,6 +2742,509 @@ test('a style that takes the text out of sight is no proof, and a small one is',
   assert.ok(!twice({ scale: 0.9 }))
 })
 
+test('a text only a screen reader has, or one in a named colour or text style nobody can read, is no proof', () => {
+  const color = (id: string, value: string, darkValue?: string) => ({
+    id,
+    name: id,
+    value,
+    ...(darkValue && { darkValue }),
+  })
+  const styles = {
+    ...STYLES,
+    colors: [
+      color('solid', '#112233'),
+      color('soft', '#112233cc'),
+      color('gone', '#11223300'),
+      color('night', '#112233', '#ffffff00'),
+    ],
+    text: [
+      { id: 'ghost', name: 'ghost', decl: { color: { style: 'gone' } } },
+      { id: 'fine', name: 'fine', decl: { color: { style: 'solid' } } },
+    ],
+  }
+  const hides = (...kids: Node[]) =>
+    unseen({ ...app([waiting(kids)]), styles } as never)
+  const said = (props: object, style?: object): Node =>
+    ({
+      ...says('code'),
+      props: { ...says('code').props, ...props },
+      ...(style && { style }),
+    }) as never
+  assert.ok(hides(said({ visuallyHidden: true })))
+  assert.ok(!hides(said({ visuallyHidden: false })))
+  assert.ok(hides(said({ textStyle: 'ghost' })))
+  assert.ok(!hides(said({ textStyle: 'fine' })))
+  // the block's own colour wins
+  assert.ok(
+    !hides(said({ textStyle: 'ghost' }, { base: { color: '#112233' } })),
+  )
+  const dark = { style: 'night' }
+  for (const [c, bad] of [
+    [{ style: 'gone' }, true],
+    [dark, true],
+    [{ style: 'solid' }, false],
+    [{ style: 'soft' }, false],
+    [{ style: 'solid', alpha: 0.2 }, true],
+    [{ style: 'soft', alpha: 0.6 }, true],
+    [{ style: 'soft', alpha: 0.9 }, false],
+    [{ mix: [{ style: 'solid' }, { style: 'gone' }, 80] }, true],
+    [{ mix: [{ style: 'solid' }, { style: 'gone' }, 20] }, false],
+  ] as const) {
+    const what = JSON.stringify(c)
+    const own = said({}, { base: { color: c } })
+    assert.equal(hides(own), bad, `text ${what}`)
+    const box = { ...node('bx', 'column', [says('code')]), style: own.style }
+    assert.equal(hides(box), bad, `around ${what}`)
+    const run = says('code')
+    Object.assign((run.props!.runs as object[])[0]!, { style: { color: c } })
+    assert.equal(hides(run), bad, `run ${what}`)
+  }
+  // a field that is its own proof paints its words itself
+  const b = (color: unknown) =>
+    problems({
+      ...app([
+        waiting(
+          [follower('b', { style: { base: { input: { color } } } } as never)],
+          false,
+          sending(B),
+        ),
+      ]),
+      styles,
+    } as never).length
+  assert.equal(b({ style: 'gone' }), 1)
+  assert.equal(b({ style: 'solid' }), 0)
+})
+
+test('a field of a waiting form cannot sign the visitor out', () => {
+  const doc = (name: string) => {
+    const f = waiting([], false)
+    f.children![0]!.on = [{ on: 'change', do: { clear: name } }] as never
+    const d = app([f])
+    const token = {
+      name: 'token',
+      type: 'text',
+      initial: '',
+      keep: 'tab',
+      secret: { backend: 'api' },
+    }
+    d.values = [...d.values!, token] as never
+    return problems(d)
+  }
+  assert.deepEqual(doc('other'), [])
+  assert.match(doc('token').join(), /clears a sign-in/)
+})
+
+test('a field of a waiting form asks nothing whose reply signs the visitor out, but for an ended session', () => {
+  const said = (does: object, live: object) => {
+    const f = waiting([], false)
+    f.children![0]!.on = [{ on: 'change', do: does }] as never
+    const doc = app([f, block('blk', 'read', live)])
+    const token = {
+      name: 'token',
+      type: 'text',
+      initial: '',
+      keep: 'tab',
+      secret: { backend: 'api' },
+    }
+    doc.values = [...doc.values!, token] as never
+    doc.backends = [
+      ...doc.backends!,
+      { name: 'maps', url: 'https://maps.example.com' },
+    ]
+    doc.liveSources = [
+      ...doc.liveSources!,
+      { name: 'far', backend: 'maps', path: '/r' },
+    ]
+    return problems(doc)
+  }
+  const out = { clear: 'token' }
+  const keep = { store: 'token', field: 'token' }
+  const cases: [string, object, boolean][] = [
+    ['clears it', { then: [out] }, true],
+    ['at any refusal', { else: [out] }, true],
+    ['at another refusal', { else: [{ ...out, status: 422 }] }, true],
+    ['with no answer', { else: [{ ...out, status: 0 }] }, true],
+    [
+      'at a 401 and at another',
+      {
+        else: [
+          { ...out, status: 401 },
+          { ...out, status: 403 },
+        ],
+      },
+      true,
+    ],
+    ['the session has ended', { else: [{ ...out, status: 401 }] }, false],
+    // that says nothing about the session of the key's own backend
+    [
+      'at a 401 of another backend',
+      { source: 'far', else: [{ ...out, status: 401 }] },
+      true,
+    ],
+    ['clears another value', { then: [{ clear: 'other' }] }, false],
+    // a renewed key signs nobody out
+    ['renews it', { then: [keep] }, false],
+    ['renews it in a map', { then: [{ store: { token: 'token' } }] }, false],
+    ['signs in over it', { then: [out, keep] }, true],
+    // the page clears what a refusal stores before it writes it
+    ['stores it at any refusal', { else: [keep] }, true],
+    ['in a map', { else: [{ store: { token: 'token' } }] }, true],
+    ['at a 422', { else: [{ ...keep, status: 422 }] }, true],
+    ['at a 401', { else: [{ ...keep, status: 401 }] }, false],
+    [
+      'stores it at a 401 of another backend',
+      { source: 'far', else: [{ ...keep, status: 401 }] },
+      true,
+    ],
+    ['stores the reason', { else: [{ store: 'other', field: 'why' }] }, false],
+  ]
+  for (const [what, live, bad] of cases)
+    for (const [how, does, more] of [
+      ['loads', { load: 'blk' }, {}],
+      [
+        'sets what it sends',
+        { value: 'code', from: 'a' },
+        { load: 'view', send: { c: { value: 'code' } } },
+      ],
+    ] as const) {
+      const all = said(does, { ...more, ...live }).join()
+      if (bad) assert.match(all, /clears a sign-in/, `${how}: ${what}`)
+      else assert.equal(all, '', `${how}: ${what}`)
+    }
+})
+
+test('no change of a field of a waiting form leads, with no press, to a request that writes or to a sign-out', () => {
+  const token = {
+    name: 'token',
+    type: 'text',
+    initial: '',
+    keep: 'tab',
+    secret: { backend: 'api' },
+  }
+  const saved = (doc: SiteDocument) => {
+    doc.values = [...doc.values!, token] as never
+    doc.backends = [
+      ...doc.backends!,
+      { name: 'maps', url: 'https://maps.example.com' },
+    ]
+    doc.liveSources = [
+      ...doc.liveSources!,
+      { name: 'far', backend: 'maps', path: '/r' },
+    ]
+    doc.pages.push({
+      ...doc.pages[0]!,
+      id: 'two',
+      slug: '/two',
+      title: 'Two',
+      root: node('tworoot', 'column', [text('tt', 'Two')]),
+    })
+    return validateSite(doc, known)
+      .map(p => p.message)
+      .join()
+  }
+  const off = (state: string, is: string): Partial<Node> => ({
+    style: { when: [{ state, is, decl: { hidden: true } }] },
+  })
+  const comes = (does: object, x: Partial<Node> = {}): Node => ({
+    ...node('hv', 'column', [text('hvt', 'x')]),
+    on: [{ on: 'enter-view', do: does as never }],
+    ...x,
+  })
+  /** The form, with a state that follows its first field on the block around it. */
+  const around = (inside: Node[], more: Node[], does?: object) => {
+    const f = waiting(inside, false)
+    if (does) f.children![0]!.on = [{ on: 'change', do: does }] as never
+    if (does && 'filter' in does) f.children![0]!.props!.input = 'search'
+    return saved(
+      app([
+        {
+          ...node('hold', 'column', [f, ...more]),
+          state: [
+            { name: 's', values: 'on-off', initial: 'off', follows: 'a' },
+          ],
+        } as never,
+      ]),
+    )
+  }
+  const keep = { value: 'code', from: 'a' }
+  const hid = off('s', 'off')
+  const byValue: Partial<Node> = {
+    style: {
+      base: { hidden: true },
+      when: [{ state: 'site.code', is: 'two', decl: { hidden: false } }],
+    },
+  }
+  // a second form whose field follows the value
+  const second = form(
+    'g',
+    [
+      {
+        ...field('b', { key: 'b', label: 'B', required: false }),
+        bind: { value: { from: 'value', field: 'code' } },
+      } as Node,
+    ],
+    { live: { source: 'save', load: 'submit', send: { b: { field: 'b' } } } },
+  )
+  const posts = (value: string) =>
+    block('p', 'save', { load: 'view', send: { o: { value } } })
+  const asks = (live: object, source = 'read') =>
+    around([], [block('q', source, live)], { load: 'q' })
+  const two = { goTo: 'two' }
+  const tint = (decl: object): Partial<Node> => ({
+    style: { when: [{ state: 's', is: 'on', decl }] },
+  })
+  const rows = (does: object): Node => ({
+    ...node('rows', 'list', [comes(does, { id: 'row' })]),
+    repeat: { source: 'projects' },
+  })
+  const bad: Record<string, string> = {
+    // the form that waits is lost with its page
+    'a reply goes to another page': asks({ then: [two] }),
+    'a refusal does': asks({ else: [two] }),
+    'one refusal does': asks({ else: [{ ...two, status: 403 }] }),
+    'a 401 of another backend does': asks(
+      { else: [{ ...two, status: 401 }] },
+      'far',
+    ),
+    'a block that asks again does': around(
+      [],
+      [
+        block('q', 'read', {
+          load: 'view',
+          send: { c: { value: 'code' } },
+          then: [two],
+        }),
+      ],
+      keep,
+    ),
+    'a filter shows rows that clear the key': around(
+      [],
+      [rows({ clear: 'token' })],
+      { filter: 'rows', field: 'title' },
+    ),
+    'an answer draws rows that clear the key': around(
+      [],
+      [
+        {
+          ...rows({ clear: 'token' }),
+          live: { source: 'read', load: 'trigger' },
+        } as Node,
+      ],
+      { load: 'rows' },
+    ),
+    'a reply closes the dialog, and a block that leaves clears the key': around(
+      [],
+      [
+        {
+          ...node('dlg', 'column', [
+            {
+              ...text('dh', 'Dialog'),
+              props: { level: 'h2', runs: [{ text: 'Dialog' }] },
+            } as Node,
+            block('q', 'read', { then: [{ close: true }] }),
+            {
+              ...node('lv', 'column', [text('lvt', 'x')]),
+              on: [{ on: 'leave-view', do: { clear: 'token' } }],
+            } as Node,
+          ]),
+          props: { layer: 'dialog' },
+        },
+      ],
+      { load: 'q' },
+    ),
+    'a shown block scrolls to one that clears the key': around(
+      [],
+      [
+        comes({ scrollTo: 'far' }, hid),
+        comes({ clear: 'token' }, { id: 'far', children: [] }),
+      ],
+    ),
+    'a layer moves the block': around(
+      [],
+      [
+        comes(
+          { clear: 'token' },
+          tint({ move: { x: { n: 0, unit: 'px' }, y: { n: 20, unit: 'px' } } }),
+        ),
+      ],
+    ),
+    'a layer makes room for it': around(
+      [],
+      [comes({ clear: 'token' }, tint({ bg: '#eeeeee', maxHeight: 'none' }))],
+    ),
+    'a field that follows the value, in a form a shown block loads': around(
+      [],
+      [second, comes({ load: 'g' }, hid)],
+      keep,
+    ),
+    'the same block, always there': around(
+      [],
+      [second, comes({ load: 'g' })],
+      keep,
+    ),
+    'a trigger that copies the field': around(
+      [comes({ value: 'other', from: 'a' }, hid)],
+      [posts('other')],
+    ),
+    'the same, always there': around(
+      [comes({ value: 'other', from: 'a' })],
+      [posts('other')],
+    ),
+    'a shown block clears the key': around(
+      [],
+      [comes({ clear: 'token' }, hid)],
+    ),
+    'shown by the value': around(
+      [],
+      [comes({ clear: 'token' }, byValue)],
+      keep,
+    ),
+    'a block in the one that is shown': around(
+      [],
+      [{ ...node('in', 'column', [comes({ clear: 'token' })]), ...hid }],
+    ),
+    'a shown block asks, and its reply clears the key': around(
+      [],
+      [
+        {
+          ...block('q', 'read', {
+            load: 'enter-view',
+            then: [{ clear: 'token' }],
+          }),
+          ...hid,
+        },
+      ],
+    ),
+    'a shown block writes': around(
+      [],
+      [{ ...block('q', 'save', { load: 'enter-view' }), ...hid }],
+    ),
+    'the field sets the key': around([], [], { value: 'token', from: 'a' }),
+  }
+  for (const [what, all] of Object.entries(bad))
+    assert.match(all, /sets or clears a sign-in/, what)
+  const fine: Record<string, string> = {
+    'a session that has ended goes to sign in': asks({
+      else: [{ ...two, status: 401 }],
+    }),
+    'a layer only paints the block': around(
+      [],
+      [comes({ clear: 'token' }, tint({ bg: '#eeeeee', color: '#112233' }))],
+    ),
+    'a layer only paints what is around it': around(
+      [],
+      [
+        {
+          ...node('card', 'column', [
+            block('q', 'save', { load: 'enter-view' }),
+          ]),
+          ...tint({ border: { width: 1, color: '#112233' }, shadow: 'soft' }),
+        },
+      ],
+    ),
+    'a filter of rows that only show': around(
+      [],
+      [rows({ value: 'other', to: 'x' })],
+      { filter: 'rows', field: 'title' },
+    ),
+    'a shown block reads': around(
+      [],
+      [{ ...block('q', 'read', { load: 'enter-view' }), ...hid }],
+    ),
+    'a button in the shown block sends the second form': around(
+      [],
+      [
+        second,
+        {
+          ...node('hv', 'column', [
+            button('send', { on: [{ on: 'click', do: { load: 'g' } }] }),
+          ]),
+          ...hid,
+        },
+      ],
+      keep,
+    ),
+    // the visitor scrolls to it, whatever the form holds
+    'a block that is always there': around([], [comes({ clear: 'token' })]),
+    'one shown by another state': saved(
+      app([
+        waiting([], false),
+        {
+          ...node('h2', 'column', [comes({ clear: 'token' }, off('t', 'one'))]),
+          state: [{ name: 't', values: ['one', 'two'], initial: 'one' }],
+        } as never,
+      ]),
+    ),
+    'a trigger that copies the field to a value nothing sends': around(
+      [comes({ value: 'other', from: 'a' }, hid)],
+      [],
+    ),
+  }
+  for (const [what, all] of Object.entries(fine)) assert.equal(all, '', what)
+})
+
+test('a link in a colour nobody can read, or a contrast that greys all out, is no proof', () => {
+  const link = { link: { url: 'https://x.example' } }
+  const words = (run: object, style?: object, site: object = {}) => {
+    const t = says('code')
+    Object.assign((t.props!.runs as object[])[0]!, run)
+    const c = { ...node('c', 'column', [t]), ...(style && { style }) } as Node
+    const doc = app([waiting([c])])
+    return unseen({ ...doc, styles: { ...STYLES, ...site } } as never)
+  }
+  const gone = { base: { links: { color: '#00000000' } } }
+  assert.ok(words(link, gone))
+  // the words are no link
+  assert.ok(!words({}, gone))
+  assert.ok(!words(link, { base: { links: { color: 'inherit' } } }))
+  assert.ok(!words(link, { base: { links: { underline: false } } }))
+  assert.ok(words(link, undefined, { links: { color: '#ffffff11' } }))
+  // the nearest wins, and a colour of the words before it
+  assert.ok(
+    !words(
+      link,
+      { base: { links: { color: '#112233' } } },
+      {
+        links: { color: '#ffffff11' },
+      },
+    ),
+  )
+  assert.ok(!words({ ...link, style: { color: '#112233' } }, gone))
+  // a layer of the nearest block hides no base colour further out: that one shows when the layer does not hold
+  const near = (style: object, out: object = gone, site: object = {}) => {
+    const t = { ...says('code'), style } as Node
+    Object.assign((t.props!.runs as object[])[0]!, link)
+    const c = { ...node('c', 'column', [t]), style: out } as Node
+    const holder = {
+      ...waiting([c]),
+      state: [{ name: 's', values: ['one', 'two'], initial: 'one' }],
+    } as Node
+    return unseen({ ...app([holder]), styles: { ...STYLES, ...site } } as never)
+  }
+  const solid = { links: { color: '#112233' } }
+  const layers = [
+    { when: [{ state: 's', is: 'two', decl: solid }] },
+    { phone: solid },
+    { dark: solid },
+  ]
+  for (const layer of layers) {
+    assert.ok(near(layer), JSON.stringify(layer))
+    assert.ok(near(layer, {}, { links: { color: '#ffffff11' } }))
+    assert.ok(!near(layer, { base: solid }))
+    assert.ok(!near({ base: solid, ...layer }))
+  }
+  // the same for the colour of the text itself
+  assert.ok(
+    near(
+      { when: [{ state: 's', is: 'two', decl: { color: '#112233' } }] },
+      { base: { color: '#00000000', ...solid } },
+    ),
+  )
+  assert.ok(words({}, { base: { filter: { contrast: 0 } } }))
+  assert.ok(words({}, { base: { filter: { contrast: 0.4 } } }))
+  assert.ok(!words({}, { base: { filter: { contrast: 0.9 } } }))
+})
+
 test('a motion that can leave the text faded, moved or scaled is no proof, and an entrance is', () => {
   const ms = { durationMs: 300 }
   const step = (to: object, from: object = {}, target: unknown = 'self') => ({
@@ -2841,6 +3351,7 @@ test('a motion that can leave the text faded, moved or scaled is no proof, and a
         ]),
       ]),
       fx,
+      STYLES,
     ).length
   assert.deepEqual(['gone', 'come', 'far'].map(named), [1, 0, 1])
   // a piece's effect names its own block, though another block of the page has that id
@@ -2857,6 +3368,7 @@ test('a motion that can leave the text faded, moved or scaled is no proof, and a
         }),
       ),
       fx,
+      STYLES,
     ).length
   assert.equal(used('other'), 1)
   // the same effect on another block of the piece leaves the text alone
@@ -2867,7 +3379,7 @@ test('a motion that can leave the text faded, moved or scaled is no proof, and a
       motion: { trigger: 'load', effect: 'far' },
     }),
   )
-  assert.equal(unseenValues(beside, fx).length, 0)
+  assert.equal(unseenValues(beside, fx, STYLES).length, 0)
   // a block with that id, but not below the one that moves: in doubt
   const elsewhere = app([
     waiting([
@@ -2878,7 +3390,7 @@ test('a motion that can leave the text faded, moved or scaled is no proof, and a
     ]),
     text('line', 'x'),
   ])
-  assert.equal(unseenValues(elsewhere, fx).length, 1)
+  assert.equal(unseenValues(elsewhere, fx, STYLES).length, 1)
   // a motion and a style, or two motions, are too faint or too small together
   const both = (inner: Partial<Node>, outer: Partial<Node>) =>
     unseen(

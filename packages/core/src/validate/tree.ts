@@ -492,6 +492,7 @@ export function checkTrees(
   checkLinked(c, trees, composed, components)
   checkDisabled(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
+  c.site?.checkComposedLayers?.(c, trees, composed)
   c.site?.checkHeadingAnchors?.(c, trees, composed, doc)
   c.site?.checkPageMenus?.(c, trees, doc)
   c.site?.checkSearch?.(c, trees, composed)
@@ -2782,7 +2783,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
           'A count reads a list, a table or a grid of this page that repeats its rows, not a live one.',
           'props.runs',
         )
-      else if (otherRow(t, e, list.id)) say(OTHER_LIST, 'props.runs')
+      else if (otherRow(c, t, e, list.id)) say(OTHER_LIST, 'props.runs')
     }
   const sorted: unknown = isObj(w.props) ? w.props.sorted : undefined
   if (w.kind === 'table-cell' && sorted !== undefined) {
@@ -3235,11 +3236,11 @@ export function checkSettings(
             : 'It points at a node that cannot take that command.',
           hover ? 'props.opens' : 'props.command',
         )
-      else if (otherRow(t, e, pr.opens)) say(OTHER_ROW, 'props.opens')
+      else if (otherRow(c, t, e, pr.opens)) say(OTHER_ROW, 'props.opens')
       else if (pr.command !== 'close' && pr.command !== 'hide-popover') {
         const no = sheetBad(t, e, pr.opens)
         if (no) say(no, 'props.opens')
-        else if (pr.openOn === 'hover' && t.here.get(pr.opens)?.each)
+        else if (pr.openOn === 'hover' && t.targets.get(pr.opens)?.each)
           say(
             `"${pr.opens.slice(0, 40)}" is filled from the row when its button is pressed, so it does not open on hover: remove openOn, or put a popover of its own in the row.`,
             'props.openOn',
