@@ -715,6 +715,7 @@ export function mountSurface(
         typeof p.css === 'object'
           ? editCss(cssText, p.css)
           : (p.css ?? (p.from === 0 ? '' : cssText))
+      if (c !== cssText) checkCss(c)
       const f = p.fonts ?? (p.from === 0 ? '' : fontText)
       if (f !== fontText) {
         try {
@@ -1310,6 +1311,15 @@ const fontUrlsOk = (s: string) =>
     const u = m[1] ?? m[2] ?? m[3]
     return !!u && urlOk(u) && /^(https?:|\/)/i.test(u)
   })
+
+/** The compiler writes no rule for the host, and one with `!important` would win over the page's own and let the surface out of its box. The parser reads it, as a name may be written with escapes. */
+const checkCss = (text: string) => {
+  if (!/host|\\/i.test(text)) return
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync(text)
+  if ([...sheet.cssRules].some(r => /:host/i.test(r.cssText)))
+    no('a style rule', ':host')
+}
 
 /** `patch.fonts` is adopted on the outer host document, so only `@font-face` rules with safe `src` URLs are allowed. */
 const badFont = () => no('a font rule', 'fonts')
