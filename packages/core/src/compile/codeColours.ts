@@ -1,6 +1,5 @@
 import type { Color, Look, Node, Run, SiteStyles } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
-import { walk } from '../document/tree.ts'
 import {
   codeLanguage,
   type CodeLanguage,
@@ -244,14 +243,16 @@ function groundOf(
  * colour, else the default set that has 4.5:1 on the ground of the block, in each scheme a visitor can see. Where neither has, or the
  * ground is a picture or a gradient, those parts stay in the colour of the text.
  */
-export function colourCode(root: Node, look: Look, styles: SiteStyles): void {
+export function colourCode(
+  root: Node,
+  look: Look,
+  styles: SiteStyles,
+  /** Something on the page may change the scheme of the site (`schemeTurns`). */
+  turns?: boolean,
+): void {
   const bg = siteColors(look)
-  // the one scheme there is; a button may turn a fixed one, and so may the code of an island
-  let only = look.dark === 'auto' ? undefined : look.dark
-  walk(root, w => {
-    if (w.kind === 'island' || w.on?.some(t => isObj(t.do) && 'scheme' in t.do))
-      only = undefined
-  })
+  // the one scheme there is
+  const only = look.dark === 'auto' || turns ? undefined : look.dark
   const visit = (w: Node, above: Record<Theme, string | undefined>) => {
     const { base, dark } = w.style ?? {}
     const ground = { ...above }
