@@ -3042,6 +3042,36 @@ test('a field that is laid out but cannot be seen is refused by name; one that f
   })
 })
 
+test('a form that is emptied while its words are checked: the call says that nothing waits, and the press is the visitor’s own', async t => {
+  const site = await serveSite(t, {
+    prepare: returning({ confirm: 'visitor' }),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const form = `document.querySelector('[data-t=book]')`
+  const veil = (of: number) =>
+    p.evaluate(
+      `${form}.querySelector('label:has([data-key=password])').style.opacity = ${of}; 0`,
+    )
+  await veil(0)
+  await p.evaluate(
+    `window.first = null; ${calling('book', { password: 'NOT SEEN' })}.then(r => { window.first = r }); 0`,
+  )
+  await sleep(300)
+  await p.evaluate(`${form}.reset()`)
+  await untilTrue(p, `window.first !== null`)
+  assert.deepEqual(
+    parse(await p.evaluate<string>(`window.first`)),
+    failed('not-ready'),
+  )
+  await veil(1)
+  await p.evaluate(
+    `{const i = ${form}.querySelector('[data-key=password]'); i.value = 'mine'; i.dispatchEvent(new Event('input', { bubbles: true }))}`,
+  )
+  await p.evaluate(send)
+  await until(() => saves(site).length === 1, 'the press sent nothing')
+  assert.deepEqual(saves(site), [{ password: 'mine' }])
+})
+
 test('a form whose submit button is switched off is not sent by its tool', async t => {
   const site = await serveSite(t, { prepare: booking() })
   const p = await openPage(t, site.origin + '/account/')
