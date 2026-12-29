@@ -126,7 +126,7 @@ export function pageKeys(
         r.islands(),
         r.styles(),
         // not the whole of it: the integrity is made from the code, and a registry of `@culmjs/surface/client` has none
-        [tool?.plugin, tool?.code],
+        [tool?.plugin, tool?.code, tool?.more?.code],
         r.limits,
         r.gpu,
       ],
