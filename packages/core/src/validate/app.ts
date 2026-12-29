@@ -469,7 +469,7 @@ function checkAddress(
     )
   else if (slowPattern(pattern))
     say(
-      `The pattern of ${String(v.name).slice(0, 32)} can hold the page up for minutes on a text that does not match, and a link can bring that text: do not repeat a group that itself repeats, as in (a+)+, unless each round starts or ends with a character of its own, as in (-[a-z]+)*.`,
+      `The pattern of ${String(v.name).slice(0, 32)} can hold the page up for minutes on a text that does not match, and a link can bring that text: do not repeat a group that itself repeats, as in (a+)+, unless each round starts or ends with a character of its own, as in (-[a-z]+)*, and read a group again, as in \\1, at most once and in no repeat.`,
     )
 }
 /** As the page script builds it. */

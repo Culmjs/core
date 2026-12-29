@@ -428,6 +428,11 @@ test('a pattern that a text can hold up is refused, and ordinary ones are not', 
     '(a{0,30}){0,30}',
     '(?=(a+)+b).*',
     'a*a*a*a*a*b',
+    // the worst text is one character again and again, or a word
+    'a+a+a+\\w+b',
+    '((\\w){1,200}(b){0,9}(a[^b])+ab){0,9}',
+    '((?=a*a*a*b)a)*',
+    '(?i:a|A)+',
   ])
     assert.equal(slowPattern(p), true, p)
   assert.match(
@@ -437,6 +442,70 @@ test('a pattern that a text can hold up is refused, and ordinary ones are not', 
     )[0]!.message,
     /^The pattern of parcel can hold the page up for minutes/,
   )
+})
+
+test('a pattern is refused where the check cannot follow it', () => {
+  const R = String.raw
+  for (const p of [
+    // a line break in the pattern
+    '(a\n+)+(b+)+',
+    '(\n+)+',
+    // characters that only an escape or a property names
+    R`(\u0416+)+`,
+    R`(\u0416|Ж)+`,
+    R`(\u{1F600}+)+x`,
+    R`(\ud83d\ude00|\u{1F600})+`,
+    R`(\x41|A)+`,
+    R`(\cJ|\n)+`,
+    R`([\u0500-\u0510]|[\u0508-\u0520])+`,
+    R`([^\u0416]|[\u0417-\u0419])+`,
+    R`(\p{Lu}|\p{Script=Cyrillic})+`,
+    R`(\p{Ll}|\p{Script=Adlam})+`,
+    R`([\p{Script=Thaana}a]|[\p{Script=Thaana}b])+`,
+    R`(\p{Script=Thaana}+)+`,
+    // a word read again more than once
+    R`(a*)\1*b`,
+    R`((a*)\2)+b`,
+    R`(a*)(\1|b)*`,
+    R`(a*)\1\1b`,
+    R`(?<x>a*)\k<x>+b`,
+  ])
+    assert.equal(slowPattern(p), true, p)
+  for (const p of [
+    R`[\u0410-\u044f\u0451]+(-[\u0410-\u044f\u0451]+)*`,
+    '[А-Яа-яЁё]+( [А-Яа-яЁё]+)*',
+    R`\p{Script=Cyrillic}+([ ,.-]+\p{Script=Cyrillic}+)*`,
+    R`[\u0600-\u06ff]+(?:[ \u200c][\u0600-\u06ff]+)*`,
+    R`\p{Script=Arabic}+([ \u200c]\p{Script=Arabic}+)*`,
+    R`[\u05d0-\u05ea]+(["'\u05f3\u05f4-][\u05d0-\u05ea]+)*`,
+    R`\p{Script=Hebrew}+(-\p{Script=Hebrew}+)*`,
+    R`[\u{1F600}-\u{1F64F}]{1,20}`,
+    R`(\u{1F600}|\u{1F601}|\ud83d\ude02)+`,
+    R`\p{Extended_Pictographic}+`,
+    R`(['"]).*\1`,
+    '(mon|tue|wed|thu|fri|sat|sun)(,(mon|tue|wed|thu|fri|sat|sun))*',
+    '([A-Z0-9]{1,4} ?){2,9}',
+    '(?i:pw)-[0-9]{4}',
+  ])
+    assert.equal(slowPattern(p), false, p)
+})
+
+test('the check of a pattern ends soon by itself, also for one written to hold it up', () => {
+  const nested = (one: string, times: string, deep: number) =>
+    '('.repeat(deep) + one + `)${times}`.repeat(deep)
+  for (const p of [
+    '(?:){1000000000}',
+    nested('(?:)', '{1000000000}', 12),
+    nested('|', '{9}', 30),
+    nested('a?', '{200}', 20),
+    nested('a?b?c?d?e?', '{9}', 40),
+    '([a-z]?[a-y]?[a-x]?[a-w]?[a-v]?[a-u]?[a-t]?[a-s]?[a-r]?){99}',
+  ]) {
+    const start = process.cpuUsage().user
+    assert.equal(slowPattern(p), true, p)
+    // some tens of milliseconds; without its limits hours
+    assert.ok(process.cpuUsage().user - start < 1e6, p)
+  }
 })
 
 test('a text of the address that is shown with no pattern gets a notice', () => {
