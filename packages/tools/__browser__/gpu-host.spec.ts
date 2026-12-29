@@ -15,7 +15,8 @@ import {
 import { STYLES } from '../src/cli/blank.ts'
 import heroPlugin from '../__tests__/fixtures/gpu-hero.ts'
 import { scenes } from '../__tests__/fixtures/motion-scenes.ts'
-import { openBrowser, type Page } from '../src/measure/browser.ts'
+import type { Page } from '../src/measure/browser.ts'
+import { openGpu } from './fixtures/gpu.ts'
 import { decodePng } from '../src/measure/png.ts'
 import { DEMO_PLUGIN, node, siteWith, text } from '../../core/__tests__/kit.ts'
 import { mist } from '../__tests__/fixtures/shader.ts'
@@ -58,6 +59,7 @@ function probe(mode: string) {
     window.obs={workers:0,canvases:0,urls:0,revoked:0,terminated:0,contexts:[],widths:[],main:0,frames:0,start:0,end:0};
     const createElement=Document.prototype.createElement;Document.prototype.createElement=function(tag,...args){if(tag==='canvas')obs.canvases++;return createElement.call(this,tag,...args)};
     if(mode==='missing')window.WebGL2RenderingContext=undefined;
+    if(mode==='stall')window.patience=1500;
     if(mode==='save')Object.defineProperty(navigator.connection,'saveData',{value:true,writable:true});
     if(mode==='denied')Object.defineProperty(window,'localStorage',{get(){throw Error('unavailable')}});
     if(mode==='slow'||mode==='denied'||mode==='fast'){
@@ -230,7 +232,7 @@ test('two linked block heroes share one worker context behind the unchanged fore
       }),
   )
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
   const p = await b.browser.newPage()
@@ -1017,7 +1019,7 @@ test('checker-approved GLSL links on a real WebGL2 driver with the typed inputs 
     checkShader(fixtures[3]![0].replace('v=a+', 'v=a+a+'), {}).ok,
     false,
   )
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   t.after(() => b.browser.close())
   const p = await b.browser.newPage()
@@ -1074,7 +1076,7 @@ test('a custom shader ending in a line comment cannot switch off the builtin on 
         server.closeAllConnections()
       }),
   )
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
   const p = await b.browser.newPage()

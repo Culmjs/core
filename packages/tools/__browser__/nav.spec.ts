@@ -1,3 +1,4 @@
+import { GPU_BROWSER } from './fixtures/gpu.ts'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -201,9 +202,9 @@ async function open(
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows',
-      // without a graphics card the headless shell draws WebGL in software, and from Chrome 159 only if told to
-      '--enable-unsafe-swiftshader',
+      ...GPU_BROWSER.addArgs,
     ],
+    initScript: `if(location.pathname==='/gpu/'){${GPU_BROWSER.initScript}}`,
   })
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())

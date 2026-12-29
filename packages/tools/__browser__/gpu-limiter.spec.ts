@@ -8,7 +8,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { compilePage, createRegistry, type CustomEffect } from '@culmjs/core'
 import { node, siteWith, text } from '../../core/__tests__/kit.ts'
-import { openBrowser, type Page } from '../src/measure/browser.ts'
+import type { Page } from '../src/measure/browser.ts'
+import { openGpu } from './fixtures/gpu.ts'
 import { finalPass } from '../../core/src/scripts/gpuLimiter.ts'
 
 const reviewed: CustomEffect = {
@@ -56,7 +57,7 @@ test('changed reviewed shader: independently limited composited owners, resume a
   t.after(() => rm(dir, { recursive: true, force: true }))
   const file = join(dir, 'scene.html')
   await writeFile(file, c.html)
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   t.after(() => b.browser.close())
   for (const hz of [30, 60, 120]) {
@@ -163,7 +164,7 @@ test('changed reviewed shader: independently limited composited owners, resume a
 })
 
 test('one step of the limiter is one code, of the cover or of the colour, never of both', async t => {
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   t.after(() => b.browser.close())
   const p = await b.browser.newPage()
@@ -268,7 +269,7 @@ test('unaltered SRI loader presents an exact reviewed solid and a limited solid 
         server.closeAllConnections()
       }),
   )
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   t.after(() => b.browser.close())
   const p = await b.browser.newPage()
@@ -338,7 +339,7 @@ test('patterned first exposure, mixed trusted regions, nonfinite channels, alloc
   assert.ok(compiled.ok)
   const file = join(dir, 'scene.html')
   await writeFile(file, compiled.html)
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   t.after(() => b.browser.close())
   for (const fail of [true, false]) {
