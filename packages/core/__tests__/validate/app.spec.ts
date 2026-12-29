@@ -463,6 +463,9 @@ test('a pattern is refused where the check cannot follow it', () => {
     R`(\p{Ll}|\p{Script=Adlam})+`,
     R`([\p{Script=Thaana}a]|[\p{Script=Thaana}b])+`,
     R`(\p{Script=Thaana}+)+`,
+    // white space beside a range that holds some
+    R`([\x00-\x1f]|\s)+`,
+    R`([\u1670-\u1690]|\s)+`,
     // a word read again more than once
     R`(a*)\1*b`,
     R`((a*)\2)+b`,
@@ -488,6 +491,10 @@ test('a pattern is refused where the check cannot follow it', () => {
     '(?i:pw)-[0-9]{4}',
     // no text can cost much, so none is searched for
     R`(https?://)?([\da-z.-]+)\.([a-z.]{2,6})([/\w .-]*)/?`,
+    R`https?://(www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_+.~#?&/=]*)`,
+    // an optional group is no repeat: a host name, and the e-mail pattern of the HTML standard
+    R`([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,6}`,
+    "[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*",
     '(AT|BE|BG|HR|CY|CZ|DK|EE|FI|FR|DE|GR|HU|IE|IT)(,(AT|BE|BG|HR|CY|CZ|DK|EE|FI|FR|DE|GR|HU|IE|IT))*',
   ])
     assert.equal(slowPattern(p), false, p)

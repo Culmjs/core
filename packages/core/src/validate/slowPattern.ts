@@ -155,7 +155,9 @@ export function slowPattern(pattern: string): boolean {
   const tryOut = (c: string) => put(tests.map(r => r.some(x => x.test(c))))
   for (const c of [
     ...ascii,
-    ...'éÜñжЖ漢一あ한שمی۳٣ก\u00a0\u2003\u2028\u3000\ufeff\ue000€“😀',
+    ...'éÜñжЖ漢一あ한שمی۳٣ก€“😀\ue000',
+    // all that \s takes
+    ...'\t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff',
     ...named(pattern),
   ])
     tryOut(c)
@@ -237,7 +239,10 @@ function slow(
       return out
     }
     const min = Math.min(t.min, TEXT),
-      max = t.max > TEXT || (endless && t.max > t.min) ? Infinity : t.max
+      max =
+        t.max > TEXT || (endless && t.max > Math.max(t.min, 1))
+          ? Infinity
+          : t.max
     let out = nothing(1),
       n = 0
     for (; n < min && !over(); n++) out = join(out, build(t.times))
