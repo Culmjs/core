@@ -747,7 +747,9 @@ test('the page scripts find what they need on the window a measure gives them, a
         `(async()=>{${hands};const why=await __culmStates.fill([{id:'l',rows:[{a:'one'},{a:'two'}]}],[]);const n=document.querySelectorAll('li').length;await __culmStates.empty();return why??n})()`,
       )
     assert.equal(await fill(HANDS), 2)
-    await p.evaluate(`document.querySelector('ul')._w=0`)
+    await p.evaluate(
+      `(u=>u.replaceWith(u.cloneNode(true)))(document.querySelector('ul'))`,
+    )
     assert.equal(
       await fill(HANDS.replace('clearTimeout(){},', '')),
       'the measure gives the page scripts no window.clearTimeout',
