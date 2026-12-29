@@ -37,7 +37,13 @@ import {
   type Report,
 } from '@culmjs/core/measure'
 import type { SiteStore } from '@culmjs/core/ops'
-import { openBrowser, type Answer, type Browser, type Page } from './browser.ts'
+import {
+  openBrowser,
+  SEALED,
+  type Answer,
+  type Browser,
+  type Page,
+} from './browser.ts'
 import { contrastOf } from './contrast.ts'
 import { worse } from './worst.ts'
 import {
@@ -937,9 +943,10 @@ async function measureAll(input: MeasureInput): Promise<Report> {
   const compileOnly = compiles(classes)
   if (compileOnly) browser = undefined
   else if (!browser) {
-    const o = await openBrowser(
-      input.executable ? { executable: input.executable } : {},
-    )
+    const o = await openBrowser({
+      addArgs: SEALED,
+      executable: input.executable,
+    })
     if (o.ok) {
       browser = o.browser
       own = true
@@ -1108,9 +1115,10 @@ export async function measureSince(
   let browser = rest.browser
   let own = false
   if (!browser && !compiles(rest.classes)) {
-    const o = await openBrowser(
-      rest.executable ? { executable: rest.executable } : {},
-    )
+    const o = await openBrowser({
+      addArgs: SEALED,
+      executable: rest.executable,
+    })
     if (o.ok) {
       browser = o.browser
       own = true

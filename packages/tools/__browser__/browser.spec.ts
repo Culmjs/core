@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openBrowser, type Browser } from '../src/measure/browser.ts'
+import { SEALED, openBrowser, type Browser } from '../src/measure/browser.ts'
 import { decodePng } from '../src/measure/png.ts'
 import { BASE_SCRIPT, STATES_SCRIPT } from '@culmjs/core/scripts'
 
@@ -252,6 +252,46 @@ test('a dedicated worker runs, and what it fetches outside is listed and never c
   }
 })
 
+test('no worker or frame has a socket, which the interception would not see', async () => {
+  const names = [
+    'WebSocket',
+    'WebSocketStream',
+    'WebTransport',
+    'EventSource',
+    'RTCPeerConnection',
+  ]
+  const told = `new BroadcastChannel('told').postMessage([self.constructor.name, ...${JSON.stringify(names)}.filter(k => typeof self[k] !== 'undefined')])`
+  // an origin of its own: the service worker stays for the pages after it
+  const page = await browser.newPage()
+  try {
+    await page.answer(async url =>
+      url.endsWith('/d')
+        ? HTML(
+            `<iframe src="/f"></iframe><script>window.told=[];new BroadcastChannel('told').onmessage=e=>told.push(e.data.join());const code=${JSON.stringify(told)},blob=URL.createObjectURL(new Blob([code]));new Worker(blob);new Worker('/w.js');new SharedWorker(blob);navigator.serviceWorker.register('/w.js')</script>`,
+          )
+        : url.endsWith('/f')
+          ? HTML(`<script>${told}</script>`)
+          : url.endsWith('/w.js')
+            ? { type: 'text/javascript', body: told }
+            : undefined,
+    )
+    await page.goto('https://sockets.culm.invalid/d', 5000)
+    for (let i = 0; i < 50; i++) {
+      if ((await page.evaluate<string[]>('told')).length >= 5) break
+      await new Promise(r => setTimeout(r, 100))
+    }
+    assert.deepEqual((await page.evaluate<string[]>('told')).sort(), [
+      'DedicatedWorkerGlobalScope',
+      'DedicatedWorkerGlobalScope',
+      'ServiceWorkerGlobalScope',
+      'SharedWorkerGlobalScope',
+      'Window',
+    ])
+  } finally {
+    await page.close()
+  }
+})
+
 test('a popup that keeps its opener (a named target) does not freeze the page, and is listed', async () => {
   const out = await counting()
   const page = await browser.newPage()
@@ -371,10 +411,13 @@ test("core's compiled script runs under the page policy, with CRLF line ends too
   }
 })
 
-test('a shared worker that fetches an outside address is answered by the page, listed, and never connects', async () => {
+test('a shared worker that fetches an outside address is answered by the page, listed once, and never connects', async () => {
   const out = await counting()
-  const page = await browser.newPage()
+  // the first one of a Chrome is the one that gets past the interception
+  const o = await openBrowser({ addArgs: SEALED })
+  assert.ok(o.ok)
   try {
+    const page = await o.browser.newPage()
     await page.answer(async url =>
       url === 'https://site.culm.invalid/w'
         ? HTML(
@@ -385,9 +428,67 @@ test('a shared worker that fetches an outside address is answered by the page, l
     await page.goto('https://site.culm.invalid/w', 5000)
     await listedThenSettle(page, b => b === out.url)
     assert.equal(out.count(), 0)
-    assert.ok(page.blocked.includes(out.url), JSON.stringify(page.blocked))
+    assert.deepEqual(page.blocked, [out.url])
   } finally {
-    await page.close()
+    await o.browser.close()
+    out.close()
+  }
+})
+
+test('an answer that throws for what a shared worker asks lists the address and does not end the process', async () => {
+  const o = await openBrowser({ addArgs: SEALED })
+  assert.ok(o.ok)
+  const outside = 'http://127.0.0.1:8765/o'
+  const ended: unknown[] = []
+  const on = (e: unknown) => void ended.push(e)
+  process.on('unhandledRejection', on)
+  try {
+    const page = await o.browser.newPage()
+    await page.answer(async url => {
+      if (url === outside) throw new Error('no answer')
+      return HTML(
+        `<script>new SharedWorker(URL.createObjectURL(new Blob(['fetch(${JSON.stringify(outside)}).catch(()=>{})'])))</script>`,
+      )
+    })
+    await page.goto('https://site.culm.invalid/w', 5000)
+    await listedThenSettle(page, b => b === outside)
+    assert.deepEqual(ended, [])
+    assert.deepEqual(page.blocked, [outside])
+  } finally {
+    process.off('unhandledRejection', on)
+    await o.browser.close()
+  }
+})
+
+test('a sealed Chrome reaches no address, with no interception and every way a page has', async () => {
+  const out = await counting()
+  const at = new URL(out.url).host
+  const port = at.split(':')[1]
+  const reach = `Promise.all([
+    ...['${at}', 'localhost:${port}', '2130706433:${port}', '[::ffff:127.0.0.1]:${port}'].flatMap(h => [
+      fetch('http://' + h, { mode: 'no-cors' }).catch(() => {}),
+      new Promise(r => { new WebSocket('ws://' + h).onclose = r }),
+    ]),
+    ...['preconnect', 'prefetch'].map(rel => document.head.append(Object.assign(document.createElement('link'), { rel, href: 'http://${at}' }))),
+  ]).then(() => 1)`
+  try {
+    for (const addArgs of [[], SEALED]) {
+      const o = await openBrowser({ addArgs })
+      assert.ok(o.ok)
+      try {
+        const page = await o.browser.newPage()
+        await page.unblock()
+        await page.goto('data:text/html,<body>', 5000)
+        const before = out.count()
+        await page.evaluate(reach)
+        await settle()
+        // the open one shows that the page does try
+        assert.equal(out.count() > before, addArgs !== SEALED)
+      } finally {
+        await o.browser.close()
+      }
+    }
+  } finally {
     out.close()
   }
 })

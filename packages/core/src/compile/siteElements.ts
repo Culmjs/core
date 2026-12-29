@@ -32,7 +32,7 @@ import {
 import { unname, type Wrap } from './elementsForm.ts'
 import { armOf } from './elements.ts'
 import { closesAlso, linked } from './elementsText.ts'
-import { knownMedia, passwordBar } from './links.ts'
+import { dotFile, knownMedia, passwordBar } from './links.ts'
 import { formSource } from './policy.ts'
 import { nodeCanShow } from '../document/visibility.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
@@ -452,7 +452,7 @@ export function missing(b: Build, id: unknown, prop: string, f: string) {
     const near = [...held].find(x => stem(x) === stem(f))
     b.ctx.missingMedia?.set(`${b.w.id} ${prop} ${String(id)}`, {
       code: 'INVALID_NODE',
-      message: `The file "${String(id)}" is not among the site's files. A file name matches letter for letter: capitals and accents count, and so does the ending.${near ? ` Write "${near.replace(/^\/assets\//, '')}".` : ''}`,
+      message: `The file "${String(id)}" is not among the site's files. ${dotFile(id) || 'A file name matches letter for letter: capitals and accents count, and so does the ending.'}${near ? ` Write "${near.replace(/^\/assets\//, '')}".` : ''}`,
       nodeId: b.w.id,
       path: `props.${prop}`,
     })

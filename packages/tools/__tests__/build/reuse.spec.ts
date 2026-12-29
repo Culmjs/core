@@ -1,5 +1,6 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import {
   cp,
   mkdir,
@@ -157,6 +158,36 @@ test('build: a kept page that is cut, changed or gone is compiled again', async 
   assert.equal((await build(dir)).reused, undefined)
   assert.deepEqual(await output(dir), before)
   assert.deepEqual((await build(dir)).reused, { pages: 3, of: 3 })
+})
+
+test('build: a page planted among the kept ones is compiled again', async () => {
+  const dir = await folder()
+  await build(dir)
+  const before = await output(dir)
+  const names = (await readdir(join(dir, KEPT))).map(n => join(dir, KEPT, n))
+  const texts = await Promise.all(names.map(n => readFile(n, 'utf8')))
+  // another text, with the plain hash anyone can write
+  const body = texts[0]!
+    .slice(texts[0]!.indexOf('\n') + 1)
+    .replace('Basic', 'Planted')
+  const sum = createHash('sha256').update(body).digest('hex')
+  await writeFile(names[0]!, `${sum}\n${body}`)
+  // and a page Culm kept itself, under the name of another
+  await writeFile(names[1]!, texts[2]!)
+  assert.deepEqual((await build(dir)).reused, { pages: 1, of: 3 })
+  assert.deepEqual(await output(dir), before)
+})
+
+test('build: pages another account or computer kept are compiled again, and none is kept where the home folder is in the project', async t => {
+  const dir = await folder()
+  const home = process.env.HOME
+  t.after(() => void (process.env.HOME = home))
+  await build(dir)
+  process.env.HOME = await folder()
+  assert.equal((await build(dir)).reused, undefined)
+  assert.deepEqual((await build(dir)).reused, { pages: 3, of: 3 })
+  process.env.HOME = join(dir, 'node_modules')
+  assert.equal(await pagesOnDisk(await openProject(dir)), undefined)
 })
 
 test('build: nothing is kept without a node_modules, or with a code plug-in', async () => {

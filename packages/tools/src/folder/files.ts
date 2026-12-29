@@ -3,7 +3,9 @@ import { createReadStream } from 'node:fs'
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import {
+  basename,
   dirname,
+  extname,
   isAbsolute,
   join,
   posix,
@@ -11,6 +13,7 @@ import {
   resolve,
   sep,
 } from 'node:path'
+import { MIME } from '../shared.ts'
 import { imageSize } from './imageSize.ts'
 
 /** True when `real` is a path strictly inside `root` (both real paths). */
@@ -18,6 +21,25 @@ export const inside = (root: string, real: string) => {
   const r = relative(root, real)
   return r !== '' && !(r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r))
 }
+
+const PROMPT = /^assets\/gen\/[^/]+\.json$/i
+const posixPath = (root: string, abs: string) =>
+  relative(root, abs).split(sep).join('/')
+
+/** True for a name in assets/ or fonts/ that is no part of the site: a dotfile, one in a dot folder, and the prompt kept beside a generated picture. */
+const notServed = (root: string, abs: string) => {
+  const rel = posixPath(root, abs)
+  return /^(assets|fonts)\/(.*\/)?\./i.test(rel) || PROMPT.test(rel)
+}
+
+/**
+ * True for a real file that no other name makes part of the site, be it a link or another spelling of an address: a dotfile, a prompt, and what
+ * is in a dot folder, but for a picture, a font or a video there by its own ending, which is published by the name a link gives it.
+ */
+const secret = (root: string, real: string) =>
+  notServed(root, real) &&
+  (basename(real).startsWith('.') ||
+    !/^(image|font|video)\//.test(MIME[extname(real).toLowerCase()] ?? ''))
 
 /** Project-relative path (`/` separators) to its real path, and to the reason a link was refused. */
 export type Walked = {
@@ -30,7 +52,7 @@ export type Walked = {
  * real path leaves the project root: such a link is listed in `refused` (not read), and a link inside the project to a file counts
  * as that file. A link to a folder is skipped (everywhere: here, in `resolveFile`, in dev and in measure). `keep` filters by
  * project-relative path. With `own`, a file below a root is used only when its real path is inside the real path of that same root
- * folder (`assets/`, `fonts/`); a link to another project file is refused. A folder that cannot be read is refused.
+ * folder (`assets/`, `fonts/`); a link to another project file, or to one of them that is not served, is refused. A folder that cannot be read is refused.
  */
 export async function walkFiles(
   dir: string,
@@ -72,6 +94,13 @@ export async function walkFiles(
         )
         return
       }
+      if (own && !notServed(dir, abs) && secret(root, real)) {
+        refused.set(
+          rel,
+          'it is a symbolic link to a file that is not published (a dotfile, a file in a dot folder that is no picture, font or video, or the prompt of a generated picture). Remove the link, or put a copy of the file there under an ordinary name',
+        )
+        return
+      }
       if ((await stat(real)).isFile() && keep(rel)) files.set(rel, real)
       return
     }
@@ -105,12 +134,12 @@ export type MediaFile = {
   height?: number
 }
 
-/** Every file under assets/ and fonts/ with the SHA-256 of its bytes (and a picture's size), in path order; the links refused. */
+/** Every file under assets/ and fonts/ that the site may serve, with the SHA-256 of its bytes (and a picture's size), in path order; the links refused. */
 export async function media(dir: string) {
   const { files, refused } = await walkFiles(
     dir,
     ['fonts', 'assets'],
-    () => true,
+    rel => !notServed(dir, join(dir, rel)),
     true,
   )
   // one at a time: each digest holds an open file
@@ -128,7 +157,7 @@ export async function media(dir: string) {
 
 /**
  * The real path of `rest` under the project folder `base` (`assets`, `fonts`), or undefined. The lexical path stays inside `base`;
- * the real path must be a regular file inside the real `base` folder, with no folder link on the way. Checked on every call: a link can change while a server runs.
+ * the real path must be a regular file inside the real `base` folder, with no folder link on the way, and neither may be one that is not served. Checked on every call: a link can change while a server runs.
  */
 export async function resolveFile(
   dir: string,
@@ -138,7 +167,7 @@ export async function resolveFile(
   try {
     const from = resolve(dir, base)
     const abs = resolve(from, rest)
-    if (!inside(from, abs)) return undefined
+    if (!inside(from, abs) || notServed(resolve(dir), abs)) return undefined
     // the folder itself and every folder on the way are real folders (a folder link is skipped, as the walker skips it)
     const realFrom = join(await realpath(dir), base)
     if ((await realpath(from)) !== realFrom) return undefined
@@ -148,7 +177,11 @@ export async function resolveFile(
     )
       return undefined
     const real = await realpath(abs)
-    if (!inside(realFrom, real) || !(await stat(real)).isFile())
+    if (
+      !inside(realFrom, real) ||
+      secret(dirname(realFrom), real) ||
+      !(await stat(real)).isFile()
+    )
       return undefined
     return real
   } catch {

@@ -86,6 +86,22 @@ test('build writes index.html, menu/index.html, about/index.html, assets/ and cu
   for (const f of r.files) assert.ok(await exists(join(r.out, f)), f)
 })
 
+test('dotfiles and the prompts of generated pictures stay out of the output and of its hash', async () => {
+  const dir = await site()
+  await mkdir(join(dir, 'assets/gen'), { recursive: true })
+  await writeFile(join(dir, 'assets/gen/kiln.png'), 'P')
+  const before = await buildSite(await openProject(dir))
+  assert.ok(before.ok)
+  await mkdir(join(dir, 'assets/.git'))
+  for (const f of ['.env', '.DS_Store', '.git/config', 'gen/kiln.json'])
+    await writeFile(join(dir, 'assets', f), 'SECRET')
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok)
+  assert.equal(r.manifest.build, before.manifest.build)
+  assert.deepEqual(await readdir(join(r.out, 'assets/gen')), ['kiln.png'])
+  assert.ok(!(await all(r.out)).some(f => /(^|\/)\./.test(f)))
+})
+
 test('a picture whose assetId differs from the file name in letter case is refused, on every file system', async () => {
   const dir = await site()
   const about = join(dir, 'pages/about.json')
@@ -801,6 +817,81 @@ test('an asset or font linked to a project source file is refused by build, whic
   for (const f of ['assets/x.json', 'fonts/c.woff2'])
     assert.ok(
       r.problems.some(p => p.file === f),
+      f,
+    )
+  assert.ok(!(await exists(join(dir, 'dist'))))
+})
+
+test('a link to a picture of a dot folder is published under its own name; the file named by itself is refused for its dot', async () => {
+  const dir = await site()
+  await mkdir(join(dir, 'assets/.src'))
+  await writeFile(join(dir, 'assets/.src/logo.svg'), SVG)
+  await symlink('.src/logo.svg', join(dir, 'assets/logo.svg'))
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.equal(await readFile(join(r.out, 'assets/logo.svg'), 'utf8'), SVG)
+  assert.ok(!(await exists(join(r.out, 'assets/.src'))))
+
+  const about = join(dir, 'pages/about.json')
+  const text = await readFile(about, 'utf8')
+  for (const id of ['.src/logo.svg', '.logo.svg']) {
+    await writeFile(about, text.replace('"loaf.svg"', JSON.stringify(id)))
+    const no = await buildSite(await openProject(dir))
+    assert.ok(!no.ok)
+    assert.match(no.problems[0]!.message, /starts with a dot. Rename it/, id)
+  }
+  await writeFile(about, text)
+  for (const [f, key, value] of [
+    ['culm.json', 'favicon', 'assets/.src/logo.svg'],
+    ['pages/about.json', 'image', '.src/logo.svg'],
+  ] as const) {
+    const was = await readFile(join(dir, f), 'utf8')
+    await writeFile(
+      join(dir, f),
+      was.replace('{', `{ "${key}": ${JSON.stringify(value)},`),
+    )
+    const no = await buildSite(await openProject(dir))
+    assert.ok(!no.ok, f)
+    assert.ok(
+      no.problems.some(p => /starts with a dot. Rename it/.test(p.message)),
+      JSON.stringify(no.problems),
+    )
+    await writeFile(join(dir, f), was)
+  }
+})
+
+test('a link to a dotfile or to the prompt of a picture is refused by build, which writes nothing', async () => {
+  const dir = await site()
+  await mkdir(join(dir, 'assets/gen'))
+  await writeFile(join(dir, 'assets/.env'), 'SECRET')
+  await writeFile(join(dir, 'assets/gen/kiln.json'), 'SECRET')
+  await symlink('.env', join(dir, 'assets/x.txt'))
+  await symlink('x.txt', join(dir, 'assets/twice.txt'))
+  await symlink('gen/kiln.json', join(dir, 'assets/kiln.txt'))
+  for (const d of ['.git', '.src/.culm', '.aws']) {
+    await mkdir(join(dir, 'assets', d), { recursive: true })
+    await writeFile(join(dir, 'assets', d, 'config'), 'SECRET')
+  }
+  await symlink('.git/config', join(dir, 'assets/git.txt'))
+  // the ending of the file counts, not that of the link
+  await symlink('.aws/config', join(dir, 'assets/aws.svg'))
+  await symlink('.src/.culm/config', join(dir, 'assets/culm.txt'))
+  const r = await buildSite(await openProject(dir))
+  assert.ok(!r.ok)
+  for (const f of [
+    'x.txt',
+    'twice.txt',
+    'kiln.txt',
+    'git.txt',
+    'culm.txt',
+    'aws.svg',
+  ])
+    assert.ok(
+      r.problems.some(
+        p =>
+          p.file === `assets/${f}` &&
+          /Remove the link, or put a copy/.test(p.message),
+      ),
       f,
     )
   assert.ok(!(await exists(join(dir, 'dist'))))

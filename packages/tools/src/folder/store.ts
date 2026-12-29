@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
 import {
   access,
   link,
@@ -67,7 +68,7 @@ export const commitMark = async (dir: string) =>
     () => false,
   ))
     ? undefined
-    : await readFile(join(dir, '.culm', 'head'), 'utf8').catch(() => '')
+    : await plainText(join(dir, '.culm', 'head')).catch(() => '')
 
 /** Whether `.culm/journal.json` is there and is not a journal: not JSON, or not an object that lists `paths`. A commit writes its journal whole, so this is damage, not a commit under way; recovery does not guess at it and a commit's next journal replaces it. */
 export const journalDamaged = async (dir: string) => {
@@ -136,7 +137,23 @@ const isPlain = (path: string) =>
 /** The text of a file Culm keeps in `.culm/`: never what a link there names. */
 async function plainText(path: string) {
   if (!(await isPlain(path))) throw new Error(`${path} is not a plain file.`)
-  return readFile(path, 'utf8')
+  // Windows has no such flag, and 0 is none
+  return readFile(path, {
+    encoding: 'utf8',
+    flag: constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+  })
+}
+
+/** What a culm.json text says beside `limits.css` and `favicon`, the two settings a commit may write; undefined when it does not parse. */
+const personsPart = (text: string) => {
+  const { value, errors } = parseFile(text)
+  if (errors.length || !isObj(value)) return undefined
+  const limits = isObj(value.limits) ? value.limits : {}
+  return {
+    ...value,
+    favicon: undefined,
+    limits: { ...limits, css: undefined },
+  }
 }
 
 /** A kept link's current bytes are no witness for the restored revision if a
@@ -897,7 +914,13 @@ export async function fileStore(
         )
           continue
         if (!(await realFolders(p))) continue
-        await projectFile(p, h ? await blobText(h) : undefined, cfg)
+        const text = h ? await blobText(h) : undefined
+        // .culm/ may come with the folder, from somebody else: it never says which plug-ins run, who is trusted or what an agent may do
+        if (cfg) {
+          const now = personsPart((await current(p)) ?? '')
+          if (!now || !isDeepStrictEqual(now, personsPart(text!))) continue
+        }
+        await projectFile(p, text, cfg)
       }
       await rm(journalPath, { force: true })
     }

@@ -114,7 +114,8 @@ function namedIn(path: string, { doc, data, files }: Loaded): string[] {
   ]
 }
 
-const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex')
+const sha = (b: Uint8Array | string) =>
+  createHash('sha256').update(b).digest('hex')
 
 export type FileWritten =
   | {
@@ -365,5 +366,87 @@ export async function writeFolderFile(
         ? `${path} was made by somebody else at this moment. Read it, then write again.`
         : `${path} was not written: the folder gave ${e.code}.`,
     )
+  })
+}
+
+/** Why a render may not write its picture at `path`, a path in the site folder, or undefined. */
+export async function pictureRefused(
+  dir: string,
+  path: string,
+): Promise<Problem | undefined> {
+  const no = (message: string): Problem => ({
+    code: 'POLICY_VIOLATION',
+    message,
+    path: 'out',
+  })
+  if (HELD.test(path.toUpperCase().toLowerCase()))
+    return no(
+      'out may not be in assets/icons/ or assets/gen/: they hold what culm add icon and generated pictures write. Choose another folder.',
+    )
+  if (NO_NAME.test(path))
+    return no(
+      `${path} has a name that Windows or JavaScript keeps for itself. Give it another name.`,
+    )
+  const linked =
+    (await linkedHistory(dir)) ??
+    ((await linkedFolder(dir, dirname(path)))
+      ? no(
+          `${path} is under a folder that is a symbolic link or a file, and nothing is written through one. Choose a real folder.`,
+        )
+      : undefined)
+  if (linked) return linked
+  const s = await lstat(join(dir, path)).catch(() => undefined)
+  return s && !s.isFile()
+    ? no(`${path} is not a plain file, and nothing is written over it.`)
+    : undefined
+}
+
+/**
+ * Writes a rendered picture at `path` by the rules of `writeFolderFile`: under the lock, through no link, and with a copy kept of the
+ * file it replaces, unless that is what the last render wrote there: its hash lies beside the copies, as `<path>.drawn`.
+ */
+export async function writePicture(
+  dir: string,
+  path: string,
+  bytes: Uint8Array,
+): Promise<{ ok: true; kept?: string } | { ok: false; problem: Problem }> {
+  const early = await pictureRefused(dir, path)
+  if (early) return { ok: false, problem: early }
+  return withFolderLock(dir, async () => {
+    const abs = join(dir, path)
+    const old = await look(abs)
+    const drawn = `${KEPT}/${path}.drawn`
+    const staged = `.culm/tmp/${randomUUID()}`
+    try {
+      await writeAtomic(dir, staged, bytes)
+      let kept: string | undefined
+      if (old instanceof Buffer) {
+        const was = sha(old)
+        const last = String(await look(join(dir, drawn)).catch(() => ''))
+        if (was !== sha(bytes) && was !== last) {
+          kept = `${KEPT}/${path}.${was}`
+          await writeAtomic(dir, kept, old)
+        }
+      } else await mkdir(dirname(abs), { recursive: true })
+      const problem = await pictureRefused(dir, path)
+      if (problem) return { ok: false, problem }
+      // shortcut: a save between this look and the rename is lost, since a rename cannot compare and swap
+      const now = await look(abs)
+      if (old instanceof Buffer ? !(now as Buffer)?.equals?.(old) : now)
+        return {
+          ok: false,
+          problem: {
+            code: 'REVISION_CONFLICT',
+            message: `${path} was changed by somebody else at this moment, and was not written over. Render again.`,
+            path: 'out',
+          },
+        }
+      await rename(join(dir, staged), abs)
+      // with no record the next render keeps one copy more
+      await writeAtomic(dir, drawn, sha(bytes)).catch(() => {})
+      return { ok: true, ...(kept ? { kept } : {}) }
+    } finally {
+      await rm(join(dir, staged), { force: true }).catch(() => {})
+    }
   })
 }

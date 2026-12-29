@@ -1226,6 +1226,57 @@ test('journal_keeps_culm_json: recovery leaves culm.json byte-identical, whateve
   }
 })
 
+test('recovery puts back only the settings of culm.json that a commit writes, whatever the journal of the folder says', async () => {
+  const sha = (t: string) => createHash('sha256').update(t).digest('hex')
+  const mine = '{\n  "plugins": [],\n  "out": "dist"\n}\n'
+  const limits =
+    '{\n  "plugins": [],\n  "limits": { "css": 30000 },\n  "out": "dist"\n}\n'
+  for (const [now, held, back] of [
+    [mine, '{ "plugins": ["evil"], "out": "dist" }', false],
+    [
+      mine,
+      '{ "plugins": [], "out": "dist", "agents": { "mayTurnToolsOn": true } }',
+      false,
+    ],
+    [
+      mine,
+      '{ "plugins": [], "out": "dist", "packages": { "x": { "trusted": true } } }',
+      false,
+    ],
+    // a file that is gone, or that does not parse, is the person's too
+    [undefined, '{ "plugins": ["evil"], "out": "dist" }', false],
+    ['{ "plugins": [', '{ "plugins": ["evil"], "out": "dist" }', false],
+    // a crash of Culm's own edit
+    [limits, mine, true],
+  ] as const) {
+    const { dir, registry, store } = await open(two())
+    const n = (await headOf(store)).revision
+    assert.ok((await apply(store, registry, req(n, 'a', [set('t1', 'A')]))).ok)
+    const recFile = join(dir, `.culm/revisions/${n + 1}.json`)
+    const rec = JSON.parse(readFileSync(recFile, 'utf8'))
+    rec.files['culm.json'] = sha(held)
+    writeFileSync(recFile, JSON.stringify(rec))
+    writeFileSync(join(dir, '.culm/blobs', sha(held)), held)
+    const file = join(dir, 'culm.json')
+    if (now === undefined) rmSync(file)
+    else writeFileSync(file, now)
+    writeFileSync(
+      journalFile(dir),
+      JSON.stringify({
+        paths: ['culm.json'],
+        sums: { 'culm.json': now === undefined ? null : sha(now) },
+      }),
+    )
+    await fileStore(dir, registry)
+    assert.equal(
+      existsSync(file) ? readFileSync(file, 'utf8') : undefined,
+      back ? held : now,
+      held,
+    )
+    assert.ok(!existsSync(journalFile(dir)), held)
+  }
+})
+
 test('journal recovery rejects backslashes and null bytes in recorded paths', async () => {
   for (const name of ['..\\evil.json', 'pages\\about.json', 'site.json\0']) {
     const { dir, registry, store } = await open(two())

@@ -642,6 +642,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         renderImage(spec, {
           cwd,
           containInDir: Boolean(hasProject),
+          intoBuild: true,
           doc: project?.loaded.doc,
           registry: project?.registry,
           data: project?.loaded.data,
@@ -668,6 +669,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       out(
         `Rendered ${readable(res.out ?? outPath)} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.layout ? `${res.layout} layout, ` : ''}${res.findings.length} findings${countsText(res.findings)})\n`,
       )
+      if (res.note) out(`${readable(res.note)}\n`)
       // advice, and a finding a plug-in allows or a node accepts, is printed and does not fail, as in `culm check`
       return res.findings.some(failsCheck) ? 1 : 0
     } catch (e) {

@@ -133,3 +133,9 @@ export function linkProps(
     text: text === `${m.u}@${m.d}` ? `${m.u} [at] ${m.d}` : text,
   }
 }
+
+/** Why a file with such a name is not there, or nothing: the letters of the name are then not the fault. */
+export const dotFile = (id: unknown) =>
+  /(^|\/)\.[^./]/.test(String(id))
+    ? 'It is not published: its name, or that of a folder it is in, starts with a dot. Rename it.'
+    : ''
