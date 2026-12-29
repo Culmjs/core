@@ -15,7 +15,10 @@ import {
   missing,
   onHover,
   siteForm,
+  siteStarts,
   skips,
+  startsHidden,
+  startsOf,
 } from './siteElements.ts'
 import { valueChoices } from '../document/choices.ts'
 import { followIn } from '../document/follows.ts'
@@ -76,6 +79,9 @@ export const SITE_PARTS = {
   missing,
   onHover,
   siteForm,
+  siteStarts,
   skips,
+  startsHidden,
+  startsOf,
 }
 export type SiteParts = typeof SITE_PARTS

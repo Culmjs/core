@@ -17,7 +17,6 @@ import {
   firstHeading,
   hiddenEverywhere,
 } from '../document/names.ts'
-import { WIDTH_LAYERS } from '../document/layers.ts'
 import { isObj, wellFormed } from '../document/rules.ts'
 import { isSample } from '../document/samples.ts'
 import { choiceInfo } from '../document/choices.ts'
@@ -169,22 +168,6 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
   return out
 }
 
-/** What the states a node holds start as, `<state>=<value>`, beside those of the blocks around it: a `when` entry reads any of them. */
-const startsOf = (w: Node, around: ReadonlySet<string> = new Set()) =>
-  w.state?.length
-    ? new Set([...around, ...w.state.map(s => `${s.name}=${s.initial}`)])
-    : around
-
-/** Whether the style hides a node at every width while each state has its first value: no width layer shows it, and nor does the last `when` entry that holds then. */
-const startsHidden = (w: Node, starts: ReadonlySet<string>): boolean =>
-  w.style?.base?.hidden === true &&
-  WIDTH_LAYERS.every(l => w.style![l]?.hidden !== false) &&
-  (w.style.when ?? []).findLast(
-    (x, i) =>
-      x.decl?.hidden !== undefined &&
-      (w.rowLayers?.includes(i) || starts.has(`${x.state}=${x.is}`)),
-  )?.decl?.hidden !== false
-
 const LAYOUT_WORDS = ['desktop', 'tablet', 'phone'] as const
 
 /** `head` is `col` for the first row of a table with a header and for that row's cells, and `row` for the rows of a table whose rows have one and for the first cell of each. */
@@ -225,7 +208,7 @@ function draw(
     Object.hasOwn(spec.props, 'tip')
       ? p.tip.slice(0, 120)
       : undefined
-  const starts = startsOf(w, ctx.starts)
+  const starts = ctx.parts?.startsOf(w, ctx.starts)
   const followed = [
     ...(ctx.follow?.tables.get(w.id) ?? []),
     // an act is a tool, which a page has only when the site turns them on
@@ -263,9 +246,7 @@ function draw(
         : undefined,
     // the Markdown twin leaves out a node the style hides at every width, as the page loads (not `data-s-`: that prefix is a state's and loads the states script)
     'data-tw-hidden':
-      mode === 'live' && !ctx.surface && startsHidden(w, starts)
-        ? true
-        : undefined,
+      mode === 'live' && ctx.parts?.startsHidden(w, starts) ? true : undefined,
     ...ctx.tabs?.get(w.id),
     // the states script keeps it at what the state is
     ...(ctx.choices?.has(w.id) && {
@@ -647,14 +628,7 @@ export function toElements(
   const inner: Inner = {
     ...ctx,
     targets,
-    starts: startsOf(
-      ctx.doc.header ?? node,
-      new Set(
-        ctx.doc.values?.map(
-          v => `site.${v.name}=${v.secret ? 'unset' : v.initial}`,
-        ),
-      ),
-    ),
+    starts: ctx.parts?.siteStarts(ctx.doc, node),
     links: {
       ...ctx.links,
       // `#top` is HTML's top of the document even when a node is named `top` (its `scrollTo` still finds it)

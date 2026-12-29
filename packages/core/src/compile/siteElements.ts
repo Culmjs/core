@@ -13,6 +13,7 @@ import {
   toolWord,
   type ListTool,
 } from '../document/listTools.ts'
+import { WIDTH_LAYERS } from '../document/layers.ts'
 import { shownOn } from '../layout/placement.ts'
 import {
   SAFE_ID,
@@ -717,3 +718,31 @@ const ways = (w: Node): number =>
         (w.children ?? []).reduce((n, c) => n + ways(c), 0) * (w.repeat ? 2 : 1)
 /** A published page whose header has a menu (not only a language switch), or two links or more, opens with a link past it, to the page's own content. */
 export const skips = (header: Node) => ways(header) > 1
+
+/** What the states a node holds start as, `<state>=<value>`, beside those of the blocks around it: a `when` entry reads any of them. */
+export const startsOf = (w: Node, around: ReadonlySet<string> = new Set()) =>
+  w.state?.length
+    ? new Set([...around, ...w.state.map(s => `${s.name}=${s.initial}`)])
+    : around
+
+/** Whether the style hides a node at every width while each state has its first value: no width layer shows it, and nor does the last `when` entry that holds then. */
+export const startsHidden = (
+  w: Node,
+  starts: ReadonlySet<string> = new Set(),
+): boolean =>
+  w.style?.base?.hidden === true &&
+  WIDTH_LAYERS.every(l => w.style![l]?.hidden !== false) &&
+  (w.style.when ?? []).findLast(
+    (x, i) =>
+      x.decl?.hidden !== undefined &&
+      (w.rowLayers?.includes(i) || starts.has(`${x.state}=${x.is}`)),
+  )?.decl?.hidden !== false
+
+/** `startsOf` for the page round a root: the site's values, and the states of the header, which the whole page reads. */
+export const siteStarts = (doc: Inner['doc'], node: Node) =>
+  startsOf(
+    doc.header ?? node,
+    new Set(
+      doc.values?.map(v => `site.${v.name}=${v.secret ? 'unset' : v.initial}`),
+    ),
+  )
