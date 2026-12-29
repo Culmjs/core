@@ -611,6 +611,66 @@ test('a node hidden in the base and shown on the tablet or the phone is in the t
   assert.match(md, /Phone words/)
 })
 
+test('what a state, a site value or the row shows as the page loads is in the twin', () => {
+  const shows = (
+    id: string,
+    state: string,
+    is: string,
+    more: Node['style'] = {},
+  ) =>
+    text(id, `Words ${id}`, {
+      style: {
+        base: { hidden: true },
+        when: [{ state, is, decl: { hidden: false } }],
+        ...more,
+      },
+    })
+  const md = twinOf([
+    {
+      ...node('h', 'column', [
+        shows('a', 'v', 'one'),
+        shows('b', 'v', 'two'),
+        // a width layer says less than all of them
+        shows('c', 'v', 'one', { phone: { hidden: true } }),
+        // the last entry that holds decides
+        text('d', 'Words d', {
+          style: {
+            base: { hidden: true },
+            when: [
+              { state: 'v', is: 'one', decl: { hidden: false } },
+              { state: 'v', is: 'one', decl: { hidden: true } },
+            ],
+          },
+        }),
+      ]),
+      state: [{ name: 'v', values: ['one', 'two'], initial: 'one' }],
+    },
+    // between two width layers
+    text('e', 'Words e', {
+      style: {
+        base: { hidden: true },
+        md: { hidden: false },
+        phone: { hidden: true },
+      },
+    }),
+  ])
+  assert.deepEqual(md.match(/Words ./g), ['Words a', 'Words c', 'Words e'])
+
+  const site = siteWith([
+    shows('a', 'site.plan', 'pro'),
+    shows('b', 'site.plan', 'free'),
+  ])
+  site.values = [{ name: 'plan', type: 'text', initial: 'pro', keep: 'view' }]
+  const r = compileSite(
+    site,
+    { registry: itemsRegistry(), mode: 'live' },
+    { llms: true },
+  )
+  assert.deepEqual(r.problems, [])
+  const twin = r.files.find(f => f.path === 'index.html.md')!.content
+  assert.deepEqual(twin.match(/Words ./g), ['Words a'])
+})
+
 test('code among words is a code span in the twin: nothing in it is escaped, and nothing in it can end it', () => {
   const said = (...runs: object[]) =>
     twinOf([text('a', '', { props: { runs } } as never)])

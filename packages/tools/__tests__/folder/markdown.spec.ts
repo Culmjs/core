@@ -305,8 +305,13 @@ test('a set of tabs has the roles and the state of Culm, and adds no script of i
     ':::tabs\n```bash npm\nnpm i\n```\n\n```bash title="x" pnpm\npnpm i\n```\n:::\n\nAfter\n'
   const l = await load({ pages: { 'a.md': T + md + '\n' + md } })
   assert.deepEqual(l.problems, [])
-  const r = compileSite(l.doc!, { registry: l.registry })
+  const r = compileSite(l.doc!, { registry: l.registry }, { llms: true })
   assert.deepEqual(r.problems, [])
+  // the open panel is read, as on the page
+  const twin = r.files.find(f => /^a(\/index)?\.html\.md$/.test(f.path))!
+    .content as string
+  assert.match(twin, /npm i/)
+  assert.doesNotMatch(twin, /pnpm i/)
   const html = r.files.find(
     f => f.path === 'a.html' || f.path === 'a/index.html',
   )!.content as string

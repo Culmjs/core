@@ -258,6 +258,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **The open panel of a set of tabs is in the Markdown twin and in the search index.** Everything a state, a site value or a field of the row shows as the page loads was left out of both, the first panel of `:::tabs` too ([reading.md](docs/app/reading.md#what-a-twin-leaves-out)).
+- **Security: a long code text in `html` with a `language` could hold a build for many seconds.** The time now grows with its length.
 - `culm check` names a button whose words come from data by the words it shows, `Button "HLY-4801" (id "shpick")`, and `crowded-phone-row` names its blocks as the other findings do, not by their ids.
 - `culm check`: a menu button of a side header (`side`) that folds to a bar on a tablet is no longer reported as `stretched-button`.
 - `culm check`: a link in running text below the hero counts as the brand colour for `no-accent`, unless it is drawn in another colour.

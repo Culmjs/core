@@ -122,6 +122,8 @@ export type Inner = ElementCtx & {
   tabs?: ReadonlyMap<string, TabAttrs>
   /** The buttons that are the choices of one state, and which of them the page starts on (`choiceInfo`). */
   choices?: ReadonlyMap<string, boolean>
+  /** What the states and site values that reach a node start as, `<state>=<value>`. */
+  starts?: ReadonlySet<string>
   /** Inside a kept island's fallback: every node whose id is safe carries its DOM id, so the module finds it. */
   stableIds?: boolean
   inForm?: boolean
