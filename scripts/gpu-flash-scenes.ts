@@ -205,15 +205,6 @@ const SCENES: Record<string, Scene> = {
     without: 'rule',
     after: [shadow],
   },
-  // of two regions, the shadow lies over the second one
-  shadows: {
-    on: [`${phase}%2`, `${phase}%2`],
-    height: 142,
-    scale: 2,
-    bg: '#141414',
-    without: 'rule',
-    after: [shadow],
-  },
   // a footer beside `main`, over the lower half of the region
   footer: {
     on: [`${phase}%2`],

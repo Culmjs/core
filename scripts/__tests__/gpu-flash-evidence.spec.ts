@@ -68,7 +68,7 @@ test('the scenes that move, stop, overlap and mix have reports for the same rend
   assert.equal(report.passed, true)
   // the control of these goes without a rule of the host, and keeps the limiter
   const stops = ['burst', 'stop', 'stops', 'turns']
-  const mixes = ['child', 'footer', 'shadow', 'shadows']
+  const mixes = ['child', 'footer', 'shadow']
   const moves = ['resize', 'scroll', 'sticky', 'turn']
   const names = [
     ...['bright', 'grow', 'layer', 'overlap', 'pair', 'quality', 'stripes'],
@@ -76,30 +76,36 @@ test('the scenes that move, stop, overlap and mix have reports for the same rend
     ...stops,
     ...mixes,
     ...moves,
-  ].flatMap(s =>
-    ['grey', 'red'].flatMap(c =>
-      ['control', 'limited', ...(moves.includes(s) ? ['still'] : [])].map(
-        role => `${s}-${c}-${role}`,
+  ]
+    .flatMap(s =>
+      ['grey', 'red'].flatMap(c =>
+        ['control', 'limited', ...(moves.includes(s) ? ['still'] : [])].map(
+          role => `${s}-${c}-${role}`,
+        ),
       ),
-    ),
-  )
+    )
+    // these would add no proof: the controls stay within the limit; and no shader draws, as in grey
+    .filter(
+      n => !/^(turns-.*-control|(child|footer|shadow)-red-limited)$/.test(n),
+    )
+  assert.equal(names.length, 83)
   assert.deepEqual(
     report.runs.map((r: { clip: string }) => r.clip),
     names.sort(),
   )
   // without the wait these change too little to be a flash, so they say nothing about it
-  const holds = ['stop-grey', 'stops-grey', 'turns-grey', 'turns-red']
+  const holds = ['stop-grey', 'stops-grey']
   for (const run of report.runs) {
     const [scene, colour, role] = run.clip.split('-')
-    const capture = json(`${run.clip}.json`)
-    assert.equal(capture.host, host)
-    assert.equal(capture.clipSha256, run.clipSha256)
+    // of a control the line in the summary is all there is
+    if (role !== 'control') {
+      const capture = json(`${run.clip}.json`)
+      assert.equal(capture.host, host)
+      assert.equal(capture.clipSha256, run.clipSha256)
+    }
     const rule = stops.includes(scene) || mixes.includes(scene)
     assert.deepEqual(
-      [
-        capture.fixtureWorkerBodySha256 === worker,
-        capture.fixtureHost === host,
-      ],
+      [run.fixtureWorkerBodySha256 === worker, run.fixtureHost === host],
       role === 'control' ? [rule, !rule] : [role === 'limited', true],
       run.clip,
     )
@@ -110,7 +116,7 @@ test('the scenes that move, stop, overlap and mix have reports for the same rend
       ['sticky', 'stripes', 'three'].includes(scene),
       run.clip,
     )
-    for (const [view, end] of views)
+    for (const [view, end] of role === 'control' ? [] : views)
       assert.equal(
         sha(
           gunzipSync(readFileSync(new URL(`${run.clip}${end}.csv.gz`, files))),

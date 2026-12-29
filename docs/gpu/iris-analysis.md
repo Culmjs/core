@@ -4,7 +4,7 @@
 
 ## Earlier build `07a3314dcbd90042` (beta.11, a canvas in each region)
 
-**These captures are of an earlier build and do not count for the release.** Since then the host stops all regions together, trusts a layer in Chromium alone and counts the page's pixels otherwise. They are made again once its code is reviewed.
+**These captures are of an earlier build and do not count for the release.** Since then the host stops all regions together, trusts a layer in Chromium alone and counts the page's pixels otherwise. They are made again once its code is reviewed. Then there are 83 clips. Nine more are not made, as they add no proof: the controls of `turns` stay within the limit (2 clips), no shader draws in the red limited clips of `child`, `footer` and `shadow`, as in grey (3), and a scene `shadows` showed the same as `shadow` (4) and is gone. Of a control, which is there to fail, only the line in the summary and the SHA-256 are kept.
 
 The host `07a3314dcbd900422af5e4a2d986268ea2d0b2d10dbcc4596459931b1fa76743` (worker `d5c84c304810f528abeccee7c7e420cec32394e65fef9475d903a445dfd6823a`) draws each region in a canvas of its own. The limiter counts the pixels of the drawing, not those of the window. Its rate (0.25 linear-light units a second, 33 ms at most) and its formula did not change. Every capture was made with this host, with HeadlessChrome 156.0.8078.4 (SwiftShader) and FFmpeg 9.1. IRIS was built from the commit named above and its unmodified settings, with OpenCV 4.12.0, FFmpeg 7.1.1, spdlog 1.17.0 (its bundled fmt) and nlohmann/json 3.12.0; the executable SHA-256 is `f84820bf69b9d6121239f41e8363c5354814b1e3e10de4cc738f5616313d25c7`.
 

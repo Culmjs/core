@@ -41,8 +41,8 @@ JUMPS = {"stop", "stops", "turns", "burst"}
 # IRIS warns from four changes in a second, and a wait of half a second after each stop leaves up to four
 WARNS = {"stop", "stops", "turns", "burst"}
 # grey: from white, a change of 0.1 in light takes about 12 codes, or 0.43 s, so a loop makes under five changes a second even without the wait: these controls hold and prove nothing about it, the red ones do
-# `turns`: without the wait each of the two gains too little in its turn, 4 red changes at most
-HOLDS = {"stop-grey-control", "stops-grey-control", "turns-grey-control", "turns-red-control"}
+# the controls of `turns` would hold too (4 red changes at most), so they are not made
+HOLDS = {"stop-grey-control", "stops-grey-control"}
 
 
 def digest(path):
@@ -225,11 +225,16 @@ def main(app, settings, captures, out):
         assert report.setdefault("hostSha256", summary["host"]) == summary["host"]
         raw, counts, overall = iris(app, settings, clip, len(summary["frames"]))
         worst, changed, leaps = largest_step(clip, summary)
-        (out / f"{src.name}.csv.gz").write_bytes(gzip.compress(raw, mtime=0))
-        shutil.copyfile(src / "summary.json", out / f"{src.name}.json")
+        # of a control, which is there to fail, the line in the summary and its hashes are enough
+        whole = summary["role"] != "control"
+        if whole:
+            (out / f"{src.name}.csv.gz").write_bytes(gzip.compress(raw, mtime=0))
+            shutil.copyfile(src / "summary.json", out / f"{src.name}.json")
         runs[src.name] = {
             "clip": src.name,
             "clipSha256": summary["clipSha256"],
+            "fixtureHost": summary["fixtureHost"],
+            "fixtureWorkerBodySha256": summary["fixtureWorkerBodySha256"],
             "reportSha256": hashlib.sha256(raw).hexdigest(),
             "frameResults": counts,
             "overall": overall,
@@ -244,7 +249,8 @@ def main(app, settings, captures, out):
             one_phase(clip, PHASE[summary["scene"]], alone)
             raw, counts, overall = iris(app, settings, alone, len(summary["frames"]))
             alone.unlink()
-            (out / f"{src.name}-phase.csv.gz").write_bytes(gzip.compress(raw, mtime=0))
+            if whole:
+                (out / f"{src.name}-phase.csv.gz").write_bytes(gzip.compress(raw, mtime=0))
             runs[src.name]["onePhase"] = {
                 "reportSha256": hashlib.sha256(raw).hexdigest(),
                 "frameResults": counts,
