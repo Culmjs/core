@@ -828,6 +828,9 @@ export function mountSurface(
         const h = grab(x)
         if (h) putBack(h.list, held)
       }
+      // Safari's engine calls a date that a script emptied invalid until it has to look again
+      for (const c of controls(root))
+        (c as HTMLInputElement).setCustomValidity('')
       drawIslands()
       look(false)
       const come = added.map(id => els.get(id)!)

@@ -1673,6 +1673,49 @@ test('a Persian date is chosen in three lists and sent as its day', async () => 
   )
 })
 
+// Safari's engine holds a form for a date that a script emptied once, and says nothing
+test('a date that the page empties lets the form go, plain and Persian', async () => {
+  for (const calendar of [undefined, 'persian'])
+    await openDoc(
+      browser,
+      [
+        {
+          ...node('fm', 'form', [
+            {
+              ...field('on', { input: 'date', ...(calendar && { calendar }) }),
+              bind: { value: { from: 'value', field: 'on' } },
+            } as Node,
+            button('go', { label: 'Send', type: 'submit' }),
+          ]),
+          props: { formId: 'F' },
+        } as Node,
+      ],
+      {
+        site: {
+          languages: [{ code: 'en', labels: { missing: 'Fill this in' } }],
+          values: [{ name: 'on', type: 'text', initial: '', keep: 'view' }],
+        } as object,
+      },
+      async p => {
+        await p.evaluate(watch)
+        const sent = async () =>
+          ((await p.evaluate(send)) as { on: string } | undefined)?.on
+        const after = (js: string) =>
+          p.evaluate(`(${js}, new Promise(r => setTimeout(r, 20)))`)
+        // the second is no day: the control empties itself
+        for (const none of ['', 'soon']) {
+          await after(`__culm.set('on', '2026-03-28')`)
+          assert.equal(await sent(), '2026-03-28')
+          await after(`__culm.set('on', '${none}')`)
+          assert.equal(await sent(), '', `${calendar} ${none}`)
+        }
+        await p.evaluate(type('on', '2026-03-28'))
+        await after(`document.querySelector('form').reset()`)
+        assert.equal(await sent(), '', `${calendar} reset`)
+      },
+    )
+})
+
 test('the three lists of a Persian date carry what the control said, and tell the page', async () => {
   const cal = (id: string, props: object = {}, style?: object) =>
     field(id, { input: 'date', calendar: 'persian', ...props }, style)

@@ -296,6 +296,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A sent number or date field is emptied by `value: ""`**, as a text field is. It was refused.
 - **A block with no `version` is refused when its plug-in registers.** Each insert was refused, with a reason that did not name it.
 - **A wrong field in a hidden step is shown.** Send did nothing at all: the browser cannot point at a field it does not draw. The form now opens every step, tab, popover or details around it and puts the focus in the field.
+- **In Safari's engine, a form with a date field that the page or a surface's server emptied can be sent.** Send did nothing and said nothing, until the visitor typed in the field. 0.0.1-beta.10 had this on a surface.
 - **A select is as tall as any field in Safari.** It was 23 px whatever its style said. Every select now draws its own box and arrow, so its look changes a little in the other browsers too. An author's background is drawn under the arrow, and an author's padding keeps the arrow's room.
 - **A message shows back up to 5,000 characters.** Its `value` stopped at 500.
 - **Two presses on Send write once.** The second press aborted the first request, which the server had already taken, and sent it again. A second call of a page tool while the form is still sending is `busy`.
