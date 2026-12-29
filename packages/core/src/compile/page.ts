@@ -1128,7 +1128,7 @@ export function build(
           rendered,
           p,
           effects,
-          siteCount + 3 <= BUDGETS.elements,
+          BUDGETS.elements - siteCount,
           options.availableMedia,
           options.registry.gpu,
         )

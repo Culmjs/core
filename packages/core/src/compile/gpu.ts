@@ -43,8 +43,9 @@ function blendsThatReach(trees: readonly Node[], regions: readonly Node[]) {
     })
     return found
   }
-  // the blocks written with `isolation: isolate`
+  // the blocks written with `isolation: isolate`; a region is one
   const layer = (n: Node) =>
+    regions.includes(n) ||
     n.kind === 'free' ||
     n.props?.pattern !== undefined ||
     declsOf(n.style).some(d => d.grain !== undefined) ||
@@ -80,7 +81,8 @@ export function lowerGpu(
     scheme: Look['dark']
   },
   effects: ReadonlyMap<string, CheckedEffect>,
-  canvasSlot: boolean,
+  /** how many elements the page has left */
+  room: number,
   availableMedia?: ReadonlySet<string>,
   authority?: GpuCapability,
 ) {
@@ -96,7 +98,6 @@ export function lowerGpu(
   )
   const source = new Map([...rendered].map(([w, e]) => [e, w]))
   const owners = new Map<HtmlNode, GpuMotion>()
-  const witnesses = new Map<HtmlNode, string>()
   function visit(
     el: HtmlNode | string,
     parent: number,
@@ -119,16 +120,6 @@ export function lowerGpu(
     if (!mask) return 0
     if (motion) owners.set(el, motion)
     let found = inside && mediaWitness(el, w, availableMedia) ? mask : 0
-    if (found) {
-      const glyph =
-        el.tag === 'a' &&
-        el.children?.find(c => typeof c !== 'string' && c.tag === 'svg')
-      witnesses.set(glyph && typeof glyph !== 'string' ? glyph : el, '')
-    } else if (
-      inside &&
-      el.children?.some(c => typeof c === 'string' && visibleText(c))
-    )
-      witnesses.set(el, 't')
     for (const child of el.children ?? []) found |= visit(child, mask, inside)
     if (found !== mask) owners.delete(el)
     return found
@@ -144,7 +135,7 @@ export function lowerGpu(
   const definitions: (CheckedEffect & { reviewed?: true })[] = []
   const indices = new Map<string, number>()
   const regions = []
-  // A strip or an enclosing GPU owner's box cannot use the main plane.
+  // Only a region of main, and of nested ones only the innermost.
   // Make this selection once; loader, host and policy all consume its result.
   const runnable = new Set<HtmlNode>()
   function select(el: HtmlNode): boolean {
@@ -156,17 +147,12 @@ export function lowerGpu(
       runnable.add(el)
     return nested || !!m
   }
-  function markContent(el: HtmlNode) {
-    if (witnesses.has(el))
-      (el.attrs ??= {})['data-gpu-content'] = witnesses.get(el)
-    for (const child of el.children ?? [])
-      if (typeof child !== 'string') markContent(child)
-  }
   for (const strip of site.children ?? [])
     if (typeof strip !== 'string' && strip.tag === 'main') select(strip)
   const worker = runnable.size > 0
   // No runnable region: ship neither loader nor host, and mark nothing.
-  if (!worker || !canvasSlot) return // keep the complete static page
+  // the data and the two scripts, and a canvas in each region
+  if (!worker || runnable.size + 2 > room) return // keep the complete static page
   const stats = { shaderBytes: 0, wasmBytes: 0, wasmTransportBytes: 0 }
   for (const [el, m] of owners) {
     if (!runnable.has(el)) continue
@@ -200,7 +186,6 @@ export function lowerGpu(
       ]),
     )
     el.attrs['data-gpu-run'] = def.builtin ? settings.speed : 'custom'
-    markContent(el)
     regions.push({
       owner,
       definition,
@@ -227,14 +212,9 @@ export function lowerGpu(
     attrs: { type: 'application/json', id: 'culm-gpu' },
     raw: { kind: 'json', content: JSON.stringify({ definitions, regions }) },
   }
-  const scope = ':where([data-gpu-painted],[data-gpu-p])'
-  const front = ':where(:not([data-gpu-r],:has([data-gpu-r])))'
-  const css = worker
-    ? 'main:has(>.culm-plane:not([hidden])){isolation:isolate}.culm-plane{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:' +
-      (GPU_CHECKED
-        ? `0;image-rendering:pixelated}${scope}>${front},${scope} :where(:has([data-gpu-r]))>${front}{position:relative;z-index:1}`
-        : '-1;image-rendering:pixelated}[data-gpu-painted]{background-color:transparent!important;background-image:none!important}')
-    : ''
+  // `pixelated`: each pixel of the screen shows one of the drawing, so it changes as little as that one does; a blend of two adds its rounding
+  const css =
+    ':where([data-culm-gpu]){position:relative}[data-culm-gpu]{isolation:isolate}.culm-plane{position:absolute!important;inset:0;width:100%;height:100%;z-index:-999;border-radius:inherit;pointer-events:none;image-rendering:pixelated}'
   const wasmByName = new Map<
     string,
     { name: string; sha256: string; bytes: number; transportBytes: number }

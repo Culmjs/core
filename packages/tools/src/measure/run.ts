@@ -210,9 +210,9 @@ const fontsLoaded = (page: Page) =>
 export const SETTLE = `(async()=>{for(const a of document.getAnimations())if(a.effect?.getComputedTiming().endTime!==Infinity)try{a.finish()}catch{}await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})()`
 
 /** The motion page needs no GPU: a stand-in answers each frame, so what is left static is what the GPU host refuses. Started first, this copy of the host keeps the page from running its own. */
-const STAND_IN = `window.Worker=class{postMessage(){setTimeout(()=>this.onmessage?.({data:1}))}terminate(){}};${GPU_REFUSAL_SCRIPT}`
+const STAND_IN = `window.Worker=class{postMessage([regions]){setTimeout(()=>this.onmessage?.({data:regions.map(([i])=>{const c=new OffscreenCanvas(1,1);c.getContext('2d');return[i,c.transferToImageBitmap()]})}))}terminate(){}};${GPU_REFUSAL_SCRIPT}`
 
-/** Bring each shader region and split text into view, and read what its script refused. The host looks at a refused region again every 500 ms, so a reason counts once it has stood longer than that. A region with none of its text in sight is looked at again with its first text or picture in the middle. A text whose letters are joined, or that runs against its block, is refused at every width: it gets a reason of its own. */
+/** Bring each shader region and split text into view, and read what its script refused. The host looks at a refused region again every 500 ms, so a reason counts once it has stood longer than that. A text whose letters are joined, or that runs against its block, is refused at every width: it gets a reason of its own. */
 const REFUSED = `(async()=>{
 const out=[],frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
 for(const el of document.querySelectorAll('main [data-gpu-run],[data-culm-motion]')){
@@ -228,11 +228,9 @@ for(const el of document.querySelectorAll('main [data-gpu-run],[data-culm-motion
       if(el.dataset.gpuRefused!==was){was=el.dataset.gpuRefused;since=now}
   }
   await look(el)
-  const first=/^content/.test(el.dataset.gpuRefused)&&[...el.querySelectorAll('[data-gpu-content]')].find(e=>e.checkVisibility({visibilityProperty:true}))
-  if(first)await look(first)
   const id=el.closest('[data-id]').dataset.id
   if(gpu&&!el.matches('[data-gpu-painted]')){
-    const [reason,by]=el.dataset.gpuRefused?.split(' ')??(document.body.querySelectorAll('*').length>=2000?['page']:[])
+    const [reason,by]=el.dataset.gpuRefused?.split(' ')??(document.body.querySelectorAll('*').length+document.querySelectorAll('[data-gpu-run]').length>2000?['page']:[])
     if(reason)out.push({id,reason,by})
   }
   if(el.matches('[data-cm-refused]')){

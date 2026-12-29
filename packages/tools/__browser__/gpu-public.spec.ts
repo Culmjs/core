@@ -172,7 +172,7 @@ test('source and installed defaults deploy the same SRI host: contours and limit
         await p.evaluate(
           `[document.querySelectorAll('canvas').length,document.querySelector('script[src]').integrity]`,
         ),
-        [1, GPU_HOST_INTEGRITY],
+        [2, GPU_HOST_INTEGRITY],
       )
       assert.equal(requests, 1)
       // Sample composited pixels in the two exposed backgrounds. The reviewed

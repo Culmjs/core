@@ -764,6 +764,10 @@ test('the build names a blend that can reach a shader, and passes one that a lay
     [],
   )
   assert.deepEqual(names([node('plain', 'box')]), [])
+  // a region is a layer too: a blend in it reaches its own shader, and not the one before it
+  const inner = owner('inner')
+  inner.children!.push(light)
+  assert.match(notices([inner])[0]![1]!, /the shader of "inner"/)
   // no shader on the page
   assert.equal(page(siteWith([light])).notices, undefined)
 })

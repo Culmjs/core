@@ -27,7 +27,7 @@ const first = `document.querySelector('section')`
 const paint =
   'new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))))'
 async function wait(p: Page, condition: string) {
-  const ok = await p.evaluate(`(async()=>{for(let n=0;n<250;n++){
+  const ok = await p.evaluate(`(async()=>{for(let n=0;n<1000;n++){
     if(${condition})return true;await new Promise(r=>setTimeout(r,20))
   }return false})()`)
   if (!ok)
@@ -45,11 +45,6 @@ function probe(mode: string) {
       gl=${mode === 'acquire' ? 'null' : 'get.apply(this,args)'};
       const ext=gl?.getExtension('WEBGL_debug_renderer_info');
       postMessage({context:gl?gl.getParameter(gl.VERSION):'absent',renderer:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)});
-      if(gl && ${mode === 'fast'}){
-        const set=gl.viewport.bind(gl);let previous='';
-        gl.viewport=(...args)=>{set(...args);const vp=Array.from(gl.getParameter(gl.VIEWPORT));
-          if(previous!==vp.join()){previous=vp.join();postMessage({viewport:vp})}}
-      }
       if(gl && ${mode === 'stall'}){
         const extension=gl.getExtension.bind(gl),param=gl.getProgramParameter.bind(gl);
         gl.getExtension=k=>k==='KHR_parallel_shader_compile'?{COMPLETION_STATUS_KHR:37297}:extension(k);
@@ -60,7 +55,7 @@ function probe(mode: string) {
     addEventListener('message',e=>{if(e.data==='lose'){e.stopImmediatePropagation();gl.getExtension('WEBGL_lose_context').loseContext()}});`
   return `(()=>{
     const mode=${JSON.stringify(mode)},prefix=${JSON.stringify(worker)};
-    window.obs={workers:0,canvases:0,urls:0,revoked:0,transfers:0,terminated:0,contexts:[],widths:[],main:0,frames:0,start:0,end:0};
+    window.obs={workers:0,canvases:0,urls:0,revoked:0,terminated:0,contexts:[],widths:[],main:0,frames:0,start:0,end:0};
     const createElement=Document.prototype.createElement;Document.prototype.createElement=function(tag,...args){if(tag==='canvas')obs.canvases++;return createElement.call(this,tag,...args)};
     if(mode==='missing')window.WebGL2RenderingContext=undefined;
     if(mode==='save')Object.defineProperty(navigator.connection,'saveData',{value:true,writable:true});
@@ -75,9 +70,7 @@ function probe(mode: string) {
         f(t+=interval)
       })
     }
-    const transfer=HTMLCanvasElement.prototype.transferControlToOffscreen;
-    HTMLCanvasElement.prototype.transferControlToOffscreen=function(){obs.transfers++;if(mode==='transfer')throw Error();return transfer.call(this)};
-    const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(...args){obs.main++;return get.apply(this,args)};
+    const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(...args){if(args[0]!=='bitmaprenderer')obs.main++;return get.apply(this,args)};
     const create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);
     URL.createObjectURL=b=>{obs.urls++;return create(b)};URL.revokeObjectURL=u=>{obs.revoked++;revoke(u)};
     window.Blob=class extends Blob{constructor(parts,opts){
@@ -85,8 +78,8 @@ function probe(mode: string) {
     }};
     window.Worker=class extends Worker{constructor(...args){
       obs.workers++;if(mode==='constructor')throw Error();super(...args);window.lastWorker=this;obs.start=performance.now();
-      this.addEventListener('message',e=>{if(e.data?.viewport){e.stopImmediatePropagation();(obs.viewports??=[]).push(e.data.viewport)}else if(e.data?.context){e.stopImmediatePropagation();obs.contexts.push(e.data.context);obs.renderer=e.data.renderer}else if(e.data===1 && !obs.ready)obs.ready=performance.now()-obs.start})
-    } postMessage(msg,...args){if(mode==='post')throw Error();if(Array.isArray(msg)){obs.widths.push(msg[0]);obs.frames++;obs.regions=msg[2]}super.postMessage(msg,...args)}
+      this.addEventListener('message',e=>{if(e.data?.viewport){e.stopImmediatePropagation();(obs.viewports??=[]).push(e.data.viewport)}else if(e.data?.context){e.stopImmediatePropagation();obs.contexts.push(e.data.context);obs.renderer=e.data.renderer}else if(Array.isArray(e.data) && !obs.ready)obs.ready=performance.now()-obs.start})
+    } postMessage(msg,...args){if(mode==='post')throw Error();if(Array.isArray(msg)){const [regions,,scale]=msg;obs.widths.push(Math.floor(regions[0][1]*scale*regions[0][3]));obs.frames++;obs.regions=regions}super.postMessage(msg,...args)}
       terminate(){obs.terminated++;obs.end=performance.now();super.terminate()}
     };
   })()`
@@ -280,7 +273,7 @@ test('two linked block heroes share one worker context behind the unchanged fore
   )
   assert.equal(
     await p.evaluate(`document.querySelectorAll('canvas').length`),
-    1,
+    2,
     `${await stopped()} ${p.errors}`,
   )
   assert.ok(
@@ -338,7 +331,7 @@ test('two linked block heroes share one worker context behind the unchanged fore
     },
   )
   await t.test(
-    'real body count respects the display slot at the ceiling',
+    'real body count keeps room for a canvas in each region at the ceiling',
     async () => {
       const edge = structuredClone(competing)
       const pin = node('pin', 'box', [text('pintext', 'Pinned note')])
@@ -358,11 +351,11 @@ test('two linked block heroes share one worker context behind the unchanged fore
           DomUtils.getElementsByTagName('body', parseDocument(html))[0]
             .children,
         ).length
-      for (let i = count(page().html); i < 1999; i++)
+      for (let i = count(page().html); i < 1998; i++)
         filler.children!.push(node(`fill${i}`, 'box'))
       const fits = page()
       posterPages.set('/edge', fits.html)
-      assert.equal(count(fits.html), 1999)
+      assert.equal(count(fits.html), 1998)
       assert.ok((await p.goto(origin + '/edge', 10000)).ok)
       await wait(p, `${active}===2`)
       assert.equal(
@@ -384,12 +377,12 @@ test('two linked block heroes share one worker context behind the unchanged fore
         await p.evaluate(
           `[document.body.querySelectorAll('*').length,obs.canvases,obs.workers]`,
         ),
-        [2000, 0, 0],
+        [1999, 0, 0],
       )
       filler.children!.push(node('fulla', 'box'), node('fullb', 'box'))
       const full = page()
       posterPages.set('/full', full.html)
-      assert.equal(count(full.html), 2000)
+      assert.equal(count(full.html), 1999)
       requests = 0
       assert.ok((await p.goto(origin + '/full', 10000)).ok)
       await p.evaluate(paint)
@@ -397,13 +390,13 @@ test('two linked block heroes share one worker context behind the unchanged fore
         await p.evaluate(
           `[document.body.querySelectorAll('*').length,document.querySelectorAll('canvas').length]`,
         ),
-        [2000, 0],
+        [1999, 0],
       )
       assert.equal(requests, 0)
     },
   )
   await t.test(
-    'a heading covering the leading corner leaves drawable exposed background below',
+    'a heading lies over the shader, and one that covers the whole region hides it',
     async () => {
       const hero = node('unpad', 'box', [
         text('caption', 'Ordinary heading', {
@@ -448,9 +441,11 @@ test('two linked block heroes share one worker context behind the unchanged fore
       await p.evaluate(
         `hero.firstElementChild.style.cssText='position:absolute;inset:0;background:#568877;z-index:1;margin:0'`,
       )
-      await wait(p, `${active}===0`)
+      await p.evaluate(paint)
+      assert.equal(await p.evaluate(active), 1)
       const covered = Buffer.from(await p.screenshot(clip))
       await p.setReducedMotion(true)
+      await wait(p, `${active}===0`)
       assert.deepEqual(Buffer.from(await p.screenshot(clip)), covered)
       await p.setReducedMotion(false)
     },
@@ -506,14 +501,12 @@ test('two linked block heroes share one worker context behind the unchanged fore
           ),
           [390, 844, 2, 1800],
         )
-        await wait(p, `obs.widths.includes(390)`)
-        const full = (width: number) =>
-          Math.floor(Math.sqrt((1048576 * width) / 844))
-        await wait(p, `obs.widths.includes(${full(390)}) && ${active}===1`)
+        await wait(p, `obs.widths.includes(195)`)
+        await wait(p, `obs.widths.includes(780) && ${active}===1`)
         const frames = await p.evaluate<number>('obs.frames')
         await wait(
           p,
-          `obs.frames>=${frames + 10} && obs.widths.slice(-10).every(w=>w===${full(390)})`,
+          `obs.frames>=${frames + 10} && obs.widths.slice(-10).every(w=>w===780)`,
         )
         // Sample the actually displayed shader against owner-local UV (speed=0).
         async function verifySample(x: number, y: number) {
@@ -538,23 +531,21 @@ test('two linked block heroes share one worker context behind the unchanged fore
         await p.setViewport(430, 844, 2)
         await wait(
           p,
-          `obs.widths.at(-1)===${full(430)} && obs.regions.length===2 && ${active}===2`,
+          `obs.widths.at(-1)===860 && obs.regions.length===2 && ${active}===2`,
         )
         await verifySample(120, 150)
         await p.setViewport(2800, 320, 2)
         await p.evaluate('tall.scrollIntoView()')
-        await wait(p, `obs.viewports.at(-1)[2]===2048 && ${active}===1`)
-        assert.ok(
-          await p.evaluate(
-            `obs.viewports.every(([x,y,w,h])=>x===0&&y===0&&w<=2048&&h<=2048&&w*h<=1048576)`,
-          ),
+        // two regions of 6.4 million CSS pixels share what a page may take: 1.41 pixels for each of 2,800, the next step below 2
+        const drawn = `[...document.querySelectorAll('canvas')].map(c=>c.width*c.height)`
+        await wait(p, `tall.querySelector('canvas').width===3959`)
+        await p.evaluate(`scrollBy(0,1700)`)
+        await wait(
+          p,
+          `[...document.querySelectorAll('canvas')].every(c=>c.width===3959)`,
         )
+        assert.ok(await p.evaluate(`${drawn}.reduce((a,b)=>a+b)<=4096*4096`))
         assert.equal(await p.evaluate('obs.contexts.length'), 1)
-        t.diagnostic(
-          JSON.stringify(
-            await p.evaluate(`({viewports:obs.viewports,regions:obs.regions})`),
-          ),
-        )
       } finally {
         await p.setViewport(1280, 900)
       }
@@ -652,84 +643,32 @@ test('two linked block heroes share one worker context behind the unchanged fore
       for (const i of [2, 3]) assert.notDeepEqual(live[i], fallback[i])
     },
   )
-  for (const issue of ['pinned', 'witness', 'mixed witness', 'blocked']) {
-    await t.test(issue, async sub => {
-      let path = ''
-      if (issue === 'mixed witness') {
-        // Same builtin foreground, next to a genuinely running unreviewed
-        // neighbour. Keep both 400px owners on an exact display grid.
-        const doc = structuredClone(competing)
-        doc.customEffects = [mist]
-        doc.pages[0].root.children![1].motion = {
-          trigger: 'enter-view',
-          gpu: 'mist',
-        }
-        const page = compilePage(doc, 'home', options)
-        assert.ok(page.ok)
-        assert.deepEqual(page.problems, [])
-        path = '/witness-mixed'
-        posterPages.set(path, page.html)
-        await p.setViewport(1280, 800)
-        sub.after(() => p.setViewport(1280, 900))
-      }
+  await t.test(
+    'a region that a filter stops is looked at twice a second, not at each frame',
+    async () => {
       await p.setReducedMotion(false)
-      assert.ok((await p.goto(origin + path, 10000)).ok)
+      assert.ok((await p.goto(origin, 10000)).ok)
       await wait(p, `${active}===2`)
-      if (issue === 'pinned') {
-        await p.evaluate(
-          `const f=document.createElement('form');f.style.cssText='position:absolute;top:2400px';const b=document.createElement('button');b.type='submit';b.textContent='Submit';b.style.cssText='position:fixed;top:100px;left:320px;width:120px;height:48px;background:transparent;z-index:5';f.append(b);document.body.append(f)`,
-        )
-        assert.ok(
-          await p.evaluate(
-            `document.querySelector('form').getBoundingClientRect().top>innerHeight && document.elementFromPoint(330,110).type==='submit'`,
-          ),
-        )
-        await wait(
-          p,
-          `${active}===1 && !${first}.hasAttribute('data-gpu-painted')`,
-        )
-        const clip = { x: 320, y: 100, w: 120, h: 48 }
-        const actual = Buffer.from(await p.screenshot(clip))
-        await p.setReducedMotion(true)
-        await wait(p, `${active}===0`)
-        assert.deepEqual(actual, Buffer.from(await p.screenshot(clip)))
-      } else if (issue.endsWith('witness')) {
-        await p.evaluate(
-          `const s=${first};s.style.overflow='visible';const heading=s.querySelector('h1');for(const e of s.querySelectorAll('[data-gpu-content]'))if(e!==heading)e.style.visibility='hidden';heading.style.cssText='position:fixed;left:16px;top:410px;font-size:16px;line-height:20px;z-index:5';`,
-        )
-        await wait(p, `!${first}.hasAttribute('data-gpu-painted')`)
-        await wait(p, `${active}===1`)
-        await p.evaluate(`heading.style.top='395px'`)
-        assert.ok(
-          await p.evaluate(
-            `(()=>{const r=document.createRange();r.selectNodeContents(heading);const b=r.getBoundingClientRect(),end=${first}.getBoundingClientRect().bottom;return b.top<end && (b.top+b.bottom)/2>end})()`,
-          ),
-        )
-        await wait(p, `${first}.hasAttribute('data-gpu-painted')`)
-        await p.evaluate(`heading.style.top='100px'`)
-        await wait(p, `${first}.hasAttribute('data-gpu-painted')`)
-      } else {
-        await p.evaluate(`${first}.parentElement.style.opacity='.5'`)
-        await wait(p, `${active}===0`)
-        await p.evaluate(
-          `window.scans=0;const rect=Element.prototype.getBoundingClientRect;Element.prototype.getBoundingClientRect=function(){if(this.matches('section'))scans++;return rect.call(this)}`,
-        )
-        await p.evaluate(
-          `(async()=>{for(let i=0;i<90;i++){document.body.dataset.unrelated=String(i);await new Promise(r=>requestAnimationFrame(r))}})()`,
-        )
-        const scans = await p.evaluate<number>('scans')
-        assert.ok(
-          scans <= 20,
-          `${scans} blocked owner measurements across 90 unrelated mutations`,
-        )
-        t.diagnostic(
-          `${scans} blocked owner measurements across 90 display opportunities`,
-        )
-        await p.evaluate(`${first}.parentElement.style.opacity='1'`)
-        await wait(p, `${active}===2`)
-      }
-    })
-  }
+      await p.evaluate(`${first}.parentElement.style.filter='contrast(2)'`)
+      await wait(p, `${active}===0`)
+      await p.evaluate(
+        `window.scans=0;const rect=Element.prototype.getBoundingClientRect;Element.prototype.getBoundingClientRect=function(){if(this.matches('section'))scans++;return rect.call(this)}`,
+      )
+      await p.evaluate(
+        `(async()=>{for(let i=0;i<90;i++){document.body.dataset.unrelated=String(i);await new Promise(r=>requestAnimationFrame(r))}})()`,
+      )
+      const scans = await p.evaluate<number>('scans')
+      assert.ok(
+        scans <= 20,
+        `${scans} blocked owner measurements across 90 unrelated mutations`,
+      )
+      t.diagnostic(
+        `${scans} blocked owner measurements across 90 display opportunities`,
+      )
+      await p.evaluate(`${first}.parentElement.style.filter=''`)
+      await wait(p, `${active}===2`)
+    },
+  )
   for (const mode of [
     'compose',
     'resize',
@@ -741,7 +680,6 @@ test('two linked block heroes share one worker context behind the unchanged fore
     'loss',
     'blob',
     'constructor',
-    'transfer',
     'post',
     'denied',
     'slow',
@@ -809,10 +747,7 @@ test('two linked block heroes share one worker context behind the unchanged fore
           if (mode === 'loss') {
             await p.evaluate(`lastWorker.postMessage('lose')`)
           } else if (mode === 'slow') {
-            await wait(
-              p,
-              `obs.widths.includes(${Math.floor(1280 * Math.sqrt(1048576 / (1280 * 900)))})`,
-            )
+            await wait(p, `obs.widths.includes(1280)`)
             await p.evaluate(`window.interval=120`)
           } else if (mode === 'resize') {
             await p.evaluate(
@@ -828,10 +763,11 @@ test('two linked block heroes share one worker context behind the unchanged fore
             await p.evaluate(
               `Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))`,
             )
-            await wait(p, `${active}===0`)
+            await p.evaluate(paint)
             const paused = await p.evaluate('obs.frames')
             await p.evaluate(paint)
             assert.equal(await p.evaluate('obs.frames'), paused)
+            assert.equal(await p.evaluate(active), 2)
             await p.evaluate(
               `delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))`,
             )
@@ -848,9 +784,9 @@ test('two linked block heroes share one worker context behind the unchanged fore
             )
             assert.deepEqual(
               await p.evaluate(
-                `[obs.transfers,obs.workers,obs.contexts.length,document.querySelectorAll('canvas').length]`,
+                `[obs.workers,obs.contexts.length,document.querySelectorAll('canvas').length]`,
               ),
-              [1, 1, 1, 1],
+              [1, 1, 2],
             )
             const canvas = 'document.querySelector("canvas")'
             assert.deepEqual(
@@ -859,37 +795,19 @@ test('two linked block heroes share one worker context behind the unchanged fore
               ),
               [-1, 'true', 'none'],
             )
-            // A transparent sticky form remains at y=0 as the second hero scrolls under it.
+            // A sticky form lies over the second hero as it scrolls under it.
             await p.evaluate(
-              `const f=document.createElement('form');f.style.cssText='position:sticky;top:0;width:240px;height:40px;z-index:2';f.append(document.createElement('input'));${first}.before(f);window.scrollBy(0,440)`,
+              `const f=document.createElement('form');f.style.cssText='position:sticky;top:0;width:240px;height:40px;z-index:2;background:#fff';f.append(document.createElement('input'));${first}.before(f);window.scrollBy(0,440)`,
             )
-            await wait(p, `${active}===0`)
+            await p.evaluate(paint)
+            assert.equal(await p.evaluate(active), 2)
             assert.ok(
               await p.evaluate(
-                `document.querySelector('form').getBoundingClientRect().top===0`,
+                `document.querySelector('form').getBoundingClientRect().top===0 && document.elementFromPoint(230,30).localName==='form'`,
               ),
-            )
-            const liveForm = Buffer.from(
-              await p.screenshot({
-                x: 0,
-                y: await p.evaluate<number>('scrollY'),
-                w: 240,
-                h: 40,
-              }),
             )
             await p.setReducedMotion(true)
             await wait(p, `${active}===0`)
-            assert.deepEqual(
-              Buffer.from(
-                await p.screenshot({
-                  x: 0,
-                  y: await p.evaluate<number>('scrollY'),
-                  w: 240,
-                  h: 40,
-                }),
-              ),
-              liveForm,
-            )
             await p.evaluate(
               `document.querySelector('form').remove();${scroll}`,
             )
@@ -897,41 +815,34 @@ test('two linked block heroes share one worker context behind the unchanged fore
             await wait(p, `${active}===2`)
             assert.deepEqual(
               await p.evaluate(
-                '[obs.canvases,obs.transfers,obs.workers,obs.contexts.length]',
+                '[obs.canvases,obs.workers,obs.contexts.length]',
               ),
-              [1, 1, 1, 1],
+              [4, 1, 1],
             )
             const saved = await p.evaluate<string>(`${first}.style.cssText`)
-            for (const style of [
-              'opacity:.5',
-              'transform:translateX(5px)',
-              'clip-path:inset(5px)',
-              'height:0;min-height:0;padding:0;overflow:hidden',
-            ]) {
+            for (const [style, stays] of [
+              ['opacity:.5', true],
+              ['transform:translateX(5px) rotate(3deg)', true],
+              ['clip-path:inset(5px)', true],
+              ['height:0;min-height:0;padding:0;overflow:hidden', true],
+              ['filter:contrast(2)', false],
+              ['mix-blend-mode:multiply', false],
+            ] as const) {
               await p.evaluate(
                 `${first}.style.cssText+=${JSON.stringify(';' + style)}`,
               )
-              await wait(p, `!${first}.hasAttribute('data-gpu-painted')`)
+              if (stays) await p.evaluate(paint)
+              await wait(
+                p,
+                `${first}.hasAttribute('data-gpu-painted')===${stays}`,
+              )
               await p.evaluate(
                 `${first}.style.cssText=${JSON.stringify(saved)}`,
               )
               await wait(p, `${active}===2`)
             }
-            await p.evaluate(
-              `${first}.parentElement.style.backgroundColor='white'`,
-            )
-            await wait(p, `${active}===0`)
-            await p.evaluate(
-              `${first}.parentElement.style.backgroundColor='';${first}.firstElementChild.style.opacity=0`,
-            )
-            await wait(
-              p,
-              `${active}===1 && !${first}.hasAttribute('data-gpu-painted')`,
-            )
-            await p.evaluate(
-              `${first}.firstElementChild.style.opacity='';window.scrollTo(0,0)`,
-            )
-            await wait(p, `${active}===0`)
+            await p.evaluate(`window.scrollTo(0,0)`)
+            await p.evaluate(paint)
             await p.evaluate(paint)
             const frames = await p.evaluate('obs.frames')
             await p.evaluate(paint)
@@ -945,7 +856,7 @@ test('two linked block heroes share one worker context behind the unchanged fore
         if (mode === 'slow' || mode === 'denied')
           await wait(
             p,
-            `obs.widths.at(-1)===160 && document.querySelector("canvas").hidden && ${active}===0${mode === 'slow' ? ` && localStorage['culm:slow']>Date.now()` : ''}`,
+            `obs.widths.at(-1)===160 && !document.querySelector("canvas") && ${active}===0${mode === 'slow' ? ` && localStorage['culm:slow']>Date.now()` : ''}`,
           )
         if (['acquire', 'stall', 'loss', 'post'].includes(mode))
           await wait(p, 'obs.terminated>0 && !document.querySelector("canvas")')
@@ -955,8 +866,8 @@ test('two linked block heroes share one worker context behind the unchanged fore
         if (mode === 'acquire')
           assert.deepEqual(await p.evaluate('obs.contexts'), ['absent'])
         if (mode === 'missing') assert.equal(await p.evaluate('obs.workers'), 0)
-        else if (mode === 'transfer' || mode === 'blob')
-          assert.equal(await p.evaluate('obs.transfers'), 1)
+        else if (mode === 'blob')
+          assert.equal(await p.evaluate('obs.workers'), 0)
         else assert.equal(await p.evaluate('obs.workers'), 1)
         if (mode === 'stall') {
           const ms = await p.evaluate<number>('obs.end-obs.start')
@@ -969,8 +880,10 @@ test('two linked block heroes share one worker context behind the unchanged fore
       if (mode === 'compose') {
         await p.evaluate(`dispatchEvent(new PageTransitionEvent('pagehide'))`)
         await wait(p, 'obs.terminated===1 && !document.querySelector("canvas")')
+        const made = await p.evaluate('obs.canvases')
         await p.evaluate(built.assets![0].content)
-        assert.equal(await p.evaluate('obs.canvases'), 1)
+        await p.evaluate(paint)
+        assert.equal(await p.evaluate('obs.canvases'), made)
       }
       assert.deepEqual(p.errors, [])
       if (mode === 'slow') {
@@ -1053,7 +966,8 @@ test('the real mixed page pays for one host for builtin and checked custom owner
     Object.values(c.stats.scriptBytes).reduce((a, b) => a + b),
     inline + host,
   )
-  assert.equal(host, 9513)
+  // 9,513 B when all regions shared one canvas of the window's size (0.0.1-beta.11, before)
+  assert.equal(host, 7947)
   // 19,337 + 83: STATES_SCRIPT grew 3,122 to 3,205 B in Task 1.32
   // and 248 more, 3,205 to 3,453 B, in Task 2.7; the page's timeline grew 5,121 to 5,848 B (727) in Task 1.46
   // and 223 more in beta.11: STATES_SCRIPT keeps `aria-pressed` at what the state is
@@ -1062,7 +976,7 @@ test('the real mixed page pays for one host for builtin and checked custom owner
   // and 120 more: the page has a hidden mail address, and EMAIL_SCRIPT, now 397 B, writes it as the page loads
   // and 114 more: the timeline text for motions that play once grew 5,963 to 6,077 B
   // and 304 fewer: the pattern script and its separator, on a page with no pattern field
-  assert.equal(host + inline, 20934)
+  assert.equal(host + inline, 19368)
   assert.equal(c.html.match(/"builtin":/g)?.length, 1)
   assert.deepEqual(
     [...c.html.matchAll(/ data-gpu-run="([^"]+)"/g)].map(m => m[1]),

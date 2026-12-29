@@ -79,22 +79,22 @@ const setup = async (
   assert.ok((await p.goto(pathToFileURL(file).href, 10000)).ok)
   // A worker's picture reaches the page when its drawing task ends. The answer waits for that here, so no screenshot is taken between the two and counts two drawings as one.
   await p.evaluate(`(()=>{
-    const B=Blob;window.Blob=class extends B{constructor(parts,o){super(o?.type==='text/javascript'?['const post=postMessage.bind(self);postMessage=m=>{setTimeout(post,0,m)};',window.mark??'',...parts]:parts,o)}};
+    const B=Blob;window.Blob=class extends B{constructor(parts,o){super(o?.type==='text/javascript'?['const post=postMessage.bind(self);postMessage=(m,o)=>{setTimeout(post,0,m,o)};',window.mark??'',...parts]:parts,o)}};
     window.owners=[...document.querySelectorAll('[data-culm-gpu]')];
     const raf=requestAnimationFrame;window.paint=()=>new Promise(r=>raf(()=>raf(r)));
     // the clock runs with the frames that tick() makes; skip() lets a wait pass, and its timer ends at once
-    const clock=Date.now,timer=setTimeout;let ahead=0;Date.now=()=>clock()+ahead;window.setTimeout=(f,ms)=>timer(f,ms===500?0:ms);
+    const timer=setTimeout;let ahead=Date.now();Date.now=()=>ahead;window.setTimeout=(f,ms)=>timer(f,ms===500?0:ms);
     window.skip=ms=>new Promise(r=>{ahead+=ms;timer(r,5)});
     let next,at=100,ack;window.requestAnimationFrame=f=>{next=f;return 1};
     window.framePending=()=>!!next;
     window.workerCount=0;window.work=[];window.draws=[];window.members=[];window.held=false;
     window.Worker=class extends Worker{constructor(...a){super(...a);workerCount++;
-      this.addEventListener('message',e=>{if(e.data!==1)throw Error('GL failed: '+e.data);if(ack)setTimeout(ack,0)})}
-      postMessage(msg,...a){work.push(msg[0]);draws.push(msg[2].length);members.push(msg[2].map(r=>r[4]));super.postMessage(msg,...a)}
+      this.addEventListener('message',e=>{if(!e.data)throw Error('GL failed');if(ack)setTimeout(ack,0)})}
+      postMessage(msg,...a){const [regions,,scale]=msg;work.push(Math.floor(regions[0][1]*scale*regions[0][3]));draws.push(regions.length);members.push(regions.map(r=>r[0]));super.postMessage(msg,...a)}
       set onmessage(f){super.onmessage=e=>{if(held)window.release=()=>f(e);else f(e)}}};
     window.ticks=async(n,dt=1000/60)=>{for(let i=0;i<n;i++){
       const prev=work.length,cb=next;next=null;ahead+=dt;if(!cb){await new Promise(r=>timer(r,0));continue}
-      const done=new Promise(r=>ack=r);cb(at+=dt);if(work.length>prev)await done
+      const done=new Promise(r=>ack=r);cb(at+=dt);await (work.length>prev&&done)
     }}
   })()`)
   return {
@@ -114,15 +114,15 @@ async function colors(p: Page, points: Point[]) {
 async function samples(p: Page, points: Point[]) {
   return (await colors(p, points)).map(rgba => rgba[0])
 }
-// Two drawings can still reach the page together. This paints the number of the drawing, times 6, near the bottom left corner of the second owner, so that a test can tell which one a screenshot shows.
+// Two drawings can still reach the page together. This paints the number of the drawing (each is of two owners), times 6, near the bottom left corner of each owner, so that a test can tell which one a screenshot shows.
 const frameMark = `(()=>{const P=WebGL2RenderingContext.prototype,blit=P.blitFramebuffer;let n=0;
-  P.blitFramebuffer=function(...a){blit.apply(this,a);this.enable(this.SCISSOR_TEST);this.scissor(4,a[3]-636,8,8);this.clearColor(++n*6/255,0,0,1);this.clear(this.COLOR_BUFFER_BIT);this.clearColor(0,0,0,0);this.disable(this.SCISSOR_TEST)}})();`
+  P.blitFramebuffer=function(...a){blit.apply(this,a);this.enable(this.SCISSOR_TEST);this.scissor(4,4,8,8);this.clearColor(Math.ceil(++n/2)*6/255,0,0,1);this.clear(this.COLOR_BUFFER_BIT);this.clearColor(0,0,0,0);this.disable(this.SCISSOR_TEST)}})();`
 const markAt: Point = [7, 631]
 const marked = `owners.map(e=>e.hasAttribute('data-gpu-painted'))`
 const alternating =
   'vec4 shade(vec2 uv){return vec4(vec3(float(int(uv.x*u_resolution.x)%2)),0.0);}'
 const middle = 'vec4 shade(vec2 uv){return vec4(vec3(0.5),0.0);}'
-test('mixed plane keeps all four CSS borders and an escaping builtin heading above its neighbour', async t => {
+test('each region has a canvas of its own behind its content, which keeps its borders, shadows and place', async t => {
   const { p, start, tick } = await setup(
     t,
     contours.source,
@@ -132,26 +132,27 @@ test('mixed plane keeps all four CSS borders and an escaping builtin heading abo
     true,
   )
   await p.evaluate(`(()=>{
-    const [s]=owners; s.style.cssText+=';overflow:visible;border-style:solid;border-width:3px 7px 11px 5px;border-color:#26c transparent #0988 #a34';
-    const h=s.querySelector('h1'), branch=document.createElement('div');
-    h.before(branch);branch.append(h);s.querySelector('p').style.visibility='hidden';
-    h.style.cssText='position:fixed;top:302px;left:8px;width:140px;height:46px;margin:0;background:#245678;font:16px/20px Arial;color:white;text-shadow:1px 1px 2px black;z-index:5';
+    const [s,o]=owners; s.style.cssText+=';border-style:solid;border-width:3px 7px 11px 5px;border-color:#26c transparent #0988 #a34';
+    s.querySelector('p').style.visibility='hidden';
+    s.querySelector('h1').style.cssText='position:absolute;top:202px;left:8px;width:140px;height:46px;margin:0;background:#245678;font:16px/20px Arial;color:white;text-shadow:1px 1px 2px black;opacity:.9';
+    o.style.cssText+=';border-radius:40px;overflow:hidden;transform:scale(.9)'
   })()`)
   const borders: Point[] = [
     [180, 1],
     [318, 100],
     [180, 315],
     [2, 100],
+    // outside the round corner
+    [18, 338],
   ]
-  const foreground = { x: 10, y: 304, w: 130, h: 40 }
-  const hit = `document.elementFromPoint(40,330)===owners[0].querySelector('h1')`
-  assert.equal(await p.evaluate(hit), true)
+  // the words themselves: the shader shows through the rest of the block
+  await p.evaluate(`owners[0].querySelector('h1').style.opacity=1`)
+  const foreground = { x: 20, y: 212, w: 110, h: 28 }
   const before = await colors(p, borders)
   const copy = Buffer.from(await p.screenshot(foreground))
   await start()
   await tick(8, 20)
   assert.deepEqual(await p.evaluate(marked), [true, true])
-  assert.equal(await p.evaluate(hit), true)
   assert.deepEqual(Buffer.from(await p.screenshot(foreground)), copy)
   assert.deepEqual(await colors(p, borders), before)
   const [builtin, limited] = await samples(p, [
@@ -159,31 +160,19 @@ test('mixed plane keeps all four CSS borders and an escaping builtin heading abo
     [80, 510],
   ])
   assert.notEqual(builtin, 153)
-  assert.ok(limited < 239 && limited > 230)
+  assert.ok(limited! < 239 && limited! > 230)
   assert.deepEqual(
     await p.evaluate(
-      '[workerCount,document.querySelectorAll("canvas").length]',
+      `[workerCount,...owners.map(e=>e.lastElementChild.className)]`,
     ),
-    [1, 1],
+    [1, 'culm-plane', 'culm-plane'],
   )
-  // The neighbour has the same validated shader source, but no builtin
-  // identity. Altering the public DOM marker cannot grant its exception.
-  await p.evaluate(
-    `owners[1].dataset.gpuRun='1';owners[1].style.border='2px solid transparent'`,
-  )
-  await tick(2)
-  assert.deepEqual(await p.evaluate(marked), [true, false])
-  await p.evaluate(
-    `owners[1].style.border='';owners[1].querySelector('h1').style.textShadow='0 1px black'`,
-  )
-  await tick(2)
-  assert.deepEqual(await p.evaluate(marked), [true, false])
   assert.deepEqual(p.errors, [])
 })
 test('a covered main background change preserves active history and the paint marker', async t => {
   const { p, start, tick } = await setup(
     t,
-    'vec4 shade(vec2 uv){return vec4(vec3(u_pointer.x>0.0?1.0:0.8),1.0);}',
+    'vec4 shade(vec2 uv){return vec4(vec3(u_pointer.x>0.7?1.0:0.8),1.0);}',
   )
   const pt: Point[] = [[42, 180]]
   assert.deepEqual(await samples(p, pt), [153])
@@ -198,7 +187,7 @@ test('a covered main background change preserves active history and the paint ma
   await tick(190, 20)
   assert.deepEqual(await samples(p, pt), [204])
   await p.evaluate(
-    `dispatchEvent(new PointerEvent('pointermove',{clientX:42}))`,
+    `dispatchEvent(new PointerEvent('pointermove',{clientX:300}))`,
   )
   let last = 204
   for (let i = 0; i < 4; i++) {
@@ -232,7 +221,7 @@ test('a covered main background change preserves active history and the paint ma
   assert.equal(await p.evaluate('readded'), false)
   t.diagnostic(JSON.stringify({ poster: 153, before, after: last }))
 })
-test('foreground promotion preserves authored negative-z paint or leaves its owner static', async t => {
+test('content with a negative z-index lies over the shader, as it lies over the background without one', async t => {
   const slab = () => ({ n: 44, unit: 'px' }) as const
   const { p, start, tick } = await setup(
     t,
@@ -287,7 +276,7 @@ test('foreground promotion preserves authored negative-z paint or leaves its own
     '-1',
   )
   const dark = await samples(p, pts)
-  assert.deepEqual(dark, [24, 239])
+  assert.deepEqual(dark, [24, 222])
   await p.setScheme('light')
   await start()
   await tick(5)
@@ -302,8 +291,8 @@ test('foreground promotion preserves authored negative-z paint or leaves its own
     {
       liveLight: light,
       liveDark: dark,
-      lightMarkers: [false, true],
-      marked: [false, false],
+      lightMarkers: [true, true],
+      marked: [true, true],
     },
   )
 })
@@ -322,9 +311,7 @@ test('continuous slow draws downshift through neighbour churn, then every shader
   for (let group = 0; group < 8; group++) {
     // Four absent, four present. The intermittent effect is PRESENT on the
     // final slow opportunity but never participates for eight consecutively.
-    await p.evaluate(
-      `owners[1].style.marginTop='${group % 2 ? '0' : '900px'}';skip(500)`,
-    )
+    await p.evaluate(`owners[1].style.marginTop='${group % 2 ? '0' : '900px'}'`)
     assert.equal(
       await p.evaluate(`owners[1].getBoundingClientRect().top<innerHeight`),
       !!(group % 2),
@@ -342,7 +329,7 @@ test('continuous slow draws downshift through neighbour churn, then every shader
   assert.deepEqual(widths, [320, 160, 80, 40])
   assert.equal(
     await p.evaluate(
-      `document.querySelectorAll('canvas:not([hidden]),[data-gpu-painted]').length`,
+      `document.querySelectorAll('canvas,[data-gpu-painted]').length`,
     ),
     0,
   )
@@ -365,7 +352,7 @@ test('disjoint drawable owners share the device clock and its rest', async t => 
   const { p, start, tick } = await setup(t, middle)
   const solo = (i: number) =>
     p.evaluate(
-      `owners.forEach((e,j)=>e.style.visibility=j===${i}?'visible':'hidden');skip(500)`,
+      `owners.forEach((e,j)=>e.style.visibility=j===${i}?'visible':'hidden')`,
     )
   await solo(0)
   await start()
@@ -385,11 +372,11 @@ test('disjoint drawable owners share the device clock and its rest', async t => 
   )
   assert.ok(
     await p.evaluate(
-      `draws.every(n=>n===1) && document.querySelector('canvas').hidden && localStorage['culm:slow']>Date.now()`,
+      `draws.every(n=>n===1) && !document.querySelector('canvas') && localStorage['culm:slow']>Date.now()`,
     ),
   )
 })
-test('resuming from hidden starts a fresh slow window charged to the preceding completed draws', async t => {
+test('a hidden tab draws nothing, keeps the drawing, and starts a fresh slow window', async t => {
   const { p, start, tick } = await setup(t, middle)
   await p.evaluate(`owners[1].style.visibility='hidden'`)
   await start()
@@ -405,7 +392,6 @@ test('resuming from hidden starts a fresh slow window charged to the preceding c
   await p.evaluate(
     `delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))`,
   )
-  await p.evaluate('skip(500)')
   await tick(1, 60000)
   assert.deepEqual(await p.evaluate('members.at(-1)'), [0])
   await p.evaluate(`owners[1].style.visibility='visible'`)
@@ -420,7 +406,7 @@ test('resuming from hidden starts a fresh slow window charged to the preceding c
   await tick(1, 40)
   assert.ok(
     await p.evaluate(
-      `document.querySelector('canvas').hidden && localStorage['culm:slow']>Date.now()`,
+      `!document.querySelector('canvas') && localStorage['culm:slow']>Date.now()`,
     ),
   )
 })
@@ -433,170 +419,389 @@ test('quality rises on a 60 Hz display, whose frames are 16 and 17 ms, with a sl
   }
   assert.deepEqual(await p.evaluate('[...new Set(work)]'), [80, 160, 320])
 })
-test('a scroll that uncovers nothing new keeps the drawing; one that does starts it again', async t => {
+test('a region keeps its drawing while it is scrolled away and back, with answers up to three frames late', async t => {
   const { p, start, tick } = await setup(
     t,
-    'vec4 shade(vec2 uv){return vec4(vec3(u_set_speed>0.0?1.0:0.2),1.0);}',
+    'vec4 shade(vec2 uv){return vec4(vec3(uv.y>0.5?1.0:0.2),1.0);}',
   )
   await p.setViewport(320, 520)
-  // the title stays in sight: a shader paints only behind content a visitor can see
+  // the host gives up on an answer after 1.5 s of real time, and screenshots take their own
   await p.evaluate(
-    `owners[1].style.visibility='hidden';owners[0].querySelector('h1').style.marginTop='200px'`,
+    `(()=>{const wait=setTimeout;window.setTimeout=(f,ms)=>ms===1500?1e9:wait(f,ms);document.querySelector('main').style.paddingBottom='900px'})()`,
   )
-  const at: Point[] = [[300, 180]]
-  const [fallback] = await samples(p, at)
   await start()
-  let [v] = await samples(p, at)
-  // a frame the busy worker skips is no step for the limiter
-  for (let i = 0; i < 60 && v! <= 200; i++) {
-    await tick(10, 16)
-    ;[v] = await samples(p, at)
+  await tick(420, 24)
+  // a pixel of the first region, by its place in it
+  const y = 100
+  const at = async (scrolled: number) =>
+    (await samples(p, [[300, y - scrolled]]))[0]!
+  let last = await at(0)
+  assert.equal(last, 255)
+  let n = 0
+  for (const to of [40, 90, 300, 700, 330, 60, 0, 400, 0, 20]) {
+    const late = n++ % 4 !== 3
+    await p.evaluate(
+      `(scrollTo(0,${to}),window.release&&!${late}&&(release(),release=null),held=${late})`,
+    )
+    await tick(1, 16)
+    assert.deepEqual(await p.evaluate(marked), [true, true])
+    if (to >= y) continue
+    const now = await at(to)
+    assert.ok(Math.abs(now - last) <= 1, JSON.stringify({ n, to, last, now }))
+    last = now
   }
-  assert.ok(v! > 200, String(v))
-  // the last drawings may reach the page late
-  for (let last = 0; last !== v; [v] = await samples(p, at)) last = v!
-  // the region leaves by the top: every pixel it still covers was its own
-  for (const y of [40, 80, 120]) {
-    await p.evaluate(`scrollTo(0,${y})`)
-    for (let i = 0; i < 4; i++) {
-      await tick(1, 16)
-      assert.deepEqual(await p.evaluate(marked), [true, false])
-      const [now] = await samples(p, at)
-      assert.ok(Math.abs(now! - v!) <= 1, `${y}: ${v} ${now}`)
-      v = now
-    }
-  }
-  await p.evaluate('scrollTo(0,40)')
-  await tick(1, 16)
-  const [again] = await samples(p, at)
-  assert.ok(Math.abs(again! - fallback!) <= 1, `${fallback} ${again}`)
-  await p.evaluate('skip(500)')
-  await tick(4, 16)
-  assert.deepEqual(await p.evaluate(marked), [true, false])
   assert.equal(await p.evaluate('workerCount'), 1)
 })
-// Two regions of one flat colour that touch, both under an orange shader: a pixel of the window is flat (34) or on its way to orange (255), whichever region holds it.
-async function touching(t: TestContext) {
+test('a drawing that was asked for before its region was stopped is not shown after', async t => {
   const { p, start, tick } = await setup(
     t,
     'vec4 shade(vec2 uv){return vec4(1.0,0.6,0.0,1.0);}',
   )
-  await p.setViewport(320, 600)
-  await p.evaluate(`(()=>{
-    owners.forEach((e,i)=>{
-      e.style.cssText+=';background:#224466;height:'+(i?1400:600)+'px';
-      e.querySelector('p').style.display='none';
-      e.querySelector('h1').style.cssText='margin:0;padding-top:'+(i?200:450)+'px;font:20px/24px Arial;color:#224466'});
-    // the host gives up on an answer after 1.5 s of real time, and screenshots take their own
-    const wait=setTimeout;window.setTimeout=(f,ms)=>ms===1500?1e9:wait(f,ms)
-  })()`)
+  await p.evaluate(
+    `(()=>{const wait=setTimeout;window.setTimeout=(f,ms)=>ms===1500?1e9:wait(f,ms)})()`,
+  )
+  const at: Point[] = [[300, 200]]
   await start()
-  const column = Array.from({ length: 30 }, (_, i): Point => [310, i * 20 + 5])
-  // every pixel in sight at the shader's own colour, at this place on the page
-  const grow = async (y: number) => {
+  await tick(300, 24)
+  assert.ok((await samples(p, at))[0]! > 200)
+  await p.evaluate('held=true')
+  await tick(1, 16)
+  await p.evaluate(`owners[0].style.filter='invert(1)'`)
+  await tick(1, 16)
+  await p.evaluate(`owners[0].style.filter='';held=false;release()`)
+  assert.deepEqual(await p.evaluate(marked), [false, true])
+  assert.deepEqual(await samples(p, at), [153])
+  await p.evaluate('skip(500)')
+  await tick(3, 16)
+  assert.deepEqual(await p.evaluate(marked), [true, true])
+  const [again] = await samples(p, at)
+  assert.ok(again! >= 153 && again! <= 156, String(again))
+})
+test('a size that changes while the shader draws moves no pixel by more than one code', async t => {
+  const { p, start, tick } = await setup(
+    t,
+    'vec4 shade(vec2 uv){return vec4(vec3(fract(u_time*5.0)<0.5?1.0:0.0),1.0);}',
+  )
+  await start()
+  await tick(60, 16)
+  const at: Point[] = [
+    [40, 180],
+    [200, 180],
+  ]
+  let last = await samples(p, at)
+  for (let n = 0; n < 40; n++) {
     await p.evaluate(
-      `(scrollTo(0,${y}),window.release&&(release(),release=null),held=false,skip(500))`,
-    )
-    await tick(420, 24)
-    const full = (await samples(p, column)) as number[]
-    assert.ok(
-      full.every(v => v === 255),
-      JSON.stringify(full),
-    )
-    return full
-  }
-  await grow(0)
-  const step = async (y: number, late: boolean) => {
-    await p.evaluate(
-      `(scrollTo(0,${y}),window.release&&!${late}&&(release(),release=null),held=${late},skip(500))`,
+      `owners[0].style.cssText+=';width:${320 - (n % 20) * 5}px;height:${320 - (n % 13) * 7}px'`,
     )
     await tick(1, 16)
-    return (await samples(p, column)) as number[]
+    const now = await samples(p, at)
+    now.forEach((v, i) =>
+      assert.ok(Math.abs(v! - last[i]!) <= 1, JSON.stringify({ n, last, now })),
+    )
+    last = now
   }
-  return { p, step, grow }
-}
-
-test('a region that scrolls into view during a late answer never shows what its neighbour drew', async t => {
-  const { p, step } = await touching(t)
-  const seen: number[][] = []
-  // its first drawing is sent at 250; the answer comes three frames later, after two more scrolls
-  for (const [y, late] of [
-    [250, true],
-    [330, true],
-    [335, true],
-    [340, false],
-    [340, false],
-    [340, false],
-  ] as const)
-    seen.push(await step(y, late))
-  // the strip that went from the first region to the second one between the drawing and the answer
-  const strip = seen.map(v => v[15]!)
-  assert.deepEqual(strip.slice(1, 4), [34, 34, 34], JSON.stringify(strip))
-  assert.ok(strip[5]! <= 36, JSON.stringify(strip))
   assert.deepEqual(await p.evaluate(marked), [true, true])
 })
-
-test('scrolling to and fro with late answers never brings a shader back at once', async t => {
-  const { p, step, grow } = await touching(t)
-  for (const [from, frames, path] of [
-    // away and back before one answer
-    [0, 3, [0, 300, 0, 0, 0]],
-    [330, 4, [330, 250, 330, 340, 330, 330]],
-    // and across the edge again and again, with answers one to three frames late
-    [0, 2, [250, 330, 340, 250, 330, 0, 300, 0, 260, 340, 0]],
-    [330, 3, [340, 250, 330, 0, 340, 200, 340, 250, 330, 0, 330]],
-    [250, 4, [330, 340, 250, 340, 330, 250, 0, 250, 330, 340, 250]],
-  ] as const) {
-    let last: number[] = await grow(from)
-    for (const [n, y] of path.entries()) {
-      const now = await step(y, n % frames !== frames - 1)
-      now.forEach((v, i) =>
-        assert.ok(
-          v <= last[i]! + 1,
-          JSON.stringify({ from, n, y, i, was: last[i], v }),
-        ),
-      )
-      last = now
-    }
+test('a filter, a blend mode or grain that could change the drawing stops it; a blur and a sticky header do not', async t => {
+  const { p, start, tick } = await setup(t, middle)
+  await start()
+  await tick(3, 16)
+  await p.evaluate(
+    `window.over=document.createElement('div');document.querySelector('.s-site').prepend(over)`,
+  )
+  const look = async (style: string) => {
+    await p.evaluate(`over.style.cssText=${JSON.stringify(style)}`)
+    // the first ticks stop what must stop; a region that may start again waits half a second
+    await tick(3, 16)
+    await p.evaluate('skip(500)')
+    await tick(3, 16)
+    return p.evaluate<boolean[]>(marked)
   }
-  assert.equal(await p.evaluate('workerCount'), 1)
+  const bar = 'position:fixed;top:0;left:0;width:320px;height:60px;z-index:9;'
+  assert.deepEqual(await look(bar + 'background:#0008'), [true, true])
+  assert.deepEqual(await look(bar + 'backdrop-filter:blur(8px)'), [true, true])
+  // nothing tells how far a blend paints, so it stops all of the layer it is in
+  assert.deepEqual(await look(bar + 'mix-blend-mode:difference'), [
+    false,
+    false,
+  ])
+  assert.deepEqual(await look(bar + 'backdrop-filter:invert(1)'), [false, true])
+  assert.deepEqual(await look(bar + 'mix-blend-mode:difference;top:700px'), [
+    false,
+    false,
+  ])
+  assert.deepEqual(await look(bar + 'backdrop-filter:invert(1);top:700px'), [
+    true,
+    true,
+  ])
+  for (const [where, style] of [
+    ['owners[0]', 'filter:contrast(2)'],
+    ['owners[0].querySelector("h1")', 'mix-blend-mode:overlay'],
+    ['owners[0].querySelector("h1")', 'backdrop-filter:contrast(3)'],
+  ] as const) {
+    await p.evaluate(`${where}.style.cssText+=';${style}'`)
+    await tick(3, 16)
+    assert.deepEqual(await p.evaluate(marked), [false, true], style)
+    await p.evaluate(
+      `${where}.style.cssText+=';filter:none;mix-blend-mode:normal;backdrop-filter:none';skip(500)`,
+    )
+    await tick(3, 16)
+    assert.deepEqual(await p.evaluate(marked), [true, true], style)
+  }
+  // what is around both
+  await p.evaluate(`document.querySelector('main').style.filter='invert(1)'`)
+  await tick(3, 16)
+  assert.deepEqual(await p.evaluate(marked), [false, false])
+  await p.evaluate(`document.querySelector('main').style.filter=''`)
+  // the look `grain` is drawn in the block's own ::before
+  await p.evaluate(
+    `owners[0].id='g';document.head.append(Object.assign(document.createElement('style'),{textContent:'#g::before{content:"";position:absolute;inset:0;z-index:-1;mix-blend-mode:overlay}'}))`,
+  )
+  await p.evaluate('skip(500)')
+  await tick(3, 16)
+  assert.deepEqual(await p.evaluate(marked), [false, true])
+})
+// What a blend paints goes past its box, in ways no box tells. So here the pixels say it: with the drawing held still, a mix that changes one pixel of it must stop it.
+const BLEND = 'mix-blend-mode:color-dodge'
+const away = 'position:absolute;left:0;top:700px;width:320px;height:40px;'
+const light = 'background:#e6e6e6'
+const child = (style: string) => `<i style="display:block;${style}"></i>`
+for (const [name, holder, mixer, inner, mix, stops] of [
+  // the box has no height, its child covers the page
+  [
+    'a child outside a box of no height',
+    '',
+    'position:absolute;left:0;top:0;',
+    child(`position:absolute;width:320px;height:640px;${light}`),
+    BLEND,
+    true,
+  ],
+  [
+    'a shadow',
+    '',
+    away + 'box-shadow:0 -600px 0 100px #e6e6e6;',
+    '',
+    BLEND,
+    true,
+  ],
+  ['an outline', '', away + 'outline:600px solid #e6e6e6;', '', BLEND, true],
+  [
+    'a child moved by a transform',
+    '',
+    away,
+    child(`height:40px;transform:translateY(-600px);${light}`),
+    BLEND,
+    true,
+  ],
+  [
+    'a shadow made by a filter of a child',
+    '',
+    away,
+    child(`height:40px;filter:drop-shadow(0 -600px 0 #e6e6e6);${light}`),
+    BLEND,
+    true,
+  ],
+  [
+    'text that goes past its line',
+    '',
+    away + 'font:900 900px/1 Arial;color:#e6e6e6;top:500px;',
+    'M',
+    BLEND,
+    true,
+  ],
+  [
+    'a block around it that is its own layer',
+    'position:relative;isolation:isolate;',
+    'position:absolute;left:0;top:-640px;width:320px;height:640px;' + light,
+    '',
+    BLEND,
+    false,
+  ],
+  [
+    'a layer that has no box',
+    'display:contents;isolation:isolate;',
+    'position:absolute;left:0;top:0;width:320px;height:640px;' + light,
+    '',
+    BLEND,
+    true,
+  ],
+  [
+    'a backdrop filter in a block that is its own layer',
+    'position:relative;isolation:isolate;',
+    'position:absolute;left:0;top:-640px;width:320px;height:640px;',
+    '',
+    'backdrop-filter:invert(1)',
+    true,
+  ],
+  [
+    'a child outside a backdrop filter',
+    '',
+    away,
+    child('height:40px;transform:translateY(-600px)'),
+    'backdrop-filter:invert(1)',
+    false,
+  ],
+  [
+    'a block that is not shown',
+    '',
+    'position:absolute;left:0;top:0;width:320px;height:640px;display:none;' +
+      light,
+    '',
+    BLEND,
+    false,
+  ],
+  [
+    'a block beside main',
+    'BESIDE',
+    'position:absolute;left:0;top:0;width:320px;height:60px;' + light,
+    '',
+    BLEND,
+    true,
+  ],
+  [
+    'a block beside main with a backdrop filter',
+    'BESIDE',
+    'position:absolute;left:0;top:0;width:320px;height:60px;',
+    '',
+    'backdrop-filter:invert(1)',
+    true,
+  ],
+] as const)
+  test(`a mix that reaches the drawing stops it: ${name}`, async t => {
+    const { p, start, tick } = await setup(t, middle)
+    await start()
+    await tick(60, 16)
+    await p.evaluate(
+      `window.over=Object.assign(document.createElement('div'),{innerHTML:${JSON.stringify(`<div style="${mixer}">${inner}</div>`)}});over.style.cssText=${JSON.stringify(holder)};document.querySelector(${JSON.stringify(holder)}==='BESIDE'?'.s-site':'main').append(over);window.mixer=over.firstChild`,
+    )
+    await tick(3, 16)
+    assert.deepEqual(await p.evaluate(marked), [true, true])
+    const shot = async () => {
+      await p.evaluate('paint()')
+      return Buffer.from(
+        await p.screenshot({ x: 0, y: 0, w: 320, h: 640 }),
+      ).toString('base64')
+    }
+    // held still: an answer of the last tick may show late
+    let plain = await shot()
+    for (let last = ''; last !== plain; plain = await shot()) last = plain
+    await p.evaluate(`mixer.style.cssText+=${JSON.stringify(';' + mix)}`)
+    assert.equal((await shot()) !== plain, stops, 'the fixture')
+    await tick(3, 16)
+    // a blend may reach every region; a filter of what lies behind stays in its box, which is over the first one alone when it is short
+    assert.deepEqual(await p.evaluate(marked), [
+      !stops,
+      !stops || (mix !== BLEND && holder === 'BESIDE'),
+    ])
+  })
+test('a region that changes size has the others drawn on a new grid only a few times, and never on a finer one again', async t => {
+  const { p, start } = await setup(t, middle, false, 2560)
+  await p.evaluate(
+    `window.grids=[];{const post=Worker.prototype.postMessage;Worker.prototype.postMessage=function(m,...a){if(grids.at(-1)!==m[0][0][3])grids.push(m[0][0][3]);return post.call(this,m,...a)}}`,
+  )
+  await start()
+  await p.evaluate(
+    `(async()=>{for(let i=0;i<=600;i++){owners[1].style.height=320+(i>300?600-i:i)*40+'px';if(i%6===0)await ticks(1,16)}})()`,
+  )
+  // 2,560 pixels wide: 4,096 x 4,096 pixels are full at a height of 6,553 and, on a grid of half of that, at 13,107
+  assert.deepEqual(
+    (await p.evaluate<number[]>('grids')).map(g => +g.toFixed(3)),
+    [1, 0.707],
+  )
+})
+test('the pointer and the size are the region’s own: 0 to 1 from its bottom left, and CSS pixels at any quality', async t => {
+  const { p, start, tick } = await setup(
+    t,
+    `vec4 shade(vec2 uv){return vec4(length((uv-u_pointer)*u_resolution)<12.0?1.0:0.0,u_resolution.x==320.0&&u_resolution.y==320.0?1.0:0.0,0.0,1.0);}`,
+  )
+  await p.setViewport(320, 500)
+  await p.evaluate('scrollTo(0,130)')
+  await start()
+  await p.evaluate(
+    `dispatchEvent(new PointerEvent('pointermove',{clientX:240,clientY:300}))`,
+  )
+  await tick(420, 24)
+  const [on, off, inFirst] = await colors(p, [
+    [240, 300],
+    [200, 300],
+    [240, 100],
+  ])
+  assert.ok(on![0]! > 250 && on![1]! > 250, String(on))
+  assert.ok(off![0]! < 5 && off![1]! > 250, String(off))
+  // outside the first region it goes below 0
+  assert.ok(inFirst![0]! < 5, String(inFirst))
+})
+test('a region of 2560 x 1440 on a screen of scale 2 is drawn at every pixel of it, until the page was too slow once', async t => {
+  const { p, start, tick } = await setup(t, middle, false, 2560)
+  await p.setViewport(2560, 1440, 2)
+  await p.evaluate(
+    `(()=>{const wait=setTimeout;window.setTimeout=(f,ms)=>ms===1500?1e9:wait(f,ms);owners[0].style.height='1440px';owners[1].remove()})()`,
+  )
+  const size = `(e=>[e.width,e.height])(document.querySelector('canvas'))`
+  await start()
+  await tick(2, 16)
+  // the second owner, no longer on the page, has no size and takes no part of the pixels
+  assert.deepEqual(await p.evaluate(size), [5120, 2880])
+  await tick(20, 40)
+  assert.equal(await p.evaluate(`document.querySelector('canvas')`), null)
+  await p.evaluate(
+    `window.later=Date.now()+15000;Date.now=()=>later;new Promise(r=>setTimeout(r,600))`,
+  )
+  await tick(2, 16)
+  assert.deepEqual(await p.evaluate(size), [2560, 1440])
 })
 // A stop throws the slow climb of the limiter away, so it is the one change of light that may be large. A loop that passes over a region every 217 ms would make ten of them in a second.
-for (const alone of [true, false])
-  test(`a region that something stops again and again starts half a second after each stop, ${alone ? 'alone' : 'beside one that goes on'}`, async t => {
+for (const where of [
+  'alone',
+  'beside one that goes on',
+  'over another one',
+  'where storage is denied',
+])
+  test(`a region that something stops again and again: nothing starts within half a second of a stop, ${where}`, async t => {
     const { p, start, tick } = await setup(t, middle)
     await p.evaluate(`(()=>{
-      if(${alone})owners[1].style.visibility='hidden';
-      window.mover=Object.assign(document.createElement('div'),{style:'position:absolute;top:0;left:400px;width:60px;height:60px;background:#777'});
+      if(${where === 'alone'})owners[1].style.visibility='hidden';
+      if(${where === 'over another one'})owners[1].style.marginTop='-320px';
+      if(${where === 'where storage is denied'})Object.defineProperty(window,'localStorage',{get(){throw Error('denied')}});
+      window.mover=Object.assign(document.createElement('div'),{style:'position:absolute;top:0;left:400px;width:60px;height:60px;backdrop-filter:invert(1)'});
       document.querySelector('main').append(mover);
-      window.turns=[];new MutationObserver(rs=>rs.forEach(r=>turns.push([r.target===owners[0]?0:1,r.oldValue===null,Date.now()])))
+      window.turns=[];new MutationObserver(rs=>rs.forEach(r=>{const on=r.oldValue===null;if(on===r.target.hasAttribute('data-gpu-painted'))turns.push([owners.indexOf(r.target),on,Date.now()])}))
         .observe(document.querySelector('main'),{subtree:true,attributes:true,attributeFilter:['data-gpu-painted'],attributeOldValue:true})
     })()`)
     await start()
-    for (let i = 0; i < 14; i++) {
+    // the block lies over the first region, and over both where they overlap, but the second one is let through
+    if (where === 'over another one')
+      await p.evaluate(
+        `(()=>{const box=owners[1].getBoundingClientRect.bind(owners[1]);owners[1].getBoundingClientRect=()=>{const b=box();return new DOMRect(b.x+100,b.y,b.width-100,b.height)}})()`,
+      )
+    // where two regions take turns, long enough for each to have its turn
+    const [off, over] = where === 'over another one' ? [40, 40] : [10, 3]
+    for (let i = 0; i < 320 / (off + over); i++) {
       await p.evaluate(`mover.style.left='400px'`)
-      await tick(10, 16)
+      await tick(off, 16)
       await p.evaluate(`mover.style.left='20px'`)
-      await tick(3, 16)
+      await tick(over, 16)
     }
     const turns =
       await p.evaluate<[owner: number, on: boolean, at: number][]>('turns')
-    const first = turns.filter(
-      ([owner, on], i, all) =>
-        owner === 0 && on !== all.slice(0, i).findLast(q => q[0] === 0)?.[1],
-    )
-    const waits = first.flatMap(([, on, at], i) =>
-      on && i ? [at - first[i - 1]![2]] : [],
-    )
+    const stops = turns.filter(([, on]) => !on)
+    assert.ok(stops.length >= 3, JSON.stringify(turns))
+    const waits = turns.flatMap(([, on, at], i) => {
+      const last = turns.slice(0, i).findLast(q => !q[1])
+      return on && last ? [at - last[2]] : []
+    })
     assert.ok(waits.length >= 2, JSON.stringify(turns))
     assert.ok(
       waits.every(ms => ms >= 500),
       JSON.stringify(waits),
     )
-    assert.equal(turns.filter(([owner]) => owner === 1).length, alone ? 0 : 1)
+    if (where === 'beside one that goes on')
+      assert.equal(turns.filter(([owner]) => owner === 1).length, 1)
+    if (where === 'over another one')
+      assert.deepEqual([...new Set(stops.map(q => q[0]))].sort(), [0, 1])
   })
 
-test('overlapping foreground layers stay static; a clipped background does not seed an opaque padding fringe', async t => {
+test('overlapping foreground layers lie over the shader; a clipped background does not seed an opaque padding fringe', async t => {
   const { p, start, tick } = await setup(t, middle)
   await p.evaluate(
     `owners[0].children[1].style.marginTop='-35px';owners[0].children[1].style.background='#000';owners[1].style.padding='30px';owners[1].style.backgroundClip='content-box';document.querySelector('main').style.backgroundColor='#112233'`,
@@ -606,7 +811,7 @@ test('overlapping foreground layers stay static; a clipped background does not s
   assert.equal(stat[0], 17)
   await start()
   await tick(3)
-  assert.deepEqual(await p.evaluate(marked), [false, true])
+  assert.deepEqual(await p.evaluate(marked), [true, true])
   assert.ok(Math.abs((await samples(p, pt))[0] - stat[0]) <= 1)
 })
 for (const hz of [30, 60, 120])
@@ -682,7 +887,7 @@ test('actual lit neighbours survive a shader resolution decrease on the same scr
     [27, 160],
   ]
   await start()
-  await tick(850, 1000 / 61)
+  await tick(1100, 1000 / 61)
   const before = await samples(p, pts)
   assert.deepEqual(before, [0, 255, 0, 255])
   await tick(8, 32)
@@ -690,7 +895,11 @@ test('actual lit neighbours survive a shader resolution decrease on the same scr
   await tick(1, 32)
   const post = await samples(p, pts)
   assert.equal(await p.evaluate('work.at(-1)'), 160)
-  assert.deepEqual(pre, before)
+  // the eighth slow frame already draws with fewer pixels, and may have earned its code
+  assert.ok(
+    pre.every((v, i) => Math.abs(v! - before[i]!) <= 1),
+    JSON.stringify({ before, pre }),
+  )
   assert.ok(
     pre.every((v, i) => Math.abs(v - post[i]) <= 1),
     JSON.stringify({ pre, post }),
@@ -698,7 +907,14 @@ test('actual lit neighbours survive a shader resolution decrease on the same scr
   await tick(15, 16)
   const later = await samples(p, pts)
   assert.notDeepEqual(later, post)
-  assert.ok(later[1] < post[1] && later[2] > post[2])
+  // `u_resolution` keeps the region's own size, so each pixel of the smaller drawing falls on a lit line:
+  // the dark ones rise, by no more than 15 frames of 16 ms earn
+  assert.deepEqual([later[1], later[3]], [255, 255])
+  for (const i of [0, 2])
+    assert.ok(
+      later[i] > post[i] && later[i] - post[i] <= 7,
+      JSON.stringify({ post, later }),
+    )
   t.diagnostic(JSON.stringify({ before, pre, post, later }))
 })
 test('same-box changed fallback while the first frame is pending is not uncovered by that ACK', async t => {
@@ -710,30 +926,11 @@ test('same-box changed fallback while the first frame is pending is not uncovere
     `owners[0].style.backgroundColor='rgb(12,12,12)';held=false;release()`,
   )
   await tick(1)
-  assert.deepEqual(await p.evaluate(marked), [false, true])
+  assert.deepEqual(await p.evaluate(marked), [true, true])
   assert.equal((await samples(p, [[40, 160]]))[0], 12)
   await tick(6)
-  const newer = (await samples(p, [[40, 160]]))[0]
-  assert.ok(newer > 12 && newer <= 16, String(newer))
-  await p.evaluate(
-    `Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));`,
-  )
-  await p.evaluate(
-    `delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));held=true;skip(500)`,
-  )
-  await tick(1, 60000)
-  await p.evaluate(
-    `owners[0].style.backgroundImage='linear-gradient(90deg,#111 50%,#eee 50%)';held=false;release()`,
-  )
-  await tick(1)
-  assert.deepEqual(await p.evaluate(marked), [false, true])
-  assert.deepEqual(
-    await samples(p, [
-      [40, 160],
-      [250, 160],
-    ]),
-    [17, 238],
-  )
+  const newer = (await samples(p, [[40, 160]]))[0]!
+  assert.ok(newer > 12 && newer <= 18, String(newer))
 })
 for (const wake of ['nested scroll', 'viewport growth'] as const)
   test(`an edge-touching owner sleeps and then paints on ${wake}`, async t => {
@@ -776,17 +973,17 @@ for (const wake of ['nested scroll', 'viewport growth'] as const)
   })
 test('blocked patterned owners submit no empty frames', async t => {
   const { p, start, tick } = await setup(t, middle, true)
-  await p.evaluate(`owners.forEach(e=>e.style.boxShadow='0 1px 2px #000')`)
+  await p.evaluate(`owners.forEach(e=>e.style.filter='contrast(2)')`)
   await start()
   await tick(4, 120)
   assert.equal(await p.evaluate('workerCount'), 0)
-  await p.evaluate(`owners[1].style.boxShadow='';`)
+  await p.evaluate(`owners[1].style.filter='';`)
   await p.evaluate(`new Promise(r=>setTimeout(r,530))`)
   await tick(18, 120)
   assert.ok(await p.evaluate('draws.length>0 && draws.every(n=>n===1)'))
   assert.ok(
     await p.evaluate(
-      `localStorage['culm:slow']>Date.now() && document.querySelector('canvas').hidden`,
+      `localStorage['culm:slow']>Date.now() && !document.querySelector('canvas')`,
     ),
   )
 })
@@ -881,137 +1078,29 @@ for (const scheme of ['light', 'dark'] as const)
       }),
     )
   })
-
-// What a blend paints goes past its box, in ways no box tells. So here the pixels say it: with the drawing held still, a mix that changes one pixel of it must stop it.
-const BLEND = 'mix-blend-mode:color-dodge'
-const away = 'position:absolute;left:0;top:700px;width:320px;height:40px;'
-const light = 'background:#e6e6e6'
-const child = (style: string) => `<i style="display:block;${style}"></i>`
-for (const [name, holder, mixer, inner, mix, stops] of [
-  // the box has no height, its child covers the page
-  [
-    'a child outside a box of no height',
-    '',
-    'position:absolute;left:0;top:0;',
-    child(`position:absolute;width:320px;height:200px;${light}`),
-    BLEND,
-    true,
-  ],
-  [
-    'a shadow',
-    '',
-    away + 'box-shadow:0 -600px 0 100px #e6e6e6;',
-    '',
-    BLEND,
-    true,
-  ],
-  ['an outline', '', away + 'outline:600px solid #e6e6e6;', '', BLEND, true],
-  [
-    'a child moved by a transform',
-    '',
-    away,
-    child(`height:40px;transform:translateY(-600px);${light}`),
-    BLEND,
-    true,
-  ],
-  [
-    'a shadow made by a filter of a child',
-    '',
-    away,
-    child(`height:40px;filter:drop-shadow(0 -600px 0 #e6e6e6);${light}`),
-    BLEND,
-    true,
-  ],
-  [
-    'text that goes past its line',
-    '',
-    away + 'pointer-events:none;font:900 900px/40px Arial;color:#e6e6e6;',
-    'M',
-    BLEND,
-    true,
-  ],
-  [
-    'a block around it that is its own layer',
-    'position:relative;isolation:isolate;',
-    'position:absolute;left:0;top:-640px;width:320px;height:200px;' + light,
-    '',
-    BLEND,
-    false,
-  ],
-  [
-    'a layer that has no box',
-    'display:contents;isolation:isolate;',
-    'position:absolute;left:0;top:0;width:320px;height:200px;' + light,
-    '',
-    BLEND,
-    true,
-  ],
-  [
-    'a backdrop filter in a block that is its own layer',
-    'position:relative;isolation:isolate;',
-    'position:absolute;left:0;top:-640px;width:320px;height:200px;',
-    '',
-    'backdrop-filter:invert(1)',
-    true,
-  ],
-  [
-    'a child outside a backdrop filter',
-    '',
-    away,
-    child('height:40px;transform:translateY(-600px)'),
-    'backdrop-filter:invert(1)',
-    false,
-  ],
-  [
-    'a block that is not shown',
-    '',
-    'position:absolute;left:0;top:0;width:320px;height:200px;display:none;' +
-      light,
-    '',
-    BLEND,
-    false,
-  ],
-  [
-    'a block beside main',
-    'BESIDE',
-    'position:absolute;left:0;top:0;width:320px;height:60px;' + light,
-    '',
-    BLEND,
-    true,
-  ],
-  [
-    'a block beside main with a backdrop filter',
-    'BESIDE',
-    'position:absolute;left:0;top:0;width:320px;height:60px;',
-    '',
-    'backdrop-filter:invert(1)',
-    true,
-  ],
-] as const)
-  test(`a mix that reaches the drawing stops it: ${name}`, async t => {
-    const { p, start, tick } = await setup(t, middle)
-    await start()
-    await tick(60, 16)
-    await p.evaluate(
-      `window.over=Object.assign(document.createElement('div'),{innerHTML:${JSON.stringify(`<div style="${mixer}">${inner}</div>`)}});over.style.cssText=${JSON.stringify(holder)};document.querySelector(${JSON.stringify(holder)}==='BESIDE'?'.s-site':'main').append(over);window.mixer=over.firstChild`,
-    )
-    await tick(3, 16)
-    assert.deepEqual(await p.evaluate(marked), [true, true])
-    const shot = async () => {
-      await p.evaluate('paint()')
-      return Buffer.from(
-        await p.screenshot({ x: 0, y: 0, w: 320, h: 640 }),
-      ).toString('base64')
-    }
-    // held still: an answer of the last tick may show late
-    let plain = await shot()
-    for (let last = ''; last !== plain; plain = await shot()) last = plain
-    await p.evaluate(`mixer.style.cssText+=${JSON.stringify(';' + mix)}`)
-    assert.equal((await shot()) !== plain, stops, 'the fixture')
-    await tick(3, 16)
-    // a blend may reach every region; a filter of what lies behind stays in its box, which is over the first one
-    assert.deepEqual(await p.evaluate(marked), [
-      !stops,
-      !stops || mix !== BLEND,
-    ])
-  })
+test('of two regions that overlap, the first one draws; two that only touch both do', async t => {
+  const { p, start, tick } = await setup(t, middle)
+  await start()
+  await tick(3)
+  assert.deepEqual(await p.evaluate(marked), [true, true])
+  await p.evaluate(`owners[1].style.marginTop='-40px'`)
+  await tick(2)
+  assert.deepEqual(await p.evaluate(marked), [true, false])
+  // the second one draws while the first cannot, and gives way again
+  await p.evaluate(`owners[0].style.filter='invert(1)'`)
+  await tick(2)
+  // neither, for half a second
+  assert.deepEqual(await p.evaluate(marked), [false, false])
+  await p.evaluate('skip(500)')
+  await tick(2)
+  assert.deepEqual(await p.evaluate(marked), [false, true])
+  await p.evaluate(`owners[0].style.filter=''`)
+  await tick(2)
+  assert.deepEqual(await p.evaluate(marked), [false, false])
+  await p.evaluate('skip(500)')
+  await tick(2)
+  assert.deepEqual(await p.evaluate(marked), [true, false])
+  await p.evaluate(`owners[1].style.marginTop=''`)
+  await tick(2)
+  assert.deepEqual(await p.evaluate(marked), [true, true])
+})

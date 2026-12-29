@@ -63,7 +63,7 @@ test('GPU references are per site, gated by the registry, and preserve the stati
   )
   const plain = siteWith([owner()])
   const planeCss =
-    'main:has(>.culm-plane:not([hidden])){isolation:isolate}.culm-plane{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;image-rendering:pixelated}:where([data-gpu-painted],[data-gpu-p])>:where(:not([data-gpu-r],:has([data-gpu-r]))),:where([data-gpu-painted],[data-gpu-p]) :where(:has([data-gpu-r]))>:where(:not([data-gpu-r],:has([data-gpu-r]))){position:relative;z-index:1}'
+    ':where([data-culm-gpu]){position:relative}[data-culm-gpu]{isolation:isolate}.culm-plane{position:absolute!important;inset:0;width:100%;height:100%;z-index:-999;border-radius:inherit;pointer-events:none;image-rendering:pixelated}'
   for (const mode of ['edit', 'live', 'measure'] as const) {
     const opts = { mode, registry: reg }
     const result = compilePage(d, 'home', opts)
@@ -78,8 +78,7 @@ test('GPU references are per site, gated by the registry, and preserve the stati
         result.html
           .split('<body>')[1]
           .split(/<script|<\/body>/)[0]
-          .replace(' data-culm-gpu="0" data-gpu-run="custom"', '')
-          .replace(' data-gpu-content="t"', ''),
+          .replace(' data-culm-gpu="0" data-gpu-run="custom"', ''),
         fallback.html.split('<body>')[1].split(/<script|<\/body>/)[0],
       )
     }

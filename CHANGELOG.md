@@ -221,6 +221,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - With `features.gpu` off, a shader is refused with what to ask the person who owns the site. It said only that GPU support is needed.
 - A motion, and an effect of a plug-in, may have 64 steps. It was 16.
 - The timeline script has a third text for a page with neither a pin nor an `along`: 8,192 bytes, where such a page had 8,754. A page with a pin gets 9,871.
+- **A shader draws in a canvas of its own inside its region**, so it scrolls with the page, and a region may have a border, round corners, a clip, a transform, opacity, blocks that lie over it and split text. It was one canvas behind the page, which left such regions at their background. Now only these do: a filter other than a blur on, around or in the region, a backdrop filter over it, `grain` on it, a blend mode anywhere on the page that is not held in a `free` block or one with `grain`, or another shader region that overlaps it (the first one draws). The flash limiter keeps its rate and counts the pixels of the drawing. `_culm/gpu.js` is 7,947 bytes (9,513 in 0.0.1-beta.10).
+- **Breaking: in a shader, `u_resolution` is the size of the region in CSS pixels and `u_pointer` is the pointer in the region, from 0 to 1 like `uv`.** They were in pixels of the window's drawing, which changed with its quality. A source that divides `u_pointer` by `u_resolution` must drop the division.
 
 ### Fixed
 
@@ -343,7 +345,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A resize keeps the visitor's place in a pinned scene.
 - Letters of a scaled text are split.
 - An icon with a link and no drawing, such as one of a set the site does not hold, took its link away. The link stays and shows its label, its tip or its address. A linked block that holds only such an icon shows the same words. An icon button with an empty label does the same with its tip or the icon's name.
-- A shader that something stops again and again, such as a block that moves over it in a loop, no longer flashes: it waits half a second after each stop before it starts again. The wait held only when no other shader on the page was drawing.
+- A shader that something stops again and again, such as a block with a filter that moves over it in a loop, no longer flashes: after each stop no shader of the page starts for half a second. The wait held only when no other shader on the page was drawing.
 - A button that a `when` entry disables at the start plays its `hover` or `press` motion once it is switched on. The motion was left out of the page. One that is disabled later, or by its row, no longer plays it while it is off.
 - In Safari a motion of a block's opacity counts beside `appearAfter`, as in Chrome: the block came in at full opacity. The reveal and the motion each move a part of their own, and the page multiplies them.
 

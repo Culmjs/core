@@ -186,37 +186,12 @@ export const CLASS: Record<CheckId, 1 | 2 | 3> = {
 /** What keeps a shader region or a split text static, by the word the page's script gives, and what to do about it. */
 const REFUSED: Record<string, [cause: string, fix: string]> = {
   blend: [
-    'a blend mode that can reach it, or a filter of what lies behind over it, could turn a small change of light into a flash',
-    'Take the blend mode or that filter off, or put the blend in a block that is a layer of its own and does not hold the shader: one of kind `free` or with `grain`.',
+    'a filter on it, around it or in it, a filter of what lies behind over it, or a blend mode that can reach it could turn a small change of light into a flash',
+    'Take the filter, the blend mode or the grain off, or put the blend in a block that is a layer of its own and does not hold the shader: one of kind `free` or with `grain`.',
   ],
-  form: [
-    'a form or a form control lies over it',
-    'Move the form out of the region.',
-  ],
-  size: ['it is less than a pixel high or wide', 'Give it a height.'],
-  border: [
-    'it has a border, which a custom shader cannot keep clear of',
-    'Put the border on a block around the region, or drop it.',
-  ],
-  covered: [
-    'other content covers it',
-    'Move what covers it, or put the shader on that block.',
-  ],
-  around: [
-    'its own style or a block around it clips, rounds, fades, moves, filters, layers or paints over it',
-    'Take border radius, opacity, transform, filter, overflow, z-index, sticky or fixed position and background off the region and the blocks around it.',
-  ],
-  over: [
-    'another block overlaps it',
-    'Space the two blocks apart, or put the second one inside the region.',
-  ],
-  inside: [
-    'a block in it cannot be drawn above the shader: one that is placed freely, transformed, faded, shadowed, split into words or letters, laid out in rows and columns at once, or bare text',
-    'Keep the region to one row or one column of plain blocks, with no motion that splits text.',
-  ],
-  content: [
-    'none of its text or pictures is in sight',
-    'Put a text or a loaded picture in the region, clear of anything that covers it.',
+  pair: [
+    'another block with a shader lies over it or under it, and the two could add up to a faster change of light than one may make',
+    'Space the two blocks apart, or keep one of the two shaders.',
   ],
   page: [
     'the page has 2,000 elements or more',

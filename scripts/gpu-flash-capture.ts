@@ -103,7 +103,7 @@ try {
         variant === 'control' ? worker.replace(clamp, 'u_O=true?') : worker
       const observer =
         // the answer waits until the drawing task has ended and its picture is on the way to the page
-        'const post=postMessage.bind(self);postMessage=m=>{setTimeout(post,0,m)};' +
+        'const post=postMessage.bind(self);postMessage=(m,o)=>{setTimeout(post,0,m,o)};' +
         "const get=OffscreenCanvas.prototype.getContext;OffscreenCanvas.prototype.getContext=function(...args){const g=get.apply(this,args),ext=g.getExtension('WEBGL_debug_renderer_info');postMessage({gl:g.getParameter(g.VERSION),renderer:ext&&g.getParameter(ext.UNMASKED_RENDERER_WEBGL)});return g};"
       await p.evaluate(`(()=>{
         const raf=requestAnimationFrame.bind(window);let tick,worker,template,resolve,reject;
@@ -115,8 +115,8 @@ try {
           }super(parts,opts)}};
         window.Worker=class extends Worker{constructor(...args){super(...args);worker=this;
           this.addEventListener('error',e=>reject(Error(e.message)));this.addEventListener('message',e=>{
-            if(typeof e.data==='object'){e.stopImmediatePropagation();window.driver=e.data}
-            else if(e.data===1)setTimeout(resolve,0);else reject(Error('bad frame '+e.data))})
+            if(e.data&&e.data.gl){e.stopImmediatePropagation();window.driver=e.data}
+            else if(e.data&&e.data.length===1&&e.data[0][1])setTimeout(resolve,0);else reject(Error('bad frame '+JSON.stringify(e.data)))})
           }postMessage(msg,...args){template=msg;super.postMessage(msg,...args)}};
         const wait=f=>new Promise((r,j)=>{resolve=r;reject=j;f()});
         window.prepare=async()=>{
@@ -124,12 +124,13 @@ try {
           // warm-up all run through the compiled host, at fixed simulation time 0.
           for(let n=0;n<123;n++)await wait(()=>tick(100));
           const owner=document.querySelector('[data-gpu-painted]');
-          if(!owner||template[0]!==1024||template[1]!==768||template[2].length!==1||
-            template[2][0].slice(0,4).join()!=='0,0,1024,768')throw Error('not one full-size presented owner');
-          for(const child of owner.children)child.style.visibility='hidden';
+          const box=owner&&owner.getBoundingClientRect(),plane=owner&&owner.querySelector('.culm-plane');
+          if(!owner||template[0].length!==1||[box.x,box.y,box.width,box.height,plane.width,plane.height].join()!=='0,0,1024,768,1024,768'||
+            template[0][0].slice(0,5).join()!=='0,1024,768,1,')throw Error('not one full-size presented owner');
+          for(const child of owner.children)if(child!==plane)child.style.visibility='hidden';
         };
         window.step=async n=>{const submitted=performance.now();
-          const msg=template.slice();msg[3]=n/30;
+          const msg=template.slice();msg[1]=n/30;
           await wait(()=>worker.postMessage(msg));
           const ack=performance.now();for(let k=0;k<2;k++){await new Promise(r=>raf(()=>raf(r)));if(!k)await new Promise(r=>setTimeout(r,50))}
           return {submitted,ack,paint:performance.now()}}})()`)
