@@ -36,7 +36,7 @@ import { formSource } from './policy.ts'
 import { nodeCanShow } from '../document/visibility.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
 import { type HtmlNode } from './html.ts'
-import { searchAttr } from './search.ts'
+import { onlyUrls, searchAttr } from './search.ts'
 
 /** What only a site writes on its elements: the attributes its page scripts read, and what the editor's canvas shows. */
 
@@ -659,8 +659,9 @@ const holdsLazy = (e: HtmlNode | string): boolean =>
   ((e.tag === 'img' && e.attrs?.loading === 'lazy') ||
     !!e.children?.some(holdsLazy))
 
-/** What a page adds to an element once it is drawn: the mark the picture script reads, and the poster of a motion. */
+/** What a page adds to an element once it is drawn: the mark the picture script reads, and the poster of a motion; and what it takes from the row of a search. */
 export function finish(element: HtmlNode, w: Node, ctx: Inner) {
+  if (searchOf(w)) onlyUrls(element)
   const mark = ctx.pictureMarks?.get(w)
   if (mark && holdsLazy(element)) {
     // a linked picture: the state hides the picture, not the link around it

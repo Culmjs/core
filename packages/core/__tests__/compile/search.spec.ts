@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   compilePage,
   compileSite,
+  compileSubtree,
   validateSite,
   type Node,
   type SiteDocument,
@@ -395,7 +396,7 @@ test('a page with live data, a search and the page and list tools fits, and chan
   assert.deepEqual(scripts(copy), ['live', 'nav', 'page', 'search'])
 })
 
-test('a link in the row of a hit keeps an address from `url` alone', () => {
+test('a link in the row of a hit keeps an address from `url` alone, in every search list of a page', () => {
   const linked = (id: string, field: string) => ({
     ...text(id, ''),
     props: {
@@ -403,18 +404,41 @@ test('a link in the row of a hit keeps an address from `url` alone', () => {
       runs: [{ ...at('title'), bindHref: { from: 'item', field } }],
     },
   })
+  const find = (n: number): Node => ({
+    ...list(
+      { field: 'q' },
+      node(`hit${n}`, 'column', [
+        linked(`good${n}`, 'url'),
+        node(`deep${n}`, 'box', [linked(`bad${n}`, 'title')] as Node[]),
+      ] as Node[]),
+    ),
+    id: `hits${n}`,
+  })
   const doc = docs()
-  doc.pages[0]!.root.children![1] = list(
-    { field: 'q' },
-    node('hit', 'column', [
-      linked('good', 'url'),
-      linked('bad', 'title'),
-    ] as Node[]),
-  )
+  doc.pages[0]!.root.children = [
+    field,
+    find(1),
+    node('outer', 'box', [node('mid', 'row', [node('in', 'box', [find(2)])])]),
+  ]
   const s = compileSite(doc, { registry })
-  const row = /<template>.*?<\/template>/s.exec(file(s, 'index.html')!)![0]
-  assert.match(row, /href="\/_culm\/-u-"/)
-  assert.doesNotMatch(row, /href="\/_culm\/-[^u]-/)
+  assert.deepEqual(s.problems, [])
+  const page = compilePage(doc, 'home', { registry, mode: 'live' })
+  assert.ok(page.ok)
+  for (const html of [file(s, 'index.html')!, page.html]) {
+    const rows = [...html.matchAll(/<template>.*?<\/template>/gs)]
+    assert.equal(rows.length, 2)
+    for (const [row] of rows) {
+      assert.match(row, /href="\/_culm\/-u-"/)
+      assert.doesNotMatch(row, /href="\/_culm\/-[^u]-/)
+    }
+  }
+  // the editor draws the first pages and no row to copy
+  for (const id of ['hits1', 'outer', 'hits2']) {
+    const part = compileSubtree(doc, 'home', id, { registry })
+    assert.ok(part.ok)
+    assert.match(part.html, /data-id="hits\d"/)
+    assert.doesNotMatch(part.html, /\/_culm\/-/)
+  }
 })
 
 test('a list is built in the order of the language of its page', () => {

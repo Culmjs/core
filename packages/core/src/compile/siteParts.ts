@@ -1,6 +1,6 @@
 import { colourCode } from './codeColours.ts'
 import { PAGE_MENU_BASE, pageMenu, pageMenuRules } from './pageMenus.ts'
-import { isSearchList, SEARCH_SLOTS, searchRows } from './search.ts'
+import { SEARCH_SLOTS, searchRows } from './search.ts'
 import {
   builtOrder,
   currentAttrs,
@@ -44,7 +44,6 @@ export const SITE_PARTS = {
   PAGE_MENU_BASE,
   pageMenu,
   pageMenuRules,
-  isSearchList,
   SEARCH_SLOTS,
   searchRows,
   sortKey,
