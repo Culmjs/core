@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import type { Links, Registry } from '@culmjs/core'
 import {
   folderFingerprint,
+  inFileOrder,
   loadFiles,
   readFolder,
   type Loaded,
@@ -57,24 +58,49 @@ const filterBy = (
   pred: (k: string) => boolean,
 ) => new Map([...m].filter(([k]) => pred(k)))
 
+/** What the loader must know of the problems of the plug-ins: a data file that failed is one source fewer, anything else a registry that is not whole. */
+const failed = (problems: Located[]) => ({
+  registryFailed: problems.some(p => !p.file?.startsWith('data/')),
+  lostSources: problems.flatMap(
+    p => /^data\/([^/]+)\.json$/.exec(p.file ?? '')?.[1] ?? [],
+  ),
+})
+
+/** The links of a folder site: a page is at its slug, and a form posts where culm.json says. */
+const linksOf = ({ forms }: ProjectConfig): Links => ({
+  page: slug => slug,
+  file: assetUrl,
+  ...(forms && {
+    form: id => (id === undefined ? undefined : forms.get(id)?.to),
+    passwords: (id: string) => forms.get(id)?.passwords === true,
+  }),
+})
+
 /**
  * The registry, the loaded document and the links for a build. The disk is read once; the problems of the plug-ins and of loading
  * are together in `loaded.problems`, each once. Writes nothing, and does not open `.culm/`.
  */
 export async function openProject(
   dir: string,
-  options?: { cache?: boolean },
+  options?: {
+    cache?: boolean
+    /** Folders of plug-ins being written: only from a person's command line. */
+    plugins?: readonly string[]
+  },
 ): Promise<Project> {
   const abs = resolve(dir)
-  const useCache = options?.cache !== false
+  const folders = options?.plugins ?? []
+  const useCache = options?.cache !== false && !folders.length
   const { files, refused, unreadable } = await readFolder(dir)
   // the packages are read from disk every time: the lock and every byte of each package are part of what the project is
   const packages = await readPackages(dir)
   if (!unreadable) {
     const fp = `${folderFingerprint(files, refused)}:${packages.key}`
+    // the blocks of blocks/ are judged by the styles of site.json
+    const reads = (file: string) => readByPlugins(file) || file === 'site.json'
     const pluginFp = `${folderFingerprint(
-      filterBy(files, readByPlugins),
-      filterBy(refused, readByPlugins),
+      filterBy(files, reads),
+      filterBy(refused, reads),
     )}:${packages.key}`
     const cached = useCache ? projectCache.get(abs) : undefined
     const hasCustomPlugin = (cached?.config.plugins.length ?? 0) > 0
@@ -97,7 +123,7 @@ export async function openProject(
           files: cached.loaded.files.map(f => ({ ...f })),
         },
         held: await readHeld(dir),
-        links: { page: slug => slug, file: assetUrl },
+        links: linksOf(cached.config),
       }
     }
     const canReusePlugins =
@@ -110,14 +136,20 @@ export async function openProject(
           notices: cached.pluginNotices,
           plugins: cached.plugins,
         }
-      : await loadPlugins(dir, files, packages)
+      : await loadPlugins(dir, files, packages, folders)
     const loaded = await loadFiles(
       files,
       plugins.registry,
-      { alreadyReported: true },
+      { alreadyReported: true, ...failed(plugins.problems) },
       refused,
     )
-    loaded.problems.unshift(...plugins.problems)
+    if (plugins.problems.length) {
+      const all = [...plugins.problems, ...loaded.problems]
+      // a plug-in that failed is the first thing to put right, so it stays first
+      loaded.problems = failed(plugins.problems).registryFailed
+        ? all
+        : inFileOrder(all)
+    }
     loaded.notices.unshift(...plugins.notices)
     if (useCache && !plugins.config.plugins.length) {
       touchCache(abs, {
@@ -146,19 +178,19 @@ export async function openProject(
       plugins: plugins.plugins,
       loaded,
       held: await readHeld(dir),
-      // no `page`: the default, the slug itself, is right
-      links: { page: slug => slug, file: assetUrl },
+      links: linksOf(plugins.config),
     }
   }
   const { registry, config, problems, notices, plugins } = await loadPlugins(
     dir,
     files,
     packages,
+    folders,
   )
   const loaded = await loadFiles(
     files,
     registry,
-    { alreadyReported: true },
+    { alreadyReported: true, ...failed(problems) },
     refused,
   )
   loaded.problems.unshift(unreadable, ...problems)
@@ -170,7 +202,6 @@ export async function openProject(
     plugins,
     loaded,
     held: await readHeld(dir),
-    // no `page`: the default, the slug itself, is right
-    links: { page: slug => slug, file: assetUrl },
+    links: linksOf(config),
   }
 }

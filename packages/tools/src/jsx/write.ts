@@ -2,12 +2,15 @@
 // the server sends them through core `apply`, so every check core makes still runs.
 import {
   defaultSiteStyles,
+  find,
   FONTS,
   fontSlug,
+  walk,
   type Node,
   type Problem,
   type Registry,
   type SiteDocument,
+  type SiteStyles,
 } from '@culmjs/core'
 import { plan } from '@culmjs/core/ops'
 import { ID_RE, isObj } from '../shared.ts'
@@ -16,12 +19,14 @@ import { rewriteImageOps } from '../image/generate.ts'
 import { JsxError, type El } from './parse.ts'
 import { safeData, sourceElements, start, type Source } from './formats.ts'
 import { KINDS } from '@culmjs/core'
-import { reconcile, want, type Plan, type Want } from './tree.ts'
+import { treesOf } from './find.ts'
+import { inJson, reconcile, want, type Plan, type Want } from './tree.ts'
 import {
   colour,
   firstFamily,
   normalise,
   pxOf,
+  splitLost,
   type FontNeed,
   type Warning,
 } from './normalise.ts'
@@ -134,6 +139,64 @@ const FONT_ROLES = [
   ['label', 'labelFont'],
 ] as const
 
+/** `theme.text`: the text presets merged by id into the site's; `decl: null` takes one away. */
+function textPresets(
+  have: SiteStyles['text'],
+  given: unknown,
+  doc: SiteDocument,
+): Obj[] {
+  const bad = (message: string, path = '') =>
+    new JsxError(message, start, `theme.text${path}`)
+  if (!Array.isArray(given) || !given.length)
+    throw bad(
+      'theme.text takes a list of text styles: [{id:"lead", name:"Lead", decl:{size:22}}].',
+    )
+  let next: Obj[] = have.map(t => ({ ...t }))
+  for (const [i, t] of (given as unknown[]).entries()) {
+    const at = `[${i}]`
+    if (!isObj(t) || typeof t.id !== 'string')
+      throw bad('A text style needs an id.', at)
+    const extra = Object.keys(t).find(k => !['id', 'name', 'decl'].includes(k))
+    if (extra !== undefined)
+      throw bad(
+        `A text style has id, name and decl; "${extra.slice(0, 40)}" is not one.`,
+        at,
+      )
+    const old = next.find(x => x.id === t.id)
+    if (t.decl === null) {
+      if (!old) throw bad(`There is no text style "${t.id}" to remove.`, at)
+      const users: string[] = []
+      for (const [, root] of treesOf(doc))
+        walk(root, n => {
+          if ((n.props as Obj | undefined)?.textStyle === t.id) users.push(n.id)
+        })
+      if (users.length)
+        throw bad(
+          `Text style "${t.id}" is used by ${users.length} ${users.length === 1 ? 'block' : 'blocks'} (${users.slice(0, 8).join(', ')}${users.length > 8 ? ', …' : ''}). Change ${users.length === 1 ? 'it' : 'them'} first.`,
+          at,
+        )
+      next = next.filter(x => x !== old)
+      continue
+    }
+    if (t.decl !== undefined && !isObj(t.decl))
+      throw bad('decl is an object of style keys, or null to remove it.', at)
+    if (!old && (t.name === undefined || t.decl === undefined))
+      throw bad(`"${t.id}" is a new text style: give it a name and a decl.`, at)
+    const decl: Obj = { ...(old?.decl as Obj | undefined), ...t.decl }
+    for (const [k, v] of Object.entries(decl)) if (v === null) delete decl[k]
+    if (decl.color !== undefined) decl.color = colour(decl.color) ?? decl.color
+    const made = {
+      ...old,
+      id: t.id,
+      ...(t.name === undefined ? {} : { name: t.name }),
+      decl,
+    }
+    if (old) next[next.indexOf(old)] = made
+    else next.push(made)
+  }
+  return next
+}
+
 /** `<Site fonts colors look />`: the setFonts, setLook and setSiteStyles that follow from it. */
 function siteOps(
   el: El,
@@ -150,18 +213,23 @@ function siteOps(
     say?: (message: string) => void
     /** The nodes this write brings, as JSON: a font they name is in use. */
     incoming?: string
+    /** `theme.text`, as written. */
+    text?: unknown
   } = {},
 ): Obj[] {
-  if (el.children.length || el.text !== undefined || el.parts)
-    throw new JsxError('<Site /> holds nothing between the tags.', el.at)
   const ops: Obj[] = []
   const a = (k: string) => el.attrs.get(k)
   for (const [k, v] of el.attrs)
     if (!['fonts', 'colors', 'look', 'values', 'liveSources'].includes(k))
       throw new JsxError(
-        `<Site> has fonts, colors, look, values and liveSources; "${k}" is not one.`,
+        `<Site> has fonts, colors, look, values and liveSources; "${k}" is not one.${k === 'name' ? ' The name of the site is "name" in site.json, the site operation of culm mcp, or setSite of culm mcp --full.' : ''}`,
         v.at,
       )
+  if (el.children.length || el.text !== undefined || el.parts)
+    throw new JsxError(
+      '<Site /> holds nothing between the tags: close it with /> and write the pages after it.',
+      el.at,
+    )
   const objOf = (k: string) => {
     const x = a(k)
     if (x && !isObj(x.value))
@@ -382,6 +450,15 @@ function siteOps(
       else ops.push({ op: 'setSiteStyles', styles: preset })
     }
   }
+  if (conv.text !== undefined) {
+    const existing = ops.find(op => op.op === 'setSiteStyles')
+    const have =
+      (existing?.styles as Partial<SiteStyles> | undefined)?.text ??
+      (doc.styles ?? defaultSiteStyles({ ...doc.look, ...look })).text
+    const text = textPresets(have, conv.text, doc)
+    if (existing) Object.assign(existing.styles as Obj, { text })
+    else ops.push({ op: 'setSiteStyles', styles: { text } })
+  }
   // the site's values and live sources, as the lists the operations replace
   for (const [k, op, key] of [
     ['values', 'setValues', 'values'],
@@ -496,7 +573,18 @@ export function italicFonts(ops: Obj[], doc: SiteDocument): void {
       )
 }
 
-export function buildWrite(
+export function buildWrite(...args: Parameters<typeof build>): Built {
+  const b = build(...args)
+  if (args[2].json === undefined) return b
+  const say = <T extends { message: string }>(x: T): T => ({
+    ...x,
+    message: inJson(x.message),
+  })
+  return b.ok
+    ? { ...b, errors: b.errors.map(say), warnings: b.warnings.map(say) }
+    : { ok: false, problems: b.problems.map(say) }
+}
+function build(
   doc: SiteDocument,
   registry: Registry,
   a: Source & {
@@ -506,6 +594,8 @@ export function buildWrite(
     path?: string
     target?: string
     append?: boolean
+    /** Put the one block of the source in the place of this one, on `page`; with `use`, as that use of a piece. */
+    replace?: { id: string; use?: Obj }
   },
   opts: {
     convert?: boolean
@@ -517,6 +607,7 @@ export function buildWrite(
   let els: El[]
   /** What the site's palette and text presets are synced to: the theme as written, or as converted. */
   let theme: unknown = a.theme
+  let presets: unknown
   const errs: JsxError[] = []
   const warns: Warning[] = []
   try {
@@ -525,6 +616,9 @@ export function buildWrite(
       if (!isObj(a.theme))
         throw new JsxError('theme must be an object.', start, 'theme')
       safeData(a.theme, 'theme')
+      const { text, ...given } = a.theme
+      presets = text
+      theme = given
       if (els[0]?.name === 'Site' && els[0].attrs.has('look'))
         throw new JsxError(
           'Supply theme or Site.look, not both.',
@@ -534,10 +628,10 @@ export function buildWrite(
       if (els[0]?.name !== 'Site')
         els.unshift({ name: 'Site', at: start, attrs: new Map(), children: [] })
       const site = els[0]!.attrs
-      if (!opts.convert) site.set('look', { at: start, value: a.theme })
+      if (!opts.convert) site.set('look', { at: start, value: given })
       else {
         // An agent writes the Site props inside `theme`: colors and fonts go where they belong, and the reply says so.
-        const { colors, fonts, ...look } = a.theme
+        const { colors, fonts, ...look } = given
         const say = (message: string) =>
           warns.push({
             message,
@@ -820,6 +914,7 @@ export function buildWrite(
       site = siteOps(first, base, registry, weightsByRole(all, doc), theme, {
         convert: opts.convert,
         fetchFonts: opts.fetchFonts,
+        text: presets,
         incoming: JSON.stringify(all) + (opts.batch ?? ''),
         say: message =>
           warns.push({
@@ -834,9 +929,7 @@ export function buildWrite(
   }
   // the site centres a block with a max width, as a web page does
   const pre: Obj[] = [
-    ...(doc.centreMaxWidth === true
-      ? []
-      : [{ op: 'setSite', centreMaxWidth: true }]),
+    ...(doc.centreMaxWidth ? [] : [{ op: 'setSite', centreMaxWidth: true }]),
     ...(base !== doc && !site.some(o => o.op === 'setLook')
       ? [{ op: 'setLook', look: base.look }]
       : []),
@@ -961,13 +1054,24 @@ export function buildWrite(
   const entries: Plan['entries'] = [...pre, ...adds].map(op => ({ op }))
   const byId = new Map<string, Want>()
   const kinds = new Map<string, string>()
+  // the ids written that are stored under another, and those of the blocks that stay what they are
+  const stored = new Set<string>()
+  const kept = new Set<string>()
   for (const sp of specs) {
     used.add(sp.root.id)
+    const swap = a.replace
+    const old = swap && find(sp.root, swap.id)
+    if (swap && old) {
+      const stays = !isObj(a.json) || a.json.children === undefined
+      // the ids of what goes are free for what comes
+      walk(stays ? { ...old, children: [] } : old, n => void used.delete(n.id))
+      delete sp.raw.wants[0]!.id
+    }
     entries.push(...sp.pre.map(op => ({ op })))
     // Reconcile new sections against an empty slice, not against existing siblings.
     const made = reconcile(
       sp.tree,
-      a.append ? { ...sp.root, children: [] } : sp.root,
+      a.append || swap ? { ...sp.root, children: [] } : sp.root,
       sp.raw.wants,
       used,
       errs,
@@ -997,12 +1101,71 @@ export function buildWrite(
           e.op.parent === sp.root.id
         )
           e.op.index = (e.op.index as number) + shift
+    if (swap)
+      for (const e of made.entries) {
+        const node = e.op.node as Obj
+        delete node.id
+        if (isObj(a.json) && Array.isArray(a.json.children))
+          node.children ??= []
+        e.op = {
+          op: 'replace',
+          tree: sp.tree,
+          id: swap.id,
+          node: { ...node, ...swap.use },
+        }
+        made.byId.set(swap.id, e.want!)
+      }
     entries.push(...made.entries)
+    for (const { from, want: w } of made.renamed) {
+      stored.add(from)
+      warns.push({
+        message: `${w.path}: id "${from}" is stored as "${w.id}", ${
+          !ID_RE.test(from)
+            ? 'since an id is 1 to 20 lower-case letters and digits'
+            : 'since another block has that id'
+        }.`,
+        jsx: { path: w.path, line: w.at.line, column: w.at.col },
+      })
+    }
     made.byId.forEach((w, id) => byId.set(id, w))
+    made.kept.forEach(id => kept.add(id))
     made.kinds.forEach((k, id) => kinds.set(id, k))
   }
   const ops = entries.map(e => e.op)
+  for (const op of ops)
+    // of the one block of an op `replace`, `mcp/replaced.ts` says what goes
+    if (op.op === 'remove' || (op.op === 'replace' && !a.replace))
+      walk(nodes.get(op.id as string)!, n => {
+        // a block of another kind in a page takes its place, not what it accepted; those in it are judged by their own operation
+        const gone = op.op === 'remove' ? !kept.has(n.id) : n.id === op.id
+        if (n.accept && gone)
+          warns.push({
+            message: `"${n.id}" is gone, and with it the findings it accepted (${Object.keys(n.accept).join(', ')}): ${
+              byId.has(n.id) || stored.has(n.id)
+                ? 'the block written with its id is of another kind, in another tree, or one of two with that id, and accepts none.'
+                : `write the block with id="${n.id}" to keep them.`
+            }`,
+            jsx: { path: n.id, line: start.line, column: start.col },
+          })
+      })
   if (opts.fetchFonts) italicFonts(ops, doc)
+  if (
+    base !== doc &&
+    isObj(a.theme) &&
+    a.theme.bg === undefined &&
+    // a shipped look brings its own
+    pre.some(
+      o => o.op === 'setLook' && isObj(o.look) && o.look.bg === '#ffffff',
+    )
+  )
+    warns.push({
+      message:
+        'The page background is now white (#ffffff), as this site had not been written before: give bg in theme for another.',
+      jsx: { path: 'theme', line: start.line, column: start.col },
+    })
+  // a page pasted as HTML was written for a browser, not for Culm: what it loses stays a warning
+  const lost =
+    'html' in a && a.html !== undefined ? undefined : splitLost(warns)
   return {
     ok: true,
     ops,
@@ -1011,8 +1174,8 @@ export function buildWrite(
     plan: { entries, byId, kinds },
     offset: 0,
     ...(siteAt ? { siteAt } : {}),
-    errors: errs.map(jsxProblem),
-    warnings: [...warns, ...fillWarnings(all)],
+    errors: [...errs.map(jsxProblem), ...(lost?.problems ?? [])],
+    warnings: [...(lost?.warnings ?? warns), ...fillWarnings(all)],
   }
 }
 
@@ -1053,7 +1216,7 @@ export function contrastHint(
   p: Problem,
   look?: { brand?: string; ink?: string; bg?: string },
 ): Problem {
-  const m = /^In (light|dark), the (.*) is too faint on the background\.$/.exec(
+  const m = /^In (light|dark), the (.*) is too faint on the background: /.exec(
     p.message,
   )
   if (!m) return p
@@ -1076,7 +1239,7 @@ export function contrastHint(
   }
   return {
     ...p,
-    message: `${p.message} It needs a contrast of at least 4.5 to 1: pick a darker colour or a lighter background (in dark, the reverse).${fix ? ` For example ${key} ${fix} on ${bg}.` : ''}`,
+    message: `${p.message} Pick a darker colour or a lighter background (in dark, the reverse).${fix ? ` For example ${key} ${fix} on ${bg}.` : ''}`,
   }
 }
 
@@ -1104,8 +1267,7 @@ export function locate(b: Extract<Built, { ok: true }>, p: Problem): Problem {
           : `<${nameOfKind(kind!)}> takes these styles: ${spec.styles.join(', ')}.`
   }
   if (p.path?.endsWith('.font') && !x.fix)
-    x.fix =
-      'Set a Google family once in <Site fonts={{ heading: "google:Name", body: "google:Name" }} /> and write it in a style as font: "up:name-in-lower-case-dashes"; sys:sans, sys:serif and sys:mono need nothing.'
+    x.fix = `Set a Google family once in ${w?.path.startsWith('json') ? 'the theme, {headingFont:"google:Name",bodyFont:"google:Name"},' : '<Site fonts={{ heading: "google:Name", body: "google:Name" }} />'} and write it in a style as font: "up:name-in-lower-case-dashes"; sys:sans, sys:serif and sys:mono need nothing.`
   if (p.path === 'look' && b.siteAt)
     x.jsx = { path: 'Site[0]', line: b.siteAt.line, column: b.siteAt.col }
   else if (w) x.jsx = { path: w.path, line: w.at.line, column: w.at.col }
@@ -1120,6 +1282,7 @@ export function locate(b: Extract<Built, { ok: true }>, p: Problem): Problem {
   if (/cannot hold other nodes/.test(p.message))
     x.fix =
       'A Text, Image, Icon, Divider, Menu or Field holds no elements; put them beside it.'
+  if (x.fix && w?.path.startsWith('json')) x.fix = inJson(x.fix)
   // Core/veto paths remain canonical. Validation of the projected document
   // belongs to the compact item that emitted the failing operation.
   return {

@@ -1,3 +1,4 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
@@ -76,18 +77,18 @@ test('a follow needs a tracked container around it, a move, and numbers in range
     'style.base.follow',
   )
   // out of range, or an unknown field
-  for (const bad of [
-    { x: 201 },
-    { y: -201 },
-    { rotate: 181 },
-    { scale: -0.95 },
-    { scale: 2.1 },
-    { x: 10, lag: 1.1 },
-    { x: 10, lag: -0.1 },
-    { x: 10, z: 1 },
-    { x: '10' },
-  ])
-    refusedAt(siteWith([tracked([follower(bad)])]), 'style.base.follow')
+  for (const [bad, at] of [
+    [{ x: 201 }, '.x'],
+    [{ y: -201 }, '.y'],
+    [{ rotate: 181 }, '.rotate'],
+    [{ scale: -0.95 }, '.scale'],
+    [{ scale: 2.1 }, '.scale'],
+    [{ x: 10, lag: 1.1 }, '.lag'],
+    [{ x: 10, lag: -0.1 }, '.lag'],
+    [{ x: 10, z: 1 }, ''],
+    [{ x: '10' }, '.x'],
+  ] as [object, string][])
+    refusedAt(siteWith([tracked([follower(bad)])]), `style.base.follow${at}`)
   // a tracked grandparent counts, and so does a page-wide track
   ok(siteWith([tracked([node('mid', 'row', [follower({ x: 40, y: 24 })])])]))
   ok(siteWith([tracked([follower({ x: 40 })], 'page')]))
@@ -150,7 +151,7 @@ test('a page with a track loads _culm/pointer.js by hash, and a page without one
   // the pointer file is not a states script: no data-s-* is written for it
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['base', 'pointer'],
+    ['pointer'],
   )
   // page-wide
   const page = ok(siteWith([tracked([], 'page')]))
@@ -164,7 +165,7 @@ test('a page with a track loads _culm/pointer.js by hash, and a page without one
     const none = ok(doc)
     assert.deepEqual(
       none.scripts.map(s => s.name),
-      ['base'],
+      [],
     )
     assert.ok(!/_culm\/pointer|data-track/.test(none.html))
     assert.equal(none.stats.scriptBytes.pointer, undefined)

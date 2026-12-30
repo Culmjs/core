@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import '../../core/__tests__/asWritten.ts'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -32,7 +33,7 @@ const plugins = [
 ]
 const { default: fixture } = (await import(
   pathToFileURL(plugins[0]!.entry).href
-)) as { default: { toolScript: { code: string } } }
+)) as { default: { toolScript: { code: string; more: string } } }
 const PAGES = [
   'index.html',
   'items/index.html',
@@ -70,7 +71,7 @@ const strip = (html: string) =>
     .replace(/ data-n="[^"]*"/, ' data-n=""')
     .replace(TABLE, '')
     .replace(
-      /<script defer src="\/_culm\/agent\.js" integrity="[^"]*"><\/script>/,
+      /<script defer src="\/_culm\/agent(-tools)?\.js" integrity="[^"]*"><\/script>/g,
       '',
     )
     .replace(/ data-tf?="[^"]*"/g, '')
@@ -87,7 +88,10 @@ const tableOf = (html: string) => {
   return t === undefined
     ? undefined
     : {
-        names: (JSON.parse(t) as { n: string }[]).map(e => e.n),
+        // an entry that needs the second script is wrapped
+        names: (JSON.parse(t) as { n: string; m?: { n: string } }[]).map(
+          e => (e.m ?? e).n,
+        ),
         bytes: Buffer.byteLength(t),
       }
 }
@@ -102,7 +106,7 @@ test('tools off and the tool script listed: every file and header equals the too
   const dir = await sampleApp(t, { plugins })
   const built = await build(dir)
   assert.equal(built.tools.script?.plugin, 'culm-tool-fixture')
-  assert.ok(built.tools.pages.every(p => !p.fullLoad))
+  assert.deepEqual(built.swap?.full, [])
   assert.deepEqual(await builtHashes(dir), await json(OFF))
 })
 
@@ -113,11 +117,11 @@ test('tools on with the tool script: the shipped snapshot, and each page is the 
     await writeFile(SHIPPED, JSON.stringify(now, null, 2) + '\n')
   assert.deepEqual(now, await json(SHIPPED))
 
-  // against the tools-off snapshot: one file more, and only pages and header files differ
+  // against the tools-off snapshot: two files more, and only pages and header files differ
   const off: Record<string, string> = await json(OFF)
   assert.deepEqual(
     Object.keys(now),
-    [...Object.keys(off), '_culm/agent.js'].sort(),
+    [...Object.keys(off), '_culm/agent.js', '_culm/agent-tools.js'].sort(),
   )
   assert.deepEqual(
     Object.keys(off).filter(f => off[f] !== now[f]),
@@ -129,43 +133,44 @@ test('tools on with the tool script: the shipped snapshot, and each page is the 
   const text = (out: string, f: string) => readFile(join(out, f), 'utf8')
   const agent = await readFile(join(on.out, '_culm/agent.js'))
   assert.equal(agent.toString('utf8'), fixture.toolScript.code)
-  const hash = `sha256-${createHash('sha256').update(agent).digest('base64')}`
+  const sri = (code: string | Buffer) =>
+    `sha256-${createHash('sha256').update(code).digest('base64')}`
+  const hash = sri(agent)
+  const second = sri(fixture.toolScript.more)
 
-  // the policy header carries the hash, and without it is the tools-off header
+  // the policy header carries both hashes, and without them is the tools-off header
   const headers = await text(on.out, '_headers')
-  assert.ok(headers.includes(`'${hash}' `))
+  assert.ok(headers.includes(` '${hash}'`))
+  assert.ok(headers.includes(` '${second}'`))
   assert.equal(
-    headers.replace(`'${hash}' `, ''),
+    headers.replace(` '${hash}'`, '').replace(` '${second}'`, ''),
     await text(plain.out, '_headers'),
   )
 
-  assert.deepEqual(
-    on.tools.pages.map(p => [p.id, p.fullLoad]),
-    [
-      ['home', false],
-      ['items', true],
-      ['account', true],
-      ['about', true],
-    ],
-  )
+  assert.equal(on.swap?.pages, 4)
+  assert.deepEqual(on.swap?.full, [])
   const tables: Record<string, ReturnType<typeof tableOf>> = {}
   for (const f of PAGES) {
     const a = await text(on.out, f)
     const b = await text(plain.out, f)
     tables[f] = tableOf(a)
-    assert.ok(META.exec(a)![0].includes(`&#39;${hash}&#39; `), f)
+    assert.ok(META.exec(a)![0].includes(` &#39;${hash}&#39;`), f)
     assert.equal(
-      META.exec(a)![0].replace(`&#39;${hash}&#39; `, ''),
+      META.exec(a)![0]
+        .replace(` &#39;${hash}&#39;`, '')
+        .replace(` &#39;${second}&#39;`, ''),
       META.exec(b)![0],
       f,
     )
     assert.equal(strip(a), strip(b), f)
+    // only the page whose form waits for the visitor loads the second script
+    assert.equal(a.includes('agent-tools.js'), f === 'about/index.html', f)
     if (f === 'index.html') {
       // a page with no tool on a site where another page has one differs only in its policy tag
       assert.equal(a.replace(META, ''), b.replace(META, ''))
       assert.match(a, /<html[^>]* data-n="1"/)
     } else {
-      assert.match(a, /<html[^>]* data-n="0"/, f)
+      assert.match(a, /<html[^>]* data-n="1"/, f)
       assert.match(
         a,
         new RegExp(
@@ -281,13 +286,13 @@ test('in Chromium the account page runs the tool script under the site’s own p
 
 test('control: with the script’s hash taken out of the header and the policy tag, the policy stops it', async t => {
   const { out, header, hash } = await onSite(t)
-  const bare = header.replace(`'${hash}' `, '')
+  const bare = header.replace(` '${hash}'`, '')
   assert.notEqual(bare, header)
   const page = await readFile(join(out, 'account/index.html'), 'utf8')
-  assert.ok(page.includes(`&#39;${hash}&#39; `))
+  assert.ok(page.includes(` &#39;${hash}&#39;`))
   const p = await account(
     t,
-    await serve(t, out, bare, s => s.replace(`&#39;${hash}&#39; `, '')),
+    await serve(t, out, bare, s => s.replace(` &#39;${hash}&#39;`, '')),
   )
   assert.equal(await p.evaluate(NAMES), null)
   assert.ok(

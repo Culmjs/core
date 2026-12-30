@@ -1,4 +1,5 @@
 import { ID_RE } from '../document/kinds.ts'
+import { landed, settingEnd, slotOf } from '../document/components.ts'
 import { isObj } from '../document/rules.ts'
 import { stepsTier } from '../document/motionSteps.ts'
 import {
@@ -7,6 +8,7 @@ import {
   targetOf,
   walk,
   walkBlocks,
+  mapMotions,
 } from '../document/tree.ts'
 import { MAX_NODES } from '../document/index.ts'
 import type {
@@ -271,9 +273,8 @@ type BoundPreset = Extract<Motion, { effect: string }> & {
  * copy. Keep its original target names to tell if the preset can survive detach. */
 function detachBindings(registry: Registry) {
   const cache = new Map<Node, Node>()
-  const bind = (w: Node, ns?: string) => {
-    const m = w.motion
-    if (!m || 'gpu' in m || !('effect' in m)) return
+  const bindOne = (w: Node, m: Motion, ns?: string): Motion => {
+    if ('gpu' in m || !('effect' in m)) return m
     const fail = (message: string, path: string): never => {
       throw new Error(`${w.id}.${path}: ${message}`)
     }
@@ -281,12 +282,14 @@ function detachBindings(registry: Registry) {
     const localIds = steps.map(s =>
       typeof s.target === 'object' ? s.target.id : null,
     )
-    if (!localIds.some(Boolean)) return
+    if (!localIds.some(Boolean)) return m
     for (const s of steps) s.target = presetTarget(w, s.target, ns)
     checkTargets(w, steps, fail)
     const bound: BoundPreset = { ...m, steps, localIds }
     return bound
   }
+  const bind = (w: Node, ns?: string) =>
+    w.motion && mapMotions(w.motion, m => bindOne(w, m, ns))
   const masterRoot = (root: Node) => {
     const existing = cache.get(root)
     if (existing) return existing
@@ -376,48 +379,53 @@ export const detach: OpFn<'detach'> = (doc, registry, op) => {
   // The slot content goes into the slot parts, as unrolling does; its nodes keep their ids and kinds.
   if (slotted?.length) {
     const comp = doc.components.find(c => c.id === n.component)!
-    const parts = new Set(
-      (Array.isArray(comp.props) ? comp.props : [])
-        .filter(x => x.type === 'slot' && x.part)
-        .map(x => (x.part === comp.root.id ? n.id : `${n.id}.${x.part}`)),
-    )
-    const into = [...parts].map(id => map.get(id) ?? id)
-    walk(copy, w => {
-      if (into.includes(w.id))
-        w.children = [
-          ...(w.children ?? []),
-          ...JSON.parse(JSON.stringify(slotted)),
+    const byId = new Map(doc.components.map(c => [c.id, c]))
+    const at = new Map<string, Node>()
+    walk(copy, w => void at.set(w.id, w))
+    for (const k of slotted) {
+      const p = slotOf(comp, k)
+      const end = p && settingEnd(byId, comp, p)?.id
+      if (end === undefined) continue
+      const id = end === comp.root.id ? n.id : `${n.id}.${end}`
+      const part = at.get(map.get(id) ?? id)
+      if (part)
+        part.children = [
+          ...(part.children ?? []),
+          JSON.parse(JSON.stringify(landed(k))),
         ]
-    })
+    }
   }
   // Compare the actual binding after *all* renames and slot insertions. An
   // unchanged preset stays editable (and keeps its declared tier).
   walkBlocks(
     copy,
     (w, ns) => {
-      if (!w.motion || !('localIds' in w.motion)) return
-      const { steps, localIds, effect, settings, ...playback } =
-        w.motion as BoundPreset
-      const changed = steps.some(({ target }, i) => {
-        if (typeof target !== 'object') return false
-        const resolved = presetTarget(w, { ...target, id: localIds[i]! }, ns)
-        return typeof resolved !== 'object' || target.id !== resolved.id
+      if (!w.motion) return
+      w.motion = mapMotions(w.motion, m => {
+        if (!('localIds' in m)) return m
+        const { steps, localIds, effect, settings, ...playback } =
+          m as BoundPreset
+        const changed = steps.some(({ target }, i) => {
+          if (typeof target !== 'object') return false
+          const resolved = presetTarget(w, { ...target, id: localIds[i]! }, ns)
+          return typeof resolved !== 'object' || target.id !== resolved.id
+        })
+        // A tier-2 scroll preset also worked on engines without a view timeline.
+        // Keep that capability if the materialized steps alone would buy only CSS.
+        return changed
+          ? {
+              ...playback,
+              steps,
+              ...(registry.effect(effect)?.tier === 2 &&
+                stepsTier(steps) === 1 &&
+                (playback.trigger === 'scroll' && !playback.pinPx
+                  ? { scrollFallback: 'timeline' }
+                  : playback.trigger !== 'scroll'
+                    ? { host: true }
+                    : {})),
+            }
+          : { ...playback, effect, ...(settings && { settings }) }
       })
-      // A tier-2 scroll preset also worked on engines without a view timeline.
-      // Keep that capability if the materialized steps alone would buy only CSS.
-      w.motion = changed
-        ? {
-            ...playback,
-            steps,
-            ...(registry.effect(effect)?.tier === 2 &&
-              stepsTier(steps) === 1 &&
-              (playback.trigger === 'scroll' && !playback.pinPx
-                ? { scrollFallback: 'timeline' }
-                : playback.trigger !== 'scroll'
-                  ? { host: true }
-                  : {})),
-          }
-        : { ...playback, effect, ...(settings && { settings }) }
     },
     inherited,
   )

@@ -7,6 +7,7 @@ import {
   type Node,
   type Problem,
   type SiteDocument,
+  type ShapeGeometry,
   type SiteStyles,
 } from '../document/index.ts'
 import {
@@ -20,6 +21,7 @@ import { dropShadowText, SIZE_RANGE } from '../style/decl.ts'
 import { lookVars, onAccent } from '../style/look.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import { stylesOf } from '../style/siteStyles.ts'
+import { geometryBad } from '../validate/tree.ts'
 import { compilePage, type CompileOptions } from './page.ts'
 
 export type FrameInput = {
@@ -111,6 +113,7 @@ const SVG_ATTRS: Record<string, string> = {
   basefrequency: 'baseFrequency',
   numoctaves: 'numOctaves',
   startoffset: 'startOffset',
+  filterunits: 'filterUnits',
 }
 
 /** Restore SVG XML camelCase tag and attribute names lowercased for HTML5 output. */
@@ -242,6 +245,18 @@ export function compileFrame(
         }
       : lifted
 
+  // no style sheet goes with an svg file to hide one of two drawings
+  const once = (n: Node): Node => {
+    const g = n.props?.geometry as ShapeGeometry | undefined
+    const two = g?.type === 'chart' && g.phone && !geometryBad(g)
+    return {
+      ...n,
+      ...(two
+        ? { props: { ...n.props, geometry: { ...g, phone: undefined } } }
+        : {}),
+      ...(Array.isArray(n.children) ? { children: n.children.map(once) } : {}),
+    }
+  }
   const usedIds = new Set<string>()
   // A follow reads the pointer from a container with track around it; the frame's column is that container. A still frame never moves.
   let follows = false
@@ -276,7 +291,7 @@ export function compileFrame(
         ...(input.transparent ? {} : { bg: 'bg' }),
       },
     },
-    children: [child],
+    children: [format === 'svg' ? once(child) : child],
   }
 
   const compiled = compilePage(doc, 'home', options)

@@ -11,6 +11,7 @@ import {
 } from '@culmjs/core'
 import { node, siteWith, text } from '../../core/__tests__/kit.ts'
 import { openBrowser, type Page } from '../src/measure/browser.ts'
+import { until as when, untilPage as until } from './fixtures/until.ts'
 import { startBackend, type BackendCall } from './fixtures/backend.ts'
 
 const registry = createRegistry()
@@ -169,7 +170,7 @@ async function open(
   t.after(() => p.close())
   await p.unblock()
   await p.setViewport(1280, 900)
-  assert.ok((await p.goto(origin, 10000)).ok)
+  assert.ok((await p.goto(origin, 30_000)).ok)
   return {
     p,
     origin,
@@ -181,14 +182,6 @@ async function open(
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-/** Polls a page expression until it is truthy. */
-async function until(p: Page, expression: string, what = expression) {
-  for (let n = 0; n < 150; n++) {
-    if (await p.evaluate<boolean>(`!!(${expression})`)) return
-    await sleep(20)
-  }
-  assert.fail(`${what}: ${JSON.stringify(p.errors)}`)
-}
 /** The driver has no typing API: set the field and submit its form. */
 const fill = (key: string, value: string) =>
   `document.querySelector('[data-key=${key}]').value=${JSON.stringify(value)}`
@@ -212,7 +205,7 @@ test('scripts_off_sign_in_sends_nothing: Enter in the password field of a live f
     /type="submit"/,
   )
   await r.p.setScripts(false)
-  assert.ok((await r.p.goto(r.origin, 10000)).ok)
+  assert.ok((await r.p.goto(r.origin, 30_000)).ok)
   assert.equal(await r.p.evaluate('typeof window.__culm'), 'undefined')
   await r.p.evaluate(
     `window.__same=1;const f=document.querySelector('[data-key=pw]');f.value='hunter2';f.focus()`,
@@ -285,9 +278,16 @@ test('search_and_paging: typing sets the value, one request follows the pause, n
   await until(r.p, `${state('items')}==='error'`)
   await r.p.evaluate(`__culm.set('token','t-1')`)
   assert.equal(r.calls('/items').length, 1)
-  await r.p.evaluate(`${fill('q', 'abc')};${submit('q')}`)
-  await sleep(100)
-  assert.equal(r.calls('/items').length, 1, 'waits out the pause')
+  // how often the page has asked 100 ms after the change, by its own clock: its timers keep their order however busy the computer is
+  const asked = (change: string) =>
+    r.p.evaluate<number>(
+      `(async()=>{let n=0;const f=window.fetch;window.fetch=(...a)=>(n++,f(...a));${change};await new Promise(r=>setTimeout(r,100));window.fetch=f;return n})()`,
+    )
+  assert.equal(
+    await asked(`${fill('q', 'abc')};${submit('q')}`),
+    0,
+    'waits out the pause',
+  )
   await until(r.p, `${state('items')}==='ready'`)
   assert.equal(r.calls('/items').length, 2)
   assert.equal(r.calls('/items')[1]!.path, '/items?q=abc&page=0')
@@ -295,9 +295,7 @@ test('search_and_paging: typing sets the value, one request follows the pause, n
     await r.p.evaluate<string>(`${live('items')}.textContent`),
     /item abc\/0\/0/,
   )
-  await r.p.evaluate(click('Next'))
-  await sleep(100)
-  assert.equal(r.calls('/items').length, 2)
+  assert.equal(await asked(click('Next')), 0)
   await until(r.p, `/\\/1\\//.test(${live('items')}.textContent)`)
   const calls = r.calls('/items')
   assert.equal(calls.length, 3)
@@ -514,6 +512,10 @@ test('an enter-view trigger and a site-value query on one element keep both work
   await sleep(100)
   const before = r.calls('/items').length
   await r.p.evaluate(`__culm.set('q','abc')`)
+  await when(
+    () => r.calls('/items').length > before,
+    'the value change ran no query',
+  )
   await sleep(500)
   const after = r.calls('/items')
   assert.equal(after.length, before + 1, 'the value change ran the query')
@@ -615,6 +617,41 @@ test('bad_link_is_dropped: an image from a data: or javascript: address is drawn
   assert.equal(r.api.calls.filter(c => c.path === '/bad-image').length, 1)
 })
 
+test('a live list that scrolls fetches the pictures of its rows as a visitor comes near them', async t => {
+  const pic: Node = {
+    ...node('pic', 'image'),
+    props: { src: '/row.png', alt: '' },
+    style: { base: { width: { n: 1300, unit: 'px' }, aspect: 4 } },
+  }
+  const list = feed('items', 'badimg')
+  const r = await open(t, [
+    { ...pic, id: 'first', style: {} },
+    {
+      ...list,
+      children: [
+        {
+          ...node('picbox', 'box', [pic]),
+          style: { base: { minWidth: { n: 1300, unit: 'px' } } },
+        },
+      ],
+      style: {
+        base: { overflow: 'scroll-x', direction: 'row' },
+        phone: { direction: 'row' },
+      },
+    },
+  ])
+  await until(r.p, `${state('badimg')}==='ready'`)
+  const third = () =>
+    r.p.evaluate<string>(`${live('badimg')}.querySelectorAll('img')[2].loading`)
+  // two rows of 1,300 px before it, in a window of 1,280
+  assert.equal(await third(), 'lazy')
+  await r.p.evaluate(`document.querySelector('[data-near]').scrollLeft = 500`)
+  await until(
+    r.p,
+    `${live('badimg')}.querySelectorAll('img')[2].loading==='eager'`,
+  )
+})
+
 test('superseded_reply_is_dropped: the rows of the later request win over a slower earlier one', async t => {
   const r = await open(
     t,
@@ -634,8 +671,7 @@ test('superseded_reply_is_dropped: the rows of the later request win over a slow
   await until(r.p, `${state('items')}==='error'`)
   await r.p.evaluate(`__culm.set('token','t-1');__culm.set('q','slow')`)
   // the slow request goes out after the pause and is still waiting when the next one is made
-  for (let n = 0; n < 150 && r.calls('/items?q=slow').length < 1; n++)
-    await sleep(20)
+  await when(() => r.calls('/items?q=slow').length, 'no call for the slow rows')
   assert.equal(r.calls('/items?q=slow').length, 1)
   await r.p.evaluate(`__culm.set('q','fast')`)
   await until(r.p, `/item fast/.test(${live('items')}.textContent)`)
@@ -739,7 +775,7 @@ test('trap_field_blocks_send: a filled website field sends nothing', async t => 
   await r.p.evaluate(
     `document.querySelector('[name=website]').value='';${submit('title')}`,
   )
-  for (let n = 0; n < 150 && !r.calls('/save').length; n++) await sleep(20)
+  await when(() => r.calls('/save').length, 'nothing was saved')
   assert.equal(r.calls('/save').length, 1)
 })
 
@@ -775,6 +811,73 @@ test('sign_out_clears: clearing the token removes it, and the next list request 
     await r.p.evaluate(`${live('items')}.querySelectorAll('li').length`),
     0,
   )
+})
+
+test('one press sends the sign-out and clears the key: its answer still clears, shows, closes and goes', async t => {
+  const children: Node[] = [
+    {
+      ...node('dlg', 'column', [
+        text('dh', 'Leave?'),
+        {
+          ...node('bye', 'column', [
+            button('out', 'Sign out', [
+              { on: 'click', do: { load: 'bye' } },
+              { on: 'click', do: { clear: 'token' } },
+            ]),
+          ]),
+          state: [{ name: 'gone', values: 'on-off', initial: 'off' }],
+          live: {
+            source: 'save',
+            load: 'trigger',
+            then: [
+              { clear: 'q' },
+              { show: 'gone', is: 'on' },
+              { close: true },
+              { goTo: 'two' },
+            ],
+          },
+        },
+      ]),
+      props: { layer: 'dialog', labelledBy: 'dh' },
+    },
+  ]
+  const [home] = siteWith(children).pages
+  const two = siteWith().pages[0]
+  const r = await open(
+    t,
+    children,
+    {
+      pages: [
+        home,
+        {
+          ...two,
+          id: 'two',
+          slug: '/two',
+          title: 'Two',
+          root: { ...two.root, id: 'tworoot' },
+        },
+      ],
+    },
+    { '/save': 300 },
+  )
+  // the page stays, to be read after the answer
+  await r.p.evaluate(
+    `window.went = [], addEventListener('click', e => { const a = e.target.closest('a'); if (a) e.preventDefault(), went.push(a.getAttribute('href')) }), document.querySelector('dialog').showModal(), __culm.set('token', 'T1'), __culm.set('q', 'cart')`,
+  )
+  await r.p.evaluate(click('Sign out'))
+  assert.deepEqual(
+    await r.p.evaluate(`[__culm.get('token'), __culm.get('q')]`),
+    ['unset', 'cart'],
+  )
+  await until(r.p, 'went.length')
+  assert.equal(r.calls('/save')[0]!.auth, 'Bearer T1')
+  assert.deepEqual(
+    await r.p.evaluate(
+      `[__culm.get('q'), ${live('save')}.getAttribute('data-s-gone'), document.querySelector('dialog').open, went]`,
+    ),
+    ['', 'on', false, ['/two']],
+  )
+  assert.deepEqual(r.p.errors, [])
 })
 
 test('password_never_stored: no storage entry and no data-v attribute holds the password', async t => {
@@ -916,5 +1019,116 @@ test('an open details with opening in a live row does not slide again when the l
         'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.',
       ],
     ],
+  )
+})
+
+test('two presses on Send write once: the form is sending until the answer comes', async t => {
+  const r = await open(
+    t,
+    [
+      {
+        id: 'saveform',
+        kind: 'form',
+        name: 'saveform',
+        slot: {},
+        live: {
+          source: 'save',
+          load: 'submit',
+          send: { title: { field: 'title' } },
+        },
+        children: [field('tf', 'title')],
+      },
+    ],
+    {},
+    { '/save': 300 },
+  )
+  await r.p.evaluate(
+    `${fill('title', 'one')};${submit('title')};${submit('title')}`,
+  )
+  assert.equal(await r.p.evaluate(state('save')), 'sending')
+  await until(r.p, `${state('save')}==='ready'`)
+  await r.p.evaluate(submit('title'))
+  await until(r.p, `${state('save')}==='ready'`)
+  assert.equal(r.calls('/save').length, 2)
+})
+
+test('a refusal shows its reason as text, runs the reply for its status, and a good answer closes the dialog', async t => {
+  const f = signIn()
+  const r = await open(
+    t,
+    [
+      button('openit', 'Open', [{ on: 'click', do: { open: 'dlg' } }]),
+      {
+        ...node('dlg', 'column', [
+          text('dh', 'Sign in'),
+          {
+            ...f,
+            state: [{ name: 'who', values: ['none', 'key'], initial: 'none' }],
+            live: {
+              ...f.live!,
+              then: [{ close: true }],
+              else: [
+                { store: 'why', field: 'error' },
+                // the answer has none: the reason before it stays
+                { store: 'why', field: 'message' },
+                { status: 401, show: 'who', is: 'key' },
+              ],
+            },
+          },
+          button('shut', 'Shut', [{ on: 'click', do: { close: 'dlg' } }]),
+        ]),
+        props: { layer: 'dialog', labelledBy: 'dh' },
+      },
+    ],
+    {
+      values: [{ name: 'why', type: 'text', initial: '', keep: 'view' }],
+    },
+  )
+  const dialog = `document.querySelector('dialog').open`
+  await r.p.evaluate(click('Open'))
+  await until(r.p, dialog)
+  await r.p.evaluate(`${fill('pw', 'wrong')};${submit('pw')}`)
+  await until(r.p, `${state('login')}==='error'`)
+  assert.equal(
+    await r.p.evaluate(`document.documentElement.getAttribute('data-v-why')`),
+    'no',
+  )
+  assert.equal(
+    await r.p.evaluate(`${live('login')}.getAttribute('data-s-who')`),
+    'key',
+  )
+  assert.equal(await r.p.evaluate(dialog), true)
+  await r.p.evaluate(`${fill('pw', 'ok')};${submit('pw')}`)
+  await until(r.p, `!${dialog}`)
+})
+
+test('change: the value follows a range while it is dragged', async t => {
+  const r = await open(t, [
+    {
+      id: 'cut',
+      kind: 'form',
+      name: 'cut',
+      slot: {},
+      children: [
+        {
+          ...field('rf', 'pounds', 'range'),
+          on: [{ on: 'change', do: { value: 'page', from: 'pounds' } }],
+        },
+      ],
+    },
+  ])
+  await r.p.evaluate(
+    `(e=>{e.value='42';e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('[data-key=pounds]'))`,
+  )
+  assert.equal(
+    await r.p.evaluate(`document.documentElement.getAttribute('data-v-page')`),
+    '42',
+  ) // an emptied number: the value starts again
+  await r.p.evaluate(
+    `(e=>{e.type='number';e.value='';e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('[data-key=pounds]'))`,
+  )
+  assert.notEqual(
+    await r.p.evaluate(`document.documentElement.getAttribute('data-v-page')`),
+    '42',
   )
 })

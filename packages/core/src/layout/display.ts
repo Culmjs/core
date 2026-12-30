@@ -1,4 +1,5 @@
 import type { Decl, Look, Node, Style } from '../document/index.ts'
+import { itemStateOk } from '../document/app.ts'
 import { whenDecls, WIDTH_LAYERS, type WidthLayer } from '../document/layers.ts'
 import { shownOn, wrapping, type LayoutFlag } from './placement.ts'
 
@@ -158,17 +159,20 @@ export function stateDisplay(
   if (!whens?.length) return
   // a hover, dark or darkHover of an entry may show it: how many schemes and pointers hide it again is not worked out
   if (
-    whens.some(
-      x =>
-        values(x.state) !== 'cut' &&
-        values(x.state)?.includes(x.is) &&
-        whenDecls(x).some(([k, d]) => k !== 'decl' && d.hidden === false),
+    whens.some(x =>
+      // some row may show it
+      itemStateOk(x.state)
+        ? whenDecls(x).some(([, d]) => d.hidden === false)
+        : values(x.state) !== 'cut' &&
+          values(x.state)?.includes(String(x.is)) &&
+          whenDecls(x).some(([k, d]) => k !== 'decl' && d.hidden === false),
     )
   )
     return true
   const later = new Map<string, Set<string>>()
   for (let i = whens.length - 1; i >= 0; i--) {
-    const { state, is, decl } = whens[i]
+    const { state, decl = {} } = whens[i]
+    const is = String(whens[i].is)
     if (decl.hidden === undefined) continue
     const allowed = values(state)
     if (allowed === 'cut') return 'cut'
@@ -182,8 +186,9 @@ export function stateDisplay(
   }
   // A when clamp writes display before the breakpoint layers. It can supply
   // a box only if its value survives every later hide and some layout allows it.
-  if (whens.some(x => x.decl.clampLines) && clampCanShow()) {
-    for (const { decl, state, is } of whens) {
+  if (whens.some(x => x.decl?.clampLines) && clampCanShow()) {
+    for (const { decl = {}, state, is: value } of whens) {
+      const is = String(value)
       if (!decl.clampLines || later.get(state)?.has(is)) continue
       const allowed = values(state)
       if (allowed === 'cut') return 'cut'

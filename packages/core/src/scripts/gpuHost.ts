@@ -1,47 +1,23 @@
 import type { Binding, Region } from './gpuWorker.ts'
 
-type Box = [number, number, number, number]
-type Row = [HTMLElement, string, Binding, string, number?]
+/** The region, its binding, the canvas while it shows a drawing, whether its shader failed, whether an answer is due that may be shown, and the background its first drawing starts from. */
+type Row = [HTMLElement, Binding, HTMLCanvasElement?, number?, number?, string?]
 declare const WORKER_SOURCE: string
+/** Set by scripts/gen-scripts.ts: true only in the copy that `culm check` runs, which writes on each region why it stays static. A visitor's copy holds none of it. */
+declare const REFUSALS: boolean
 
-const { min, max } = Math
-const box = (r: DOMRect): Box => [r.left, r.top, r.right, r.bottom]
-const bounds = (e: Element) => box(e.getBoundingClientRect())
-const cut = (
-  a: Box,
-  b: Box,
-  c = a.map((v, i) => (i < 2 ? max : min)(v, b[i])) as Box,
-) => c[0] < c[2] && c[1] < c[3] && c
-const codes: Record<string, string> = {
-  a: 'auto',
-  n: 'normal',
-  v: 'visible',
-  0: '0px',
-  t: 'rgba(0, 0, 0, 0)',
-}
-const [composite, ancestor, stacked, shadow, paintedBg, bdr] =
-  'mixBlendMode:n filter backdropFilter transform|opacity:1 visibility:v contentVisibility:v willChange:a borderRadius:0 translate scale rotate perspective clipPath maskImage contain offsetPath|isolation:a zIndex:a containerType:n|boxShadow textShadow|backgroundColor:t backgroundImage|borderWidth:0'
-    .split('|')
-    .map(spec => {
-      const pairs = spec.split(' ').map(p => p.split(':'))
-      return (s: CSSStyleDeclaration) =>
-        pairs.some(
-          ([k, v]) =>
-            s[k as keyof CSSStyleDeclaration] !== (codes[v] || v || 'none'),
-        )
-    })
-const order = (s: CSSStyleDeclaration) => s.position + ' ' + s.zIndex
-const promoted = 'relative 1'
+const { min, max, floor, log2 } = Math
 
+/**
+ * Each region holds a canvas of its own, behind its content, so the browser scrolls, clips, pins and turns the drawing with the region. The worker keeps what each region showed last and changes it by one code at most (gpuLimiter.ts).
+ */
 export function hostGpu(
   doc: Document & { culmGpu?: number },
   w: Window & typeof globalThis,
 ): void {
-  const main = doc.querySelector('main')
   if (
     doc.culmGpu ||
     !(doc.culmGpu = 1) ||
-    !main ||
     !w.OffscreenCanvas ||
     !Worker ||
     !w.WebGL2RenderingContext
@@ -49,10 +25,13 @@ export function hostGpu(
     return
   let obs: (IntersectionObserver | ResizeObserver)[], dead: number | undefined
   const rows: Row[] = [],
-    stored = (k: string, v?: 1) => {
+    // when the shaders may start again after a rest; the next page waits for it too. After a stop it is later in this page only
+    until = (v?: number) => {
       try {
-        const s = localStorage
-        return v ? (s[k] = '1') : +s[k]
+        const s = localStorage,
+          k = 'culm:slow'
+        // more than an hour ahead: the clock was wrong when it was kept
+        return +(v ? (s[k] = v) : s[k] < Date.now() + 36e5 && s[k])
       } catch {
         /* denied */
       }
@@ -74,24 +53,20 @@ export function hostGpu(
     const J = JSON.parse(
       doc.querySelector<HTMLScriptElement>('#culm-gpu')!.text,
     )
-    for (const el of main.querySelectorAll<HTMLElement>('[data-gpu-run]')) {
+    for (const el of doc.querySelectorAll<HTMLElement>('[data-gpu-run]')) {
       const reg = J.regions[+el.dataset.culmGpu!],
         d = reg && J.definitions[reg.definition],
         s = reg && reg.settings
       if (!d || !s) continue
-      const key = 'culm:slow:' + (d.builtin || JSON.stringify(d))
-      if (!stored(key))
-        rows.push([
-          el,
-          key,
-          [
-            d.source,
-            s,
-            d.reviewed === true ? (d.builtin ? 2 : 1) : 0,
-            (d.wasm || 0).bytesBase64,
-          ],
-          '',
-        ])
+      rows.push([
+        el,
+        [
+          d.source,
+          s,
+          d.reviewed === true ? (d.builtin ? 2 : 1) : 0,
+          (d.wasm || 0).bytesBase64,
+        ],
+      ])
     }
     if (!rows.length) return
     obs = [w.IntersectionObserver, w.ResizeObserver].map(O => {
@@ -107,27 +82,34 @@ export function hostGpu(
       w.navigator as Navigator & {
         connection?: EventTarget & { saveData?: boolean }
       }
-    ).connection,
-    range = doc.createRange()
-  const sample = ([l, t, r, b]: Box, x = 0.5, y = 0.5) =>
-    doc.elementFromPoint(l + (r - l) * x, t + (b - t) * y)
+    ).connection
   let raf = 0,
     pending = 0,
     time = 0,
     last = 0,
     scale = 0.25,
     streak = 0,
-    point = [0, 0],
-    slot = 0
-  let canvas: HTMLCanvasElement, worker: Worker
-  const history: string[][] = []
-  const hide = (r: Row) => (
-    r[0].toggleAttribute('data-gpu-painted', false),
-    (r[3] = '')
-  )
+    rest = 5e3,
+    most = 2,
+    // 0 where the browser denies its storage
+    start = until() || 0,
+    // whether a region is drawn at the screen's own pixels, two for each CSS pixel at most; not after a rest
+    fine = !start,
+    point: number[] | undefined,
+    worker: Worker
+  const drop = (r: Row) => {
+    // A stop gives up what the slow climb gained, so it may be a large change. No region starts within half a second of one, and those that draw stop together: that leaves two stops a second at any point, also where regions take turns or pass over one another.
+    if (r[2]) {
+      r[2].remove()
+      start = max(start, Date.now() + 500)
+    }
+    r[2] = undefined
+    // an answer on its way was drawn from what it showed before: shown now, it would come back at once
+    r[4] = 0
+    r[0].toggleAttribute('data-gpu-painted', false)
+  }
   function pause() {
-    if (canvas) canvas.hidden = true
-    rows.map(hide)
+    rows.map(drop)
     last = streak = 0
   }
   function stop() {
@@ -135,259 +117,192 @@ export function hostGpu(
     events.abort()
     pause()
     if (worker) worker.terminate()
-    if (canvas) canvas.remove()
     clearTimeout(pending)
     obs.map(o => o.disconnect())
     if (raf < 0) clearTimeout(-raf)
     else cancelAnimationFrame(raf)
   }
   function wake() {
-    if (doc.hidden) pause()
+    if (doc.hidden) last = streak = 0
     else if (!raf && !dead) raf = requestAnimationFrame(frame)
   }
-  function backdrop(
-    el: HTMLElement,
-    vis: Box,
-    clip: Box,
-    builtin: boolean,
-    live: boolean,
-  ): [string, number[]] | undefined {
-    const own = getComputedStyle(el)
-    if (bdr(own)) {
-      if (!builtin) return
-      'Left Top Right Bottom'
-        .split(' ')
-        .map(
-          (k, j) =>
-            (clip[j] +=
-              (j < 2 ? 1 : -1) *
-              parseFloat(
-                own[
-                  ('border' + k + 'Width') as keyof CSSStyleDeclaration
-                ] as string,
-              )),
-        )
-      if (!(vis = cut(vis, clip) as Box)) return
-    }
-    const F = [0.01, 0.5, 0.99]
-    if (!F.some(px => F.some(py => sample(vis, px, py) === el))) return
-    const color = own.backgroundColor
-    let opaque: number | undefined
-    const rgb =
-      /^(border|padding)-box$/.test(own.backgroundClip) &&
-      /^rgb\(/.test(color) &&
-      (opaque = 1) &&
-      own.backgroundImage === 'none' &&
-      color.match(/\d+/g)
-    const seed = rgb ? [...rgb.map(v => +v / 255), 1] : [0, 0, 0, 0]
-    let sig = rgb ? color : own.background,
-      inside = 1
-    for (let n: Element | null = el, p: Element | null; n; n = p) {
-      const s = getComputedStyle(n)
-      p = n.parentElement
-      if (n !== el) {
-        if (inside && !opaque) sig += ';' + s.background
-        if (
-          s.overflow !== codes.v &&
-          (bdr(s) || cut(vis, bounds(n)) + '' != vis + '')
-        )
-          return
+  /** The limiter bounds the drawing's own pixels. A blend or a filter over them could make more of a step than it is; a blur only averages. */
+  const odd = (v?: string) => v && !/^(none|blur\([^)]*\))$/.test(v)
+  /** Each with whether it changes what lies under its box, and for a blend the layer it stays in. */
+  let mixers: [Element, unknown, (Node | null)?][] = []
+  function mix() {
+    mixers = []
+    for (const n of doc.querySelectorAll('*')) {
+      const s = getComputedStyle(n),
+        under = odd(s.backdropFilter)
+      // A shadow, a child or a letter may paint far outside the box of a blend, and nothing tells where: it can reach all of the layer it is in.
+      let layer: Node | null | undefined
+      if (s.mixBlendMode !== 'normal' && n.checkVisibility()) {
+        layer = n
+        // an open popover or modal dialog, also one that still fades out as it closes, is painted above the page, out of every layer around it
+        do
+          layer =
+            (
+              getComputedStyle(layer as Element) as CSSStyleDeclaration & {
+                overlay?: string
+              }
+            ).overlay === 'auto'
+              ? doc
+              : layer.parentNode
+        while (layer && layer !== doc && !holds(layer as Element))
       }
-      if (n === main) inside = 0
-      if (
-        composite(s) ||
-        ancestor(s) ||
-        (inside &&
-          (stacked(s) ||
-            /^(sticky|fixed)$/.test(s.position) ||
-            (n !== el && paintedBg(s))))
+      if (layer || under || odd(s.filter)) mixers.push([n, under, layer])
+    }
+  }
+  /** Whether a blend stays in this layer. WebKit lets one out of a layer that is empty, off screen, hidden or has grain, and Firefox was not measured. So a layer counts only in Chromium, by two signs: its brand, which it gives on a secure page only, and the CSS property `overlay`, which `mix` reads and WebKit does not know. A stand-in may fool one, and another browser may learn the other: both must hold. */
+  function holds(n: Element) {
+    const s = getComputedStyle(n)
+    return (
+      (
+        w.navigator as { userAgentData?: { brands?: { brand: string }[] } }
+      ).userAgentData?.brands?.some(b => b.brand === 'Chromium') &&
+      CSS.supports('overlay', 'auto') &&
+      s.isolation === 'isolate' &&
+      s.display !== 'contents'
+    )
+  }
+  /** Whether two boxes share more than an edge. */
+  const meet = (a: DOMRect, b: DOMRect) =>
+    a.left < b.right - 0.5 &&
+    a.right > b.left + 0.5 &&
+    a.top < b.bottom - 0.5 &&
+    a.bottom > b.top + 0.5
+  /** The block that may change the drawing's own pixels, if there is one. */
+  function mixer(el: HTMLElement, b: DOMRect) {
+    // grain lies over the drawing in the region's own `::before`
+    if (
+      ['::before', '::after'].some(
+        k => getComputedStyle(el, k).mixBlendMode !== 'normal',
       )
-        return
-      for (const peer of p ? p.children : [])
-        if (peer !== n && peer !== canvas && cut(vis, bounds(peer))) return
-    }
-    if (inside) return
-    if (builtin)
-      for (const n of el.querySelectorAll('*')) {
-        const s = getComputedStyle(n)
-        n.toggleAttribute(
-          'data-gpu-r',
-          +s.zIndex > 1 && s.position !== 'static',
-        )
-      }
-    const inScope = (n: Element) =>
-      n === el || (builtin && n.querySelector('[data-gpu-r]'))
-    const groups = new Map<Element, [Box, boolean, boolean]>(),
-      kids: CSSStyleDeclaration[] = []
-    let witness: boolean | undefined, node: Node | null
-    const walk = doc.createNodeIterator(el, 5)
-    while ((node = walk.nextNode())) {
-      const text = node.nodeType === 3,
-        n = text ? node.parentElement! : (node as HTMLElement)
-      if (text) {
-        if (!node.textContent!.trim()) continue
-        if (inScope(n)) return
-      } else {
-        const s = getComputedStyle(n),
-          carrier = n !== el && inScope(n)
-        if (
-          composite(s) ||
-          ((!builtin || n === el || carrier) && shadow(s)) ||
-          s.display === 'contents' ||
-          n.matches('canvas,video,iframe,object,embed') ||
-          [':before', ':after'].some(
-            p => !/^(none|normal)$/.test(getComputedStyle(n, p).content),
-          )
-        )
-          return
-        if (n === el) continue
-        const parent = n.parentElement!,
-          lifted = builtin && n.hasAttribute('data-gpu-r')
-        if (
-          carrier &&
-          (lifted ||
-            ancestor(s) ||
-            stacked(s) ||
-            paintedBg(s) ||
-            bdr(s) ||
-            s.outlineStyle !== 'none')
-        )
-          return
-        const direct = inScope(parent) && !carrier && !lifted
-        if (direct) {
-          if (s.inset !== codes.a && s.inset !== codes[0]) return
-          if (!live) kids.push(s)
-          const nb = bounds(n)
-          if (cut(nb, nb)) {
-            const prev = groups.get(parent),
-              hz = !prev || (prev[1] && nb[0] >= prev[0][2]),
-              vt = !prev || (prev[2] && nb[1] >= prev[0][3])
-            if (!hz && !vt) return
-            groups.set(parent, [nb, hz, vt])
-          }
-        }
-        if (
-          !lifted &&
-          (live && direct
-            ? order(s) !== promoted
-            : !/^(relative|static) auto$/.test(order(s)))
-        )
-          return
-      }
-      const kind = n.getAttribute('data-gpu-content')
+    )
+      return el
+    for (const [n, under, layer] of mixers) {
       if (
-        !witness &&
-        (text ? kind : kind === '' && (n as HTMLImageElement).naturalWidth) &&
-        n.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-      ) {
-        if (text) range.selectNodeContents(node)
-        witness = (
-          text ? Array.from(range.getClientRects(), box) : [bounds(n)]
-        ).some(r => {
-          const cb = cut(vis, r)
-          return cb && n.contains(sample(cb))
-        })
-      }
+        n.contains(el) ||
+        el.contains(n) ||
+        (layer && layer.contains(el)) ||
+        (under && meet(n.getBoundingClientRect(), b))
+      )
+        return n
     }
-    if (!witness) return
-    if (!live) {
-      el.toggleAttribute('data-gpu-p', true)
-      const ok = kids.every(s => order(s) === promoted)
-      el.toggleAttribute('data-gpu-p', false)
-      if (!ok) return
-    }
-    return [sig, seed]
   }
   function frame(now: number) {
     raf = 0
-    if (dead) return
-    if (doc.hidden || motion.matches || (conn && conn.saveData)) return pause()
+    if (dead || doc.hidden) return
+    if (motion.matches || (conn && conn.saveData)) return pause()
     try {
-      const de = doc.documentElement,
-        W = de.clientWidth,
-        H = de.clientHeight
-      const cap = 2048 / max(W, H, (4 * W * H) ** 0.5),
-        disp = min(1, cap)
-      const dw = (W * disp) | 0,
-        dh = (H * disp) | 0,
-        work = min(cap, scale * min(2, w.devicePixelRatio))
-      const forms = Array.from(
-          doc.querySelectorAll('form,form *,[form],input,select,textarea'),
-          bounds,
-        ),
-        draws: Region[] = [],
-        active: string[] = []
-      let path = '',
-        blocked = 0
+      let blocked = 0,
+        area = 0
+      let draws: Region[] = []
+      const boxes = rows.map(([el]) => {
+          // as large as it is drawn, whatever a scale around it shows
+          area += el.clientWidth * el.clientHeight
+          return el.getBoundingClientRect()
+        }),
+        // In steps, and never up again: a region that grows bit by bit would else have all of them drawn on a new grid each time.
+        grid = min(
+          fine ? min(2, w.devicePixelRatio) : 1,
+          (most = min(most, 2 ** (floor(23 - log2(area)) / 2))),
+        )
+      mix()
       rows.map((row, i) => {
-        if (row[4]) return
-        const [el, id, binding] = row,
-          mode = binding[2],
-          b = bounds(el),
-          vis = cut(b, [0, 0, W, H]),
-          live = el.hasAttribute('data-gpu-painted')
-        if (!vis) return hide(row)
-        const sc = (v: number, k: number) => v * (k % 2 ? dh / H : dw / W)
-        const [x, y, R2, T] = [b[0], H - b[3], b[2], H - b[1]].map((v, k) =>
-          (k < 2 ? Math.ceil : Math.floor)(sc(v, k)),
+        const el = row[0],
+          b = boxes[i]
+        if (row[3]) return
+        if (
+          b.bottom <= 0 ||
+          b.right <= 0 ||
+          b.top >= w.innerHeight ||
+          b.left >= w.innerWidth ||
+          !b.width ||
+          !b.height ||
+          !el.checkVisibility({ visibilityProperty: true })
         )
-        const ok =
-          !forms.some(f => cut(f, vis)) &&
-          (mode || !vis.some((v, k) => sc(v, k) % 1)) &&
-          cut([x, y, R2, T], [0, 0, dw, dh]) &&
-          backdrop(el, vis, b, mode === 2, live)
-        if (!ok) return (hide(row), (blocked = 1))
-        const clip = `M${b[0]} ${b[1]}H${b[2]}V${b[3]}H${b[0]}Z`
-        const shape = [W, H, x, y, R2, T] + clip,
-          full = shape + ';' + ok[0],
-          valid = row[3] === (live ? shape : full)
-        const show = valid && (live || !pending)
-        el.toggleAttribute('data-gpu-painted', show)
-        row[3] = pending ? (valid ? row[3] : '') : show ? shape : full
-        if (show) path += clip
-        active.push(id)
-        draws.push([x, y, R2 - x, T - y, i, ok[1], show])
+          return
+        let by: Element | undefined = mixer(el, b)
+        const word = by ? 'blend ' : 'pair '
+        // seen through one another, two regions could each take a step in the same picture: the first one draws
+        by ??= rows.find((_, k) =>
+          draws.some(d => d[0] === k && meet(boxes[k], b)),
+        )?.[0]
+        if (REFUSALS)
+          el.dataset.gpuRefused = by
+            ? word + by.closest<HTMLElement>('[data-id]')?.dataset.id
+            : ''
+        // All that draw stop in the same picture: cards that pass over one another would else each stop at the same place on the screen, one after the other.
+        if (by) return ((row[2] ? rows : [row]).map(drop), (blocked = 1))
+        let seed: number[] | undefined
+        if (!row[2]) {
+          const s = getComputedStyle(el),
+            c =
+              /^rgb\(/.test(s.backgroundColor) &&
+              s.backgroundImage === 'none' &&
+              /^(border|padding)-box$/.test(s.backgroundClip) &&
+              s.backgroundColor.match(/\d+/g)
+          if (!pending) row[5] = s.background
+          seed = c ? [...c.map(v => +v / 255), 1] : [0, 0, 0, 0]
+        }
+        const W = el.clientWidth,
+          H = el.clientHeight
+        if (!pending) row[4] = 1
+        draws.push([
+          i,
+          W,
+          H,
+          grid,
+          seed,
+          point
+            ? [(point[0] - b.left) / b.width, (b.bottom - point[1]) / b.height]
+            : [0.5, 0.5],
+        ])
       })
-      if (!draws.length)
-        return (
-          pause(),
-          void (
-            blocked &&
-            (raf = -(setTimeout as typeof w.setTimeout)(
-              () => ((raf = 0), wake()),
-              500,
-            ))
+      draws = draws.filter(
+        d => rows[d[0]][2] || Date.now() >= start || !(blocked = 1),
+      )
+      if (!draws.length) {
+        last = 0
+        if (blocked)
+          raf = -(setTimeout as typeof w.setTimeout)(
+            () => ((raf = 0), wake()),
+            500,
           )
-        )
+        return
+      }
       if (!pending) {
         const dt = last ? now - last : 0
         if (last) {
+          // a slow frame among quick ones costs part of the way up, not all of it
           streak =
-            dt > 25 ? min(0, streak) - 1 : dt <= 16.7 ? max(0, streak) + 1 : 0
+            dt > 25
+              ? streak > 30
+                ? streak - 30
+                : min(0, streak) - 1
+              : dt < 20
+                ? max(0, streak) + 1
+                : 0
           if (streak === 60 || streak === -8) {
             scale = min(1, scale * (streak < 0 ? 0.5 : 2))
             streak = 0
-            if (scale < 0.25) {
-              if (history[7])
-                active.map(
-                  k => history.every(h => h.includes(k)) && stored(k, 1),
-                )
-              return stop()
+            if (scale < 0.125) {
+              // Too slow at the lowest quality: rest, for longer each time, and try again.
+              scale = 0.125
+              fine = false
+              until((start = Date.now() + (rest *= 2)))
+              return (pause(), wake())
             }
           }
         }
-        history[slot++ & 7] = active
         last = now
         time += min(33, dt) / 1000
-        let surface: OffscreenCanvas | undefined
+        let first: Binding[] | undefined
         if (!worker) {
-          if (doc.body.querySelectorAll('*').length >= 2000) return stop()
-          canvas = Object.assign(doc.createElement('canvas'), {
-            className: 'culm-plane',
-            ariaHidden: 'true',
-            hidden: true,
-          })
-          surface = canvas.transferControlToOffscreen()
+          if (doc.body.querySelectorAll('*').length + rows.length > 2000)
+            return stop()
           const url = URL.createObjectURL(
             new Blob([WORKER_SOURCE], { type: 'text/javascript' }),
           )
@@ -396,49 +311,64 @@ export function hostGpu(
           } finally {
             URL.revokeObjectURL(url)
           }
+          first = rows.map(r => r[1])
           worker.onerror = e => (e.preventDefault(), stop())
           worker.onmessage = e => {
             const d = e.data
-            if (d !== 1) {
-              if (!d.map) return stop()
-              d.map(
-                (idx: number) =>
-                  rows[idx] && (hide(rows[idx]), (rows[idx][4] = 1)),
-              )
-              if (rows.every(r => r[4])) stop()
-              else wake()
-            }
+            if (!d) return stop()
+            d.map(([i, bmp]: [number, ImageBitmap?]) => {
+              const row = rows[i]
+              if (!bmp) return (drop(row), (row[3] = 1))
+              if (!row[4]) return
+              if (!row[2]) {
+                // another region stopped while this drawing was on its way; or the background, which the first drawing repeats, changed since: it starts again later
+                if (
+                  Date.now() < start ||
+                  getComputedStyle(row[0]).background !== row[5]
+                )
+                  return drop(row)
+                row[2] = Object.assign(doc.createElement('canvas'), {
+                  className: 'culm-plane',
+                  ariaHidden: 'true',
+                })
+                row[0].append(row[2])
+                row[0].toggleAttribute('data-gpu-painted', true)
+              }
+              const c = row[2]
+              if (c.width ^ bmp.width) c.width = bmp.width
+              if (c.height ^ bmp.height) c.height = bmp.height
+              c.getContext('bitmaprenderer')!.transferFromImageBitmap(bmp)
+            })
+            if (rows.every(r => r[3])) stop()
             clearTimeout(pending)
             pending = 0
           }
-          main!.append(canvas)
         }
-        pending = (setTimeout as typeof w.setTimeout)(stop, 1500)
-        worker.postMessage(
-          [
-            (W * work) | 0,
-            (H * work) | 0,
-            draws,
-            time,
-            surface,
-            surface && rows.map(r => r[2]),
-            w.scrollY,
-            ...point,
-            dw,
-            dh,
-          ],
-          surface ? [surface] : [],
+        // the second wait lets an answer that a busy page held up be read first
+        pending = (setTimeout as typeof w.setTimeout)(
+          () => (pending = (setTimeout as typeof w.setTimeout)(stop)),
+          1500,
         )
+        worker.postMessage([draws, time, scale, w.scrollY, first])
       }
-      canvas.hidden = !path
-      if (path) canvas.style.clipPath = `path('${path}')`
       wake()
     } catch {
       stop()
     }
   }
   on(w, 'scroll resize', wake, 1)
-  on(w, 'pagehide', stop)
+  on(w, 'pagehide', () => {
+    stop()
+    // the back button can bring this same page back
+    w.addEventListener(
+      'pageshow',
+      () => {
+        doc.culmGpu = 0
+        hostGpu(doc, w)
+      },
+      { once: true },
+    )
+  })
   on(
     w,
     'pointermove',

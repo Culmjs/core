@@ -1,4 +1,5 @@
 // Task 1.23: a textarea's `rows` (1 to 20), a field's `fieldSizing: 'content'` and a textarea's `resize` (`none`, `vertical`).
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
@@ -137,7 +138,7 @@ test('rows is accepted from 1 to 20 on a message field, and a value outside it o
 
 test('rows on a field that is no textarea is refused at props.rows, with what to do', () => {
   const sentence =
-    'Only a message field drawn as a textarea takes rows. Remove rows, or make the field a message with no input but text.'
+    'Only a message field drawn as a textarea takes rows. Remove rows, or make it one: props.name "message", with no input but "text".'
   const cases: Record<string, unknown>[] = [
     { rows: 3 },
     { name: 'email', rows: 3 },
@@ -318,7 +319,7 @@ test('fieldSizing is field-sizing:content on the control, never the label, in ev
     field(withOptions('select'), { base: { fieldSizing: 'content' } }),
   )
   const k = /<select[^>]* class="(c\d+)/.exec(s.html)![1]!
-  assert.deepEqual(rulesFor(s.css, `.${k}`).slice(-1), ['field-sizing:content'])
+  assert.match(rulesFor(s.css, `.${k}`).at(-1)!, /;field-sizing:content$/)
 })
 
 test('resize is written on the control of a textarea, never the label, in every layer, dark and state', () => {

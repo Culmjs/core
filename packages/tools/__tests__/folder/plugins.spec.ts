@@ -11,7 +11,7 @@ import {
   rmSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { agentsMayTurnToolsOn, loadPlugins } from '../../src/folder/plugins.ts'
 import { openProject } from '../../src/folder/project.ts'
@@ -732,7 +732,7 @@ const listsX = files({ 'culm.json': '{\n "plugins": [\n  "x"\n ]\n}' })
 
 async function refusedInside(dir: string, root: string) {
   const r = await loadPlugins(dir, listsX)
-  const message = `Plug-in "x" is inside the project (${root}). A code plug-in is loaded only from node_modules.`
+  const message = `Plug-in "x" is inside the project (${root}). A code plug-in is loaded only from node_modules. While you write it, run: culm dev --plugin ./${relative(realpathSync(dir), root)}`
   assert.deepEqual(r.problems, [
     {
       code: 'POLICY_VIOLATION',
@@ -908,7 +908,7 @@ test('a package root above the project whose entry is inside the project is refu
     link(dir, base)
     const entry = join(at, 'index.js')
     const r = await loadPlugins(dir, listsX)
-    const message = `Plug-in "x" is inside the project (${entry}). A code plug-in is loaded only from node_modules.`
+    const message = `Plug-in "x" is inside the project (${entry}). A code plug-in is loaded only from node_modules. While you write it, run: culm dev --plugin ..`
     assert.deepEqual(
       r.problems.map(p => [p.code, p.message, p.line]),
       [['POLICY_VIOLATION', message, 3]],
@@ -988,7 +988,7 @@ test('a data package with the declared name of a tool-script plug-in gets the pl
 
 test('only the plug-in that supplied the tool script is marked; a second script is refused', async () => {
   const dir = project({
-    second: `export default { name: "s", version: 1, api: [${API_VERSION}], runs: ["browser"], trust: "in-page", toolScript: { code: "1" } }`,
+    second: `export default { name: "s", version: 1, api: [${API_VERSION}], runs: ["browser"], trust: "in-page", toolScript: { code: "1", table: 2 } }`,
   })
   try {
     symlinkSync(toolFixture, join(dir, 'node_modules/culm-tool-fixture'), 'dir')
@@ -1744,6 +1744,52 @@ test('a subpath export that is not a plug-in is refused with the same sentence a
       r.plugins.refused[0]!.reason,
       /^Plug-in "plugin-sub-pkg\/package.json" was refused: /,
     )
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('forms gives a static form its address by formId; every key and value is judged', async () => {
+  const dir = project()
+  try {
+    const read = (forms: unknown) =>
+      loadPlugins(
+        dir,
+        files({ 'culm.json': JSON.stringify({ plugins: [], forms }) }),
+      )
+    const ok = await read({
+      Contact: 'https://forms.example/f/abc?x=1',
+      News: '/send',
+      'Sign in': { to: 'http://localhost:4000/in', passwords: true },
+    })
+    assert.deepEqual(ok.problems, [])
+    assert.deepEqual(
+      [...ok.config.forms!],
+      [
+        ['Contact', { to: 'https://forms.example/f/abc?x=1' }],
+        ['News', { to: '/send' }],
+        ['Sign in', { to: 'http://localhost:4000/in', passwords: true }],
+      ],
+    )
+    for (const [forms, said] of [
+      ['https://forms.example', /"forms" must be an object/],
+      [{ a: 'http://forms.example/x' }, /must be https/],
+      [{ a: 'http://127.0.0.1/x' }, /must be https/],
+      [{ a: 'https://me:pw@forms.example/' }, /must be https/],
+      [{ a: '//forms.example/x' }, /must be https/],
+      [{ a: '/\\forms.example' }, /must be https/],
+      [{ a: 'mailto:a@b.example' }, /must be https/],
+      [{ a: 'send' }, /must be https/],
+      [{ a: { passwords: true } }, /must be https/],
+      [{ a: { to: '/x', passwords: 'yes' } }, /"passwords" is true/],
+      [{ a: { to: '/x', method: 'get' } }, /no "method" setting/],
+    ] as const) {
+      const r = await read(forms)
+      assert.equal(r.problems.length, 1, JSON.stringify(forms))
+      assert.match(r.problems[0]!.message, said)
+      assert.equal(r.problems[0]!.file, 'culm.json')
+      assert.equal(r.config.forms, undefined)
+    }
   } finally {
     rmSync(dir, { recursive: true })
   }

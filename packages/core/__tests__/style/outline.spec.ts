@@ -8,7 +8,7 @@ import type {
   Problem,
   ShadowLayerValue,
 } from '../../src/document/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import { WRITE_ORDER } from '../../src/document/layers.ts'
 import { plan } from '../../src/ops/index.ts'
 import { checkStyle, declCss, PROPS } from '../../src/style/decl.ts'
@@ -113,13 +113,13 @@ test('each bad outline is refused at its own path, in words that say what to do'
   ])
     assert.match(
       at('button', v),
-      /^style\.focus\.outline has a value that is not allowed; it takes /,
+      /^style\.focus\.outline(\.\w+)? (needs "color"|has a value that is not allowed|has a key it does not take: "(extra|style)"); it takes /,
       JSON.stringify(v),
     )
   assert.match(at('button', 'auto'), /"none"/)
   assert.match(
     at('field', { color: 'red' }, 'darkFocus'),
-    /^style\.darkFocus\.outline has a value/,
+    /^style\.darkFocus\.outline\.color has a value/,
   )
 })
 
@@ -1183,6 +1183,10 @@ test('a border on the sides a fade ends at is no mark, and one on another side i
   for (const [decl, side, ok] of [
     [{ fade: 'bottom' }, 'borderBottom', false],
     [{ fade: 'bottom' }, 'borderLeft', true],
+    [{ fade: 'start' }, 'borderLeft', false],
+    [{ fade: 'start' }, 'borderRight', true],
+    [{ fade: 'end' }, 'borderLeft', true],
+    [{ fade: 'end' }, 'borderRight', false],
     [{ mask: { edge: 'top', strength: 100 } }, 'borderTop', false],
     [{ mask: { edge: 'top', strength: 100 } }, 'borderBottom', true],
     [{ overflow: 'scroll-x', edgeFade: true }, 'borderLeft', false],
@@ -1910,7 +1914,8 @@ test('a node with no outline compiles the sheet it compiled before outline exist
     }),
   )
   assert.equal(
-    sheet(tree).css,
+    // beta.11: the invalid look also follows an answer the page marks wrong
+    sheet(tree).css.replaceAll(',[aria-invalid=true]', ''),
     readFileSync(
       new URL('./outline-baseline.da616a09.css.txt', import.meta.url),
       'utf8',
@@ -2081,7 +2086,7 @@ test('a drawn tick control whose focus mark is a site colour at alpha 0 has no m
       at(drawnTick(input, { focus: { outline: { color } } }))
     const clearHex = outline('#2563eb00')
     assert.equal(clearHex.length, 1, input)
-    assert.equal(clearHex[0]![0], 'style.focus.outline', input)
+    assert.equal(clearHex[0]![0], 'style.focus.outline.color', input)
     assert.deepEqual(outline(hidden), clearHex, input)
     assert.deepEqual(outline({ style: 'brand', alpha: 0.5 }), [], input)
     // none with no shadow is refused by the guard; a shadow or a whole border at alpha 0 is no mark either, refused at its key

@@ -227,7 +227,7 @@ test('a mask or a fade over a field can hide its control with the whole ring: re
     ['text', false, { fade: 'top' }, square, true],
     ['text', false, mask('radial', 50), square, false],
     ['select', false, mask('top', 100), {}, true],
-    ['select', false, mask('bottom', 100), {}, false],
+    ['select', false, mask('radial', 50), square, false],
   ] as [string, boolean, Style['base'], Style['base'], boolean][]) {
     const name = `${input} ${drawn} ${JSON.stringify(base)}`
     const at = [`style.base.${Object.keys(base!)[0]}`]

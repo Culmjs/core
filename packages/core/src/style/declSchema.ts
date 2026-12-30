@@ -1,9 +1,11 @@
 // The JSON Schema of each style value. Kept apart from PROPS so a client bundle that checks styles does not carry it.
 // A schema may be looser than the property's `check` (a rule across fields), never stricter.
 import type { Decl } from '../document/index.ts'
+import { WIDTH_LAYERS } from '../document/layers.ts'
 import {
   ANCHOR_ALIGNS,
   ANCHOR_SIDES,
+  INSET_SIDES,
   ANCHOR_WIDTHS,
   ASSET_RE,
   COLOR_NAMES,
@@ -11,6 +13,7 @@ import {
   EASES,
   FILTERS,
   FONT_RE,
+  MAX_TEXT,
   NAME_RE,
   OFFSET_RANGE,
   POINTS,
@@ -62,9 +65,9 @@ const list = (
 })
 const any = (...anyOf: Schema[]): Schema => ({ anyOf })
 const bool: Schema = { type: 'boolean' }
-/** The words a `forms` text lists after "one of". */
+/** The words a `forms` text lists after "one of", up to the colon of a note. */
 const word = (k: keyof Decl): Schema =>
-  oneOf(PROPS[k].forms.slice('one of '.length).split(', '))
+  oneOf(PROPS[k].forms.slice('one of '.length).split(':')[0]!.split(', '))
 
 const colorRef = obj({ style: matches(STYLE_ID_RE) })
 const color = any(
@@ -145,6 +148,7 @@ export const DECL_SCHEMAS = {
   margin: spaceBox(-400, 400),
   place: word('place'),
   gap: any(...space(0, 200)),
+  rowGap: any(...space(0, 200)),
   direction: word('direction'),
   wrap: bool,
   justify: word('justify'),
@@ -186,9 +190,18 @@ export const DECL_SCHEMAS = {
     color,
     border: color,
     radius: num(0, 999),
-    width: { ...num(4, 96), type: 'integer' },
+    width: { ...num(4, 640), type: 'integer' },
     height: { ...num(4, 96), type: 'integer' },
     size: num(8, 240),
+    weight: { ...num(100, 900), multipleOf: 100 },
+  }),
+  legend: some({
+    size: num(8, 240),
+    weight: num(100, 900),
+    color,
+    font: matches(FONT_RE),
+    lineHeight: num(0.8, 4),
+    letterSpacing: num(-0.1, 0.5),
   }),
   placeholder: color,
   colorScheme: oneOf(['light', 'dark', 'normal']),
@@ -252,7 +265,7 @@ export const DECL_SCHEMAS = {
   opacity: num(0, 1),
   label: { const: true },
   font: matches(FONT_RE),
-  size: num(8, 240),
+  size: num(8, MAX_TEXT),
   weight: num(100, 900),
   lineHeight: num(0.8, 4),
   letterSpacing: num(-0.1, 0.5),
@@ -262,6 +275,7 @@ export const DECL_SCHEMAS = {
   underlineColor: color,
   underlineOffset: num(0, 20),
   baseline: word('baseline'),
+  figures: word('figures'),
   smallCaps: bool,
   nowrap: bool,
   textShadow: obj({
@@ -295,9 +309,9 @@ export const DECL_SCHEMAS = {
   edgeFade: bool,
   hidden: bool,
   position: word('position'),
-  inset: some(Object.fromEntries(SIDES.map(side => [side, offset]))),
+  inset: some(Object.fromEntries(INSET_SIDES.map(side => [side, offset]))),
   z: num(-10, 100),
-  move: obj({ x: offset, y: offset }),
+  move: obj({ x: offset, y: offset, physical: { const: true } }, ['x', 'y']),
   rotate: num(-360, 360),
   scale: num(0.1, 3),
   skew: obj({ x: num(-45, 45), y: num(-45, 45) }),
@@ -346,18 +360,35 @@ export const DECL_SCHEMAS = {
     ['shape', 'size'],
   ),
   appearAfter: num(10, 400),
-  fluidSize: obj({ min: num(8, 240), max: num(8, 240), vw: num(0, 100) }, [
-    'min',
-    'max',
-  ]),
-  textColumns: num(1, 4),
+  fluidSize: obj(
+    { min: num(8, MAX_TEXT), max: num(8, MAX_TEXT), vw: num(0, 100) },
+    ['min', 'max'],
+  ),
+  textColumns: any(
+    num(1, 4),
+    obj({ count: num(1, 4), gap: any(...space(0, 200)), rule: sideBorder }, [
+      'count',
+    ]),
+  ),
+  keepWhole: { const: true },
+  spanColumns: { const: true },
+  dropCap: any(
+    { const: 'none' },
+    obj({ lines: num(2, 6), color, font: matches(FONT_RE) }, ['lines']),
+  ),
+  hangQuotes: bool,
+  indent: num(0, 8),
+  hyphens: word('hyphens'),
   clampLines: num(1, 10),
   balance: bool,
   grain: num(0, 1),
   pulse: obj({ kind: oneOf(['ping', 'beat']), ms: num(600, 4000) }),
   spotlight: obj({ size: num(40, 1600), color, strength: num(0.05, 1) }),
   reveal: bool,
-  side: num(160, 480),
+  side: any(
+    num(160, 480),
+    obj({ width: num(160, 480), foldOn: oneOf(WIDTH_LAYERS) }),
+  ),
   follow: some({
     x: num(-200, 200),
     y: num(-200, 200),
@@ -378,6 +409,11 @@ export const DECL_SCHEMAS = {
   animate: oneOf(['pulse', 'spin', 'shimmer']),
   fit: word('fit'),
   focus: obj({ x: num(0, 100), y: num(0, 100) }),
+  links: some({
+    color: any({ const: 'inherit' }, color),
+    underline: bool,
+    hover: some({ color: any({ const: 'inherit' }, color), underline: bool }),
+  }),
   linkHover: some({
     bg: color,
     color,

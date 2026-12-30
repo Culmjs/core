@@ -22,6 +22,7 @@ import {
   fetchCommit,
   checkSpec,
   parseListing,
+  publicAddresses,
   runProcess,
   walkTar,
   type Added,
@@ -113,6 +114,9 @@ async function gzipped(file: string, name = 'wrapped.tgz') {
 const made = async (...args: string[]) => {
   await runProcess('tar', args, { cwd: '/' })
 }
+
+/** Lets an agent's git reach the test's own server, which `publicAddresses` refuses. */
+const here = async () => ['127.0.0.1']
 
 test('archive_is_plain_tar: xz, cpio, zip and plain text inside a gzip are refused before tar is run', async () => {
   const out = await scratch('formats')
@@ -463,6 +467,7 @@ test('agent_fetch_runs_hardened: npm gets only https for git, no credential help
     const r = await addPackage(await project(), spec, {
       run: s.run,
       fromAgent: true,
+      addresses: async () => ['203.0.113.7'],
     })
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
     const npm = s.calls.find(c => c.cmd === 'npm')!
@@ -590,7 +595,10 @@ test("agent_fetch_has_no_askpass: a GIT_ASKPASS program, the person's git config
     // the agent: neither
     seen.length = 0
     const r = refused(
-      await addPackage(await project(), spec, { fromAgent: true }),
+      await addPackage(await project(), spec, {
+        fromAgent: true,
+        addresses: here,
+      }),
     )
     assert.match(r[0]!.message, /could not fetch/)
     assert.ok(seen.length > 0, 'the server was reached')
@@ -635,7 +643,7 @@ test('git_fetch_follows_no_redirect: a server the spec names cannot send git to 
           await addPackage(
             await project(),
             `git+https://127.0.0.1:${port}/r.git#${SHA}`,
-            { fromAgent },
+            { fromAgent, addresses: here },
           ),
         )
         assert.match(r[0]!.message, /could not fetch/)
@@ -645,6 +653,91 @@ test('git_fetch_follows_no_redirect: a server the spec names cannot send git to 
   } finally {
     await new Promise(ok => origin.close(ok))
     await new Promise(ok => redirector.close(ok))
+  }
+})
+
+test('an agent fetches from no host inside the network, and is not told what git wrote; a person may (real git)', async t => {
+  const s = spy()
+  for (const host of [
+    'localhost',
+    '127.0.0.1',
+    '127.1',
+    '2130706433',
+    '10.1.2.3',
+    '172.20.0.1',
+    '192.168.1.1',
+    '169.254.169.254',
+    '100.100.100.200',
+    '0.0.0.0',
+    'a%6c.example.com',
+    'example.com\\.internal',
+  ]) {
+    const r = refused(
+      await addPackage(await project(), `git+https://${host}/r.git#${SHA}`, {
+        run: s.run,
+        fromAgent: true,
+      }),
+    )
+    assert.match(r[0]!.message, /public address|plain name/, host)
+  }
+  assert.deepEqual(s.calls, [])
+  const says = (...all: string[]) =>
+    publicAddresses('git.example', async () =>
+      all.map(address => ({ address, family: address.includes(':') ? 6 : 4 })),
+    )
+  assert.deepEqual(await says('203.0.113.7', '2606:4700::1'), [
+    '203.0.113.7',
+    '2606:4700::1',
+  ])
+  for (const bad of [
+    [],
+    // one of several is enough
+    ['203.0.113.7', '10.0.0.1'],
+    ['::1'],
+    ['::ffff:127.0.0.1'],
+    ['fd00::1'],
+    ['fe80::1'],
+    ['2002:7f00:1::'],
+  ])
+    await assert.rejects(says(...bad), /public address/, bad.join())
+  await assert.rejects(
+    publicAddresses('git.example', () => Promise.reject(new Error('no dns'))),
+    /behind a proxy .* a person adds it/,
+  )
+
+  // the connection goes to the address that was judged, for a name no resolver knows
+  const cert = await tls()
+  if (!cert) return t.skip('openssl is not installed')
+  let hits = 0
+  const server = https.createServer(cert, (_, res) => {
+    hits++
+    res.writeHead(404)
+    res.end()
+  })
+  await new Promise<void>(ok => server.listen(0, '127.0.0.1', ok))
+  const port = (server.address() as { port: number }).port
+  try {
+    await withEnv({ GIT_SSL_NO_VERIFY: '1' }, async () => {
+      const add = async (host: string, opts: object) =>
+        refused(
+          await addPackage(
+            await project(),
+            `git+https://${host}:${port}/r.git#${SHA}`,
+            opts,
+          ),
+        )[0]!.message
+      const agent = await add('git.invalid', {
+        fromAgent: true,
+        addresses: here,
+      })
+      assert.ok(hits > 0, 'reached by the pinned address')
+      assert.match(agent, /A person who runs culm add with it is told why\.$/)
+      hits = 0
+      assert.match(await add('127.0.0.1', {}), /not found|404/)
+      assert.ok(hits > 0, 'a person reaches a private host')
+    })
+  } finally {
+    await new Promise(ok => server.close(ok))
   }
 })
 

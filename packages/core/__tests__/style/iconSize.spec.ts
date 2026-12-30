@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Look, Node } from '../../src/document/index.ts'
 import { compileSurface } from '../../src/compile/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import { checkStyle, hint, PROPS } from '../../src/style/decl.ts'
 import { DECL_SCHEMAS } from '../../src/style/declSchema.ts'
 import { validateSite } from '../../src/validate/index.ts'
@@ -99,17 +99,29 @@ test('the authoring schema holds iconSize and agrees with the check', () => {
 test('iconSize writes --s-bi in the layer that sets it, and the icon reads it, at 1em where no layer has set it', () => {
   assert.equal(
     rules(button({ base: { iconSize: 16 } })),
-    `${BTN}.c1{--s-bi:16px}${ICON_RULE}`,
+    `${BTN}${ICON_RULE}.c1{--s-bi:16px}`,
   )
   assert.equal(
     rules(button({ base: { iconSize: 16 }, hover: { iconSize: 20 } })),
-    `${BTN}.c1{--s-bi:16px}${ICON_RULE}.c1:where(:hover){--s-bi:20px}`,
+    `${BTN}${ICON_RULE}.c1{--s-bi:16px}.c1:where(:hover){--s-bi:20px}`,
   )
   // a layer alone: the rule is there for the layer, and the icon keeps 1em at rest
   assert.equal(
     rules(button({ phone: { iconSize: 12 } })),
     `${BTN}${ICON_RULE}@media (max-width: 600px){:where(.s-site--live) .c1{;--s-bi:12px}}`,
   )
+})
+
+test('buttons with an iconSize share the rule of the icon and the rules of the buttons', () => {
+  const css = rules(
+    ...['a', 'b'].map((id, i) => ({
+      ...button({ base: { iconSize: 16, gap: 8 }, hover: { opacity: i / 2 } }),
+      id,
+    })),
+  )
+  assert.equal(css.split('width:var(--s-bi,1em)').length, 2, css)
+  assert.ok(css.includes('.c1>.s-bi,.c2>.s-bi{'), css)
+  assert.equal(css.split('--s-bi:16px').length, 2, css)
 })
 
 test('a button that sets no iconSize writes nothing of it, in its rules or its icon', () => {
@@ -147,13 +159,13 @@ test('a button with an iconSize marks its icon with s-bi, with or without a labe
 test('the icon margin follows the gap: a base gap leaves the icon no margin of its own, and the iconSize beside it changes neither', () => {
   const { css, tree } = onSurface({ base: { gap: 8, iconSize: 16 } })
   assert.ok(css.includes('gap:8px'), css)
-  assert.ok(css.includes('.s-at0{flex:none!important}'), css)
-  assert.ok(tree.includes('"class":"s-bi s-at0"'), tree)
+  assert.ok(/\.s-at\w+\{flex:none!important\}/.test(css), css)
+  assert.ok(/"class":"s-bi s-at\w+"/.test(tree), tree)
   assert.ok(!css.includes('margin-inline'), css)
   // no base gap: the margin stays, as before
   assert.ok(
-    onSurface({ base: { iconSize: 16 } }).css.includes(
-      '.s-at0{margin-inline-end:0.5em!important;flex:none!important}',
+    /\.s-at\w+\{margin-inline-end:0\.5em!important;flex:none!important\}/.test(
+      onSurface({ base: { iconSize: 16 } }).css,
     ),
   )
 })

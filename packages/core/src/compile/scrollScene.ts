@@ -1,6 +1,6 @@
 import type { Decl, Look, Node } from '../document/index.ts'
-import { siteStateOk } from '../document/app.ts'
-import { declsOf, whenDecls } from '../document/layers.ts'
+import { itemStateOk, siteStateOk } from '../document/app.ts'
+import { declsOf, ENDS, scrollsBy, whenDecls } from '../document/layers.ts'
 import { walk } from '../document/tree.ts'
 import { interactiveLayers, layoutDisplays, WIDTHS } from '../layout/display.ts'
 import type { HtmlNode } from './html.ts'
@@ -12,7 +12,7 @@ const overflow = (d?: Decl) =>
     ? true
     : d?.overflow === undefined
       ? undefined
-      : d.overflow === 'scroll-x' || d.overflow === 'scroll-y'
+      : scrollsBy(d)
 const scrollingLayer = (el: HtmlNode | undefined) =>
   el?.tag === 'dialog' || el?.attrs?.popover !== undefined
 
@@ -34,7 +34,16 @@ export function renderedFacts(
   const memo = new Map<Node, Facts[]>()
   const themes = scheme === 'auto' ? [false, true] : [scheme === 'dark']
 
-  function guard(w: Node, name: string, value: string) {
+  function guard(w: Node, i: number) {
+    const { state: name, is } = w.style!.when![i]!
+    // a field of the row: known in a row that is written, not in the template of a live list
+    if (itemStateOk(name))
+      return w.rowLayers
+        ? w.rowLayers.includes(i)
+          ? YES
+          : NO
+        : conditions.unknown(rendered.get(w) ?? site, `${name}=${i}`)
+    const value = String(is)
     let result = NO
     let declared = false
     const match = (n: Node, el: HtmlNode | undefined) => {
@@ -77,10 +86,10 @@ export function renderedFacts(
       String(el.attrs?.class).split(' ').includes(cls)
     const s = styled ? w.style : undefined
     const native = scrollingLayer(el)
-    const rules = (s?.when ?? []).flatMap(({ decl, state, is }) => {
+    const rules = (s?.when ?? []).flatMap(({ decl = {} }, i) => {
       const scroll = overflow(decl)
       return scroll !== undefined || decl.hidden !== undefined
-        ? [{ decl, scroll, guard: guard(w, state, is) }]
+        ? [{ decl, scroll, guard: guard(w, i) }]
         : []
     })
     // whether the pointer or the scheme an entry's own layers wait for holds is not known here either
@@ -156,7 +165,8 @@ export function scrollScene(
   rendered: ReadonlyMap<Node, HtmlNode>,
   classOf: ReadonlyMap<string, string>,
   scheme: Look['dark'],
-  side: boolean,
+  /** The narrowest window a side header is a column in; Infinity without one. */
+  side: number,
   conditions: StateConditions,
 ) {
   const { parents, facts } = renderedFacts(
@@ -193,11 +203,16 @@ export function scrollScene(
     }
     if (
       root === header &&
-      side &&
+      side < Infinity &&
       targetViews().some(v =>
         v.some(
-          // the side header's scrollport starts at 901 px
-          (f, i) => i % WIDTHS.length < 2 && f.visible !== NO,
+          // a band of widths has the side header's scrollport where it ends at or past the width that starts it
+          (f, i) => {
+            const band = WIDTHS[i % WIDTHS.length]!
+            return (
+              (band === 'desktop' || ENDS[band] >= side) && f.visible !== NO
+            )
+          },
         ),
       )
     )

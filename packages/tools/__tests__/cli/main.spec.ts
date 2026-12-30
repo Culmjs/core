@@ -31,7 +31,13 @@ import {
 import { LOOK } from '../../src/cli/blank.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { main } from '../../src/cli/main.ts'
-import { formatLocated, toolLines, toolsCount } from '../../src/cli/print.ts'
+import {
+  formatLocated,
+  searchText,
+  swapText,
+  toolLines,
+  toolsCount,
+} from '../../src/cli/print.ts'
 import { renderImage } from '../../src/render/render.ts'
 import type { Browser } from '../../src/measure/browser.ts'
 import { addTarball } from '../../src/packages/add.ts'
@@ -140,6 +146,26 @@ async function checkErr(cwd: string) {
   })
   return { code, err }
 }
+
+test('check and build: a note that fails neither is printed as advice, with no code of a problem', async () => {
+  const dir = await copyFixture('site-basic')
+  const f = join(dir, 'site.json')
+  await writeFile(
+    f,
+    (await readFile(f, 'utf8')).replace(
+      '"name"',
+      '"url": "https://e.org",\n  "redirects": { "/old": "https://e.org/abuot" },\n  "name"',
+    ),
+  )
+  const line =
+    /^site\.json:\d+:\d+ Culm knows no page or file at "https:\/\/e\.org\/abuot", .* \(advice\)$/m
+  const checked = await checkErr(dir)
+  assert.equal(checked.code, 0, checked.err)
+  assert.match(checked.err, line)
+  const made = await run(['build'], dir)
+  assert.equal(made.code, 0, made.err)
+  assert.match(made.err, line)
+})
 
 test('check: one line for each loaded code plug-in on standard error', async () => {
   const dir = await siteWithPlugins({ good: goodPlugin('good') })
@@ -1162,13 +1188,12 @@ const NO_SCRIPT =
   'Tools are on, and no listed plugin ships them to the browser.'
 const SUPPLIES = 'plugin culm-tool-fixture supplies a tool script'
 const NO_PAGE = 'Tools are on, and no page has one.'
-const EVERY_PAGE = 'Every page has a tool, so every page loads in full.'
 /** The lines of standard output that are about what ships. */
 const shipLines = (out: string) =>
   out
     .split('\n')
     .filter(l =>
-      /supplies a tool script|^Tools are on, and|^Every page|^loads in full|bytes$/.test(
+      /supplies a tool script|^Tools are on, and|^navigation swap|^loaded in full|bytes$/.test(
         l,
       ),
     )
@@ -1194,11 +1219,14 @@ test('check says which plug-in supplies the tool script, and at most one notice'
   await edit(dir, 'pages/about.json', ['on'], true)
   assert.deepEqual(await checked(dir), [SUPPLIES])
 
-  // the footer's tool is on every page; only a `swap` site has anything to say about that
+  // the footer's tool is on every page, and each still changes in place
   await addTool(dir, 'site.json', 'foot', 'down')
   assert.deepEqual(await checked(dir), [SUPPLIES])
   await edit(dir, 'site.json', ['navigation'], 'swap')
-  assert.deepEqual(await checked(dir), [SUPPLIES, EVERY_PAGE])
+  assert.deepEqual(await checked(dir), [
+    SUPPLIES,
+    'navigation swap: 3 of 3 pages change in place',
+  ])
 })
 
 test('check and build say that no listed plug-in ships the tools', async () => {
@@ -1211,7 +1239,7 @@ test('check and build say that no listed plug-in ships the tools', async () => {
   assert.deepEqual(shipLines(built.out), [NO_SCRIPT])
 })
 
-test('build says what ships: pages loaded in full on a `swap` site, the script and the largest table', async () => {
+test('build says what ships: how many pages change in place on a `swap` site, the script and the largest table', async () => {
   const dir = await toolSite()
   await edit(dir, 'site.json', ['agents'], { tools: true })
   await addTool(dir, 'pages/about.json', 'abouttitle')
@@ -1224,8 +1252,40 @@ test('build says what ships: pages loaded in full on a `swap` site, the script a
 
   await edit(dir, 'site.json', ['navigation'], 'swap')
   const swap = await run(['build'], dir)
-  assert.deepEqual(shipLines(swap.out), ['loads in full: about', script, table])
+  assert.deepEqual(shipLines(swap.out), [
+    'navigation swap: 3 of 3 pages change in place',
+    script,
+    table,
+  ])
   assert.doesNotMatch(swap.out, /tool-script-pkg/)
+})
+
+test('a build says how large the search index is', () => {
+  assert.equal(searchText(undefined), '')
+  assert.equal(
+    searchText([{ path: '_culm/search.en.json', bytes: 12345, sections: 40 }]),
+    'search index _culm/search.en.json: 40 sections, 12,345 bytes\n',
+  )
+})
+
+test('at most ten pages that load in full are named, and a title cannot write a line', () => {
+  const full = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ title: `P${i}`, why: ['a', 'b'] }))
+  assert.equal(swapText(undefined), '')
+  assert.equal(
+    swapText({ pages: 3, full: [] }),
+    'navigation swap: 3 of 3 pages change in place\n',
+  )
+  const said = swapText({ pages: 30, full: full(22) })
+  assert.match(said, /^navigation swap: 8 of 30 pages change in place\n/)
+  assert.match(said, /P9 \(a, b\) and 12 more\n$/)
+  assert.ok(!said.includes('P10'))
+  assert.ok(!swapText({ pages: 10, full: full(10) }).includes('more'))
+  assert.equal(
+    swapText({ pages: 1, full: [{ title: 'A\nB', why: ['c'] }] }).split('\n')
+      .length,
+    3,
+  )
 })
 
 test('build says so when tools are on and no page ships a table', async () => {
@@ -1248,12 +1308,14 @@ test('build says so when tools are on and no page ships a table', async () => {
 
 test('with tools off, a listed tool script adds no line to check or build', async () => {
   const dir = await toolSite()
+  // the line about the swap, which has nothing to do with tools
+  const SWAPS = ['navigation swap: 3 of 3 pages change in place']
   await edit(dir, 'site.json', ['navigation'], 'swap')
   await addTool(dir, 'pages/about.json', 'abouttitle')
-  assert.deepEqual(await checked(dir), [])
+  assert.deepEqual(await checked(dir), SWAPS)
   const built = await run(['build'], dir)
   assert.equal(built.code, 0, built.err)
-  assert.deepEqual(shipLines(built.out), [])
+  assert.deepEqual(shipLines(built.out), SWAPS)
 })
 
 test('culm agents on prints no notice about what ships', async () => {
@@ -1459,8 +1521,8 @@ test('renderImage refuses case-folded blocked folders and honors limits.css', as
   assert.equal(noCssCap.ok, true, JSON.stringify(noCssCap))
   if (noCssCap.ok) assert.deepEqual(noCssCap.findings, [])
 
-  // a page over the default 16 KB CSS ceiling emits an invalid finding on renderImage and clears it when culm.json raises limits.css
-  const nodes = Array.from({ length: 700 }, (_, i) => {
+  // a page over the default CSS ceiling emits an invalid finding on renderImage and clears it when culm.json raises limits.css
+  const nodes = Array.from({ length: 1_400 }, (_, i) => {
     const c = (0x100000 + i * 997).toString(16).padStart(6, '0').slice(-6)
     return `{ "id": "heavy${i}", "kind": "text", "name": "Heavy", "props": { "level": "p", "runs": [{ "text": "x" }] }, "style": { "base": { "color": "#${c}" } } },`
   })
@@ -1483,10 +1545,12 @@ test('renderImage refuses case-folded blocked folders and honors limits.css', as
         async setScheme() {},
         async setReducedMotion() {},
         async setForcedColors() {},
+        async setPrint() {},
         async setTouch() {},
         async tab() {},
         async key() {},
         async pointer() {},
+        async wheel() {},
         async names() {
           return []
         },
@@ -1634,6 +1698,39 @@ for (const [command, args] of [
     },
   )
 
+test(
+  'check: SIGTERM right after the folder of the Chrome profile is made ends with 143 and leaves no folder',
+  { skip: process.platform === 'win32' },
+  async () => {
+    const dir = await copyFixture('site-basic')
+    const chrome = join(dir, 'slow-chrome')
+    await writeFile(chrome, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 })
+    const tmp = await mkdtemp(join(tmpdir(), 'culm-sig-'))
+    try {
+      const p = spawn(
+        process.execPath,
+        [
+          '--import',
+          new URL('./signal-at-profile.mjs', import.meta.url).href,
+          ...childArgs('check'),
+        ],
+        {
+          cwd: dir,
+          env: { ...process.env, TMPDIR: tmp, CULM_CHROME: chrome },
+          stdio: 'ignore',
+        },
+      )
+      assert.equal(await new Promise(r => p.on('close', r)), 143)
+      assert.deepEqual(
+        (await readdir(tmp)).filter(d => d.startsWith('culm-chrome-')),
+        [],
+      )
+    } finally {
+      await rm(tmp, { recursive: true, force: true })
+    }
+  },
+)
+
 test('--version prints the version of @culmjs/tools and needs no project', async () => {
   const empty = await mkdtemp(join(tmpdir(), 'culm-version-'))
   made.push(empty)
@@ -1653,6 +1750,7 @@ test('--version prints the version of @culmjs/tools and needs no project', async
     'port',
     'chrome',
     'classes',
+    'no-states',
     'full',
     'sections',
     'out',
@@ -1750,6 +1848,158 @@ test('check: allowed findings are printed with the plug-in and do not fail the c
   assert.match(none.out, /1 findings, 0 not measured/)
 })
 
+test('check: other states are looked at unless --no-states says otherwise, and are counted apart', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') })
+  const run = async (...args: string[]) => {
+    let out = ''
+    let asked: unknown
+    const code = await main(['check', ...args], {
+      cwd: dir,
+      out: s => void (out += s),
+      err: () => {},
+      measure: (async (i: { states: boolean }) => {
+        asked = i.states
+        return {
+          findings: [],
+          measured: [{}, ...(i.states ? [{ state: 'open:a' }] : [])],
+          incomplete: [],
+          skipped: ['island:x'],
+        }
+      }) as never,
+    })
+    return { code, out, asked }
+  }
+  const on = await run()
+  assert.equal(on.asked, true)
+  assert.match(on.out, /^Measured 1 cells and 1 other states of them: 0/m)
+  assert.match(on.out, /^It took 0 s\.$/m)
+  assert.match(on.out, /^Not looked at:\n  island:x$/m)
+  const off = await run('--no-states')
+  assert.equal(off.asked, false)
+  assert.match(off.out, /^Measured 1 cells: 0 findings/m)
+  assert.match(
+    off.out,
+    /since a page is measured as it first opens:\n  island:x/,
+  )
+  let err = ''
+  assert.equal(
+    await main(['build', '--no-states'], {
+      cwd: dir,
+      out: () => {},
+      err: s => void (err += s),
+    }),
+    2,
+  )
+  assert.match(err, /^--no-states is for culm check\.$/m)
+})
+
+test('check: --pages and --widths are passed on, --classes 1 needs no Chrome, and a wrong value is refused', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') })
+  const run = async (args: string[], measure?: unknown) => {
+    let out = ''
+    let err = ''
+    const code = await main(['check', ...args], {
+      cwd: dir,
+      out: s => void (out += s),
+      err: s => void (err += s),
+      ...(measure ? { measure: measure as never } : {}),
+    })
+    return { code, out, err }
+  }
+  let asked: { pages?: string[]; widths?: number[] } = {}
+  await run(
+    ['--pages', 'home, about', '--widths', '390,834'],
+    async (i: typeof asked) => {
+      asked = i
+      return { findings: [], measured: [{}], incomplete: [] }
+    },
+  )
+  assert.deepEqual(asked.pages, ['home', 'about'])
+  assert.deepEqual(asked.widths, [390, 834])
+  const one = await run(['--classes', '1', '--chrome', '/nonexistent/chrome'])
+  assert.equal(one.code, 0, one.err)
+  assert.match(
+    one.out,
+    /^Compiled \d+ pages: 0 findings\. Class 1 only: nothing was measured in a browser\.$/m,
+  )
+  const wide = await run(['--widths', '400'])
+  assert.equal(wide.code, 2)
+  assert.match(
+    wide.err,
+    /^--widths takes 1280, 834 and 390, with commas between\.$/m,
+  )
+  assert.equal((await run(['--pages', ','])).code, 2)
+  const none = await run(['--classes', '1', '--pages', 'nope'])
+  assert.equal(none.code, 2)
+  assert.match(none.out, /^Compiled 0 pages/m)
+  assert.match(
+    none.err,
+    /There is no page "nope"\. Name a page by its id: "home"/,
+  )
+})
+
+test('check: advice and an accepted finding are printed and counted, and do not fail; one line stands for a finding seen in many cells', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') })
+  const soft = await checkWith(dir, [
+    found({ check: 'no-accent', advice: true }),
+    found({ check: 'overlap', accepted: 'On\u202e purpose.' }),
+  ])
+  assert.equal(soft.code, 0, soft.err)
+  assert.match(soft.err, /no-accent Button is 36 x 36\. \(advice\)$/m)
+  // the reason is text of the site: what a terminal would act on is escaped
+  assert.match(
+    soft.err,
+    /overlap Button is 36 x 36\. \(accepted: On.* purpose\.\)$/m,
+  )
+  assert.doesNotMatch(soft.err, /\u202e/)
+  assert.match(soft.out, /2 findings \(1 accepted, 1 advice\)/)
+
+  const cells = [1280, 834].flatMap(width =>
+    ['light', 'dark'].map(theme => found({ width, theme })),
+  )
+  const many = await checkWith(dir, [
+    ...cells,
+    found({ width: 390, theme: 'light', nodes: ['b2'] }),
+  ])
+  assert.equal(many.code, 1)
+  const rows = many.err.split('\n').filter(l => l.includes('tap-target'))
+  assert.equal(rows.length, 2, many.err)
+  assert.match(rows[0]!, /\[at 1280, 1280 dark, 834, 834 dark\]$/)
+  assert.match(many.out, /5 findings, 0 not measured/)
+})
+
+test('check: a line that stands for several findings has the words of the worst one', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') })
+  const at = { file: 'pages/home.json', line: 3, column: 1 }
+  const line = async (...rows: [string, number | string, string][]) => {
+    const r = await checkWith(
+      dir,
+      rows.map(([check, observed, message], i) =>
+        found({ check, observed, message, width: [1280, 834][i], ...at }),
+      ),
+    )
+    const lines = r.err.split('\n').filter(l => l.includes(rows[0]![0]))
+    assert.equal(lines.length, 1, r.err)
+    return lines[0]!
+  }
+  for (const [check, mild, bad] of [
+    ['contrast', 4, 1.2],
+    ['tap-target', '40 x 60', '60 x 20'],
+    ['overflow', 4, 90],
+  ] as const)
+    for (const rows of [
+      [
+        [check, mild, 'MILD'],
+        [check, bad, 'BAD'],
+      ],
+      [
+        [check, bad, 'BAD'],
+        [check, mild, 'MILD'],
+      ],
+    ] as [string, number | string, string][][])
+      assert.match(await line(...rows), /BAD.*\[at 1280, 834\]$/, check)
+})
+
 test('check says it, not the build, found an approved package changed after it was loaded, and what to do', async () => {
   const dir = await sample()
   // a plug-in that runs while the project loads edits an approved package's file, after that package was read
@@ -1777,4 +2027,47 @@ ${goodPlugin('drifter')}`,
   assert.match(r.err, /The package "shop" changed/)
   assert.doesNotMatch(r.err, /while the build was starting|nothing was built/)
   assert.match(r.err, /culm check/)
+})
+
+test('culm render keeps no copy of its own earlier picture, in a new process too, and keeps what anybody else put there', async () => {
+  const dir = await copyFixture('site-basic')
+  made.push(dir)
+  const run = async (out: string, text: string) => {
+    await writeFile(
+      join(dir, 'e.json'),
+      JSON.stringify({ kind: 'shape', stamp: { text } }),
+    )
+    const c = child(dir, 'render', 'e.json', '--out', out)
+    assert.equal(await c.exit, 0, c.err)
+    return c.out
+  }
+  const copies = async (at: string) =>
+    (await readdir(join(dir, '.culm/replaced', at)).catch(() => [])).filter(n =>
+      /\.[0-9a-f]{64}$/.test(n),
+    )
+  for (const text of ['ONE', 'TWO', 'THREE'])
+    assert.doesNotMatch(await run('shots/a.svg', text), /kept as/)
+  assert.deepEqual(await copies('shots'), [])
+
+  await writeFile(join(dir, 'shots/a.svg'), 'MINE')
+  assert.match(await run('shots/a.svg', 'FOUR'), /kept as/)
+  await run('shots/a.svg', 'FIVE')
+  const [mine, ...more] = await copies('shots')
+  assert.equal(more.length, 0)
+  assert.equal(
+    await readFile(join(dir, '.culm/replaced/shots', mine!), 'utf8'),
+    'MINE',
+  )
+
+  // a person may add a picture to a build's output, and is told that it does not last
+  await mkdir(join(dir, 'dist'))
+  await writeFile(
+    join(dir, 'dist/culm-manifest.json'),
+    JSON.stringify({ build: 'a'.repeat(64) }),
+  )
+  assert.match(
+    await run('dist/og.svg', 'OG'),
+    /The next culm build replaces dist\/, this picture with it\./,
+  )
+  assert.match(await readFile(join(dir, 'dist/og.svg'), 'utf8'), /OG/)
 })

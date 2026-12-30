@@ -164,7 +164,7 @@ test('compact insert: a block on page header lands in the header tree', async ()
 
 test('the write schema lists use, look, id and set on insert, with neither required, as node or use', () => {
   const insert = (
-    editSchema(false, false, false, false, true).items.oneOf as {
+    editSchema(false, false, false, [], true).items.oneOf as {
       properties: Record<string, { const?: string }>
       required: string[]
       oneOf?: unknown

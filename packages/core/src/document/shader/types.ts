@@ -90,11 +90,24 @@ export function builtinType(name: string, args: Type[]): Type | undefined {
       return n === 1 ? a : undefined
     case 'sin':
     case 'cos':
+    case 'fract':
+    case 'floor':
+    case 'sqrt':
       return n === 1 && floating(a) ? a : undefined
     case 'length':
       return n === 1 && floating(a) ? 'float' : undefined
     case 'dot':
       return n === 2 && floating(a) && b === a ? 'float' : undefined
+    case 'pow':
+      return n === 2 && floating(a) && b === a ? a : undefined
+    case 'atan':
+      return floating(a) && (n === 1 || (n === 2 && b === a)) ? a : undefined
+    case 'mod':
+      return n === 2 && floating(a) && scalarOrSame(b) ? a : undefined
+    case 'step':
+      return n === 2 && floating(b) && (a === b || a === 'float')
+        ? b
+        : undefined
     case 'min':
     case 'max':
       return n === 2 && scalarOrSame(b) ? a : undefined

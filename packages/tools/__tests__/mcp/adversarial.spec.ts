@@ -292,8 +292,8 @@ test('protect handles duplicate secret names and grants without comparator skew'
 test('MCP render forwards limits.css from server options to renderImage', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'culm-render-limits-'))
   dirs.push(dir)
-  // Build a page whose compiled CSS exceeds the 16 KiB default ceiling (~40 KB)
-  const children = Array.from({ length: 40 }, (_, i) => {
+  // Build a page whose compiled CSS exceeds the default ceiling (~40 KB)
+  const children = Array.from({ length: 60 }, (_, i) => {
     const layer = (shift: number) => ({
       padding: [
         (i + shift) % 32,
@@ -344,7 +344,7 @@ test('MCP render forwards limits.css from server options to renderImage', async 
     (over.json.findings as { check: string; message: string }[]).some(
       f =>
         f.check === 'invalid' &&
-        /css is \d+, the ceiling is 16000/.test(f.message),
+        /css is \d+, the ceiling is 40000/.test(f.message),
     ),
     over.text,
   )
@@ -428,7 +428,9 @@ test('compact write receipt sections reflect header, footer, addPage, and mixed 
     ops: [{ op: 'addPage', page: 'about', title: 'About', slug: '/about' }],
   })
   assert.equal(addedOnly.error, false, addedOnly.text)
-  assert.deepEqual(addedOnly.json.pages, [{ id: 'about', slug: '/about' }])
+  assert.deepEqual(addedOnly.json.pages, [
+    { id: 'about', slug: '/about', root: 'n1' },
+  ])
   assert.deepEqual(addedOnly.json.sections, [])
 
   const mixed = await call('write', {
@@ -439,7 +441,9 @@ test('compact write receipt sections reflect header, footer, addPage, and mixed 
     ],
   })
   assert.equal(mixed.error, false, mixed.text)
-  assert.deepEqual(mixed.json.pages, [{ id: 'blog', slug: '/blog' }])
+  assert.deepEqual(mixed.json.pages, [
+    { id: 'blog', slug: '/blog', root: 'n2' },
+  ])
   assert.deepEqual(mixed.json.sections, ['home1', 'home2'])
 })
 

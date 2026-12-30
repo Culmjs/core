@@ -489,3 +489,29 @@ test('disabling features.gpu in culm.json mid-session stops build and standalone
     assert.equal(res.json.problems[0].code, 'UNSUPPORTED_CAPABILITY', tool)
   }
 })
+
+test('with GPU off, an agent that defines or attaches a shader is told what to ask the person', async () => {
+  const dir = await copyFixture('site-basic')
+  const options = await folderMcpOptions(dir, await openProject(dir))
+  for (const jsonOps of [true, false]) {
+    const call = await connectClient(createMcpServer({ ...options, jsonOps }))
+    const { revision } = (await call('describe')).json
+    for (const op of [
+      define,
+      jsonOps
+        ? { op: 'update', id: 'homeroot', motion }
+        : { ...attach, id: 'homeroot' },
+    ]) {
+      const r = await call(jsonOps ? 'write' : 'apply', {
+        baseRevision: revision,
+        key: `off-${jsonOps}-${op.op}`,
+        ops: [op],
+      })
+      assert.equal(r.error, true)
+      assert.match(
+        r.json.problems[0].message,
+        /^Shaders are off for this site\. Only a person can turn them on: ask them to set "features": \{ "gpu": true \} in culm\.json/,
+      )
+    }
+  }
+})

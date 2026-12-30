@@ -1,8 +1,8 @@
 import type { Component, Node } from '../document/index.ts'
-import { isOff } from '../document/kinds.ts'
+import { isOff, openedBy, ROW_PROPS } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { tabInfo, tabsOf } from '../document/tabs.ts'
-import { walk } from '../document/tree.ts'
+import { motionsOf, walk } from '../document/tree.ts'
 import type { Ctx, Tree } from './common.ts'
 import { control } from './linked.ts'
 import { judge } from './opening.ts'
@@ -16,9 +16,12 @@ export const closesBar = (w: Node): boolean =>
   isObj(w.props) &&
   (w.props.command === 'hide-popover' || w.props.command === 'toggle-popover')
 
-/** A node, or the patch of a look or an instance, that sets `disabled`. */
+/** A node, or the patch of a look or an instance, that sets `disabled` or `pressed`, or binds one of them or `current`. */
 const sets = (o: unknown) =>
-  isObj(o) && isObj(o.props) && o.props.disabled !== undefined
+  isObj(o) &&
+  ((isObj(o.props) &&
+    (o.props.disabled !== undefined || o.props.pressed !== undefined)) ||
+    (isObj(o.bind) && ROW_PROPS.some(k => o.bind![k as never] !== undefined)))
 
 const isLink = (w: Node) =>
   w.props?.link !== undefined ||
@@ -27,7 +30,7 @@ const isLink = (w: Node) =>
 
 /** What answers the pointer on a block that is no control: a hover motion also gives it a tab stop (compile/motion.ts). */
 const hovers = (w: Node) =>
-  w.motion?.trigger === 'hover'
+  motionsOf(w).some(m => m.trigger === 'hover')
     ? 'a hover motion'
     : Array.isArray(w.on) && w.on.some(t => t.on === 'hover')
       ? 'a hover trigger'
@@ -93,7 +96,40 @@ export function checkBarOff(
     say(OPEN_BAR, 'props.open')
 }
 
-/** `disabled` on a text, a block or a button, judged on what a component use composes: none is a link, a tab is not the selected one, and a block holds nothing that still works. */
+/** Why a button cannot have `pressed`: it already says something else of itself. */
+function pressedProblem(w: Node): string | undefined {
+  const does = (k: string) =>
+    Array.isArray(w.on) && w.on.some(t => isObj(t) && isObj(t.do) && k in t.do)
+  if (isLink(w))
+    return 'A link goes to a place and is not on or off: remove pressed, or remove the link.'
+  if (tabsOf(w) === 'tab')
+    return 'A tab is marked by its panel being open, not as pressed: remove pressed.'
+  if (openedBy(w).length)
+    return 'A button that opens a popover or a dialog says whether that is open, not whether it is pressed: remove pressed.'
+  if (w.props?.current || w.bind?.current)
+    return 'A button is marked as the current page or as pressed, not both: remove pressed, or remove current.'
+  return does('filter') ||
+    does('scheme') ||
+    // one with no `dir` goes up and then down, and marks its header cell instead
+    (does('sort') && does('dir'))
+    ? 'A filter, sort or scheme button is already marked while it is the chosen one: remove pressed.'
+    : undefined
+}
+
+/** Whether a click decides `pressed`, so that a row's field would be read and never used. */
+const clickDecides = (w: Node) =>
+  Array.isArray(w.on) &&
+  w.on.some(
+    t =>
+      isObj(t) &&
+      t.on === 'click' &&
+      isObj(t.do) &&
+      ('set' in t.do ||
+        'toggle' in t.do ||
+        ('value' in t.do && 'to' in t.do && !isObj(t.do.to))),
+  )
+
+/** `disabled` on a text, a block or a button, and `pressed` on a button, judged on what a component use composes: none is a link, a tab is not the selected one, and a block holds nothing that still works. */
 export function checkDisabled(
   c: Ctx,
   trees: Tree[],
@@ -112,6 +148,24 @@ export function checkDisabled(
       tabs = undefined
     }
     c.site?.checkBarOff?.(c, root, w, say)
+    const at =
+      w.kind !== 'button'
+        ? undefined
+        : w.props?.pressed !== undefined
+          ? 'props.pressed'
+          : w.bind?.pressed && 'bind.pressed'
+    const bad = at && pressedProblem(w)
+    if (bad) say(bad, at)
+    else if (w.kind === 'button' && w.bind?.pressed && clickDecides(w))
+      say(
+        'The state or site value that its click sets decides whether it is pressed, so the field of the row is never used: remove the binding, or remove that click.',
+        'bind.pressed',
+      )
+    if (w.kind === 'button' && w.bind?.disabled && isLink(w))
+      say(
+        'Its disabled cannot hold on a link, which has no disabled state: remove the link, or remove the binding for "disabled".',
+        'bind.disabled',
+      )
     if (!isOff(w)) return
     if (isLink(w))
       say(

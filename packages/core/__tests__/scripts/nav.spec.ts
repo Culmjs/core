@@ -5,6 +5,7 @@ import {
   NAV_SCRIPT,
   NAV_PATH,
 } from '../../src/scripts/scriptsMin.ts'
+import * as shipped from '../../src/scripts/scriptsMin.ts'
 import { hostNav } from '../../src/scripts/navHost.ts'
 import { byteLength } from '../../src/compile/budgets.ts'
 import {
@@ -23,9 +24,12 @@ class El {
   attrs = new Map<string, string>()
   kids: El[] = []
   parent?: El
-  text = ''
+  words = ''
   focused = 0
   shown = 0
+  tabIndex = 0
+  lang = ''
+  dir = ''
   constructor(
     public tag: string,
     a: Record<string, string> = {},
@@ -34,13 +38,25 @@ class El {
   ) {
     for (const k in a) this.attrs.set(k, a[k]!)
     kids.forEach(k => this.attach(k))
-    this.text = text
+    this.words = text
+    this.lang = a.lang ?? ''
   }
   get id() {
     return this.attrs.get('id') ?? ''
   }
+  /** The full address, whatever the attribute says. */
   get src() {
-    return this.attrs.get('src') ?? ''
+    const v = this.attrs.get('src')
+    return v === undefined ? '' : new URL(v, 'https://x.test/').href
+  }
+  set src(v: string) {
+    this.attrs.set('src', v)
+  }
+  get integrity() {
+    return this.attrs.get('integrity') ?? ''
+  }
+  set integrity(v: string) {
+    this.attrs.set('integrity', v)
   }
   get type() {
     return this.attrs.get('type') ?? ''
@@ -66,6 +82,19 @@ class El {
     while (e.parent) e = e.parent
     return e.tag === 'html'
   }
+  /** The text of a script. Set on one that is in the document, it runs now; what it throws is reported, as a browser does, and not thrown at the caller. */
+  get text() {
+    return this.words
+  }
+  set text(v: string) {
+    this.words = v
+    if (this.tag === 'script' && !this.type && !this.src && this.isConnected)
+      try {
+        exec(v)
+      } catch {
+        /* reported */
+      }
+  }
   attach(k: El) {
     k.remove()
     k.parent = this
@@ -73,9 +102,10 @@ class El {
   }
   append(k: El) {
     this.attach(k)
-    // a classic script put into the document runs now
-    if (k.tag === 'script' && !k.type && !k.src && this.isConnected)
-      exec(k.text)
+  }
+  appendChild(k: El) {
+    this.attach(k)
+    return k
   }
   remove() {
     if (this.parent) this.parent.kids.splice(this.parent.kids.indexOf(this), 1)
@@ -109,10 +139,11 @@ class El {
   matches(sel: string): boolean {
     return sel.split(',').some(one => {
       const m =
-        /^\s*([a-z]*)(?:#([\w-]+))?((?:\.[\w-]+)*)((?:\[[^\]]+\])*)\s*$/.exec(
+        /^\s*([a-z]*)(?:#([\w-]+))?((?:\.[\w-]+)*)((?:\[[^\]]+\])*)(?::not\(\[([\w-]+)\]\))?\s*$/.exec(
           one,
         )
       if (!m) throw Error('stand-in selector: ' + one)
+      if (m[5] && this.attrs.has(m[5])) return false
       if (m[1] && m[1] !== this.tag) return false
       if (m[2] && m[2] !== this.id) return false
       const cls = (this.attrs.get('class') ?? '').split(' ')
@@ -121,10 +152,12 @@ class El {
           .split('.')
           .filter(Boolean)
           .every(c => cls.includes(c)) &&
-        [...m[4]!.matchAll(/\[([^\]=]+)(?:=([^\]]*))?\]/g)].every(a =>
-          a[2] === undefined
+        [...m[4]!.matchAll(/\[([^\]=*]+)(\*?)(?:=([^\]]*))?\]/g)].every(a =>
+          a[3] === undefined
             ? this.attrs.has(a[1]!)
-            : this.attrs.get(a[1]!) === a[2],
+            : a[2]
+              ? this.attrs.get(a[1]!)?.includes(a[3])
+              : this.attrs.get(a[1]!) === a[3],
         )
       )
     })
@@ -272,6 +305,7 @@ function rig(
     vt?: boolean
     vtReject?: boolean
     reduced?: boolean
+    origin?: string
   } = {},
 ) {
   const d = page(start)
@@ -292,7 +326,7 @@ function rig(
   const wl = new Map<string, Fn[]>()
   const pending = new Map<string, (() => void)[]>()
   const bodies = new Map<string, (() => void)[]>()
-  let at = new URL('https://x.test/')
+  let at = new URL(o.origin ?? 'https://x.test/')
   const loc = {
     get pathname() {
       return at.pathname
@@ -320,17 +354,23 @@ function rig(
     location: loc,
     history: {
       scrollRestoration: 'auto',
-      pushState: (_s: unknown, _t: string, u: string) => {
+      state: null as unknown,
+      pushState(s: unknown, _t: string, u: string) {
+        this.state = s
         pushed.push(u)
         titleAtPush.push(d.title)
         textAtPush.push(text(d))
         at = new URL(u, at)
       },
-      replaceState: (s: unknown) => replaced.push(s),
+      replaceState(s: unknown) {
+        this.state = s
+        replaced.push(s)
+      },
     },
     scrollY: 77,
     matchMedia: () => ({ matches: !!o.reduced }),
-    scrollTo: (x: number, y: number) => scrolled.push([x, y]),
+    // as a browser does: what is no number is 0
+    scrollTo: (x: number, y?: number) => scrolled.push([x, y || 0]),
     addEventListener: (t: string, f: Fn) =>
       wl.set(t, [...(wl.get(t) ?? []), f]),
     fetch: (u: string) => {
@@ -443,6 +483,8 @@ function rig(
     },
     pop: (url: string, state: unknown) => {
       at = new URL(url, at)
+      // a browser has set it by the time it tells the page
+      w.history.state = state
       ;(wl.get('popstate') ?? []).forEach(f => f({ state } as never))
     },
     link: (href: string, more: Record<string, string> = {}) => {
@@ -533,17 +575,17 @@ test('swaps_site_title_style', async () => {
     r.d.querySelector('style')!.text,
     '.b{--s-brand:var(--s-brand-l)}',
   )
-  assert.equal(r.d.documentElement.getAttribute('lang'), 'fr')
+  assert.equal(r.d.documentElement.lang, 'fr')
   assert.deepEqual(r.pushed, ['https://x.test/b/'])
   // the new page's own script text, once, after the new site is in the document
   assert.deepEqual(r.ran, ['RUN-B'])
   // focus on the new main, scroll to the top; the old page's scroll was kept for the way back
   assert.equal(r.d.querySelector('main')!.focused, 1)
-  assert.equal(r.d.querySelector('main')!.getAttribute('tabindex'), '-1')
+  assert.equal(r.d.querySelector('main')!.tabIndex, -1)
   assert.deepEqual(r.scrolled.at(-1), [0, 0])
   assert.deepEqual(r.replaced, [{ y: 77 }])
   assert.equal(r.w.history.scrollRestoration, 'manual')
-  // the script files stay: a swap never adds or removes one
+  // the script files stay: a swap removes none, and adds none here
   assert.equal(r.d.querySelectorAll('script').length, 2)
 })
 
@@ -654,13 +696,13 @@ test('full_load_when_marked', async () => {
   await flush()
   assert.equal(text(r.d), 'about text')
 
-  // a current page that is marked 0 (or not at all) loads the link in full at once, with no fetch
+  // a current page that is marked 0 (or not at all) leaves the link to the browser, with no fetch
   for (const n of ['0', undefined]) {
     const z = rig({ ...A, n }, { '/ok/': { at: B } })
-    z.click(z.link('/ok/'))
+    assert.equal(z.click(z.link('/ok/')).defaultPrevented, false, String(n))
     await flush()
     assert.deepEqual(z.fetched, [], String(n))
-    assert.deepEqual(z.assigned, ['https://x.test/ok/'], String(n))
+    assert.deepEqual(z.assigned, [], String(n))
     assert.deepEqual(z.pushed, [], String(n))
   }
 })
@@ -741,6 +783,112 @@ test('needs_a_script_not_loaded', async () => {
   assert.equal(text(l.d), 'c')
 })
 
+test("a swap adds the page's tool files, once, with their hash, and no other file", async () => {
+  // every file the compiler writes into `_culm/`, one of an island and names that only look like a tool file
+  const own = Object.entries(shipped)
+    .filter(([k]) => k.endsWith('_PATH'))
+    .map(([, v]) => (v as string).slice('_culm/'.length))
+  assert.ok(own.length >= 9)
+  const more = [
+    'agent.js',
+    'agent-tools.js',
+    'agent-page.js',
+    'list-agent.js',
+    'my-agent.js',
+    'islands/tools.0123abcd.js',
+    'islands/page.js',
+    'x/_culm/page.js',
+    'mypage.js',
+    'page.js?x=1',
+    'page.js/evil.js',
+    'pageXjs',
+    'tools.mjs',
+  ]
+  const added: string[] = []
+  for (const f of [...own, ...more]) {
+    if (f === 'nav.js') continue
+    const r = rig(A, {
+      '/b/': {
+        at: {
+          ...B,
+          files: ['nav.js'],
+          scripts: [{ src: '/_culm/' + f, integrity: 'sha256-x' }],
+        },
+      },
+      '/c/': { at: { ...B, files: ['nav.js', f] } },
+      '/': { at: A },
+    })
+    const mine = () =>
+      r.d.querySelectorAll('script').filter(s => s.src.endsWith('/_culm/' + f))
+    r.click(r.link('/b/'))
+    await flush()
+    if (r.assigned.length) {
+      assert.equal(mine().length, 0, f)
+      continue
+    }
+    added.push(f)
+    assert.deepEqual(
+      mine().map(s => s.integrity),
+      ['sha256-x'],
+    )
+    r.pop('/', null)
+    await flush()
+    r.click(r.link('/c/'))
+    await flush()
+    assert.equal(mine().length, 1, `${f} is added once`)
+  }
+  assert.deepEqual(added.sort(), [
+    'agent-tools.js',
+    'agent.js',
+    'list-tools.js',
+    'page.js',
+    'search.js',
+    'tools.js',
+  ])
+  // a file of the same name on another host, one with settings, and one of a host whose own name looks like a tool file
+  for (const s of [
+    { src: 'https://cdn.test/_culm/page.js' },
+    { src: '/_culm/page.js', 'data-x': '1' },
+  ] as Record<string, string>[]) {
+    const r = rig(A, { '/b/': { at: { ...B, scripts: [s] } } })
+    r.click(r.link('/b/'))
+    await flush()
+    assert.deepEqual(r.assigned, ['https://x.test/b/'], s.src)
+  }
+  const h = rig(
+    A,
+    { '/b/': { at: { ...B, files: ['nav.js', 'live.js'] } } },
+    { origin: 'https://tools.js.test' },
+  )
+  h.click(h.link('/b/'))
+  await flush()
+  assert.deepEqual(h.assigned, ['https://tools.js.test/b/'])
+})
+
+test('a tool file that fails to load is asked for again by the next page that needs it, and one that loads is not', async () => {
+  for (const f of ['page.js', 'list-tools.js', 'agent.js']) {
+    const with_ = { ...B, files: ['nav.js', f] }
+    const r = rig(A, { '/b/': { at: with_ }, '/': { at: A } })
+    const mine = () =>
+      r.d.querySelectorAll('script').filter(s => s.src.endsWith('/_culm/' + f))
+    const round = async () => {
+      r.click(r.link('/b/'))
+      await flush()
+      const tags = mine()
+      r.pop('/', null)
+      await flush()
+      return tags
+    }
+    const [first] = await round()
+    assert.ok(first)
+    ;(first as unknown as { onerror(): void }).onerror()
+    assert.equal(mine().length, 0)
+    const [second] = await round()
+    assert.ok(second && second !== first, `${f} is asked for again`)
+    assert.deepEqual(await round(), [second], `${f} is kept once it loads`)
+    assert.deepEqual(r.assigned, [])
+  }
+})
 test('config_is_replaced', async () => {
   const scans: { connected: boolean; text: string; site: string }[] = []
   const r = rig(
@@ -944,7 +1092,7 @@ test('a link with a fragment lands on its element', async () => {
 
 test('the shipped file', () => {
   assert.equal(NAV_PATH, '_culm/nav.js')
-  assert.ok(byteLength(NAV_SCRIPT) > 0)
+  assert.ok(byteLength(NAV_SCRIPT) < 2500, String(byteLength(NAV_SCRIPT)))
   // ES2017: no syntax a visitor's older browser lacks, and nothing that writes markup
   assert.doesNotMatch(NAV_SCRIPT, /\?\.|\?\?|\|\|=|innerHTML|eval\(|import\(/)
 })
@@ -1062,10 +1210,11 @@ test('a throwing inline script still restores document.addEventListener', async 
   r.click(r.link('/b/'))
   await flush()
   assert.equal(Object.hasOwn(r.d, 'addEventListener'), false)
-  // pushState already ran before the inline script threw, so recovery uses location.replace (no duplicate history entry)
+  // the browser reports the error; the page is in place, as it is after a full load of a page whose script throws
+  assert.equal(text(r.d), 'about text')
   assert.deepEqual(r.pushed, ['https://x.test/b/'])
   assert.deepEqual(r.assigned, [])
-  assert.deepEqual(r.replacedLoc, ['https://x.test/b/'])
+  assert.deepEqual(r.replacedLoc, [])
 })
 
 test('missing .s-site or <style> falls back before detaching data-n-keep, changing title, or pushing history', async () => {

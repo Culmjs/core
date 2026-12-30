@@ -4,6 +4,7 @@ import {
   access,
   mkdtemp,
   readdir,
+  readFile,
   rm,
   symlink,
   writeFile,
@@ -169,4 +170,33 @@ test('openProject bounds projectCache with LRU eviction and honours cache: false
   }
   const a3 = await openProject(firstDir)
   assert.notEqual(a1.registry, a3.registry, 'oldest entry evicted from cache')
+})
+
+test('a block file is judged by the styles site.json has now, not by those it had when the project was first opened', async () => {
+  const dir = await copyFixture('site-basic')
+  const site = await readFile(join(dir, 'site.json'), 'utf8')
+  const block = await readFile(join(dir, 'blocks/top.json'), 'utf8')
+  const colours = (colors: object[]) =>
+    writeFile(
+      join(dir, 'site.json'),
+      site.replace(
+        '"styles": {',
+        `"styles": { "colors": ${JSON.stringify(colors)},`,
+      ),
+    )
+  const said = async () =>
+    (await openProject(dir)).loaded.problems.map(p => p.file)
+  await colours([{ id: 'sand', name: 'Sand', value: '#ddccaa' }])
+  await writeFile(
+    join(dir, 'blocks/top.json'),
+    block.replace(
+      '"name": "Top bar",\n        "slot": {},',
+      '"name": "Top bar",\n        "slot": {}, "style": { "base": { "bg": { "style": "sand" } } },',
+    ),
+  )
+  assert.deepEqual(await said(), [])
+  await colours([])
+  assert.ok((await said()).includes('blocks/top.json'))
+  await colours([{ id: 'sand', name: 'Sand', value: '#ddccaa' }])
+  assert.deepEqual(await said(), [])
 })

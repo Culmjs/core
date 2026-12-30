@@ -1,3 +1,6 @@
+import { asDrawn, inLanguage, langOf } from '../document/languages.ts'
+import { builtPage } from '../data/index.ts'
+import { choices } from '../document/rules.ts'
 import { find, type Problem, type SiteDocument } from '../document/index.ts'
 import { baseCss } from '../style/baseCss.ts'
 import { fontFaceCss } from '../style/fonts.ts'
@@ -11,7 +14,9 @@ import {
   checkedInput,
   siteElement,
   type CompileOptions,
+  partsOf,
 } from './page.ts'
+import { pageParts } from './schemeTurns.ts'
 import { ruleList } from './shareRules.ts'
 
 const refused = (problems: Problem[]) => ({ ok: false as const, problems })
@@ -131,15 +136,17 @@ export function compileSubtree(
     const { problems } = checked
     if (problems.length) return refused(problems)
     doc = checked.doc
-    const page = doc.pages.find(p => p.id === pageId)
+    const page = builtPage(doc.pages, pageId)
     if (!page)
       return refused([
         {
           code: 'INVALID_DOCUMENT',
-          message: `There is no page "${pageId}".`,
+          message: `There is no page "${pageId.slice(0, 40)}". Name a page by its id: ${choices(doc.pages.map(p => p.id))}.`,
           path: 'pages',
         },
       ])
+    options = { ...options, lang: options.lang ?? page.lang }
+    doc = inLanguage(doc, options.lang ?? langOf(doc, page))
     if (![page.root, doc.header, doc.footer].some(root => find(root, nodeId)))
       return refused([
         {
@@ -153,6 +160,9 @@ export function compileSubtree(
       [page.root, doc.header, doc.footer],
       { ...options, mode: 'edit' },
       nodeId,
+      undefined,
+      page.row,
+      pageParts(doc, page.id, options),
     )
     const barred: Problem[] = []
     const site = siteElement(
@@ -164,6 +174,8 @@ export function compileSubtree(
       undefined,
       undefined,
       barred,
+      undefined,
+      { partAt: partsOf(doc, asDrawn) },
     )
     const found = elementsFor(site, nodeId)
     const used = new Set<string>()

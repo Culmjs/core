@@ -6,14 +6,25 @@ import type {
   Node,
   Run,
   SiteDocument,
+  ShapeGeometry,
 } from '../document/index.ts'
+import { ADVICE_CHECKS, NEVER_ACCEPTED } from '../document/checkIds.ts'
 import type { Problem } from '../document/problems.ts'
+import { kindSpec } from '../document/kinds.ts'
+import { langOf } from '../document/languages.ts'
 import { droppedSampleText } from '../document/names.ts'
+import { knowsNumbers } from '../document/numbers.ts'
 import { CHAIN } from '../document/layers.ts'
 import { isRequired } from '../document/required.ts'
-import { orderedChildren, walk } from '../document/tree.ts'
+import { onlyScheme } from '../document/scheme.ts'
+import { orderedChildren, stepMotions, walk } from '../document/tree.ts'
 import { shownAtLayout } from '../document/visibility.ts'
-import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
+import {
+  effectivePlacement,
+  flagOf,
+  floating,
+  wrapping,
+} from '../layout/placement.ts'
 import { isAsInserted } from '../registry/block.ts'
 import { MEASURE_HITS_MAX } from '../registry/limits.ts'
 import type { PluginCheckInput, Registry } from '../registry/index.ts'
@@ -30,6 +41,8 @@ import { outlineOf } from './outline.ts'
 import { shellOf, unrolledTrees } from './unrolled.ts'
 import type {
   ContrastRaw,
+  RefusedRaw,
+  CoveredRaw,
   Finding,
   LayoutRaw,
   MeasuredBox as Box,
@@ -60,7 +73,7 @@ export const THRESHOLDS = {
   emojiCount: 3,
   /** a button this share of its parent's width, and wider than stretchMin or stretchLabel times its label's width, is stretched */
   stretchShare: 0.8,
-  stretchMin: 280,
+  stretchMin: 400,
   stretchLabel: 2.5,
   /** the width of a character, in em, for a label of unknown font */
   charEm: 0.55,
@@ -72,10 +85,24 @@ export const THRESHOLDS = {
   coverShare: 0.9,
   /** a last line shorter than this share of the longest line is an orphan */
   orphanShare: 0.25,
+  /** a last line of one word is an orphan below this share */
+  loneShare: 0.5,
   /** the least distance from the text of a bleed section to the window edge */
   gutter: 56,
+  /** the least such distance when the header keeps the same one */
+  sharedGutter: 32,
   /** a page whose paragraphs of 3 lines or more cover this share of its text is long form */
   longForm: 0.7,
+  /** the least size of a shape's label as drawn, unless the site's text range starts lower */
+  labelPx: 9,
+  /** two texts are drawn over one another when their lines share more than this share of the lower one's height */
+  textOver: 0.4,
+  /** a block painted over a line hides it when it takes more than this share of the line's height */
+  textCover: 0.3,
+  /** a picture or a drawing is hidden when a solid block takes more than this share of it */
+  pictureCover: 0.5,
+  /** The share of a control, beside its middle, that a block over it must take to hide it. */
+  controlCover: 0.3,
 } as const
 const T = THRESHOLDS
 /** The contrast ratio no plug-in exception lowers, and the smaller side of a tap target in px (WCAG 2.2 AA) an entry without a `floor` keeps; a `floor` goes down to 16. */
@@ -147,6 +174,41 @@ export const CLASS: Record<CheckId, 1 | 2 | 3> = {
   glow: 2,
   'emoji-icon': 2,
   fonts: 2,
+  'motion-refused': 2,
+  'small-label': 2,
+  'cut-label': 2,
+  'cut-layer': 2,
+  'chart-label': 2,
+  'chart-language': 2,
+  'pinned-clip': 2,
+}
+
+/** What keeps a shader region or a split text static, by the word the page's script gives, and what to do about it. */
+const REFUSED: Record<string, [cause: string, fix: string]> = {
+  blend: [
+    'a filter on it, around it or in it, a filter of what lies behind over it, or a blend mode that can reach it could turn a small change of light into a flash',
+    'Take the filter, the blend mode or the grain off, or put the blend in a block that is a layer of its own and does not hold the shader: one of kind `free` or with `grain`. In Chrome and Edge that keeps both; in Safari and Firefox the shader then shows its own background all the same. No block holds the blend of an open popover or dialog: take that one off.',
+  ],
+  pair: [
+    'another block with a shader lies over it or under it, and the two could add up to a faster change of light than one may make',
+    'Space the two blocks apart, or keep one of the two shaders.',
+  ],
+  page: [
+    'the page has 2,000 elements or more',
+    'Put the shader on a shorter page.',
+  ],
+  joined: [
+    'its letters are joined, and joined letters are never taken apart',
+    'Target "words".',
+  ],
+  against: [
+    'some of it runs against the direction of the page, which keeps it whole',
+    'Target "words" when it is a single word, else "self" or "children".',
+  ],
+  split: [
+    'its lines, words or letters would not stay in place when taken apart at this width',
+    'Target "self" or "children", split the text into shorter ones, or give it a little more room.',
+  ],
 }
 
 /** The advice that goes with each class 2 finding. */
@@ -164,17 +226,17 @@ export const FIX: Partial<Record<CheckId, string>> = {
   'unnamed-link':
     'Give the picture an alt, or the button or icon a label, that says where the link goes.',
   'stretched-button':
-    'Set its slot align to start or center, or its width to fit, so it is as wide as its label (recipe buttons).',
+    'Set its slot align to start or center, or its width to fit, so it is as wide as its label.',
   'header-edge':
     'Give it the side padding of the sections, or hold its content in a centred column with their max width.',
   'hero-bare':
-    'Give the hero a visual on its empty side: an image, shapes placed on that side, or a split into two columns (recipe hero).',
+    'Give the hero a visual on its empty side: an image, shapes placed on that side, or a split into two columns.',
   'orphan-heading':
     'Set balance on the heading, or change its max width or its words, so the last line holds more than one word.',
   'bleed-gutter':
     'Hold the content in an inner column of max width 1120, centred, or give the section at least 56 px of side padding.',
   'all-stacked':
-    'Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).',
+    'Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape.',
   'no-accent':
     'Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.',
   'chrome-as-inserted': 'Edit the block, or remove it.',
@@ -186,7 +248,25 @@ export const FIX: Partial<Record<CheckId, string>> = {
   'emoji-icon': 'Use the icon kind or a small shape in its place, or drop it.',
   fonts:
     'Name a font that has the script with setFonts ({google:"Name"}); a held font is fetched again with the subsets the text needs, replacing its files. If a held file already has the script, give its entry in font.json a `range` that holds it instead.',
+  'small-label':
+    'Give the label a larger size, hold the drawing in a box with overflow scroll-x and a min width on phone, or show a second drawing with a narrower view on phone (a chart takes phone: {"view": [360, 240]}).',
+  'cut-label':
+    'Move the label inward, set its anchor to the side it is near, or make the view wider.',
+  'chart-label':
+    'Give the chart a label with what it shows and its main numbers, such as "Bar chart: tickets fell from 11 in February to 0 in May".',
+  'chart-language':
+    'If that is right for your readers, keep it with "accept" on the chart. If not, leave the numbers out ("grid": false; on a donut, no labels) and write them in a text beside the chart.',
+  'cut-layer':
+    'Place the layer inside the block that cuts it, or let that block show what passes its edge (overflow visible).',
+  'pinned-clip':
+    'Give the block overflow scroll-x, with scrollbar none if no bar should show: the scene plays the same, and without motion a visitor can scroll it.',
 }
+
+/** Whether a finding makes `culm check` fail: class 1 or 2, not advice, not allowed by a plug-in and not accepted by its node. */
+export const failsCheck = (
+  f: Pick<Finding, 'class' | 'advice' | 'allowedBy' | 'accepted'>,
+): boolean =>
+  f.class < 3 && !f.advice && !f.allowedBy && f.accepted === undefined
 
 /** A finding's identity across runs. A `fonts` finding also names its script (`observed`), so one node's two scripts are two findings. */
 export function findingKey(
@@ -214,6 +294,8 @@ const usualGap = (gaps: number[]) => {
 }
 
 const px = (n: number) => Math.round(n)
+/** A size that must reach a least one, in whole px: 23.6 is not 24. */
+const floor = (n: number) => Math.floor(n)
 const right = (b: Box) => b.x + b.w
 const bottom = (b: Box) => b.y + b.h
 /** Boxes that share more than a pixel vertically sit side by side. */
@@ -233,14 +315,22 @@ type Input = {
   dir: 'ltr' | 'rtl'
   layouts: LayoutRaw[]
   contrast: ContrastRaw[]
+  /** the shader regions and split texts the page left static, with motion on */
+  refused?: RefusedRaw[]
+  /** the texts a block taken out of the flow is painted over */
+  covered?: CoveredRaw[]
   /** the page, its header and footer are read from this, with component instances unrolled */
   doc: SiteDocument
   registry: Registry
   loaded: { fonts: boolean; assets: boolean }
   /** the fonts the folder holds, as `readHeld` reads them; without them no held font is known to cover a script */
   fonts?: SiteFonts
+  /** the scheme the layouts were measured in, unless one says its own; default light */
+  theme?: 'light' | 'dark'
   /** the page's compile problems: each becomes one class 1 finding, check 'invalid' */
   problems?: Problem[]
+  /** the state the page was put in, and how a message says it (`with "menu" open`); absent for the page as it opens. No plug-in is asked about it: its probe saw the page as it opens. */
+  state?: { token: string; words: string }
   /** each plug-in's probe output for this page, per measured width, by plug-in name */
   pluginProbe?: Record<
     string,
@@ -278,10 +368,16 @@ type Assert<T extends true> = T
 /**
  * The design checks over one page in one direction (one call, its three layouts). The outline gives the structure; `root` is read only for
  * what the outline leaves out: a Free child's front/behind layering, a row's direction and a heading's words.
- * Geometry is measured in the light theme only; contrast findings carry the theme and width they were measured at.
+ * Geometry is measured in one theme only, `theme` or the layout's own; contrast findings carry the theme and width they were measured at.
  */
 export function runChecks(input: Input): Finding[] {
   const { layouts, contrast, doc, revision, page, dir, loaded } = input
+  const theme = input.theme ?? 'light'
+  /** The width and scheme a layout was measured at. */
+  const cellOf = (layout: Layout) => ({
+    width: WIDTH_OF[layout],
+    theme: layouts.find(l => l.layout === layout)?.theme ?? theme,
+  })
   const out: Finding[] = []
   const trees = unrolledTrees(doc, page, input.registry)
   // A page that is not in the document has no tree of its own: an empty one stands in, so the header and footer are still read.
@@ -302,6 +398,13 @@ export function runChecks(input: Input): Finding[] {
   for (const t of trees) walk(t, w => widgets.set(w.id, w))
   const sections = kids.get(root.id) ?? []
 
+  const { state } = input
+  /** A message that does not say the state where it says the layout says it at its end. */
+  const inState = (message: string) =>
+    !state || message.includes(state.words)
+      ? message
+      : `${message.replace(/\.$/, '')} (${state.words}).`
+
   const push: Push = (
     check,
     cls,
@@ -321,14 +424,17 @@ export function runChecks(input: Input): Finding[] {
       class: cls,
       revision,
       nodes,
-      state: 'default',
+      ...((ADVICE_CHECKS as readonly string[]).includes(check)
+        ? { advice: true as const }
+        : {}),
+      state: state?.token ?? 'default',
       fonts: loaded.fonts,
       assets: loaded.assets,
       observed,
       expected,
       ...(cause ? { cause } : {}),
       ...(fix ? { fix } : {}),
-      message,
+      message: inState(message),
       key: findingKey({ check, page, nodes, ...cell, dir, observed }),
     })
 
@@ -365,11 +471,27 @@ export function runChecks(input: Input): Finding[] {
       (rowOn(parent, l) ? p.justify : p.align) === 'center'
     )
   }
+  /** The words a block shows, for one whose words come from data. */
+  const shows = (id: string) =>
+    input.layouts.flatMap(l => l.nodes).find(n => n.id === id && n.text?.said)
+      ?.text?.said
   const label = (id: string) => {
     const n = info.get(id)
-    return n
-      ? `${n.kind[0].toUpperCase()}${n.kind.slice(1)} "${n.name}"`
-      : `"${id}"`
+    if (!n) return `"${id}"`
+    const kind = `${n.kind[0].toUpperCase()}${n.kind.slice(1)}`
+    // a name nobody chose for this block is said by its words, or with its id
+    const unnamed = n.name === kindSpec(n.kind, input.registry.kinds())?.label
+    if (!unnamed && !doc.components.some(c => c.name === n.name))
+      return `${kind} "${n.name}"`
+    const p = widgets.get(id)?.props as
+      | { runs?: { text?: unknown }[]; label?: unknown; alt?: unknown }
+      | undefined
+    const words = Array.isArray(p?.runs)
+      ? p.runs.map(r => r.text ?? '').join('')
+      : (p?.label ?? p?.alt)
+    return typeof words === 'string' && words.trim()
+      ? `${kind} "${words.trim().slice(0, 40)}"`
+      : `${kind} "${shows(id) ?? n.name}" (id "${id}")`
   }
   const ancestors = (id: string) => {
     const a: string[] = []
@@ -380,12 +502,12 @@ export function runChecks(input: Input): Finding[] {
   const sectionOf = (id: string) =>
     [id, ...ancestors(id)].find(a => info.get(a)?.parent === root.id) ?? id
 
-  // Compile problems have no cell of their own; they sit at the desktop width in the light theme.
+  // Compile problems have no cell of their own; they sit at the desktop width in the theme measured.
   for (const p of input.problems ?? [])
     push(
       'invalid',
       1,
-      { width: WIDTH_OF.desktop, theme: 'light' },
+      { width: WIDTH_OF.desktop, theme },
       p.nodeId ? [p.nodeId] : [],
       p.code,
       'no compile problems',
@@ -393,7 +515,9 @@ export function runChecks(input: Input): Finding[] {
     )
 
   // Shapes: document-only findings, at 1280 light like `invalid`.
-  const docCell = { width: WIDTH_OF.desktop, theme: 'light' as const }
+  const docCell = { width: WIDTH_OF.desktop, theme }
+  // with one scheme there is no other for a # colour to follow
+  const oneScheme = onlyScheme(doc) !== undefined
   const isHex = (c: unknown) => typeof c === 'string' && c.startsWith('#')
   for (const w of widgets.values()) {
     if (w.kind !== 'shape') continue
@@ -420,7 +544,7 @@ export function runChecks(input: Input): Finding[] {
           paints.push(...paintColors(mk.fill))
           lines.push(mk.stroke?.color)
         }
-    if ([...paints, ...lines].some(isHex))
+    if (!oneScheme && [...paints, ...lines].some(isHex))
       push(
         'raw-colour',
         2,
@@ -454,10 +578,63 @@ export function runChecks(input: Input): Finding[] {
       )
   }
 
-  // Links a screen reader announces with no name: document-only, like the shapes. A bound alt or label comes from the data.
+  // A bound alt or label comes from the data.
   const blank = (w: Node, prop: string) =>
     !w.bind?.[prop] &&
     !(typeof w.props?.[prop] === 'string' && w.props[prop].trim())
+
+  // Charts: one finding for a page, which names those that do not accept it, or all of them when each does.
+  const chartOf = (w: Node) => {
+    const g = w.props?.geometry as
+      Partial<Extract<ShapeGeometry, { type: 'chart' }>> | undefined
+    return w.kind === 'shape' && g?.type === 'chart' ? g : undefined
+  }
+  const pushCharts = (
+    check: 'chart-label' | 'chart-language',
+    found: Node[],
+    observed: string,
+    expected: string,
+    say: (one: boolean, names: string) => string,
+  ) => {
+    const open = found.filter(w => w.accept?.[check] === undefined)
+    const ids = (open.length ? open : found).map(w => w.id)
+    if (ids.length)
+      push(
+        check,
+        2,
+        docCell,
+        ids,
+        observed,
+        expected,
+        say(ids.length === 1, ids.map(label).join(', ')),
+      )
+  }
+  pushCharts(
+    'chart-label',
+    [...widgets.values()].filter(w => chartOf(w) && blank(w, 'label')),
+    'no label',
+    'a label that says what the chart shows',
+    (one, names) =>
+      `${names} ${one ? 'is a chart' : 'are charts'} with no label, so a screen reader does not say what ${one ? 'it shows' : 'they show'}. Where the text beside a chart already says it, write "accept": {"chart-label": "<why>"} on the chart.`,
+  )
+  // a spark writes no numbers
+  const lang = langOf(doc, doc.pages.find(p => p.id === page) ?? {})
+  if (!knowsNumbers(lang))
+    pushCharts(
+      'chart-language',
+      [...widgets.values()].filter(w => {
+        const g = chartOf(w)
+        return g?.chart === 'donut'
+          ? g.labels?.some(Boolean)
+          : g && g.chart !== 'spark' && g.grid !== false
+      }),
+      lang,
+      'a language whose numbers Culm knows',
+      (one, names) =>
+        `${names} ${one ? 'writes its' : 'write their'} numbers as English does (21,000 and 33.3%): Culm does not know how "${lang}", the language of the page, writes them.`,
+    )
+
+  // Links a screen reader announces with no name: document-only, like the shapes.
   for (const w of widgets.values()) {
     const linked =
       (!!w.props?.link && typeof w.props.link === 'object') || !!w.bind?.link
@@ -565,7 +742,7 @@ export function runChecks(input: Input): Finding[] {
   }
 
   // The design findings of the document. `chrome-as-inserted` waits until the layouts are read.
-  const design = docDesign(doc, page, trees, input.registry)
+  const design = docDesign(doc, page, trees, input.registry, label)
   const pushDoc = (h: (typeof design)[number]) =>
     push(
       h.check,
@@ -578,6 +755,22 @@ export function runChecks(input: Input): Finding[] {
     )
   for (const h of design) if (h.check !== 'chrome-as-inserted') pushDoc(h)
 
+  for (const r of input.refused ?? []) {
+    const [cause, fix] = REFUSED[r.reason]!
+    const text = ['split', 'joined', 'against'].includes(r.reason)
+    push(
+      'motion-refused',
+      2,
+      { width: r.width, theme: 'light' },
+      [r.id],
+      r.by && r.by !== r.id ? `${r.reason} ${r.by}` : r.reason,
+      text ? 'text that splits' : 'a shader that paints',
+      `${label(r.id)} ${text ? 'is not split, so it does not move' : 'shows its flat background, not its shader'}: ${cause}${r.by && r.by !== r.id ? ` (${label(r.by)})` : ''}.`,
+      undefined,
+      fix,
+    )
+  }
+
   for (const c of contrast) {
     const seen = Math.floor(c.ratio * 10) / 10 // never rounds up to the threshold
     const need = c.large ? T.contrastLarge : T.contrastBody
@@ -589,15 +782,15 @@ export function runChecks(input: Input): Finding[] {
         [c.id],
         seen,
         `at least ${need}:1`,
-        `${label(c.id)} has text at ${seen}:1 in the ${c.scheme} scheme${c.sampled ? ' (sampled over a picture or gradient)' : ''}; ${c.large ? 'large' : 'body'} text needs ${need}:1.`,
+        `${label(c.id)} has ${c.said ? `the text "${c.said}"` : 'text'} at ${seen}:1 in the ${c.scheme} scheme${c.sampled ? ' (sampled over a picture or gradient)' : ''}; ${c.large ? 'large' : 'body'} text needs ${need}:1.`,
       )
   }
 
   // the heading pairs the visual pass reported on desktop
   const byPosition = new Set<string>()
   for (const L of layouts) {
-    const on = `on ${L.layout}`
-    const cell = { width: WIDTH_OF[L.layout], theme: 'light' as const }
+    const on = `on ${L.layout}${state ? ` ${state.words}` : ''}`
+    const cell = cellOf(L.layout)
     const add = (
       check: CheckId,
       nodes: string[],
@@ -612,14 +805,16 @@ export function runChecks(input: Input): Finding[] {
     const shownKids = (id: string) => (kids.get(id) ?? []).filter(k => shown(k))
 
     const wide = new Set(L.wide.map(x => x.id))
-    for (const { id, by } of L.wide) {
+    for (const { id, by, in: layer } of L.wide) {
       if (ancestors(id).some(a => wide.has(a))) continue // the outermost block past the edge is the one to fix
       add(
         'off-screen',
         [id],
         by,
-        `the block ends within the ${L.width} px window`,
-        `${label(id)} is ${px(shown(id)?.w ?? 0)} px wide ${on} (${by} past the screen).`,
+        layer === undefined
+          ? `the block ends within the ${L.width} px window`
+          : 'the block ends within the layer it is in',
+        `${label(id)} is ${px(shown(id)?.w ?? 0)} px wide ${on} (${by} past ${layer === undefined ? 'the screen' : label(layer)}).`,
       )
     }
     if (L.docWidth > L.width)
@@ -646,6 +841,22 @@ export function runChecks(input: Input): Finding[] {
       }
       if (x1 <= x0) continue
       const by = Math.max(p.box.x - x0, x1 - right(p.box))
+      // Pulled out by its own margin, as a close button is to line its cross up with an edge, it only stands in the padding of the surface
+      // around: nobody sees the edge of a parent that paints none.
+      const surface = [parent!, ...ancestors(parent!)].find(a => {
+        const c = at.get(a)
+        return c && (c.bg || c.clip || c.scroll || c.fixedOrSticky)
+      })
+      const s = surface === parent ? undefined : at.get(surface ?? '')?.box
+      if (
+        s &&
+        n.pull &&
+        p.box.x - n.box.x <= n.pull[0] + 1 &&
+        right(n.box) - right(p.box) <= n.pull[1] + 1 &&
+        n.box.x >= s.x - 1 &&
+        right(n.box) <= right(s) + 1
+      )
+        continue
       if (by > 1)
         add(
           'overflow',
@@ -702,9 +913,9 @@ export function runChecks(input: Input): Finding[] {
           add(
             'tap-target',
             [n.id],
-            `${px(n.tap.w)} x ${px(n.tap.h)}`,
+            `${floor(n.tap.w)} x ${floor(n.tap.h)}`,
             `at least ${T.tap} x ${T.tap} px`,
-            `${label(n.id)} is ${px(n.tap.w)} x ${px(n.tap.h)} px ${on}; a tap target needs ${T.tap} x ${T.tap}.`,
+            `${label(n.id)} is ${floor(n.tap.w)} x ${floor(n.tap.h)} px ${on}; a tap target needs ${T.tap} x ${T.tap}.`,
           )
       }
 
@@ -753,6 +964,19 @@ export function runChecks(input: Input): Finding[] {
       }
     }
 
+    /** What a block draws: each line of its text, and with `textOnly` false each block in it that shows something else. */
+    const drawn = (id: string, textOnly: boolean): Box[] => {
+      const n = at.get(id)
+      if (!n?.box) return []
+      const below = shownKids(id)
+      const own = n.text
+        ? (n.text.rects?.map(([x, y, w, h]) => ({ x, y, w, h })) ?? [n.box])
+        : !textOnly && !below.length && n.visible
+          ? [n.box]
+          : []
+      return [...own, ...below.flatMap(k => drawn(k, textOnly))]
+    }
+
     // The edge a line of text starts from: the left on a ltr page, the right on a rtl one.
     const start = (b: Box) => (dir === 'rtl' ? right(b) : b.x)
     // Siblings: overlap, alignment, symmetry and stacked rows.
@@ -768,6 +992,29 @@ export function runChecks(input: Input): Finding[] {
       const layered = (id: string) =>
         at.get(id)!.fixedOrSticky ||
         (widgets.has(id) && floating(widgets.get(id)!, flagOf(L.layout)))
+      // Taken out of the flow by its style: over its siblings on purpose, unless its words land on theirs or it hides them.
+      const absolute = (id: string) =>
+        declOn(id, L.layout).position === 'absolute'
+      // A block's box spans the float its words go round, and every column its words run through: what it draws is judged, line by line.
+      const columns = declOn(parent, L.layout).textColumns !== undefined
+      const floats = (id: string) =>
+        (declOn(id, L.layout).float ?? 'none') !== 'none' ||
+        (widgets.has(id) && wrapping(widgets.get(id)!, flagOf(L.layout)))
+      // Lines go round a float's box: a drop cap set tight has letters taller than that, with nothing drawn there.
+      const seen = (x: { id: string; box: Box }, textOnly: boolean) => {
+        const all = drawn(x.id, textOnly)
+        if (!floats(x.id)) return all
+        return all.map(d => {
+          const y = Math.max(d.y, x.box.y)
+          return { ...d, y, h: Math.min(bottom(d), bottom(x.box)) - y }
+        })
+      }
+      const holds = (root: string, id: string): boolean =>
+        root === id || shownKids(root).some(k => holds(k, id))
+      const hides = (x: string, y: string) =>
+        input.covered?.some(
+          v => v.width === L.width && holds(x, v.by) && holds(y, v.id),
+        )
       boxes.forEach((a, i) => {
         for (const c of boxes.slice(i + 1)) {
           // a union of a list's rows spans every row, so it meets its siblings' unions without anything overlapping
@@ -777,14 +1024,31 @@ export function runChecks(input: Input): Finding[] {
             Math.min(right(a.box), right(c.box)) - Math.max(a.box.x, c.box.x)
           const h =
             Math.min(bottom(a.box), bottom(c.box)) - Math.max(a.box.y, c.box.y)
-          if (w > 1 && h > 1)
-            add(
-              'overlap',
-              [a.id, c.id],
-              `${px(w)} x ${px(h)}`,
-              'sibling blocks overlap by at most 1 px in each direction, unless layered or fixed',
-              `${label(a.id)} and ${label(c.id)} overlap by ${px(w)} x ${px(h)} px ${on}.`,
+          if (!(w > 1 && h > 1)) continue
+          const over = absolute(a.id) || absolute(c.id)
+          if (over || columns || floats(a.id) || floats(c.id)) {
+            const mine = seen(a, over)
+            const theirs = seen(c, over)
+            if (
+              !(over && (hides(a.id, c.id) || hides(c.id, a.id))) &&
+              !mine.some(x =>
+                theirs.some(
+                  y =>
+                    Math.min(right(x), right(y)) - Math.max(x.x, y.x) > 1 &&
+                    Math.min(bottom(x), bottom(y)) - Math.max(x.y, y.y) >
+                      (over ? T.textOver * Math.min(x.h, y.h) : 1),
+                ),
+              )
             )
+              continue
+          }
+          add(
+            'overlap',
+            [a.id, c.id],
+            `${px(w)} x ${px(h)}`,
+            'sibling blocks overlap by at most 1 px in each direction, unless layered or fixed',
+            `${label(a.id)} and ${label(c.id)} overlap by ${px(w)} x ${px(h)} px ${on}.`,
+          )
         }
       })
       if (!pBox || !boxes.length) continue
@@ -961,9 +1225,10 @@ export function runChecks(input: Input): Finding[] {
               w: Math.max(right(u), right(b)) - Math.min(u.x, b.x),
               h: Math.max(bottom(u), bottom(b)) - Math.min(u.y, b.y),
             }
+    // `edge` reads where content starts: a picture that touches a side of the window bleeds, and starts nothing.
     // `marks` also counts a shape or icon, so a logo before the brand starts the header's ink.
     // A window-wide band or a floating block is decoration, not a mark.
-    const textInk = (id: string, marks = false): Box | null => {
+    const textInk = (id: string, edge = false, marks = false): Box | null => {
       const n = at.get(id)
       const kind = info.get(id)?.kind
       const w = widgets.get(id)
@@ -974,7 +1239,11 @@ export function runChecks(input: Input): Finding[] {
         (kind === 'shape' || kind === 'icon') &&
         !floats &&
         (n?.box?.w ?? 0) < L.width
-      let own = n?.box && (n.text || kind === 'image' || mark) ? n.box : null
+      const picture =
+        kind === 'image' &&
+        !!n?.box &&
+        (!edge || (!floats && n.box.x > 1 && right(n.box) < L.width - 1))
+      let own = n?.box && (n.text || picture || mark) ? n.box : null
       // A button's ink is its label and padding, however far it is stretched: fixing stretched-button must not change what hero-bare reads.
       // The label is its letters as drawn: an estimate from its length is off by the font's width, enough to make a centred header look off centre.
       if (own && info.get(id)?.kind === 'button') {
@@ -989,7 +1258,7 @@ export function runChecks(input: Input): Finding[] {
         own = { ...own, w, x: dir === 'rtl' ? right(own) - w : own.x }
       }
       const ink = (kids.get(id) ?? []).reduce<Box | null>(
-        (u, k) => union(u, textInk(k, marks && !floats)),
+        (u, k) => union(u, textInk(k, edge, marks && !floats)),
         own,
       )
       // a scrolling block shows only what is inside its box
@@ -1002,6 +1271,56 @@ export function runChecks(input: Input): Finding[] {
       return x1 > x && y1 > y ? { x, y, w: x1 - x, h: y1 - y } : null
     }
     const area = (b: Box) => b.w * b.h
+    /** Where a block's content starts as the eye reads it: `textInk`, or the painted card around it when that stands inside the window. */
+    const cardInk = (id: string, marks = false): Box | null => {
+      const n = at.get(id)
+      const w = widgets.get(id)
+      if (!n?.box || (w && floating(w, flagOf(L.layout)))) return null
+      const card =
+        (n.bg !== null || !!declOn(id, L.layout).border) &&
+        n.box.x > 1 &&
+        right(n.box) < L.width - 1
+      if (card) return n.box
+      const below = shownKids(id)
+      return below.length
+        ? below.reduce<Box | null>((u, k) => union(u, cardInk(k, marks)), null)
+        : textInk(id, true, marks)
+    }
+    /** Whether a motion on a block, one around it or one it holds moves something sideways. */
+    const slides = (id: string) =>
+      [id, ...ancestors(id), ...(kids.get(id) ?? [])].some(x =>
+        /"(xP(x|ercent)|along)"/.test(
+          JSON.stringify(widgets.get(x)?.motion ?? ''),
+        ),
+      )
+    /** The words of a block, less a run of blocks that a visitor sees go by: one that scrolls (a rail), or that a block clips and a motion moves (a marquee). */
+    const gutterInk = (
+      id: string,
+      inScroll = false,
+      inClip = false,
+      top = true,
+    ): Box | null => {
+      const n = at.get(id)
+      if (!n?.box) return null
+      const cuts = !!n.scroll || (n.clip && slides(id))
+      const ink = shownKids(id).reduce<Box | null>(
+        (u, k) =>
+          union(
+            u,
+            gutterInk(k, inScroll || !!n.scroll, inClip || n.clip, false),
+          ),
+        n.text ? n.box : null,
+      )
+      if (!ink) return null
+      const past = (x0: number, x1: number) =>
+        ink.x < x0 - 1 || right(ink) > x1 + 1
+      return (!top && cuts && past(n.box.x, right(n.box))) ||
+        ((inScroll || (inClip && slides(id))) &&
+          rowOn(id, L.layout) &&
+          past(0, L.width))
+        ? null
+        : ink
+    }
 
     // Use rendered siblings, not just a row's declared direction. A nested
     // heading can be constrained by a grandparent; report the editable row.
@@ -1072,7 +1391,7 @@ export function runChecks(input: Input): Finding[] {
               [n.id, parent],
               px(n.box.w),
               'enough room for the phone label or heading',
-              `At ${L.width}px "${n.id}" is ${px(n.box.w)}px wide and wraps to ${n.text.lines} lines beside another item in "${parent}".`,
+              `At ${L.width}px ${label(n.id)} is ${px(n.box.w)}px wide and wraps to ${n.text.lines} lines beside another item in ${label(parent)}.`,
               parent,
               `Stack the constraining parent on phone: ${JSON.stringify({ op: 'update', id: parent, ...edit })}`,
             )
@@ -1089,7 +1408,15 @@ export function runChecks(input: Input): Finding[] {
         const p = parent ? shown(parent) : null
         if (!n.tap || !n.box || !p || info.get(n.id)?.kind !== 'button')
           continue
-        if (ancestors(n.id).some(a => info.get(a)?.kind === 'form')) continue
+        if (
+          ancestors(n.id).some(
+            a =>
+              info.get(a)?.kind === 'form' ||
+              // a row of a menu fills its column, also where the side header folds to a bar
+              widgets.get(a)?.style?.base?.side !== undefined,
+          )
+        )
+          continue
         const chars = String(widgets.get(n.id)?.props?.label ?? '').length
         const label2 = T.stretchLabel * chars * T.charEm * (n.text?.size ?? 16)
         if (
@@ -1116,6 +1443,73 @@ export function runChecks(input: Input): Finding[] {
           `${label(n.id)} has a word split across two lines ${on}.`,
         )
 
+    // A shape's labels, at the size and in the frame the page draws them.
+    const least = Math.min(T.labelPx, doc.styles?.textRange?.min ?? T.labelPx)
+    for (const n of L.nodes) {
+      if (!n.box) continue
+      if (n.smallLabel && n.smallLabel.size < least)
+        add(
+          'small-label',
+          [n.id],
+          n.smallLabel.size,
+          `a label drawn at ${least} px or more`,
+          `${label(n.id)} draws its label "${n.smallLabel.said}" at ${n.smallLabel.size} px ${on}: a drawing's labels shrink with it.`,
+        )
+      if (n.cutLabel)
+        add(
+          'cut-label',
+          [n.id],
+          n.cutLabel.by,
+          'every label inside its drawing',
+          `${label(n.id)} cuts ${n.cutLabel.by} px off its label "${n.cutLabel.said}" ${on}, at the side of its view.`,
+        )
+      if (n.cut)
+        add(
+          'cut-layer',
+          [n.id],
+          n.cut,
+          'the words of a layer inside the block that clips it',
+          `${label(n.id)} is in a layer placed over the page, and ${n.cut} px of its words are cut off ${on} by a block that clips.`,
+        )
+    }
+
+    // A pinned row runs past its block, and the block lets nobody scroll it when motion is off.
+    const runsSideways = (id: string) =>
+      [id, ...ancestors(id)].some(x => {
+        const w = widgets.get(x)
+        return (
+          w &&
+          stepMotions(w).some(
+            m => m.pinPx && /"(xP(x|ercent)|along)"/.test(JSON.stringify(m)),
+          )
+        )
+      })
+    const past = (id: string, b: Box): boolean =>
+      (kids.get(id) ?? []).some(k => {
+        const box = at.get(k)?.visible && at.get(k)!.box
+        return (
+          (!!box &&
+            box.w > 0 &&
+            (box.x >= right(b) - 1 || right(box) <= b.x + 1)) ||
+          past(k, b)
+        )
+      })
+    for (const n of L.nodes)
+      if (
+        n.box &&
+        n.clip &&
+        !n.scroll &&
+        runsSideways(n.id) &&
+        past(n.id, n.box)
+      )
+        add(
+          'pinned-clip',
+          [n.id],
+          'overflow clip',
+          'a row a visitor can scroll when motion is off',
+          `Without motion, what ${label(n.id)} holds past its side cannot be reached ${on}: a pinned scene moves it into view, and its overflow is clip.`,
+        )
+
     // Headings that end on a lone word.
     for (const n of L.nodes) {
       if (!n.box || !n.text || !/^h[12]$/.test(n.tag) || n.text.lines < 2)
@@ -1125,11 +1519,17 @@ export function runChecks(input: Input): Finding[] {
         .map(r => r.text ?? '')
         .join('')
         .replace(/\s+/g, ' ')
-      // a word that fills as much as the longest line is a poster line, not a leftover
+      // a word that fills half of the longest line is a line of its own, not a leftover
       const lone =
-        n.text.last < n.text.longest &&
+        n.text.last < T.loneShare * n.text.longest &&
         !runs.some(r => r.bind) &&
         !said.slice(-n.text.last).trim().includes(' ')
+      // two or three words the browser has balanced already have no better break
+      if (
+        declOn(n.id, L.layout).balance === true &&
+        said.trim().split(' ').length <= 3
+      )
+        continue
       if (n.text.last < T.orphanShare * n.text.longest || lone)
         add(
           'orphan-heading',
@@ -1142,18 +1542,23 @@ export function runChecks(input: Input): Finding[] {
 
     // The header and the footer start where the sections' text starts.
     if (L.layout !== 'phone') {
-      const count = new Map<number, number>()
-      for (const s of secs) {
-        const ink = textInk(s.id)
-        if (ink) count.set(px(start(ink)), (count.get(px(start(ink))) ?? 0) + 1)
+      const usualOf = (inkIn: (id: string) => Box | null) => {
+        const count = new Map<number, number>()
+        for (const s of secs) {
+          const ink = inkIn(s.id)
+          if (ink)
+            count.set(px(start(ink)), (count.get(px(start(ink))) ?? 0) + 1)
+        }
+        return [...count].reduce<[number, number] | null>(
+          (best, e) => (!best || e[1] > best[1] ? e : best),
+          null,
+        )
       }
-      const usualEdge = [...count].reduce<[number, number] | null>(
-        (best, e) => (!best || e[1] > best[1] ? e : best),
-        null,
-      )
+      const usualEdge = usualOf(id => textInk(id, true))
+      const usualCard = usualOf(id => cardInk(id))
       if (usualEdge && usualEdge[1] >= 2)
         for (const id of [doc.header?.id, doc.footer?.id]) {
-          const ink = id ? textInk(id, true) : null
+          const ink = id ? textInk(id, true, true) : null
           if (!id || !ink) continue
           const at0 = start(ink)
           // Centred on purpose: equal margins, and the text starts inside the sections' edge (a full-width bar that starts outside it is not centred).
@@ -1163,7 +1568,16 @@ export function runChecks(input: Input): Finding[] {
               : at0 >= usualEdge[0] - T.align
           if (inside && Math.abs(ink.x - (L.width - right(ink))) <= T.symmetry)
             continue
-          if (Math.abs(at0 - usualEdge[0]) > T.align)
+          const card = cardInk(id, true)
+          const lined = [usualEdge, usualCard].some(
+            e =>
+              !!e &&
+              e[1] >= 2 &&
+              [ink, card].some(
+                b => !!b && Math.abs(start(b) - e[0]) <= T.align,
+              ),
+          )
+          if (!lined)
             add(
               'header-edge',
               [id],
@@ -1185,7 +1599,9 @@ export function runChecks(input: Input): Finding[] {
     if (
       hero &&
       heroInk &&
-      L.nodes.some(n => n.tag === 'h1' && n.box && heroNodes.includes(n.id))
+      L.nodes.some(n => n.tag === 'h1' && n.box && heroNodes.includes(n.id)) &&
+      // a sign-in or sign-up page is a form, not a hero
+      !heroNodes.some(id => widgets.get(id)?.kind === 'form' && shown(id))
     ) {
       const sbox = shown(hero.id)!
       const visual = heroNodes.some(id => {
@@ -1200,6 +1616,7 @@ export function runChecks(input: Input): Finding[] {
           effectivePlacement(w0, flagOf(L.layout)).mode === 'behind' &&
           (w0.props?.geometry as { type?: string } | undefined)?.type !==
             'group' &&
+          !(Array.isArray(w0.props?.marks) && w0.props.marks.length) &&
           pBox &&
           area(v) >= T.coverShare * area(pBox)
         )
@@ -1228,10 +1645,24 @@ export function runChecks(input: Input): Finding[] {
 
     // A full-bleed section whose text runs near the window edge.
     for (const s of secs) {
-      const ink = s.bleed && s.box.w > column + T.align ? textInk(s.id) : null
+      const ends = [s.box.x <= 1, right(s.box) >= L.width - 1]
+      const ink =
+        s.bleed && s.box.w > column + T.align && ends.includes(true)
+          ? gutterInk(s.id)
+          : null
       if (!ink) continue
-      const gutter = Math.min(ink.x, L.width - right(ink))
-      if (gutter < T.gutter)
+      const gutter = Math.min(
+        ends[0] ? ink.x : Infinity,
+        ends[1] ? L.width - right(ink) : Infinity,
+      )
+      // a narrower gutter the header keeps too is the site's own
+      const head = doc.header ? textInk(doc.header.id, true, true) : null
+      const shared =
+        gutter >= T.sharedGutter &&
+        !!head &&
+        Math.abs(Math.min(head.x, L.width - right(head)) - gutter) <= T.align
+      // in whole pixels, as the message says it: 55.9 is not under 56
+      if (Math.round(gutter) < T.gutter && !shared)
         add(
           'bleed-gutter',
           [s.id],
@@ -1257,7 +1688,9 @@ export function runChecks(input: Input): Finding[] {
           (info.get(k)?.kind !== 'shape' ||
             area(shown(k)!) >=
               T.visualArea * area(shown(sectionOf(k)) ?? shown(k)!)) &&
-          !at.get(k)!.fixedOrSticky &&
+          // a sticky block still has its place beside the others
+          (!at.get(k)!.fixedOrSticky ||
+            declOn(k, L.layout).position === 'sticky') &&
           !(widgets.has(k) && floating(widgets.get(k)!, flagOf(L.layout))),
       )
     const sideBySide = [...pageIds].some(pid => {
@@ -1358,7 +1791,7 @@ export function runChecks(input: Input): Finding[] {
           push(
             'phone-order',
             3,
-            { width: WIDTH_OF.phone, theme: 'light' },
+            cellOf('phone'),
             [h.id, content.id],
             next('phone')?.id ?? 'none',
             `the block after the heading on desktop (${content.id}) follows it on phone`,
@@ -1395,7 +1828,7 @@ export function runChecks(input: Input): Finding[] {
         push(
           'heading-order',
           CLASS['heading-order'],
-          { width: WIDTH_OF.desktop, theme: 'light' },
+          cellOf('desktop'),
           [prev.id, h.id],
           `${a} then ${b} in page order`,
           'a heading is at most one level below the one before it',
@@ -1412,6 +1845,10 @@ export function runChecks(input: Input): Finding[] {
       pushDoc(h)
   pluginChecks(input, trees, out, push)
   allowByPlugin(out, trees, input.registry)
+  for (const f of out) {
+    const why = acceptedBy(f, widgets)
+    if (why !== undefined) f.accepted = why
+  }
   return out
 }
 
@@ -1426,7 +1863,7 @@ const shortText = (v: unknown, max: number): v is string =>
  */
 function pluginChecks(input: Input, trees: Node[], out: Finding[], push: Push) {
   const { registry, doc, page, dir } = input
-  const measures = registry.measures()
+  const measures = input.state ? [] : registry.measures()
   if (!measures.length) return
   const ids = new Set<string>()
   for (const t of trees) walk(t, n => ids.add(n.id))
@@ -1484,7 +1921,7 @@ function pluginChecks(input: Input, trees: Node[], out: Finding[], push: Push) {
           continue
         const w = width === undefined ? WIDTH_OF.desktop : width
         if (typeof w !== 'number' || !widths.includes(w)) continue
-        const t = theme === undefined ? 'light' : theme
+        const t = theme === undefined ? (input.theme ?? 'light') : theme
         if (t !== 'light' && t !== 'dark') continue
         if (
           !(typeof observed === 'number'
@@ -1524,6 +1961,17 @@ function pluginChecks(input: Input, trees: Node[], out: Finding[], push: Push) {
       )
     for (const k of kept) push(...k)
   }
+}
+
+/** The checks about one block against another: either of the two may accept it. Every other finding needs the word of each block it names. */
+const BETWEEN = ['overlap', 'shape-covers', 'crowded-phone-row']
+
+/** The reason the blocks of a finding give for keeping it. None for a check no node may accept, nor for text under 3:1 or a target under 24 px, which some visitors cannot use. */
+function acceptedBy(f: Finding, nodes: ReadonlyMap<string, Node>) {
+  if (Object.hasOwn(NEVER_ACCEPTED, f.check) || !meetsFloor(f)) return undefined
+  const said = f.nodes.map(id => nodes.get(id)?.accept?.[f.check as CheckId])
+  if (!BETWEEN.includes(f.check) && said.includes(undefined)) return undefined
+  return said.find(x => x !== undefined)
 }
 
 /**

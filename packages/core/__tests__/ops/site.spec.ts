@@ -184,6 +184,18 @@ test('setSite, addPage and setPage set cache, false included, and null removes i
   })
 })
 
+test('setSite sets the redirects as a whole, and null removes them', () => {
+  const redirects = { '/old': '/about' }
+  const site = ok(run('setSite', base(), { redirects })).doc!
+  assert.deepEqual(site.redirects, redirects)
+  const next = ok(run('setSite', site, { redirects: { '/b': '/' } })).doc!
+  assert.deepEqual(next.redirects, { '/b': '/' })
+  assert.ok(
+    !('redirects' in ok(run('setSite', next, { redirects: null })).doc!),
+  )
+  invalid(run('setSite', base(), { redirects: [] }), { path: 'redirects' })
+})
+
 test('setSite, addPage and setPage set dnsPrefetch, false included, and null removes it', () => {
   for (const dnsPrefetch of [true, false]) {
     const site = ok(run('setSite', base(), { dnsPrefetch })).doc!
@@ -480,4 +492,95 @@ test('setSite with centreMaxWidth false leaves the site as one that never set it
     ok(run('setSite', on, { centreMaxWidth: false })).doc,
     base(),
   )
+  assert.equal(
+    ok(run('setSite', on, { centreMaxWidth: 'all' })).doc!.centreMaxWidth,
+    'all',
+  )
+  invalid(run('setSite', on, { centreMaxWidth: 'some' }), {
+    path: 'centreMaxWidth',
+  })
+})
+
+test('setSite refuses a list of languages that leaves out what one changes in the header; an empty value removes it', () => {
+  const site = {
+    ...base(),
+    languages: [
+      { code: 'fa' },
+      { code: 'en', overrides: { h1: { hide: { phone: true } } } },
+    ],
+  } as SiteDocument
+  const set = (...languages: object[]) => run('setSite', site, { languages })
+  invalid(set({ code: 'fa' }, { code: 'en', name: 'English' }), {
+    path: 'languages.1.overrides',
+    message:
+      'The language "en" has overrides (h1) and this list leaves them out. Write each again to keep it, or overrides: {} to remove it.',
+  })
+  // a place in the list is not the language: the code is
+  invalid(set({ code: 'en' }), { path: 'languages.0.overrides' })
+  const kept = [{ code: 'en', overrides: site.languages![1]!.overrides! }]
+  assert.deepEqual(ok(set(...kept)).doc!.languages, kept)
+  assert.deepEqual(ok(set({ code: 'en', overrides: {} })).doc!.languages, [
+    { code: 'en' },
+  ])
+  // a language that is taken away takes them with it
+  assert.deepEqual(ok(set({ code: 'fa' })).doc!.languages, [{ code: 'fa' }])
+  for (const odd of [null, 'x']) set(odd as never)
+})
+
+test('setSite treats the name, direction and labels of a language as its overrides, and says what goes with a language', () => {
+  const fa = {
+    code: 'fa',
+    name: 'فارسی',
+    dir: 'rtl',
+    labels: { menu: 'فهرست' },
+    overrides: { h1: { hide: { phone: true } } },
+  }
+  const site = { ...base(), languages: [{ code: 'en' }, fa] } as SiteDocument
+  const set = (...languages: object[]) => run('setSite', site, { languages })
+  // one sentence for all that is missing
+  invalid(set({ code: 'fa' }), {
+    path: 'languages.0.name',
+    message:
+      'The language "fa" has name ("فارسی"), dir ("rtl"), labels (menu), overrides (h1) and this list leaves them out. Write each again to keep it, or name: "", dir: "", labels: {}, overrides: {} to remove it.',
+  })
+  for (const k of ['name', 'dir', 'labels'] as const) {
+    const less: Partial<typeof fa> = { ...fa }
+    delete less[k]
+    invalid(set(less), { path: `languages.0.${k}` })
+    const none = { ...fa, [k]: k === 'labels' ? {} : '' }
+    const gone = ok(set(none))
+    assert.deepEqual(gone.doc!.languages, [less])
+    assert.match(
+      gone.notes!.map(n => n.text).join('\n'),
+      new RegExp(`"fa" no longer has these, .*: ${k} \\(`),
+    )
+  }
+  const kept = ok(set({ code: 'en' }, fa))
+  assert.deepEqual(kept.doc!.languages, site.languages)
+  assert.equal(kept.notes, undefined)
+  assert.deepEqual(
+    ok(set({ code: 'en' })).notes!.map(n => n.text),
+    [
+      'The language "fa" is gone, and with it its name ("فارسی"), dir ("rtl"), labels (menu), overrides (h1).',
+    ],
+  )
+  // what is missing inside what is given goes, and is named in one line
+  const two = {
+    ...fa,
+    labels: { ...fa.labels, skip: 'x' },
+    overrides: { ...fa.overrides, t1: { text: 'x' } },
+  }
+  const less = ok(
+    run('setSite', { ...site, languages: [two] } as SiteDocument, {
+      languages: [{ ...fa, overrides: { t1: { text: 'y' } } }],
+    }),
+  )
+  assert.deepEqual(
+    less.notes!.map(n => n.text),
+    [
+      'The language "fa" no longer has these, which the list leaves out or empties: labels (skip), overrides (h1).',
+    ],
+  )
+  // one that held nothing goes without a word
+  assert.equal(ok(set(fa)).notes, undefined)
 })

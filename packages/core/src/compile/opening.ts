@@ -1,4 +1,5 @@
 import type { Decl } from '../document/index.ts'
+import { ENDS, type WidthLayer } from '../document/layers.ts'
 import { sharing } from './shareRules.ts'
 import { restated } from '../style/openingPlan.ts'
 import {
@@ -39,17 +40,13 @@ const HELD_LAYER = ',display,overlay'
 
 /**
  * The hold of a layer's or a state-shown block's own transition, written right after its base rule so that every later layer that sets its own `transition` wins over it (and carries the hold itself, see `held`).
- * `layer`: a dialog or a popover. `own`: some layer sets its own `transition`, which reads the held names from `--s-hold`.
  */
-export const holdRules = (
-  cls: string,
-  t: Opening,
-  layer: boolean,
-  own: boolean,
-) =>
-  layer
-    ? `@supports (overlay:auto){.${cls}{transition-property:${TRANSITIONS[t.what]}${HELD_LAYER};transition-behavior:allow-discrete${own ? `;--s-hold:${HELD_LAYER}` : ''}}}`
-    : `.${cls}{transition-property:${TRANSITIONS[t.what]}${HELD};transition-behavior:allow-discrete}`
+export const holdRules = (cls: string, t: Opening) =>
+  `.${cls}{transition-property:${TRANSITIONS[t.what]}${HELD};transition-behavior:allow-discrete}`
+
+/** `holdRules` of a dialog or a popover. `own`: some layer of its style sets its own `transition`, which reads the held names from `--s-hold`. */
+export const holdLayer = (cls: string, t: Opening, own: boolean) =>
+  `@supports (overlay:auto){.${cls}{transition-property:${TRANSITIONS[t.what]}${HELD_LAYER};transition-behavior:allow-discrete${own ? `;--s-hold:${HELD_LAYER}` : ''}}}`
 
 /** A layer's own transition, with the held names added to its property list: the last `transition-property`, since a `follow` with a `lag` writes one of its own before it. */
 export const held = (css: string, layer: boolean) => {
@@ -95,25 +92,26 @@ export const lateRules = (
 export const slideRules = (
   classes: string[],
   t: Opening,
-  fold?: 'phone' | 'never',
+  fold?: WidthLayer | 'never',
   /** A state shows and hides the details, so its `display` moves too (`held`). */
   shown = false,
 ) => {
   const s = each(classes)
   const delay = t.delay ?? 0
   const slide = `height ${t.ms}ms ${EASES[t.ease]} ${delay}ms,content-visibility ${t.ms}ms allow-discrete ${delay}ms`
-  return `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){${s('')}{interpolate-size:allow-keywords}${s('::details-content')}{display:flow-root;height:0;overflow:clip;transition:${slide}}${s('[open]::details-content')}{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete ${delay + t.ms}ms}}}${rowRules(s, t, fold, shown)}`
+  return `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){${s('')}{interpolate-size:allow-keywords}${s('::details-content')}{display:flow-root;height:0;overflow:clip;transition:${slide}}${s('[open]::details-content')}{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete ${delay + t.ms}ms}${s(':has(:target)::details-content')}{transition:none}}}${rowRules(s, t, fold, shown)}`
 }
 
 /**
  * The same slide where the browser has no `interpolate-size` (Safari, Firefox): the content is a grid of one row, the wrapper `details` in elementsForm.ts writes round what it holds, and the row goes from 0fr to 1fr.
  * The browser's own `content-visibility:hidden` stays on a closed details, so find-in-page opens it and nothing in it takes focus or is read out. WebKit stops drawing the content the moment that value applies, whatever its transition, so a style query on `--s-do` keeps it off until the row has reached 0.
+ * An address inside (`:target`) opens it at once: the browser scrolls there before the slide has made room.
  * `align-items:start` keeps the wrapper at its own height, so a child of `height:100%` is measured as in a block.
  */
 const rowRules = (
   s: ReturnType<typeof each>,
   t: Opening,
-  fold: 'phone' | 'never' | undefined,
+  fold: WidthLayer | 'never' | undefined,
   shown: boolean,
 ) => {
   if (fold === 'never') return ''
@@ -125,8 +123,8 @@ const rowRules = (
     ? [',display', `,${t.ms}ms`, `,${delay}ms`, ',allow-discrete']
     : ['', '', '', '']
   const own = `--s-do:0;transition-property:${TRANSITIONS[t.what]},--s-do${prop};transition-duration:${t.ms}ms,0s${dur};transition-delay:${delay}ms,${end}ms${wait};transition-behavior:normal,allow-discrete${how}`
-  // from the tablet width up a fold shows the content whatever is open
-  return `@media (prefers-reduced-motion:no-preference)${fold ? ' and (max-width:600px)' : ''}{@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${s('')}{${own}}${s(':where([open])')}{--s-do:1;transition-delay:${delay}ms,0s${wait}}${s('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${slide}}@container style(--s-do:1){${s('::details-content')}{content-visibility:visible}}${s('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${slide},overflow 0s allow-discrete ${end}ms}${s('>div')}{min-height:0}}}`
+  // past its width a fold shows the content whatever is open
+  return `@media (prefers-reduced-motion:no-preference)${fold ? ` and (max-width:${ENDS[fold]}px)` : ''}{@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${s('')}{${own}}${s(':where([open])')}{--s-do:1;transition-delay:${delay}ms,0s${wait}}${s('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${slide}}@container style(--s-do:1){${s('::details-content')}{content-visibility:visible}}${s('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${slide},overflow 0s allow-discrete ${end}ms}${s('>div')}{min-height:0}${s(':has(:target)::details-content')}{transition:none}}}`
 }
 
 /**

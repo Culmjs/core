@@ -131,7 +131,7 @@ test('checkShader rejects adversarial literals, syntax tricks, sampler misuse, a
     shade('vec4 c = vec4(u_noise);'), // sampler in constructor
     shade('bool b = u_noise == u_noise;'), // sampler equality
     shade('u_noise;'), // bare sampler statement
-    shade('float x = 1.0; x += 2.0;'), // compound assignment
+    shade('int x = 1; x %= 2;'), // a compound form that does not exist
     shade('vec2 v = uv; v.xx.x = 1.0;'), // duplicate swizzle lvalue
     'float h(float h){return h;}\n' + shade(''), // param shadows helper name
     'float a(float x){return b(x);}\nfloat b(float x){return a(x);}\n' +

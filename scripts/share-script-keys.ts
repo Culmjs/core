@@ -51,7 +51,7 @@ function collectInternSites(code: string) {
   const file = ts.createSourceFile(
     'host.js',
     code,
-    ts.ScriptTarget.ES2017,
+    ts.ScriptTarget.Latest,
     true,
     ts.ScriptKind.JS,
   )
@@ -206,8 +206,11 @@ function collectInternSites(code: string) {
   return { file, call, fn, isArrow, body, start, hasUseStrict, prefix, cands }
 }
 
+/** The syntax the caller asked for: this step writes the script again, so it must not lower it. */
+let target = 'es2017'
+
 function finishJs(js: string, noBackticks: boolean) {
-  let res = transformSync(js, { target: 'es2017', minify: true })
+  let res = transformSync(js, { target, minify: true })
     .code.trim()
     .replace(/;$/, '')
   if (noBackticks)
@@ -332,7 +335,7 @@ function shareWithStems(
   const file = ts.createSourceFile(
     'host.js',
     rawCode,
-    ts.ScriptTarget.ES2017,
+    ts.ScriptTarget.Latest,
     true,
     ts.ScriptKind.JS,
   )
@@ -560,7 +563,9 @@ export function shareScriptKeys(
   raw: string,
   modes: ShareMode[] = ['args', 'defaults', 'vars'],
   noBackticks = false,
+  syntax = 'es2017',
 ): string {
+  target = syntax
   let best = internAll(raw, modes, noBackticks)
   const stemMode = modes[0]
   const candidates = new Set<string>()

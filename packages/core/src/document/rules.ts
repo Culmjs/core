@@ -20,6 +20,33 @@ export const isNum = (v: unknown, lo: number, hi: number): v is number =>
 export const oneOf = (v: unknown, list: readonly string[]): v is string =>
   typeof v === 'string' && list.includes(v)
 
+/**
+ * A text a person can trust on a screen: every control, direction, zero-width and other character that is not shown is written as
+ * `\u{hex}`, a line break too. A zero-width non-joiner between two letters of the Arabic script stays, since Persian spells with it.
+ */
+export const shown = (text: string): string =>
+  text
+    .split(/(?<=\p{scx=Arabic})\u200c(?=\p{scx=Arabic})/u)
+    .map(part =>
+      part.replace(
+        /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu,
+        c => `\\u{${c.codePointAt(0)!.toString(16)}}`,
+      ),
+    )
+    .join('\u200c')
+
+/** What a refusal may choose from, in words: each in quotes and cut at 40 characters, the first 24, then how many more. */
+export const choices = (all: Iterable<unknown>): string => {
+  const xs = [...all]
+  const said = xs.slice(0, 24).map(
+    x =>
+      // cut before too, so a long value is not escaped whole
+      `"${shown((typeof x === 'object' ? JSON.stringify(x) : String(x)).slice(0, 40)).slice(0, 40)}"`,
+  )
+  if (xs.length > 24) said.push(`and ${xs.length - 24} more`)
+  return said.join(', ') || 'none'
+}
+
 /** Field names that must never be read from or written to by a path from outside. */
 export const UNSAFE_FIELDS: readonly string[] = [
   '__proto__',
@@ -29,6 +56,29 @@ export const UNSAFE_FIELDS: readonly string[] = [
 
 export const hasControl = (v: string) =>
   [...v].some(ch => ch.charCodeAt(0) < 32 || ch === '\x7f')
+
+/** A text with each half of a surrogate pair that stands alone replaced, as a file writes it: `encodeURIComponent` throws on one. */
+export const wellFormed = (s: string) => s.replace(/\p{Cs}/gu, '\ufffd')
+
+/** The most characters a click sets a text value to. */
+export const VALUE_WORD_MAX = 200
+
+/** What a click sets a site value of `type` to from a field of a row; undefined where the field holds nothing of that type. The rows script reads a live row by the same rule, but sends a text as it came. */
+export const rowValue = (type: string, v: unknown) => {
+  if (v == null || typeof v === 'object') return undefined
+  const s = String(v)
+  // a number past 2^53 has lost its last digits, and would name another row
+  if (
+    (type === 'number' || typeof v === 'number') &&
+    !(s.trim() && !/[xob]/i.test(s) && Math.abs(+s) < 2 ** 53)
+  )
+    return undefined
+  if (type === 'number') return +s
+  if (type === 'boolean')
+    return s === 'true' || (s === 'false' ? false : undefined)
+  // half a character cannot be written, and the text without it could be another row's
+  return /\p{Cs}/u.test(s) ? undefined : s
+}
 
 /** Safe address schemes only; a leading `//`, a backslash or a control character can escape to another host. Used before an address is saved and before it is written. */
 export const urlOk = (v: string) =>
@@ -83,9 +133,11 @@ export function frameOriginOk(url: string): boolean {
   }
 }
 
-/** A backend address: an origin, then an optional base path of plain segments (no trailing slash, query or fragment). */
+/** A backend address: an origin, then an optional base path of plain segments (no trailing slash, query or fragment), or such a path alone, for a backend on the site's own address. */
 export function backendUrlOk(url: string): boolean {
   if (typeof url !== 'string' || url.length > 200) return false
+  if (url.startsWith('/'))
+    return /^(?:\/(?!\.\.?(?:\/|$))[A-Za-z0-9._~-]+)+$/.test(url)
   try {
     const u = new URL(url)
     return (

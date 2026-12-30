@@ -286,6 +286,19 @@ test('throwing_island_keeps_fallback: a module that throws, fails to parse or th
   // the fallback is back whole (what the page drew), not what the module wrote before it threw
   for (const n of ['boom', 'toplevel', 'syntax', 'nodefault'])
     assert.equal(await text_(p, n), `Fallback ${n}`, n)
+  // the height kept for a module goes with it
+  for (const n of ['boom', 'toplevel', 'asyncboom'])
+    assert.equal(
+      await p.evaluate(
+        `document.querySelector('[data-i=${n}]').style.minHeight`,
+      ),
+      '0px',
+      n,
+    )
+  assert.notEqual(
+    await p.evaluate(`document.querySelector('[data-i=fine]').style.minHeight`),
+    '0px',
+  )
   assert.equal(
     await p.evaluate(`document.querySelectorAll('[data-i=boom] p').length`),
     1,

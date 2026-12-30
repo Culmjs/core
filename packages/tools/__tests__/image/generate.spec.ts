@@ -163,6 +163,91 @@ test('openai, gemini, higgsfield (execFn) and http adapters parse and return val
   assert.equal(r4.ext, 'png')
 })
 
+test('higgsfield gets no prompt or model it could read as an option, and a file over the limit is refused', async () => {
+  let given: string[] = []
+  const hf = (bytes: Uint8Array) =>
+    makeImageProvider(
+      { provider: 'higgsfield' },
+      {
+        env: {},
+        execFn: async (_, args) => {
+          given = args
+          await writeFile(args[args.indexOf('--out') + 1]!, bytes)
+          return { stdout: '', stderr: '' }
+        },
+      },
+    )!
+  const req = { prompt: '--out=/etc/x -a kiln', aspect: '1:1' as const }
+  await hf(TINY_PNG)(req)
+  assert.equal(given[given.indexOf('--prompt') + 1], 'out=/etc/x -a kiln')
+  given = []
+  await assert.rejects(hf(TINY_PNG)({ ...req, model: '--config=x' }), /model/)
+  await assert.rejects(hf(TINY_PNG)({ ...req, prompt: '--' }), /no words/)
+  assert.deepEqual(given, [])
+  await assert.rejects(
+    hf(new Uint8Array(10 * 1024 * 1024 + 1))(req),
+    /more than/,
+  )
+})
+
+test('what a failed higgsfield wrote stays out of the error an agent reads', async t => {
+  const bin = await makeDir()
+  await writeFile(
+    join(bin, 'higgsfield'),
+    '#!/bin/sh\necho "token hf-secret refused" >&2\nexit 3\n',
+    { mode: 0o755 },
+  )
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => void (process.env.PATH = path))
+  const said = t.mock.method(process.stderr, 'write', () => true)
+  await assert.rejects(
+    makeImageProvider({ provider: 'higgsfield' })!({
+      prompt: 'Kiln',
+      aspect: '1:1',
+    }),
+    (e: Error) => /exit code 3/.test(e.message) && !/secret/.test(e.message),
+  )
+  assert.ok(said.mock.calls.some(c => /hf-secret/.test(String(c.arguments[0]))))
+})
+
+test('a JSON answer with no end is cut off, whichever provider sends it', async () => {
+  let sent = 0
+  const srv = createServer((_, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.write('{"b64_json":"')
+    const more = () => {
+      while (!res.destroyed && sent < 64 * 1024 * 1024) {
+        sent += 65536
+        if (!res.write('A'.repeat(65536))) return void res.once('drain', more)
+      }
+      res.end('"}')
+    }
+    more()
+  })
+  await new Promise<void>(r => srv.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/`
+  const fetchFn = ((_: string, init: RequestInit) =>
+    fetch(url, init)) as typeof fetch
+  const env = { OPENAI_API_KEY: 'k', GEMINI_API_KEY: 'k' }
+  try {
+    for (const provider of ['http', 'openai', 'gemini'] as const) {
+      sent = 0
+      await assert.rejects(
+        makeImageProvider({ provider, endpoint: url }, { env, fetchFn })!({
+          prompt: 'x',
+          aspect: '1:1',
+        }),
+        /exceeded/,
+        provider,
+      )
+    }
+  } finally {
+    srv.closeAllConnections()
+    await new Promise<void>(r => srv.close(() => r()))
+  }
+})
+
 test('fetchFor caches generated images in assets/gen/, supports offline replay, and enforces batch cap', async () => {
   const dir = await makeDir()
   const doc = emptySite('Img', LOOK)

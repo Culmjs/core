@@ -22,6 +22,10 @@ export type ProductPage = {
   below?: number
   /** A `<base href>` in the head. */
   base?: string
+  /** The published mount of beta.10 (`mount-beta10.js`) in place of this release's; `once`: for the first load only. */
+  mount?: 'beta.10' | 'beta.10 once'
+  /** Code of the page's own, after the mount is loaded. */
+  script?: string
 }
 export type Product = {
   page: Page
@@ -35,14 +39,17 @@ export type Product = {
   send(patch: Patch, host?: string): Promise<boolean>
   /** The message `views[host].patch` threw, or undefined. */
   throws(patch: unknown, host?: string): Promise<string | undefined>
-  events(): Promise<(SurfaceEvent & { host: string })[]>
+  /** What was reported, without the id of each and the state it was made on (`raw` keeps the state: events.spec.ts). */
+  events(raw?: boolean): Promise<(SurfaceEvent & { host: string })[]>
   /** The shadow root of `host` as data: elements as `[namespace, localName, sorted [name, value][], children]`, text as itself; `ignore` names attributes left out. */
+  /** What the shadow root holds, without the line that says changes aloud (a11y.spec.ts). */
   dom(host?: string, ignore?: string[]): Promise<unknown>
   /** The same shape for `writeHtml(tree)` parsed by a `template` in the page: Chrome's own parser, for comparison only. */
   parsed(html: string, ignore?: string[]): Promise<unknown>
   close(): Promise<void>
 }
 
+const OLD_MOUNT = new URL('./mount-beta10.js', import.meta.url)
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
   'base64',
@@ -67,6 +74,7 @@ export async function openProduct(): Promise<Product> {
   let body = ''
   let policy: string | undefined
   let loads = 0
+  let old: ProductPage['mount']
   await page.answer(async url => {
     // full Chrome asks for the favicon of every page itself (the headless shell does not): the page did not ask, so it is answered and not listed
     if (url === `${ORIGIN}/favicon.ico`)
@@ -75,9 +83,16 @@ export async function openProduct(): Promise<Product> {
     const path = url.startsWith(ORIGIN) ? url.slice(ORIGIN.length) : ''
     if (path.startsWith('/page'))
       return { type: 'text/html', body, ...(policy && { policy }) }
-    if (path === '/mount.js') return { type: 'text/javascript', body: mountJs }
+    if (path === '/mount.js') {
+      const body = old ? readFileSync(OLD_MOUNT, 'utf8') : mountJs
+      if (old === 'beta.10 once') old = undefined
+      return { type: 'text/javascript', body }
+    }
     if (path === '/client.js')
-      return { type: 'text/javascript', body: (client ??= renderClient()) }
+      return {
+        type: 'text/javascript',
+        body: (client ??= await renderClient()),
+      }
     if (path.startsWith('/f/')) return { type: 'image/png', body: PNG }
     if (path.startsWith('/fonts/'))
       return { type: 'font/woff2', body: new Uint8Array([119, 79, 70, 50]) }
@@ -89,6 +104,7 @@ export async function openProduct(): Promise<Product> {
     async load(more = {}) {
       const hosts = more.hosts ?? ['host']
       policy = more.policy
+      old = more.mount
       body = `<!doctype html><html${more.dir ? ` dir="${more.dir}"` : ''}><head><meta charset="utf-8">${more.base ? `<base href="${more.base}">` : ''}<style>body{margin:0}${more.rules ?? ''}</style></head><body><${more.wrap ?? 'div'} id="parent"${more.wrap === 'dialog' ? ' open' : ''}>${hosts
         .map(
           h =>
@@ -100,6 +116,7 @@ export async function openProduct(): Promise<Product> {
 window.mountSurface = mountSurface
 window.events = []
 window.views = {}
+${more.script ?? ''}
 </script></body></html>`
       await page.setViewport(1400, 900)
       const r = await page.goto(`${ORIGIN}/page${loads++}`, 15_000)
@@ -125,10 +142,15 @@ window.views = {}
       page.evaluate(`(() => {
         try { window.views[${JSON.stringify(host)}].patch(${lit(patch)}) } catch (e) { return String(e.message) }
       })()`),
-    events: () => page.evaluate('window.events'),
+    events: raw =>
+      page.evaluate(
+        raw
+          ? 'window.events.map(({ id, ...e }) => e)'
+          : 'window.events.map(({ id, surface, v, revision, ...e }) => e)',
+      ),
     dom: (host = 'host', ignore = []) =>
       page.evaluate(`(() => { ${WALK}
-        return [...document.querySelector('[data-host]#' + ${JSON.stringify(host)}).shadowRoot.childNodes].map(c => walk(c, ${lit(ignore)})) })()`),
+        return [...document.querySelector('[data-host]#' + ${JSON.stringify(host)}).shadowRoot.childNodes].filter(c => c.role !== 'status').map(c => walk(c, ${lit(ignore)})) })()`),
     parsed: (html, ignore = []) =>
       page.evaluate(`(() => { ${WALK}
         const t = document.createElement('template')

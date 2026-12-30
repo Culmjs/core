@@ -22,10 +22,12 @@ import {
   textOf,
   walk,
   type Data,
+  type Node,
   type Problem,
   type Registry,
   type SiteDocument,
   type SiteFont,
+  chromeRoots,
 } from '@culmjs/core'
 import { isObj, withPluginStyles } from '../shared.ts'
 import { resolveImagesFor } from '../image/generate.ts'
@@ -472,14 +474,22 @@ async function store(
       if ((await plain(to)) !== true)
         refuse(`fonts/${g.slug} is not a plain folder`)
       const has = new Set(await readdir(to))
-      if (!has.has('LICENSE')) await put(join(to, 'LICENSE'), g.licence)
-      for (const [name, bytes] of g.woff2)
-        if (!has.has(name)) await put(join(to, name), bytes)
       const now = checkSiteFont(
         await readFile(join(to, 'font.json'), 'utf8')
           .then(t => JSON.parse(t) as unknown)
           .catch(() => undefined),
       )
+      // a file a person made or linked is theirs to change
+      if (
+        has.has('font.json') &&
+        (!now || !(await lstat(join(to, 'font.json'))).isFile())
+      )
+        refuse(
+          `fonts/${g.slug}/font.json is there and is ${now ? 'a link' : 'not a font this can read'}: correct it or delete it, then do this again`,
+        )
+      if (!has.has('LICENSE')) await put(join(to, 'LICENSE'), g.licence)
+      for (const [name, bytes] of g.woff2)
+        if (!has.has(name)) await put(join(to, name), bytes)
       const held = now?.files ?? []
       // one spelling of "no range" for both comparisons below
       const range = (f: SiteFont['files'][number]) => f.range || ''
@@ -514,18 +524,28 @@ type NodeLike = {
   kind?: unknown
   props?: unknown
   children?: unknown
+  component?: unknown
+  set?: unknown
+  overrides?: unknown
 }
 /** The icon names a node names, by the prop its kind reads: an icon's `name`, a button's `icon`. */
 const iconProp = (kind: unknown) =>
   kind === 'icon' ? 'name' : kind === 'button' ? 'icon' : undefined
 
-/** Every `set:name` the batch gives to an icon or a button: in an `add` (at any depth), or in a `setProps` of one (held or added earlier). */
-function iconNames(doc: SiteDocument, ops: unknown[]): Map<string, number> {
+/** Every `set:name` the batch gives to an icon or a button: in an `add` (at any depth), in a `setProps` of one (held or added earlier), or in a use of a piece it writes. */
+function iconNames(
+  doc: SiteDocument,
+  ops: unknown[],
+  /** A use with the parts of its piece filled in. */
+  fill: (use: Node) => Node,
+): Map<string, number> {
   const out = new Map<string, number>()
   const kinds = new Map<string, Set<string>>()
-  const note = (id: unknown, kind: unknown) => {
-    if (typeof id !== 'string' || typeof kind !== 'string') return
-    kinds.set(id, (kinds.get(id) ?? new Set()).add(kind))
+  const uses = new Map<string, NodeLike>()
+  const note = (n: NodeLike, id = n.id) => {
+    if (typeof id !== 'string' || typeof n.kind !== 'string') return
+    kinds.set(id, (kinds.get(id) ?? new Set()).add(n.kind))
+    if (n.kind === 'instance') uses.set(id, n)
   }
   const walk = (n: unknown, fn: (n: NodeLike) => void, depth = 0) => {
     if (!isObj(n) || depth > 64) return
@@ -539,7 +559,7 @@ function iconNames(doc: SiteDocument, ops: unknown[]): Map<string, number> {
     doc.footer,
     ...(doc.components ?? []).map(c => c.root),
   ]
-  for (const r of roots) walk(r, n => note(n.id, n.kind))
+  for (const r of roots) walk(r, n => note(n))
   const take = (kind: unknown, props: unknown, op: number) => {
     const key = iconProp(kind)
     if (!key || !isObj(props)) return
@@ -552,15 +572,51 @@ function iconNames(doc: SiteDocument, ops: unknown[]): Map<string, number> {
     )
       out.set(v, op)
   }
+  /** The icons of a use as the page draws it, so a value is an icon only where its setting ends at one. */
+  const takeUse = (n: NodeLike, op: number, given = n) => {
+    const both = (k: 'set' | 'overrides') => ({
+      ...(isObj(n[k]) ? n[k] : {}),
+      ...(isObj(given[k]) ? given[k] : {}),
+    })
+    try {
+      const tree = fill({
+        id: 'use',
+        kind: 'instance',
+        name: '',
+        slot: {},
+        component: n.component as string,
+        set: both('set') as Node['set'],
+        overrides: both('overrides') as Node['overrides'],
+      })
+      walk(tree, x => take(x.kind, x.props, op))
+    } catch {
+      // a use that cannot be filled in is for `plan` to refuse, with its place
+    }
+  }
   ops.forEach((op, i) => {
     if (!isObj(op)) return
-    if (op.op === 'add')
+    if (op.op === 'add' || op.op === 'replace')
       walk(op.node, n => {
-        note(n.id, n.kind)
+        note(n, n.id ?? op.id)
         take(n.kind, n.props, i)
+        if (n.kind === 'instance') takeUse(n, i)
       })
+    else if (op.op === 'setInstance' && uses.has(op.id as string))
+      takeUse(uses.get(op.id as string)!, i, op)
     else if (op.op === 'setProps' && typeof op.id === 'string')
       for (const k of kinds.get(op.id) ?? []) take(k, op.props, i)
+    else if (op.op === 'setSite' && Array.isArray(op.languages))
+      for (const l of op.languages)
+        for (const [id, o] of Object.entries(
+          isObj(l) && isObj(l.overrides) ? l.overrides : {},
+        )) {
+          for (const k of kinds.get(id) ??
+            kinds.get(id.split('.').at(-1)!) ??
+            [])
+            take(k, isObj(o) && o.props, i)
+          if (isObj(o) && isObj(o.set) && uses.has(id))
+            takeUse(uses.get(id)!, i, o)
+        }
   })
   return out
 }
@@ -589,14 +645,15 @@ class IconError extends Refused {
   }
 }
 
-/** One set: the licence check (refused unless allowed), the LICENSE file, then the wanted icons as svg text. Nothing but LICENSE is written here. */
+type IconSet = { set: string; licence: string; icons: Icon[] }
+
+/** One set: the licence check (refused unless allowed), the text of its LICENSE and the wanted icons as svg text. Nothing is written here. */
 async function fetchSet(
-  dir: string,
   set: string,
   names: string[],
   hosts: FetchHosts,
   get: Get,
-): Promise<Icon[]> {
+): Promise<IconSet> {
   const info = await get(
     `${hosts.icons}/collection?prefix=${set}&info=true`,
     MAX_TEXT,
@@ -629,19 +686,15 @@ async function fetchSet(
         : spdx === 'Apache-2.0'
           ? ['', APACHE_2_TEXT]
           : ['']
-  await writeLicence(
-    dir,
-    set,
-    [
-      `Set: ${name}`,
-      `Author: ${holder || 'unknown'}`,
-      `Licence: ${spdx}`,
-      `Title: ${clean(lic!.title, 80) || spdx}`,
-      `URL: ${url(lic!.url) || 'none given'}`,
-      `Source: ${hosts.icons}/${set}.json`,
-      ...text,
-    ].join('\n'),
-  )
+  const licence = [
+    `Set: ${name}`,
+    `Author: ${holder || 'unknown'}`,
+    `Licence: ${spdx}`,
+    `Title: ${clean(lic!.title, 80) || spdx}`,
+    `URL: ${url(lic!.url) || 'none given'}`,
+    `Source: ${hosts.icons}/${set}.json`,
+    ...text,
+  ].join('\n')
   const r = await get(
     `${hosts.icons}/${set}.json?icons=${names.join(',')}`,
     MAX_TEXT,
@@ -653,7 +706,7 @@ async function fetchSet(
   const aliases = isObj(data.aliases) ? data.aliases : {}
   const num = (v: unknown, d: number) =>
     typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 4096 ? v : d
-  return names.map(name => {
+  const icons = names.map(name => {
     const full = `${set}:${name}`
     const bad = (m: string): never => {
       throw new IconError(full, m)
@@ -661,8 +714,13 @@ async function fetchSet(
     const icon = Object.hasOwn(data.icons as object, name)
       ? (data.icons as Record<string, unknown>)[name]
       : undefined
-    if (!icon && Object.hasOwn(aliases, name))
-      return bad(`${full} is an alias; name the icon it points at`)
+    if (!icon && Object.hasOwn(aliases, name)) {
+      const a = (aliases as Record<string, unknown>)[name]
+      const to = isObj(a) ? `${set}:${String(a.parent)}` : ''
+      return bad(
+        `${full} is an alias; name the icon it points at${ICON_NAME_RE.test(to) ? `, ${to}` : ''}`,
+      )
+    }
     if (!isObj(icon) || typeof icon.body !== 'string')
       return bad(`${full} is not in the set`)
     if (icon.rotate || icon.hFlip || icon.vFlip)
@@ -675,6 +733,7 @@ async function fetchSet(
     if (!siteIcon(svg)) return bad(`${full} uses something Culm does not draw`)
     return { set, name, svg }
   })
+  return { set, licence, icons }
 }
 
 const parse = (b: Uint8Array): unknown => {
@@ -710,24 +769,61 @@ async function writeAtomic(path: string, data: string): Promise<void> {
   }
 }
 
-async function writeLicence(
-  dir: string,
-  set: string,
-  text: string,
-): Promise<void> {
-  const d = await iconDir(dir, set)
-  if ((await readdir(d)).includes('LICENSE')) return
-  await writeAtomic(join(d, 'LICENSE'), text)
+/** Whether the drawing is there already, as two writes at once may store one icon. Any other file, or a link, is a person's: refused. */
+async function iconThere(dir: string, i: Icon): Promise<boolean> {
+  const rel = `assets/icons/${i.set}/${i.name}.svg`
+  const there = await lstat(join(dir, rel)).catch(() => undefined)
+  if (
+    there &&
+    (!there.isFile() ||
+      (await readFile(join(dir, rel), 'utf8').catch(() => '')) !== i.svg)
+  )
+    refuse(
+      `${rel} is there and is not the set's own drawing, so it was kept: use it if Culm can draw it, or move or delete it and do this again`,
+    )
+  return !!there
 }
 
+/** Refuses what a person's files stand in the way of, before anything is written: a LICENSE beside their drawing would make it the set's. */
+async function checkIcons(
+  dir: string,
+  sets: IconSet[],
+  onIcon: (i: Icon) => void,
+): Promise<void> {
+  for (const s of sets) {
+    onIcon(s.icons[0]!)
+    const rel = `assets/icons/${s.set}/LICENSE`
+    const { files, refused } = await walkFiles(dir, [rel], undefined, true)
+    if (!files.has(rel) && (await lstat(join(dir, rel)).catch(() => undefined)))
+      refuse(
+        `${rel} is there and is not used: ${refused.get(rel) ?? 'it is not a file'}. Correct it or delete it, then do this again`,
+      )
+    for (const i of s.icons) {
+      onIcon(i)
+      await iconThere(dir, i)
+    }
+  }
+}
+
+/** Each set's LICENSE, then its icons: an icon is never there without its licence. */
 async function storeIcons(
   dir: string,
-  icons: Icon[],
-  onIcon?: (i: Icon) => void,
+  sets: IconSet[],
+  onIcon: (i: Icon) => void,
 ): Promise<void> {
-  for (const i of icons) {
-    onIcon?.(i)
-    await writeAtomic(join(await iconDir(dir, i.set), `${i.name}.svg`), i.svg)
+  for (const s of sets) {
+    onIcon(s.icons[0]!)
+    const d = await iconDir(dir, s.set)
+    if (!(await readdir(d)).includes('LICENSE'))
+      await writeAtomic(join(d, 'LICENSE'), s.licence)
+    for (const i of s.icons) {
+      onIcon(i)
+      if (!(await iconThere(dir, i)))
+        await writeAtomic(
+          join(await iconDir(dir, i.set), `${i.name}.svg`),
+          i.svg,
+        )
+    }
   }
 }
 
@@ -872,8 +968,7 @@ export async function fetchFor(
   const styles = o.registry ? withPluginStyles(base, o.registry.styles()) : base
   for (const r of [
     ...doc.pages.map(p => p.root),
-    doc.header,
-    doc.footer,
+    ...chromeRoots(doc),
     ...(doc.components ?? []).map(c => c.root),
   ]) {
     // the page as the compiler draws it: a bound value, a repeat's rows and an instance's parts included, and, as a published page does, a live list's template
@@ -892,17 +987,42 @@ export async function fetchFor(
     // and the tree as stored: expansion drops a block behind an empty `showIf`, which this batch may clear
     walk(r, n => said.push(textOf(n)))
   }
-  // a menu draws each page's label, or its title
-  for (const p of doc.pages) said.push(p.title ?? '', p.navLabel ?? '')
+  // a menu draws each page's label, or its title, and its group
+  for (const p of doc.pages) {
+    said.push(p.title ?? '', p.navLabel ?? '', p.group ?? '')
+    // a page made from each row draws the words of every row
+    if (p.each !== undefined) said.push(JSON.stringify(data.rows[p.each] ?? []))
+  }
   // the batch's own words too (a first batch sets the fonts and adds the pages together); any string in it, so a recipe's copy counts
   said.push(JSON.stringify(ops))
   // a replay (offline) asks only what its commit asked: text written since does not make it fetch
   const need = new Set(
     o.offline ? ['latin'] : ['latin', ...scriptsIn(said.join(' '))],
   )
-  const wantIcons = [...iconNames(doc, ops)].filter(
-    ([n]) => !Object.hasOwn(heldAll.icons, n),
-  )
+  // a part shown only for some data, or once for each row, is drawn as well
+  const pieces = (doc.components ?? []).map(c => {
+    const root = structuredClone(c.root)
+    walk(root, n => {
+      delete n.repeat
+      delete n.showIf
+      delete n.showIfAny
+    })
+    return { ...c, root }
+  })
+  const wantIcons = [
+    ...iconNames(
+      doc,
+      ops,
+      use =>
+        expand(use, {
+          data: { rows: {} },
+          components: pieces,
+          fonts: doc.fonts,
+          styles,
+          kinds: o.registry?.kinds(),
+        }).tree,
+    ),
+  ].filter(([n]) => !Object.hasOwn(heldAll.icons, n))
   if (wantIcons.length > MAX_ICONS)
     return {
       ok: false,
@@ -954,7 +1074,14 @@ export async function fetchFor(
           for (const i of w.italic ? [0, 1] : [0])
             asked.set(`${i},${wt}`, [i as 0 | 1, wt])
       const ask = (ps: Pair[]) =>
-        fetchFamily(ws[0]!.family, ps, held[slug], need, hosts, get)
+        fetchFamily(
+          ws[0]!.family,
+          ps,
+          Object.hasOwn(held, slug) ? held[slug] : undefined,
+          need,
+          hosts,
+          get,
+        )
       try {
         let g: Fetched | undefined
         try {
@@ -977,7 +1104,7 @@ export async function fetchFor(
         ]
       }
     }
-    const icons: Icon[] = []
+    const icons: IconSet[] = []
     const sets = new Map<string, [name: string, op: number][]>()
     for (const [n, op] of wantIcons) {
       const [set, name] = n.split(':') as [string, string]
@@ -991,13 +1118,12 @@ export async function fetchFor(
         .slice(0, 120)
       try {
         icons.push(
-          ...(await fetchSet(
-            dir,
+          await fetchSet(
             set,
             ns.map(x => x[0]),
             hosts,
             get,
-          )),
+          ),
         )
       } catch (e) {
         const m = (e instanceof Error ? e.message : String(e)).slice(0, 200)
@@ -1016,15 +1142,18 @@ export async function fetchFor(
     }
     let storingFont: Fetched | undefined
     let storingIcon: Icon | undefined
+    const onIcon = (i: Icon) => {
+      storingIcon = i
+    }
     try {
+      await checkIcons(dir, icons, onIcon)
+      storingIcon = undefined
       if (got.length)
         await store(dir, got, g => {
           storingFont = g
         })
       storingFont = undefined
-      await storeIcons(dir, icons, i => {
-        storingIcon = i
-      })
+      await storeIcons(dir, icons, onIcon)
     } catch (e) {
       const target = storingFont
         ? `the font "${storingFont.font.family}"`
@@ -1032,7 +1161,7 @@ export async function fetchFor(
           ? `the icon ${storingIcon.set}:${storingIcon.name}`
           : got[0]
             ? `the font "${got[0].font.family}"`
-            : `the icon ${icons[0] ? `${icons[0].set}:${icons[0].name}` : ''}`
+            : `the icon ${wantIcons[0]?.[0] ?? ''}`
       const op = storingFont
         ? (wants.find(w => fontSlug(w.family) === storingFont!.slug)?.op ??
           wants[0]?.op ??

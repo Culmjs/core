@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { mountSurface as Declared } from '../src/mount.js'
 import { compileSurface, fieldType } from '@culmjs/core'
-import type { HtmlNode } from '@culmjs/core'
+import type { HtmlNode, Look, LookFamily } from '@culmjs/core'
 import { urlOk as coreUrlOk } from '../../core/src/document/rules.ts'
 import { mountSurface, typedValue, urlOk } from '../src/mountHost.ts'
 import { everything } from './kit.ts'
@@ -53,7 +53,11 @@ test('the typed value follows the drawn input, as fieldType says', () => {
   find(c.tree)
   const form = doc.pages[0]!.root.children!.find(w => w.id === 'af')!
   const inputs = new Set<string | null>()
-  for (const f of form.children!.filter(w => w.kind === 'field')) {
+  // a checkbox and a switch give a boolean, which `type` alone says; a select and a radio their value
+  const other = ['select', 'radio', 'checkbox', 'switch']
+  for (const f of form.children!.filter(
+    w => w.kind === 'field' && !other.includes(w.props!.input as string),
+  )) {
     const input = drawn
       .get(f.id)!
       .children!.find(
@@ -68,10 +72,24 @@ test('the typed value follows the drawn input, as fieldType says', () => {
       f.id,
     )
   }
-  assert.deepEqual([...inputs].sort(), ['absent', 'email', 'number', 'search'])
+  assert.deepEqual([...inputs].sort(), [
+    'absent',
+    'date',
+    'email',
+    'number',
+    'range',
+    'search',
+  ])
   assert.ok(form.children!.some(w => w.props?.name === 'message'))
   assert.equal(typedValue('number', ''), undefined)
   assert.equal(typedValue('number', '1.5'), 1.5)
   assert.equal(typedValue('text', ''), '')
   assert.equal(typedValue(null, 'a'), 'a')
+})
+
+test('the family of a look is one of the known names, checked as it is typed', () => {
+  const family = (f: LookFamily): Look['family'] => f
+  assert.equal(family('Notebook'), 'Notebook')
+  // @ts-expect-error a name in lower case is not a family
+  family('notebook')
 })

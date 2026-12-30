@@ -1,9 +1,9 @@
 import type { CheckId } from './checkIds.ts'
+import type { CodePart } from './codeLanguages.ts'
+import type { LookFamily } from './lookFamilies.ts'
 import type { Backend, Grant, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
-
-export type LookFamily = string
 
 export type Look = {
   id: string
@@ -175,6 +175,7 @@ export type SiteStyles = {
       Decl,
       | 'font'
       | 'size'
+      | 'fluidSize'
       | 'weight'
       | 'lineHeight'
       | 'letterSpacing'
@@ -195,6 +196,8 @@ export type SiteStyles = {
     name: string
     value: SiteShadowValue
   }[]
+  /** How the links in the words of every text look; a block's own `links` wins for what is inside it. */
+  links?: Decl['links']
   /** Site styles › Motion: absent is Smooth; "off" leaves the default motion out. A block's own motion stays either way. */
   motion?: 'off'
   /** The allowed text size in px: every text size in the document lies inside it. Absent: no size rule. */
@@ -203,6 +206,8 @@ export type SiteStyles = {
     max: number
     /** Opt-in H1/H2 display scale, with tighter default leading and tracking. */ displayMax?: number
   }
+  /** The colours of the code texts that name a `language`; a part left out has a default that reads on the ground of its block. */
+  code?: Partial<Record<CodePart, Color>>
 }
 /** The colours and shadows a plug-in ships. Every id starts with `<namespace>-`; a site may use them like its own, and a site style with the same id wins. */
 export type PluginStyles = {
@@ -268,6 +273,8 @@ export type Decl = Partial<{
   margin: SpaceBox
   place: 'start' | 'center' | 'end'
   gap: Space
+  // A grid only: the room between its rows, where it differs from `gap`.
+  rowGap: Space
   direction: 'row' | 'column'
   wrap: boolean
   justify: 'start' | 'center' | 'end' | 'between' | 'around'
@@ -348,6 +355,8 @@ export type Decl = Partial<{
   underlineColor: Color
   underlineOffset: number
   baseline: 'super' | 'sub'
+  // `tabular`: every digit as wide as the next, so numbers stand in columns.
+  figures: 'tabular' | 'normal'
   smallCaps: boolean
   nowrap: boolean
   textShadow: { x: number; y: number; blur: number; color: Color }
@@ -371,13 +380,14 @@ export type Decl = Partial<{
   pulse: { kind: 'ping' | 'beat'; ms: number }
   // The footer's top block only, live pages only. The footer is pinned to the bottom of the window behind the page, which scrolls away to uncover it (CSS only).
   reveal: boolean
-  // The header's top blocks only, live pages only. At 901 px and wider the header is a left column of this many px (160 to 480) beside the page and footer; narrower it stays a bar on top (CSS only).
-  side: number
+  // The header's top blocks only, live pages only. At 901 px and wider, or past the width layer `foldOn` names, the header is a left column of this many px (160 to 480) beside the page and footer; narrower it stays a bar on top (CSS only).
+  side: number | { width: number; foldOn: 'phone' | 'sm' | 'md' | 'tablet' }
   order: number
   float: 'start' | 'end'
   sticky: 'top'
   pin: 'top' | 'bottom'
-  overflow: 'visible' | 'clip' | 'scroll-x' | 'scroll-y'
+  // `scroll`: both ways.
+  overflow: 'visible' | 'clip' | 'scroll-x' | 'scroll-y' | 'scroll'
   snap: boolean
   // A scrolling block (any kind that takes `overflow`). The scrollbar is hidden (`none`) or thin.
   scrollbar: 'none' | 'thin'
@@ -389,9 +399,11 @@ export type Decl = Partial<{
   edgeFade: boolean
   hidden: boolean
   position: 'relative' | 'absolute' | 'fixed' | 'sticky'
-  inset: Edges<Size>
+  /** `start` and `end` follow the reading direction; `left` and `right` do not. One inset takes one pair or the other. */
+  inset: Edges<Size> & { start?: Size; end?: Size }
   z: number
-  move: { x: Size; y: Size }
+  /** On a right-to-left page `x` is turned around, unless the block has an `inset` left or right, or `physical` is set. */
+  move: { x: Size; y: Size; physical?: true }
   rotate: number
   scale: number
   skew: { x: number; y: number }
@@ -411,7 +423,8 @@ export type Decl = Partial<{
   backdropBlur: number
   blend: Blend
   clip: 'circle' | 'pill' | 'arch' | 'blob'
-  fade: Edge
+  /** `start` and `end` follow the reading direction. */
+  fade: Edge | 'start' | 'end'
   // A fade of the block's own pixels: `edge` is the side that melts away ("radial": the whole rim), over `strength` percent (5 to 100) of the block. Wins over `fade`.
   mask: { edge: Edge | 'radial'; strength: number }
   // Cut corners (clip-path): `chamfer` slants them, `notch` bites a square out. `size` in px; `corners` (absent: all four) from tl, tr, br, bl.
@@ -423,8 +436,21 @@ export type Decl = Partial<{
   // Appears only once the page has scrolled this many viewport heights (10 to 400), where the browser supports scroll-driven animation; elsewhere, and for reduced motion, always shown.
   appearAfter: number
   fluidSize: { min: number; max: number; vw?: number }
-  textColumns: number
+  // A number keeps the gap and the rule of an earlier layer.
+  textColumns: number | { count: number; gap?: Space; rule?: SideBorder }
+  // A block inside text columns that is not split between two of them (or two printed sheets).
+  keepWhole: true
+  // A block inside text columns that goes across all of them.
+  spanColumns: true
+  // The first line set in, in em.
+  indent: number
+  // `auto` divides long words at a line's end by the rules of the text's language, where the browser has them (none has any for Persian or Arabic), and evens the last lines.
+  hyphens: 'auto' | 'manual'
   clampLines: number
+  // Text only. The first letter stands as tall as this many lines; `none` takes it back in a later layer. In a script whose letters join there is none.
+  dropCap: { lines: number; color?: Color; font?: FontRef } | 'none'
+  // Text only. An opening quote mark at the start stands outside the edge, so the first word starts at it.
+  hangQuotes: boolean
   balance: boolean
   transition: {
     what: 'colour' | 'transform' | 'opacity' | 'size' | 'all'
@@ -451,6 +477,12 @@ export type Decl = Partial<{
   // Look-token hooks label type (dates, venues, menu entries) and a card or button frame from the look.
   label: true
   surface: 'card' | 'button'
+  // How the links in the words of the texts inside look, at rest and under a pointer or the keyboard. `inherit` is the colour of the words round the link. A run's own style wins; a button, a linked block and a menu keep their own.
+  links: {
+    color?: Color | 'inherit'
+    underline?: boolean
+    hover?: { color?: Color | 'inherit'; underline?: boolean }
+  }
   // Menu only. How the links of a menu answer a pointer or the keyboard: a background, a text colour, corners, an underline, a lift in px (up is negative), and how long the change takes. `pill` gives every link room and fully round corners, so the background has a shape to fill.
   linkHover: {
     bg?: Color
@@ -470,6 +502,16 @@ export type Decl = Partial<{
     width?: number
     height?: number
     size?: number
+    weight?: number
+  }
+  // Radio fields only. The words of the question (the `legend`), apart from its choices.
+  legend: {
+    size?: number
+    weight?: number
+    color?: Color
+    font?: FontRef
+    lineHeight?: number
+    letterSpacing?: number
   }
   // Text, email, password, search and number fields and a message (not a date, checkbox, radio, switch, range or select). The colour of the placeholder, in every layer a field takes: the pseudo-element is its own class on the control. The text is the field's `props.placeholder`.
   placeholder: Color
@@ -501,21 +543,33 @@ export type StateDecl = {
   name: string
   values: string[] | 'on-off'
   initial: string
+  /** The id of a field, or of a block with fields, inside the block that holds the state: its value follows what is chosen there, or whether it is right. */
+  follows?: string
+  /** After this many ms (3000 to 60000) any other value goes back to `initial`; setting it again starts the time again. */
+  lasts?: number
 }
-/** `scroll` takes `progress` only. */
+/** `scroll` takes `progress` only; `change` goes on a field and changes or clears a site value, or reloads a live node. */
 export type TriggerEvent =
-  'click' | 'hover' | 'enter-view' | 'leave-view' | 'submit' | 'scroll'
+  | 'click'
+  | 'hover'
+  | 'enter-view'
+  | 'leave-view'
+  | 'submit'
+  | 'scroll'
+  | 'change'
 export type TriggerDo =
-  | { set: string; to: string }
+  // `valid`: on a click in a form, only when the fields of the form that show are right
+  | { set: string; to: string; valid?: true }
   | { toggle: string }
-  | { step: string; by: 1 | -1; over: string[] }
+  | { step: string; by: 1 | -1; over: string[]; valid?: true }
   | { scrollTo: string }
   | { goTo: Link }
   | { open: string }
   | { close: string }
   | { play: string }
   | { pause: string }
-  | { value: string; to: string | number | boolean }
+  // `to` may be a field of the row the button is in
+  | { value: string; to: string | number | boolean | Ref }
   | { value: string; from: string }
   | { value: string; by: 1 | -1 }
   | { clear: string }
@@ -527,6 +581,16 @@ export type TriggerDo =
   | { copy: string }
   | { progress: string }
   | { filter: string }
+  // or, by the data of the row: a button that keeps the rows whose `field` is `is` (none: all of them), or a field whose value they are compared
+  // with (its `change`): a search reads up to 8 fields, or all the words of the row; `bound` holds a number, a range or a date to be the least or the most
+  | {
+      filter: string
+      field?: string | string[]
+      is?: string | number | boolean
+      bound?: 'min' | 'max'
+    }
+  // puts the rows in the order of a field: one way (`dir`), or up and then down with each press; a select (its `change`) names the field in its options
+  | { sort: string; field?: string; dir?: 'asc' | 'desc' }
   | { more: string }
   | { turn: string; by: 1 | -1 }
   // `scheme` makes the site light, dark or automatic (the visitor's own setting), or flips it, and remembers the choice.
@@ -534,16 +598,25 @@ export type TriggerDo =
 /** "When this, do that": compiles to `data-s-on` entries and, for click on open/close, the browser's own command attributes. */
 export type Trigger = { on: TriggerEvent; do: TriggerDo }
 /**
- * A layer that applies while a state held by this block or an ancestor has the value `is`. `hover`, `dark` and `darkHover` hold on top of `decl` (which may
+ * A layer that applies while a state held by this block or an ancestor has the value `is`, or a site value (`site.<name>`), or a field of
+ * the row the block is in (`item.<field>`, where `is` may also be a number or a boolean). `hover`, `dark` and `darkHover` hold on top of `decl` (which may
  * be empty) while the block is hovered, in the dark scheme, or both: each takes what the layer of its name takes.
  */
 export type When = {
   state: string
-  is: string
-  decl: Decl
+  is: string | number | boolean
+  /** May be left out beside `props`. */
+  decl?: Decl
   hover?: Decl
   dark?: Decl
   darkHover?: Decl
+  /** What the block says while the entry holds: other words on a text (`runs`) or a button (`label`). */
+  props?: {
+    disabled?: boolean
+    current?: boolean
+    label?: string
+    runs?: Run[]
+  }
 }
 
 /** A layer that applies while the nearest block above with `queryWidth` is at least `min` px wide (120 to 2000, a whole number). Later entries win. */
@@ -586,6 +659,8 @@ export type Style = {
   focusWithin?: Decl
   /** While `disabled` is on (a field's control, a button, a text, a row, column, box or grid): paint and `opacity` only (`DISABLED_STYLES`), written after every state layer and both dark ones, so it wins for what it sets in either scheme. */
   disabled?: Decl
+  /** The printed page (`@media print`), written after every other layer. What it has no use for (a transition, a pin) is refused. */
+  print?: Decl
 }
 
 /** The named layers of a style: everything but the lists (`when`, `atWidth` and `has`). */
@@ -603,8 +678,14 @@ export type GridSlot = { cols?: number; rows?: number }
 /** A shape inside a group: its box in the group's `view` units. */
 export type ShapeSlot = { x: number; y: number; w: number; h: number }
 export type Slot =
-  FreeSlot | FlowSlot | GridSlot | ShapeSlot | Record<string, never>
+  FreeSlot | FlowSlot | GridSlot | ShapeSlot | Record<string, never> | IntoSlot
+/** On a child of a component use: the key of the slot property it goes in, the first one when left out, beside what the part it lands in takes. */
+export type IntoSlot = (FlowSlot | GridSlot | Record<never, never>) & {
+  into: string
+}
 
+/** How many rows of a list, a table or a grid of the page show, or how many it has: only a text run reads it. */
+export type CountRef = { from: 'list'; list: string; field: 'shown' | 'total' }
 /** `outer: 0` (or omitted) is the current item; 1 is its enclosing item. `site` reads from the values the caller supplies, by dotted field name. */
 /** `value` reads a site value by name. */
 export type Ref = {
@@ -634,6 +715,8 @@ export type Repeat = {
     | 'lower-roman'
     | 'upper-roman'
     | 'lower-alpha'
+    | 'persian'
+    | 'arabic-indic'
 }
 
 export type Link =
@@ -649,12 +732,16 @@ export type Run = {
   fromData?: true
   /** Set by `expand` on a link that leads off the site (an external post), so the page marks it `rel="noopener nofollow ugc"`. Never stored. */
   external?: true
-  bind?: Ref
+  bind?: Ref | CountRef
   link?: Link
   /** resolves to a URL for the run's link */
   bindHref?: Ref
   /** MathML from temml, checked by validation */
   math?: string
+  /** Code among words: a `<code>` in the page, backticks in the Markdown twin. Not in a code text, whose runs are all code. */
+  code?: true
+  /** The language of these words, where it is not the page's: a screen reader reads them in it. */
+  lang?: string
   /** The dark-mode `#rrggbb` of a code run; the light colour is `style.color`. */
   dark?: string
   style?: Pick<
@@ -671,6 +758,7 @@ export type Run = {
     | 'radius'
     | 'strike'
     | 'baseline'
+    | 'figures'
     | 'smallCaps'
     | 'underlineColor'
     | 'underlineOffset'
@@ -774,6 +862,17 @@ export type ShapeGeometry =
       view?: [number, number]
       grid?: boolean
       legend?: boolean
+      /** A donut's slices, in order. */
+      colors?: Color[]
+      /** The ends of the axis. One left out follows from the values. Not on a donut. */
+      min?: number
+      max?: number
+      /** How the figures of the axis are written. The digits and the marks follow the page's language. A bar, line or area chart. */
+      format?: { currency?: string; unit?: string }
+      /** Which side the first value stands at. Absent: the page's direction. */
+      dir?: 'ltr' | 'rtl'
+      /** The chart drawn again in a narrower view, shown up to 600 px in place of the first. */
+      phone?: { view: [number, number] }
     }
   | {
       type: 'diagram'
@@ -906,6 +1005,9 @@ export type ControlField =
   | 'asset'
   | 'alt'
   | 'fallback'
+  | 'summary'
+  | 'icon'
+  | 'opens'
   | 'color'
   | 'background'
   | 'fontSize'
@@ -920,14 +1022,45 @@ export type Tool = {
   description: string
   /** Form tools only. Absent: the form submits when the tool is called. */
   confirm?: 'visitor'
-  /** A trigger-loaded read tool whose node is not a form: a call also answers the node's visible text. */
-  returns?: 'text'
+  /** A live form, or a trigger-loaded node. A call also answers the node's visible text, or the 1 to 8 site values named here that its `then` (its `else`, when it failed) has just stored. Beside `confirm` the call stays open until the visitor has sent the form, at most 5 minutes. */
+  returns?: 'text' | string[]
+  /** A trigger-loaded node that only reads: 1 to 12 questions the tool asks beside its form's fields. Each answer is sent under its `key` with that one request, in place of a `send` entry of the same name. */
+  fields?: ToolField[]
+}
+/** An act an island offers: its name in the island's own list, or that name with another name and description on this page, and the state or site value it is offered for. */
+export type Offered =
+  | string
+  | {
+      act: string
+      name?: string
+      description?: string
+      when?: { state: string; is: string }
+    }
+/** A question of a tool's own: the props of a `field` node, with the same meaning. */
+export type ToolField = {
+  key: string
+  label: string
+  description?: string
+  /** Absent: `text`. */
+  input?: 'text' | 'email' | 'number' | 'date' | 'select' | 'switch'
+  required?: boolean
+  options?: FieldOption[]
+  min?: number | string
+  max?: number | string
+  step?: number
 }
 /** Absent from a site: tools are off. */
 export type Agents = { tools: true }
 
 /** What sending a runtime surface's form asks the host to do. A site refuses it. */
-export type SurfaceAction = { name: string; description: string }
+export type SurfaceAction = {
+  name: string
+  description: string
+  /** What a press of the button carries: 1 to 200 characters. A field and a state report their own value. */
+  value?: string
+  /** On a button in a repeated row: it moves its row, by a drag, the arrow keys or two presses. */
+  moves?: 'row'
+}
 /** What a host lets a runtime surface hold and how it is laid out: given to validation, never stored in the document. */
 export type SurfaceProfile = {
   kinds: string[]
@@ -937,6 +1070,8 @@ export type SurfaceProfile = {
   depth: number
   /** Ids of the components (package pieces) the surface may hold and draw as instances. Absent: none. */
   pieces?: string[]
+  /** Names of the islands the surface may hold, each registered with `drawn: "host"` and drawn by the page that mounts it. Absent: none. */
+  islands?: string[]
 }
 
 export type Node = {
@@ -948,6 +1083,8 @@ export type Node = {
   style?: Style
   children?: Node[]
   repeat?: Repeat
+  /** On a popover or a dialog outside every list: the source whose rows open it. The blocks inside read the row whose button did (`from: "item"`). */
+  each?: string
   bind?: Record<string, Ref>
   /** The block shows when this field has a value. A missing value, null, '', false, 0 and [] are not a value; any other, `{}` and '0' included, is. Item, site and value references follow the same rule. */
   showIf?: Ref
@@ -961,26 +1098,39 @@ export type Node = {
   /** Instance only: the Component it follows, the values it sets, and its changes to single parts. `bind` maps component props to data; `children` fill the slot. */
   component?: string
   set?: Record<string, PropValue>
-  overrides?: Record<string, Override>
+  overrides?: Record<string, UseOverride>
   state?: StateDecl[]
   on?: Trigger[]
-  motion?: Motion
-  /** Fetches from a live source in the browser and shows the answer. Holds the state `live`: loading, ready, empty or error. */
+  /** One motion, or a list of 1 to 4 that each run by their own trigger. */
+  motion?: Motion | Motion[]
+  /** Fetches from a live source in the browser and shows the answer. Holds the state `live`: loading, sending (a form's POST), ready, empty or error. */
   live?: Live
   tool?: Tool
-  /** In-page island only: names of acts the island declares. */
-  acts?: string[]
+  /** In-page island only: the acts it declares that the page offers. */
+  acts?: Offered[]
   /**
    * This node must stay in the site: it is not hidden, and operations refuse to remove it. A `form` and a `field` count as required unless marked `false`.
    * Unrelated to the `required` setting of a `field` node (in `props`), which makes the input mandatory for a visitor. Both can be present.
    */
   required?: boolean
+  /** Findings of `culm check` this block keeps on purpose, by check, each with the reason: `{ "gradient-text": "The wordmark is a gradient." }`. Never written to the page. */
+  accept?: Partial<Record<CheckId, string>>
   /** Runtime surfaces only. */
   action?: SurfaceAction
+  /** Set by `expand` on a block of a row: the places in `style.when` of the layers that hold for that row. Never stored. */
+  rowLayers?: number[]
+  /** Set by `expand` on a published copy of a row's button: the site values its click sets from the row. Never stored. */
+  rowSets?: string[]
+  /** Set by `expand` on a block that repeats: how many rows it has. Never stored. */
+  repeated?: { count: number; sort?: Repeat['sort'] }
+  /** Set by `expand` on a published copy of a row: the row, and the name of its source. Never stored. */
+  rowOf?: { row: Record<string, unknown>; source?: string }
 }
 
 /** A change to one part of a component: used by looks, and by an instance for its own overrides. */
 export type Override = Pick<Node, 'style' | 'props' | 'hide'>
+/** What an instance changes of one part: its `on` takes the place of the part's list, and its `tool` of the part's tool. An empty list, or null, removes it. */
+export type UseOverride = Override & { on?: Trigger[]; tool?: Tool | null }
 export type ComponentProp = {
   key: string
   label: string
@@ -996,6 +1146,8 @@ export type ComponentProp = {
   /** The master part the prop writes to (the container for a slot). */
   part?: string
   field?: ControlField
+  /** In place of `field`: the key of a setting of the piece that `part` uses, which the value is handed to. */
+  setting?: string
   /** Text and link only: the one run of the part's text this property sets or binds, so a line with several runs can have several properties. */
   run?: number
   /** Choice only: the looks. The default is `default`, or the first. */
@@ -1018,19 +1170,49 @@ export type Page = {
   icon: string
   /** The words of its menu entries, 1 to 60 characters; `title` when unset. The `<title>`, breadcrumbs and llms.txt keep `title`. */
   navLabel?: string
+  /** The heading it stands under in a menu of `groups`, 1 to 60 characters. */
+  group?: string
+  /** `false` keeps the page out of the site's search. */
+  search?: boolean
   /** How long a visitor's browser keeps this page: `false` never, `true` checked with the host before each use, a number of seconds without asking. The site's `cache` when unset. */
   cache?: boolean | number
   /** `true` names the outside hosts the page links to, so a browser looks them up before a click; `false` tells it to look none up. The site's `dnsPrefetch` when unset. */
   dnsPrefetch?: boolean
+  /** What the page is about, 1 to 300 characters: its `description` for a search engine and on a share card. */
+  description?: string
+  /** The picture of the page's share card: a file of the site, or an `https:` address. A file needs the site's `url`. */
+  image?: string
+  /** Structured data (schema.org), each object written as one JSON-LD script. */
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[]
+  /** The browser's title is the page's `title` alone, without the name of the site after it. */
+  titleOnly?: true
+  /** The data source this page is made from, one page for each row: `slug` (which must), `title`, `description`, `image` and `jsonLd` may name fields of the row (`/articles/{slug}`), and its blocks read the row as a list's do (`from: "item"`). No menu lists the pages. */
+  each?: string
+  /** The language it is written in, a code of the site's `languages`; the first of them when unset. */
+  lang?: string
+  /** The id of the page it is a translation of: the two are named to search engines and in a `languages` menu as one page in two languages. */
+  translationOf?: string
+  /** The page a host serves for an address the site does not have, written to `404.html`. */
+  notFound?: true
   on: boolean
   inMenu: boolean
   inFooter: boolean
   root: Node
 }
 
+/** `text` is short for one plain run; `set` is for a use of a piece. */
+export type LanguageChange = Override & {
+  text?: string
+  set?: Record<string, PropValue>
+}
+
 export type Language = {
   code: string
+  /** Its name in itself (`فارسی`), 1 to 40 characters, which a `languages` menu shows; the code when unset. */
+  name?: string
   dir?: 'rtl'
+  /** What this language changes in the header and the footer, by the id of a block there, or `<use>.<part>` for a part of a piece. */
+  overrides?: Record<string, LanguageChange>
   /** The words a page in this language shows for its menus and links; a word left out stays English. */
   labels?: {
     siteMenu?: string
@@ -1038,9 +1220,23 @@ export type Language = {
     menu?: string
     languages?: string
     breadcrumb?: string
+    /** The names of the menus of `groups` and of `page`, and the words before the two links of `next`. */
+    pages?: string
+    onThisPage?: string
+    previous?: string
+    next?: string
+    /** The words of a search: before the number of hits, when there is none, and when the index does not load. */
+    searchCount?: string
+    searchNone?: string
+    searchFailed?: string
     skip?: string
     /** The hidden label of a form's trap field, which only a screen reader that ignores `aria-hidden` or a robot reads. */
     trap?: string
+    /** What a browser says at a field left empty, and at one filled in wrongly; the browser's own words, in the visitor's language, when unset. */
+    missing?: string
+    wrong?: string
+    /** What a date field says of a day that is not one of its `days`; `{days}` is where their names go. */
+    wrongDay?: string
     /** The cookie prompt of a site that loads a vendor script: its region's name, its sentence (ending where the vendors' names follow), and the two buttons. */
     consent?: string
     consentText?: string
@@ -1069,7 +1265,7 @@ export type SiteDocument = {
   look: Look
   languages?: Language[]
   /** True: a block with a max width and no slot align of its own centres in its parent (like `margin-inline:auto`). Absent: it sits at the start, as sites made before it do. */
-  centreMaxWidth?: boolean
+  centreMaxWidth?: boolean | 'all'
   /** The web services the pages may call. Only a person declares one. */
   backends?: Backend[]
   /** Where remote files may come from. With no `img`, images may come from any `https:` address. */
@@ -1086,5 +1282,13 @@ export type SiteDocument = {
   cache?: boolean | number
   /** The `dnsPrefetch` of a page that sets none of its own. Unset: the browser decides. */
   dnsPrefetch?: boolean
+  /** `false` writes each mail address as it is, in the links and the words. Absent or true: a page holds it in two parts, which its script joins, so a program that reads the file does not collect it. */
+  hideEmails?: boolean
+  /** The page prints well: a white ground, light colours, no buttons, menus, videos or embeds, folds open. A block says otherwise in its `print` layer. */
+  print?: boolean
+  /** Where the site is published, as `https://example.org`: with it each page names its full address and the build writes `sitemap.xml`. */
+  url?: string
+  /** Old addresses of pages, each with its new one: `/guide/setup` to a page of the site, with or without a section (`/api/storage#limits`), or to an `https:` address. */
+  redirects?: Record<string, string>
   agents?: Agents
 }

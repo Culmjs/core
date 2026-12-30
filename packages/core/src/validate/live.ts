@@ -1,6 +1,12 @@
 import type { Code, Node, SiteDocument, StateDecl } from '../document/index.ts'
-import { MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
-import { UNSAFE_FIELDS, isNum, isObj } from '../document/rules.ts'
+import { itemStateOk, MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
+import {
+  UNSAFE_FIELDS,
+  choices,
+  isNum,
+  isObj,
+  VALUE_WORD_MAX,
+} from '../document/rules.ts'
 import { templateIndex } from '../document/tree.ts'
 import { isListTool } from '../document/listTools.ts'
 import {
@@ -15,18 +21,21 @@ import {
   type TCtx,
   type Tree,
 } from './common.ts'
-import { stateIn } from './states.ts'
+import { lookup, rowWhenBad } from './data.ts'
+import { followsField, stateIn } from './states.ts'
 
 const LIVE_KEYS = ['source', 'load', 'send', 'rows', 'then', 'else']
 const LOADS = ['view', 'enter-view', 'trigger', 'submit']
 const MAX_REPLIES = 8
 const MAX_SEND = 16
+/** The most values one `store` map keeps. */
+const MAX_STORE = 32
 const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 /** A name of a field of an answer: plain, and never one that reaches a prototype. */
 const fieldNameOk = (v: unknown): v is string =>
   typeof v === 'string' && FIELD_NAME.test(v) && !UNSAFE_FIELDS.includes(v)
 /** The values of the reserved state a live node holds. */
-export const LIVE_VALUES = ['loading', 'ready', 'empty', 'error']
+export const LIVE_VALUES = ['loading', 'sending', 'ready', 'empty', 'error']
 const LIVE_DECL: StateDecl = {
   name: 'live',
   values: LIVE_VALUES,
@@ -39,7 +48,8 @@ const LIST_ONLY = ['filter', 'exclude', 'sort', 'group', 'skip']
 export const appScope = (doc: SiteDocument): AppScope => ({
   values: new Map((doc.values ?? []).map(v => [v.name, v])),
   sources: new Map((doc.liveSources ?? []).map(s => [s.name, s])),
-  pages: new Set(doc.pages.map(p => p.id)),
+  // one made from each row is many pages, so nothing goes to it by its id
+  pages: new Set(doc.pages.filter(p => p.each === undefined).map(p => p.id)),
   swap: doc.navigation === 'swap',
 })
 
@@ -85,10 +95,50 @@ export function siteWhenBad(
 
 type Say = (message: string, path?: string, code?: Code) => void
 
-/** The `when` layers of a style that read a site value wrongly (a secret by anything but set or unset, a value never declared), each as a problem on `w` at `at`. */
-export function siteWhenProblems(c: Ctx, w: Node, style: unknown, at: string) {
+/** Why what a node does for a state (its style, or an act it offers) names one it cannot see, or a value that one does not have. */
+export function whenBad(
+  c: Ctx,
+  t: TCtx,
+  e: Entry,
+  x: { state: string; is: string | number | boolean },
+  what: 'style' | 'act' = 'style',
+): { message: string; allowed?: string[] } | null {
+  if (what === 'style' && itemStateOk(x.state)) {
+    const m = rowWhenBad(e.items, x.state, x.is)
+    return m === undefined ? null : { message: m }
+  }
+  const is = String(x.is)
+  if (siteStateOk(x.state)) {
+    const m = siteWhenBad(c, x.state, is)
+    return m && { ...m, message: m.message.replace('Its style', `Its ${what}`) }
+  }
+  const st = stateIn(c, t, e, x.state) ?? liveStateIn(e, x.state)
+  if (!st)
+    return {
+      message: `Its ${what} reacts to "${x.state}", a state that this node and the nodes around it do not hold.`,
+    }
+  return st.values.includes(is)
+    ? null
+    : {
+        message: `Its ${what} reacts to "${x.state}" being "${is}", which is not a value of that state.`,
+      }
+}
+
+/** The `when` layers of a style that read a site value wrongly (a secret by anything but set or unset, a value never declared), or a field of the row (`items`, the rows around the part), each as a problem on `w` at `at`. */
+export function siteWhenProblems(
+  c: Ctx,
+  w: Node,
+  style: unknown,
+  at: string,
+  items: Entry['items'] = [],
+) {
   if (!isObj(style) || !Array.isArray(style.when)) return
   for (const x of style.when as unknown[]) {
+    if (isObj(x) && itemStateOk(x.state)) {
+      const m = rowWhenBad(items, x.state, x.is)
+      if (m) add(c, w, m, at)
+      continue
+    }
     if (!isObj(x) || !siteStateOk(x.state) || typeof x.is !== 'string') continue
     const m = siteWhenBad(c, x.state, x.is)
     if (m)
@@ -102,8 +152,18 @@ export function siteWhenProblems(c: Ctx, w: Node, style: unknown, at: string) {
   }
 }
 
+/** The rows around a part of a component, by the part's id: none but those the component repeats itself. */
+const itemsOf = (c: Ctx, comp: unknown, part: string): Entry['items'] =>
+  c.compTrees.get(comp as string)?.entries.find(e => e.w.id === part)?.items ??
+  []
+
 /** The same check on the layers a component's looks (`variants`) carry in their patches. */
-export function checkVariantWhen(c: Ctx, w: Node, variants: unknown) {
+export function checkVariantWhen(
+  c: Ctx,
+  w: Node,
+  variants: unknown,
+  comp?: string,
+) {
   if (!Array.isArray(variants)) return
   variants.forEach((v: unknown, i) => {
     if (!isObj(v) || !isObj(v.patch)) return
@@ -114,6 +174,7 @@ export function checkVariantWhen(c: Ctx, w: Node, variants: unknown) {
           w,
           o.style,
           `variants.${i}.patch.${id.slice(0, 40)}.style.when`,
+          itemsOf(c, comp, id),
         )
   })
 }
@@ -141,6 +202,8 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
           w,
           o.style,
           `overrides.${id.slice(0, 40)}.style.when`,
+          // the part's own list first, as `expand` reads the nearest row
+          [...itemsOf(c, w.component, id), ...e.items],
         )
   if (w.live === undefined) return
   const live = w.live as unknown
@@ -192,6 +255,8 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
   if (live.rows !== undefined && !fieldNameOk(live.rows))
     say('rows names the field of the answer that holds the rows.', at('rows'))
   checkSend(c, w, live.send, say)
+  if (load !== 'submit' && load !== 'trigger' && linkWrites(c, w))
+    say(LINK_WRITES, at('load'), 'POLICY_VIOLATION')
   for (const key of ['then', 'else'] as const)
     if (live[key] !== undefined) checkReplies(c, t, e, live[key], key, say)
   if (
@@ -216,6 +281,22 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
       )
   }
 }
+
+/** Whether what a live node asks for is a write with the visitor's own cookies that sends a value any link can set. */
+export function linkWrites(c: Ctx, w: Node | undefined): boolean {
+  const live = w?.live as unknown
+  if (!isObj(live) || !isObj(live.send)) return false
+  const s = c.app.sources.get(String(live.source))
+  return (
+    s?.method === 'POST' &&
+    s.cookies === true &&
+    Object.values(live.send).some(
+      x => isObj(x) && c.app.values.get(String(x.value))?.query !== undefined,
+    )
+  )
+}
+export const LINK_WRITES =
+  'A link could make this request as the visitor: load it on submit.'
 
 function checkSend(c: Ctx, w: Node, send: unknown, say: Say) {
   if (send === undefined) return
@@ -261,6 +342,9 @@ function checkSend(c: Ctx, w: Node, send: unknown, say: Say) {
   }
 }
 
+export const NO_LAYER =
+  'It closes the dialog or popover this block is in, and it is in none.'
+
 function checkReplies(
   c: Ctx,
   t: TCtx,
@@ -277,18 +361,61 @@ function checkReplies(
       base,
       'RESOURCE_LIMIT_EXCEEDED',
     )
-  let goTos = 0
+  const goTos = new Set<unknown>()
   let viewStore: string | undefined
-  list.forEach((r: unknown, i) => {
+  // the values stored so far, and whether a map stored each: two single entries for one value are allowed, as before maps
+  const kept = new Map<string, boolean>()
+  const store = (name: string, at: string, map: boolean) => {
+    const v = c.app.values.get(name)
+    if (!v) return say('It stores into a value the site has not declared.', at)
+    if (kept.has(name) && (map || kept.get(name)))
+      say(`${key} stores into the value "${name}" twice.`, at)
+    kept.set(name, map || !!kept.get(name))
+    if (v.keep === 'view') viewStore ??= at
+  }
+  list.forEach((reply: unknown, i) => {
     const at = `${base}.${i}`
-    if (!isObj(r)) return say('A reply must be an object.', at)
-    if ('store' in r) {
+    if (!isObj(reply)) return say('A reply must be an object.', at)
+    const { status, ...r } = reply
+    if (
+      status !== undefined &&
+      !(
+        key === 'else' &&
+        Number.isInteger(status) &&
+        (status === 0 || isNum(status, 300, 599))
+      )
+    )
+      say(
+        key === 'then'
+          ? 'Only a reply in else has a status: then runs for an answer that came.'
+          : 'status is the status of the refusal, 300 to 599, or 0 for no answer or one that cannot be read.',
+        `${at}.status`,
+      )
+    if ('store' in r && isObj(r.store)) {
+      const pairs = Object.entries(r.store)
+      if (r.field !== undefined)
+        say('A store map names its fields itself: remove field.', `${at}.field`)
+      else if (!only(r, ['store']) || !pairs.length || pairs.length > MAX_STORE)
+        say(
+          `A store map is { store: { value: field } }, with 1 to ${MAX_STORE} values and nothing beside it.`,
+          at,
+        )
+      else if (status !== undefined)
+        say(
+          'A reply for one status stores one value: { status, store, field }.',
+          `${at}.status`,
+        )
+      else
+        for (const [name, field] of pairs) {
+          const here = `${at}.store.${name.slice(0, 40)}`
+          if (!fieldNameOk(field))
+            say('A store map gives each value a field of the answer.', here)
+          else store(name, here, true)
+        }
+    } else if ('store' in r) {
       if (!only(r, ['store', 'field']) || !fieldNameOk(r.field))
         say('A store reply is { store, field }.', at)
-      else if (typeof r.store !== 'string' || !c.app.values.has(r.store))
-        say('It stores into a value the site has not declared.', `${at}.store`)
-      else if (c.app.values.get(r.store)!.keep === 'view')
-        viewStore ??= `${at}.store`
+      else store(String(r.store), `${at}.store`, false)
     } else if ('clear' in r) {
       if (!only(r, ['clear'])) say('A clear reply is { clear }.', at)
       else if (typeof r.clear !== 'string' || !c.app.values.has(r.clear))
@@ -304,18 +431,38 @@ function checkReplies(
         )
       else if (!st.values.includes(r.is))
         say('It sets a state to a value it does not have.', `${at}.is`)
+      else {
+        const m = followsField(st.s)
+        if (m) say(m, `${at}.show`)
+      }
+    } else if ('close' in r) {
+      if (!only(r, ['close']) || r.close !== true)
+        say('A close reply is { close: true }.', at)
+      else if (!t.comp) {
+        let a: Entry | null = e
+        while (a && a.w.props?.layer === undefined) a = a.parent
+        if (!a) say(NO_LAYER, `${at}.close`)
+      }
     } else if ('goTo' in r) {
       if (!only(r, ['goTo'])) say('A goTo reply is { goTo }.', at)
       else if (typeof r.goTo !== 'string' || !c.app.pages.has(r.goTo))
         say(
-          'It goes to a page the site does not have: give a page id.',
+          `It goes to a page the site does not have: a reply names the page by its id alone, for example "goTo": "${[...c.app.pages][0] ?? 'home'}". The site has ${choices(c.app.pages)}.`,
           `${at}.goTo`,
         )
-      else if (++goTos > 1)
-        say('A list of replies has one goTo at most.', `${at}.goTo`)
-    } else say('A reply is store, clear, show or goTo.', at)
+      else if (
+        goTos.has(status) ||
+        goTos.has(undefined) ||
+        (status === undefined && goTos.size)
+      )
+        say(
+          'A list of replies has one goTo at most, or one for each status.',
+          `${at}.goTo`,
+        )
+      else goTos.add(status)
+    } else say('A reply is store, clear, show, close or goTo.', at)
   })
-  if (viewStore && goTos && !c.app.swap)
+  if (viewStore && goTos.size && !c.app.swap)
     say(
       'It stores into a value kept for the view and then goes to a page, which loads in full and drops the value: keep the value for the "tab", or set the site\'s navigation to "swap".',
       viewStore,
@@ -328,6 +475,7 @@ export function valueTriggerBad(
   t: TCtx,
   e: Entry,
   d: Record<string, unknown>,
+  on: unknown,
 ): string | { message: string; code: Code } | null {
   if ('clear' in d)
     return only(d, ['clear']) &&
@@ -338,9 +486,13 @@ export function valueTriggerBad(
   if ('load' in d) {
     const target =
       typeof d.load === 'string' ? t.targets.get(d.load) : undefined
-    return only(d, ['load']) && isObj(target?.live)
-      ? null
-      : 'A trigger loads a node that has no live setting in this tree.'
+    if (!only(d, ['load']) || !isObj(target?.live))
+      return 'A trigger loads a node that has no live setting in this tree.'
+    // these fire with no press of the visitor's
+    return ['enter-view', 'leave-view', 'hover'].includes(on as string) &&
+      linkWrites(c, target)
+      ? { message: LINK_WRITES, code: 'POLICY_VIOLATION' }
+      : null
   }
   const v = typeof d.value === 'string' ? c.app.values.get(d.value) : undefined
   if (!v) return 'A trigger changes a value the site has not declared.'
@@ -353,9 +505,22 @@ export function valueTriggerBad(
         message: 'A secret value is never written into a page.',
         code: 'POLICY_VIOLATION',
       }
+    if (isObj(d.to)) {
+      const type = d.to.from === 'item' ? lookup(d.to, e.items) : 'shape'
+      const field = String(d.to.field).slice(0, 40)
+      if (type === 'shape')
+        return 'A trigger takes a value from a field of the row: write "to": { "from": "item", "field": "…" }.'
+      if (!e.items.length)
+        return 'A trigger sets a value from a field of a row, and this block is in no row: put it inside a list that repeats a source.'
+      return !type
+        ? `A trigger sets a value from "${field}", a field the row does not have. The row has ${choices(Object.keys(e.items[(d.to.outer as number) ?? 0] ?? {}))}.`
+        : type === v.type
+          ? null
+          : `The value "${v.name}" is a ${v.type} and the field "${field}" is a ${typeof type === 'string' ? type : 'list of rows'}.`
+    }
     return (v.type === 'text' &&
       typeof d.to === 'string' &&
-      d.to.length <= 200) ||
+      d.to.length <= VALUE_WORD_MAX) ||
       (v.type === 'number' && isNum(d.to, -1e12, 1e12)) ||
       (v.type === 'boolean' && typeof d.to === 'boolean')
       ? null
@@ -368,7 +533,9 @@ export function valueTriggerBad(
   if (!nameOk(d.from)) return 'A trigger copies from the key of a field.'
   for (let a: Entry | null = e; a; a = a.parent)
     if (a.w.kind === 'form') return null
-  return 'A trigger copies a field only inside a form.'
+  return e.w.kind === 'field' && e.w.props?.key === d.from
+    ? null
+    : 'A trigger copies a field only inside a form; a field outside one copies itself, by its own key.'
 }
 
 // ---- after expansion
@@ -506,14 +673,9 @@ export function checkComposedLive(
       if (Array.isArray(w.on))
         w.on.forEach((x, i) => {
           const d = isObj(x) ? x.do : undefined
-          if (
-            isObj(d) &&
-            'value' in d &&
-            'from' in d &&
-            nameOk(d.from) &&
-            form
-          ) {
-            const f = form.get(d.from)
+          if (isObj(d) && 'value' in d && 'from' in d && nameOk(d.from)) {
+            // outside a form a field copies itself
+            const f = form ? form.get(d.from) : w
             if (!f)
               say(
                 w,

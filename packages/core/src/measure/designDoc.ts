@@ -1,4 +1,4 @@
-import type { Color, Decl, Node, SiteDocument } from '../document/index.ts'
+import type { Color, Decl, Node, Run, SiteDocument } from '../document/index.ts'
 import { WIDTH_LAYERS } from '../document/layers.ts'
 import { walk } from '../document/tree.ts'
 import { isAsInserted } from '../registry/block.ts'
@@ -98,27 +98,24 @@ const chromatic = (c: Color, doc: SiteDocument) => {
   return !!v && range(v) >= THRESHOLDS.chroma
 }
 
-/** The brand, the accent, or a colour of the brand's hue (within `accentHue` degrees) that is not grey. */
+/** The brand, the accent, or a colour of the hue of either (within `accentHue` degrees) that is not grey. A site whose brand is grey has no hue to keep to, so any colour that is not grey is its accent. */
 export function isAccent(c: Color, doc: SiteDocument): boolean {
   if (c === 'brand' || c === 'accent' || c === 'accentSoft') return true
   const v = rgb(resolveColour(c, doc) ?? '')
-  const brand = rgb(doc.look.brand)
-  if (
-    !v ||
-    !brand ||
-    range(v) < THRESHOLDS.chroma ||
-    range(brand) < THRESHOLDS.chroma
+  if (!v || range(v) < THRESHOLDS.chroma) return false
+  const hues = [doc.look.brand, doc.look.accent]
+    .map(x => rgb(x ?? ''))
+    .filter(x => !!x && range(x) >= THRESHOLDS.chroma)
+  return (
+    !hues.length ||
+    hues.some(x => apart(hue(v), hue(x!)) <= THRESHOLDS.accentHue)
   )
-    return false
-  return apart(hue(v), hue(brand)) <= THRESHOLDS.accentHue
 }
 
 const layers = (n: Node): Decl[] =>
   (['base', ...WIDTH_LAYERS] as const)
     .map(k => n.style?.[k])
     .filter((d): d is Decl => !!d)
-const kindName = (n: Node) => `${n.kind[0]!.toUpperCase()}${n.kind.slice(1)}`
-const label = (n: Node) => `${kindName(n)} "${n.name}"`
 const wordsOf = (n: Node): string => {
   const runs = Array.isArray(n.props?.runs)
     ? (n.props.runs as { text?: string }[])
@@ -206,16 +203,36 @@ function noAccent(
         (n.kind === 'text' && big && accent(d.color)),
     )
   }
+  // a link is drawn in its own colour, else in that of the nearest block with a `links` style, else in the site's or the brand
+  const linked = (n: Node, up: Color | 'inherit'): boolean => {
+    const color = n.style?.base?.links?.color ?? up
+    const drawn = (c: Color | 'inherit') => c !== 'inherit' && accent(c)
+    return (
+      (n.kind === 'text' &&
+        Array.isArray(n.props?.runs) &&
+        (n.props.runs as Run[]).some(
+          r => r?.link && drawn(r.style?.color ?? color),
+        )) ||
+      (n.children ?? []).some(c => linked(c, color))
+    )
+  }
+  const links = doc.styles?.links?.color ?? 'brand'
   let found = false
   for (const t of [...(page.children?.slice(1) ?? []), footer])
-    if (t) walk(t, n => void (found ||= painted(n)))
+    if (t) {
+      walk(t, n => void (found ||= painted(n)))
+      found ||= linked(
+        t,
+        (t !== footer && page.style?.base?.links?.color) || links,
+      )
+    }
   if (found) return null
   return {
     check: 'no-accent',
     nodes: [page.id],
     observed: 'none',
     expected: 'the brand colour once below the hero',
-    message: `Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape or large heading.`,
+    message: `Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape, link or large heading.`,
   }
 }
 
@@ -251,6 +268,7 @@ function tells(
   doc: SiteDocument,
   roots: Node[],
   sections: Set<string>,
+  label: (id: string) => string,
 ): DocHit[] {
   const out: DocHit[] = []
   const T = THRESHOLDS
@@ -314,7 +332,7 @@ function tells(
               nodes: [n.id],
               observed: `${b.width} px ${side}`,
               expected: 'no one-sided coloured border',
-              message: `${label(n)} has a ${b.width} px coloured border on its ${side} side only.`,
+              message: `${label(n.id)} has a ${b.width} px coloured border on its ${side} side only.`,
             })
         }
         // glow
@@ -337,7 +355,7 @@ function tells(
               nodes: [n.id],
               observed: `${s.blur} px blur`,
               expected: 'a shadow with an offset, or none',
-              message: `${label(n)} has a coloured shadow with no offset and ${s.blur} px of blur, a glow.`,
+              message: `${label(n.id)} has a coloured shadow with no offset and ${s.blur} px of blur, a glow.`,
             })
         // gradient-text
         if (d.textFill && ['text', 'button'].includes(n.kind))
@@ -346,7 +364,7 @@ function tells(
             nodes: [n.id],
             observed: 'textFill',
             expected: 'text in one colour',
-            message: `${label(n)} is set in a gradient.`,
+            message: `${label(n.id)} is set in a gradient.`,
           })
       }
       if (n.kind === 'text' || n.kind === 'button') {
@@ -358,7 +376,7 @@ function tells(
             nodes: [n.id],
             observed: said.trim(),
             expected: 'an icon or a shape, not an emoji',
-            message: `${label(n)} holds only emoji (${said.trim()}).`,
+            message: `${label(n.id)} holds only emoji (${said.trim()}).`,
           })
         const c = said.match(EMOJI)?.length ?? 0
         if (c) {
@@ -374,7 +392,7 @@ function tells(
         nodes: [n.id],
         observed: emojiCount,
         expected: `fewer than ${T.emojiCount} emoji on a page`,
-        message: `${label(n)} holds emoji, one of ${emojiCount} on this page.`,
+        message: `${label(n.id)} holds emoji, one of ${emojiCount} on this page.`,
       })
   return out
 }
@@ -415,6 +433,8 @@ export function docDesign(
   page: string,
   trees: Node[],
   registry: Registry,
+  /** how a message names a block */
+  label: (id: string) => string,
 ): DocHit[] {
   const doc = withPluginStyles(site, registry)
   const pageRoot = doc.pages.find(p => p.id === page)?.root.id
@@ -424,7 +444,7 @@ export function docDesign(
   const na = root && noAccent(doc, root, footer)
   if (na) out.push(na)
   const sections = new Set(trees.flatMap(t => t.children?.map(c => c.id) ?? []))
-  out.push(...tells(doc, trees, sections))
+  out.push(...tells(doc, trees, sections, label))
   // A header or footer block, still as inserted, on a site where the person has added nothing of their own.
   const pristine = doc.pages.every(p => {
     let ok = true

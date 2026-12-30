@@ -204,25 +204,6 @@ const rows: Row[] = [
     'surface.password',
     'x',
   ],
-  ...(
-    [
-      { input: 'select', options: [{ value: 'a', label: 'A' }] },
-      { input: 'checkbox' },
-      { input: 'radio', options: [{ value: 'a', label: 'A' }] },
-      { input: 'number', min: 1 },
-      { input: 'date', max: '2026-01-01' },
-      // a select with grouped options is a select: refused whole, so a surface never writes an optgroup
-      {
-        input: 'select',
-        options: [{ value: 'a', label: 'A', group: 'G' }],
-      },
-    ] as object[]
-  ).map((more, i): [string, ReturnType<typeof one>, string, string] => [
-    `control ${i}`,
-    one('field', { props: { name: 'name', label: 'C', ...more } }),
-    'surface.control',
-    'x',
-  ]),
   [
     'post',
     one('field', { props: { name: 'name', label: 'P', post: 'phone' } }),
@@ -236,6 +217,18 @@ const rows: Row[] = [
     'x',
   ],
   [
+    'lang on a text',
+    one('text', { props: { runs: [{ text: 'a' }], lang: 'fa' } }),
+    'surface.lang',
+    'x',
+  ],
+  [
+    'lang on a run',
+    one('text', { props: { runs: [{ text: 'a', lang: 'fa' }] } }),
+    'surface.lang',
+    'x',
+  ],
+  [
     'math',
     one('text', { props: { runs: [{ text: 'a' }, { math: '<math/>' }] } }),
     'surface.math',
@@ -245,7 +238,6 @@ const rows: Row[] = [
   ['value', clicked({ value: 'x', from: 'y' }), 'surface.trigger', 'x'],
   ['clear', clicked({ clear: 'x' }), 'surface.trigger', 'x'],
   ['load', clicked({ load: 'x' }), 'surface.trigger', 'x'],
-  ['two causes', clicked({ clear: 'x' }, 'hover'), 'surface.trigger', 'x'],
   [
     'src',
     one('image', { props: { src: 'https://x.org/a.png' } }),
@@ -294,9 +286,16 @@ const rows: Row[] = [
     'surface.document',
     undefined,
   ],
+  ['print', withDoc({ print: true }), 'surface.document', undefined],
   [
     'dnsPrefetch',
     withDoc({ dnsPrefetch: false }),
+    'surface.document',
+    undefined,
+  ],
+  [
+    'redirects',
+    withDoc({ redirects: { '/a': '/' } }),
     'surface.document',
     undefined,
   ],
@@ -390,6 +389,7 @@ const rows: Row[] = [
     'x',
   ],
   ['tag', one('box', { props: { tag: 'ai' } }), 'surface.trigger', 'x'],
+  ['accept', one('box', { accept: { overlap: 'why' } }), 'surface.accept', 'x'],
   ['chunk', one('list', { props: { chunk: 3 } }), 'surface.trigger', 'x'],
   [
     'showFirst',
@@ -411,12 +411,25 @@ test('a surface refuses what a generated panel must not hold', () => {
   for (const [label, doc, rule, nodeId, registry] of rows) {
     const got = validateSite(doc, registry ?? surfaceRegistry(), PROFILE)
     const hits = got.filter(p => p.rule === rule && p.nodeId === nodeId)
-    assert.deepEqual(
-      hits.map(p => p.code),
-      ['POLICY_VIOLATION'],
+    // one for each place that breaks the rule
+    assert.ok(
+      hits.length > 0 &&
+        hits.every(p => p.code === 'POLICY_VIOLATION') &&
+        new Set(hits.map(p => p.path)).size === hits.length,
       `${label}: ${JSON.stringify(got)}`,
     )
   }
+})
+
+test('two causes under one rule are both told, each at its own path', () => {
+  assert.deepEqual(
+    validateSite(
+      clicked({ clear: 'x' }, 'hover'),
+      surfaceRegistry(),
+      PROFILE,
+    ).flatMap(p => (p.rule === 'surface.trigger' ? [p.path] : [])),
+    ['on.0.on', 'on.0.do.clear'],
+  )
 })
 
 test('a text with a direction on a surface gives one problem that says to remove it', () => {
@@ -869,7 +882,7 @@ test('a surface menu with toggle that does not fold on phone is refused; one tha
           'POLICY_VIOLATION',
           'surface.toggle',
           'm',
-          'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.',
+          'The button style toggle only applies to a menu that folds: set foldOn to "phone", "sm", "md" or "tablet", or remove toggle.',
         ],
       ],
       JSON.stringify(props),
@@ -879,6 +892,27 @@ test('a surface menu with toggle that does not fold on phone is refused; one tha
     { as: 'dropdown' },
   ])
     assert.deepEqual(client(menu(props)), [], JSON.stringify(props))
+})
+
+test('a surface refuses the menus of a set of pages where its host allows a menu', () => {
+  const profile = { ...PROFILE, kinds: [...PROFILE.kinds, 'menu'] }
+  for (const which of ['groups', 'next', 'page'])
+    assert.deepEqual(
+      checkedCore(
+        surfaceDoc(n('m', 'menu', { props: { which } })),
+        surfaceRegistry(),
+        profile,
+        undefined,
+      ).problems.map(p => [p.rule, p.nodeId, p.path, p.message]),
+      [
+        [
+          'surface.menu',
+          'm',
+          'props.which',
+          `A surface is one page, so a menu with "which": "${which}" has nothing to list: remove it.`,
+        ],
+      ],
+    )
 })
 
 test('a marked node may not sit where it may not be drawn', () => {
@@ -1210,4 +1244,32 @@ test('a button outline is accepted on a surface and compiles the rule a site wri
     'style.base.outline',
     /does not belong in this layer/,
   )
+})
+
+test('a surface takes every control a site does but a password, and a bound', () => {
+  const options = [{ value: 'a', label: 'A', group: 'G' }]
+  for (const more of [
+    { input: 'select', options },
+    { input: 'checkbox', checked: true },
+    { input: 'switch' },
+    { input: 'radio', options: [{ value: 'a', label: 'A' }] },
+    { input: 'range', min: 8, max: 16, step: 4 },
+    { input: 'number', min: 1, step: 0.25 },
+    { input: 'date', max: '2026-01-01' },
+  ])
+    assert.deepEqual(
+      validateSite(
+        surfaceDoc(
+          n('f', 'form', {
+            children: [
+              n('x', 'field', { props: { name: 'name', label: 'C', ...more } }),
+            ],
+          }),
+        ),
+        surfaceRegistry(),
+        PROFILE,
+      ),
+      [],
+      JSON.stringify(more),
+    )
 })

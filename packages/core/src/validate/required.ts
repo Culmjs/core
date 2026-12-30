@@ -13,13 +13,15 @@ import type {
   Problem,
   SiteDocument,
 } from '../document/index.ts'
+import { canonicalJson } from '../document/hash.ts'
 import { isObj } from '../document/rules.ts'
 import { find, resolvePart } from '../document/tree.ts'
 import type { Registry } from '../registry/index.ts'
 import { dropSamples } from '../document/samples.ts'
+import { defaultSiteStyles } from '../style/siteStyles.ts'
 import { unrollEnv, unrollInstances } from './unroll.ts'
 
-const policy = (
+export const policy = (
   rule: string,
   message: string,
   p: Partial<Problem>,
@@ -66,10 +68,10 @@ const closed = (n: Node) =>
   n.kind === 'details' && n.props?.open !== true && n.props?.foldOn !== 'never'
 
 /** Where an unrolled node sits: `top`, a node of the source tree (the node itself, or the outermost instance it is a part of), and `rest`, the part's id inside it. */
-type Loc = { top: string; rest: string }
+export type Loc = { top: string; rest: string }
 
 /** `nodeId` and `path` for a node at `l`, and the field `rel` on it when the value sits there. */
-const place = (l: Loc, rel?: string) => {
+export const place = (l: Loc, rel?: string) => {
   const path = l.rest ? `parts.${l.rest}${rel ? `.${rel}` : ''}` : rel
   return { nodeId: l.top, ...(path === undefined ? {} : { path }) }
 }
@@ -79,7 +81,11 @@ const place = (l: Loc, rel?: string) => {
  * `MAX_NODES`, `own` the source tree's nodes by id, and `required(n, up)` for an unrolled node and its ancestors: `isRequired`
  * with the enclosing form and `explicitOnly`, or the instance's own `required: true` (an unrolled root keeps the instance's id but not its mark).
  */
-function* views(doc: SiteDocument, registry: Registry, explicitOnly: boolean) {
+export function* views(
+  doc: SiteDocument,
+  registry: Registry,
+  explicitOnly: boolean,
+) {
   const env = unrollEnv(doc, registry.kinds(), registry.styles())
   const byId = new Map<string, Component>(doc.components.map(c => [c.id, c]))
   const roots: [string, Node, boolean][] = [
@@ -187,13 +193,13 @@ export function checkShown(
       })
       continue
     }
-    /** The component master that writes the hiding `rel` the unrolled node `h` shows, when the master part itself carries it. */
-    const writtenIn = (h: Node, rel: string) => {
-      const l = locate(h.id)
+    /** The component master that holds the unrolled node `id`, and the node there; `inner` follows a use to the top block of its own master. */
+    const master = (id: string, inner: (use: Node) => boolean) => {
+      const l = locate(id)
       const inst = own.get(l.top)
       const rest = l.rest ? l.rest.split('.') : []
-      // a `hide` at a use's id comes from the use, an override or a look, never the master's own top block (the unroll leaves that one out)
-      if (!rest.length && rel.startsWith('hide.')) return undefined
+      if (!rest.length && inst?.kind === 'instance' && !inner(inst))
+        return undefined
       let c =
         inst?.kind === 'instance'
           ? byId.get(inst.component as string)
@@ -206,12 +212,26 @@ export function checkShown(
         }
         x = c && x && find(c.root, seg)
       }
-      // the root of a nested use is the inner master's root, but its own `hide` is written on the use
-      if (x?.kind === 'instance' && !rel.startsWith('hide.')) {
+      if (x?.kind === 'instance' && inner(x)) {
         c = byId.get(x.component as string)
         x = c?.root
       }
-      return c && x && hiddenPath(x) === rel ? { c, x } : undefined
+      return c && x ? { c, x } : undefined
+    }
+    /** The component master that writes the hiding `rel` the unrolled node `h` shows, when the master part itself carries it. */
+    const writtenIn = (h: Node, rel: string) => {
+      // the top block of a use is its master's, but a `hide` there is the use's own, an override's or a look's (the unroll leaves the master's out)
+      const m = master(h.id, () => !rel.startsWith('hide.'))
+      return m && hiddenPath(m.x) === rel ? m : undefined
+    }
+    /** How the owner lets a node that must stay be hidden. */
+    const release = (n: Node, up: readonly Node[]) => {
+      const form = [...up].reverse().find(a => a.kind === 'form')
+      const m = master(n.id, use => use.required !== true)
+      const at = m ? ` in the component "${m.c.id}"` : ''
+      return n.required === true || (n.kind !== 'form' && n.kind !== 'field')
+        ? ' To allow that, remove "required": true from it' + at + '.'
+        : ` To allow that, write "required": false on ${n.kind === 'form' ? 'the form' : form ? `the field or on its form${locate(form.id).rest ? `, the part "${locate(form.id).rest}",` : ` "${form.id}"`}` : 'the field'} itself, beside its kind and not in props${at}.`
     }
     const what = (n: Node) => {
       const l = locate(n.id)
@@ -249,8 +269,8 @@ export function checkShown(
                   m
                     ? ` The hiding is written in the component itself (components.${m.c.id}, the part "${m.x.id}", ${rel}), so changing it there fixes every use.`
                     : ''
-                }`
-              : `${what(n)} must stay on the page, but it is inside the closed details "${by.id}". Open it on load with props.open, or foldOn "never", or keep it outside the details.`,
+                }${release(n, up)}`
+              : `${what(n)} must stay on the page, but it is inside the closed details "${by.id}". Open it on load with props.open, or foldOn "never", or keep it outside the details.${release(n, up)}`,
             place(locate(n.id), by === n ? rel : undefined),
           ),
         )
@@ -268,15 +288,25 @@ export function checkShown(
   }
   // Named text styles are not in any tree.
   for (const s of textSizes(doc))
-    if (s.nodeId === undefined && outside(s.size))
+    if (s.nodeId === undefined && outside(s.size)) {
+      const style = doc.styles?.text[Number(s.path.split('.')[2])]
+      const id = style?.id ?? '?'
+      const has = `text style "${id}" has a text size of ${s.size}, outside the site's range of ${range!.min} to ${range!.max} (styles.textRange)`
+      // an author who wrote none of the text styles does not know this one
+      const built = defaultSiteStyles(doc.look).text.some(
+        t => canonicalJson(t) === canonicalJson(style),
+      )
       add(
         sizes,
         policy(
           'textRange',
-          `A text size of ${s.size} is outside the site's range of ${range!.min} to ${range!.max}.`,
+          built
+            ? `The built-in ${has}. Write your own "${id}" in styles.text, or set "${s.size < range!.min ? 'min' : 'max'}" to ${s.size}.`
+            : `The ${has}.`,
           { path: s.path, allowed },
         ),
       )
+    }
   return [...required, ...sizes]
 }
 
@@ -343,138 +373,18 @@ export function droppedRequired(
 }
 
 /** Every form and field node of every tree, with its name there: `<tree>|<id>`. */
-function eachHeld(doc: SiteDocument, fn: (n: Node, source: string) => void) {
+export function eachHeld(
+  doc: SiteDocument,
+  fn: (n: Node, source: string) => void,
+) {
   for (const [tree, root] of trees(doc))
     walkWithAncestors(root, n => {
       if (n.kind === 'form' || n.kind === 'field')
         fn(n, `${JSON.stringify(tree)}|${n.id}`)
     })
 }
-const sourcesOf = (doc: SiteDocument) => {
+export const sourcesOf = (doc: SiteDocument) => {
   const out = new Set<string>()
   eachHeld(doc, (_, source) => out.add(source))
   return out
-}
-
-/** Every form and every field of the trees the page is built from, in document order, and whether it can be left out: repeated rows or a show condition on it or an ancestor, or a page that is off. */
-function heldOf(doc: SiteDocument, registry: Registry) {
-  const out: {
-    key: string
-    source: string
-    l: Loc
-    required: boolean
-    conditional: boolean
-    field: boolean
-  }[] = []
-  // each form or field of a copy carries its name, which the unroll copies along: every use of a component's form says which it is
-  const copy = structuredClone(doc)
-  eachHeld(copy, (n, source) => {
-    ;(n as Node & { $source?: string }).$source = source
-  })
-  for (const v of views(copy, registry, false)) {
-    // a cut tree is refused by `checkShown` when it holds required content
-    if (v.over) continue
-    walkWithAncestors(v.tree, (n, up) => {
-      if (n.kind !== 'form' && n.kind !== 'field') return
-      out.push({
-        field: n.kind === 'field',
-        key: `${v.where}|${n.id}`,
-        source: (n as Node & { $source: string }).$source,
-        l: v.locate(n.id),
-        required: v.required(n, up),
-        conditional:
-          v.off ||
-          [n, ...up].some(
-            a =>
-              a.repeat !== undefined ||
-              a.showIf !== undefined ||
-              a.showIfAny !== undefined,
-          ),
-      })
-    })
-  }
-  return out
-}
-
-type Held = ReturnType<typeof heldOf>
-
-/** An operation of the batch, with the documents around it. */
-export type FormStep = { op: string; from: SiteDocument; to: SiteDocument }
-
-/**
- * A required form or field under a condition in `after` that the batch put there: one at a place that held an unconditioned form in
- * `before`, or a use of a form that had an unconditioned use and is left with no required one (a use added under the
- * condition does not stand for the one removed). A required form or field can be neither removed nor hidden, and a condition would
- * hide it. A check on the change, so a document that already has one stays valid. `steps`, one per operation, carry the forms
- * and fields through the batch (or a restore, which is one change): `makeComponent` and `detach` rename them (matched by position), and a name no form has after an operation
- * is forgotten, so a new form that takes it is a new form.
- */
-export function conditionedRequired(
-  before: SiteDocument,
-  after: SiteDocument,
-  registry: Registry,
-  steps: readonly FormStep[],
-): Problem | undefined {
-  try {
-    // which form or field of `before` each name stands for now; a name with no entry is a new one
-    const ids = new Map([...sourcesOf(before)].map(s => [s, s]))
-    const unconditioned = (forms: Held) =>
-      new Set(
-        forms
-          .filter(f => f.required && !f.conditional)
-          .map(f => ids.get(f.source)),
-      )
-    const was = heldOf(before, registry)
-    const kept = unconditioned(was)
-    const already = new Set(
-      was
-        .filter(f => f.required && f.conditional && !kept.has(f.source))
-        .map(f => f.source),
-    )
-    let free = was
-      .filter(f => !f.conditional)
-      .map(f => ({ key: f.key, origin: f.source }))
-    for (const { op, from, to } of steps) {
-      if (op === 'makeComponent' || op === 'detach') {
-        const next = heldOf(to, registry)
-        const keys = new Map<string, string>()
-        heldOf(from, registry).forEach((f, i) => {
-          const g = next[i]
-          if (!g) return
-          keys.set(f.key, g.key)
-          const origin = ids.get(f.source)
-          if (g.source !== f.source && origin !== undefined)
-            ids.set(g.source, origin)
-        })
-        free = free.map(f => ({ ...f, key: keys.get(f.key) ?? f.key }))
-      }
-      const left = sourcesOf(to)
-      for (const s of ids.keys()) if (!left.has(s)) ids.delete(s)
-      const alive = new Set(ids.values())
-      free = free.filter(f => alive.has(f.origin))
-    }
-    const places = new Set(free.map(f => f.key))
-    const had = new Set(free.map(f => f.origin))
-    const now = heldOf(after, registry)
-    const still = unconditioned(now)
-    const hit = now.find(f => {
-      const o = ids.get(f.source)
-      return (
-        f.required &&
-        f.conditional &&
-        (places.has(f.key) ||
-          (o !== undefined && had.has(o) && !still.has(o) && !already.has(o)))
-      )
-    })
-    if (!hit) return undefined
-    const id = hit.key.slice(hit.key.indexOf('|') + 1)
-    return policy(
-      'required',
-      `"${id}" must stay on the page, but this change puts it in repeated rows, under a show condition or on a page that is off, which can leave it out. Keep it outside them, or a person can opt ${hit.field ? 'the field or its form' : 'the form'} out with setRequired false.`,
-      place(hit.l),
-    )
-  } catch {
-    // as in `droppedRequired`: validation reports a document that cannot be unrolled
-    return undefined
-  }
 }

@@ -114,6 +114,35 @@ test('a document that is not a site is incomplete, never a throw', async () => {
   assert.equal(r.incomplete[0]!.problem.code, 'MEASUREMENT_INCOMPLETE')
 })
 
+test('class 1 alone needs no browser: the pages are compiled, a compile problem is found, and the report says nothing was measured', async () => {
+  const p = await openProject(await copyFixture('site-basic'))
+  const run = (over: object = {}) =>
+    runMeasure({
+      doc: p.loaded.doc!,
+      registry: p.registry,
+      data: p.loaded.data,
+      revision: 0,
+      executable: '/nonexistent/chrome',
+      classes: [1],
+      states: true,
+      ...over,
+    })
+  const r = await run()
+  assert.deepEqual(r.incomplete, [])
+  assert.deepEqual(r.findings, [])
+  assert.deepEqual(r.measured, [])
+  assert.deepEqual(r.compiled!.sort(), ['about', 'home', 'menu'])
+  assert.deepEqual(r.skipped, [
+    'class 1 only: nothing was measured in a browser',
+  ])
+  const over = await run({ limits: { css: 10 }, pages: ['home'] })
+  assert.deepEqual(
+    over.findings.map(f => [f.check, f.page]),
+    [['invalid', 'home']],
+  )
+  assert.equal((await run({ classes: [1, 2] })).incomplete.length, 3)
+})
+
 test('skippedStates lists the non-initial states of the page, header, footer and the components they draw, and no others', async () => {
   const p = await openProject(await copyFixture('site-basic'))
   const doc = structuredClone(p.loaded.doc!)
@@ -143,6 +172,21 @@ test('skippedStates lists the non-initial states of the page, header, footer and
     'state:head=b',
     'state:used=b',
   ])
+})
+
+test('skippedStates names the site values a page shows, hides or restyles a block by', async () => {
+  const p = await openProject(await copyFixture('site-basic'))
+  const doc = structuredClone(p.loaded.doc!)
+  const root = doc.pages.find(x => x.id === 'home')!.root
+  root.style = {
+    when: [{ state: 'site.signed', is: 'yes', decl: { hidden: false } }],
+  }
+  root.showIf = { from: 'value', field: 'plan' }
+  assert.deepEqual(skippedStates(doc, 'home').sort(), [
+    'value:plan',
+    'value:signed=yes',
+  ])
+  assert.deepEqual(skippedStates(doc, 'about'), [])
 })
 
 test('ids names the pages a broken run was asked for, else the readable page ids, else one empty id', () => {
@@ -271,8 +315,8 @@ async function twoRevisions(limits: Record<number, Limits | undefined>) {
 
 test('measureSince judges the old revision by its own limits', async () => {
   // revision 0 was judged with a ceiling the home page overruns, revision 1 with none: the finding is fixed, whatever the caller passes
-  const { run } = await twoRevisions({ 0: { css: 2867 }, 1: {} })
-  for (const limits of [{ css: 2867 }, {}, undefined]) {
+  const { run } = await twoRevisions({ 0: { css: 2712 }, 1: {} })
+  for (const limits of [{ css: 2712 }, {}, undefined]) {
     const r = await run(limits ? { limits } : {})
     assert.ok(r.ok, JSON.stringify(r))
     assert.equal(r.notCompared, undefined)
@@ -285,7 +329,7 @@ test('measureSince judges the old revision by its own limits', async () => {
     assert.equal(r.report.findings.filter(f => f.check === 'invalid').length, 0)
   }
   // and the other way round: the head's own ceiling makes it new
-  const back = await twoRevisions({ 0: {}, 1: { css: 2867 } })
+  const back = await twoRevisions({ 0: {}, 1: { css: 2712 } })
   const r = await back.run()
   assert.ok(r.ok)
   assert.deepEqual(
@@ -295,7 +339,7 @@ test('measureSince judges the old revision by its own limits', async () => {
 })
 
 test('measureSince with limits it cannot rebuild compares nothing and says so', async () => {
-  const { run } = await twoRevisions({ 0: undefined, 1: { css: 2867 } })
+  const { run } = await twoRevisions({ 0: undefined, 1: { css: 2712 } })
   const r = await run()
   assert.ok(r.ok, JSON.stringify(r))
   assert.equal(r.notCompared, 'limits')
@@ -310,7 +354,7 @@ test('measureSince with limits it cannot rebuild compares nothing and says so', 
 
 test('measureSince with a head whose limits it cannot rebuild compares nothing, whatever limits the caller passes', async () => {
   const { run } = await twoRevisions({ 0: {}, 1: undefined })
-  const r = await run({ limits: { css: 2867 } })
+  const r = await run({ limits: { css: 2712 } })
   assert.ok(r.ok, JSON.stringify(r))
   assert.equal(r.notCompared, 'limits')
   assert.deepEqual(r.comparison, { was: [], added: [] })

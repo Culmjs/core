@@ -1,4 +1,5 @@
 // Task 1.30: `props.link` on a row, column or box makes the block one link: an `a`, focusable, holding no control of its own.
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -153,7 +154,7 @@ test('a linked block takes the focus layer and the outline decl, and writes them
     )
     assert.match(
       r.css,
-      /:where\(\.s-site\.s-scheme-dark\) \.c\d+:where\(:focus-visible\)\{outline-color:var\(--s-accent/,
+      /:where\(\.s-site\.s-scheme-dark\) \.c\w+:where\(:focus-visible\)\{outline-color:var\(--s-accent/,
       kind,
     )
   }
@@ -697,7 +698,7 @@ test('a linked block is no button: current and iconSize are refused on it as on 
       [
         'lk',
         'props.current',
-        'It has a setting "current" that this kind does not have.',
+        'A block is not a link: write current "auto" to mark the links inside it.',
       ],
     ])
     assert.deepEqual(
@@ -730,13 +731,13 @@ test("a linked block refuses an outline colour of alpha 0 as a button does, and 
   for (const focus of [clear, { ...clear, shadow: RING }])
     assert.deepEqual(
       said(linked('row', {}, { style: { focus } })).map(x => x.slice(0, 2)),
-      [['lk', 'style.focus.outline']],
+      [['lk', 'style.focus.outline.color']],
     )
   assert.deepEqual(
     said(el('b', 'button', { label: 'Go' }, { style: { focus: clear } })).map(
       x => x.slice(0, 2),
     ),
-    [['b', 'style.focus.outline']],
+    [['b', 'style.focus.outline.color']],
   )
   // 1.14: a chevron in currentColor follows the link's colour, which the link takes from its parent and its hover sets
   const chevron = el('chev', 'shape', {
@@ -885,8 +886,8 @@ test("a look's or an override's change with a focus style is drawn whole on a li
         assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
         for (const rule of [
           /background-color:#ff00aa/,
-          /\.c\d+:where\(:focus-visible\)\{opacity:0\.5\}/,
-          /s-scheme-dark\) \.c\d+:where\(:focus-visible\)\{outline-color:var\(--s-accent/,
+          /\.c\w+:where\(:focus-visible\)\{opacity:0\.5\}/,
+          /s-scheme-dark\) \.c\w+:where\(:focus-visible\)\{outline-color:var\(--s-accent/,
         ])
           assert.match(r.css, rule, `${what}, ${kind}, ${where}`)
       }

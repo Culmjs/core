@@ -1,3 +1,4 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
@@ -82,6 +83,7 @@ test('focusWithin is a style layer written after darkFocus and before disabled, 
     'darkHover',
     'darkFocus',
     'disabled',
+    'print',
   ])
   assert.deepEqual(without(WRITE_ORDER), [
     'base',

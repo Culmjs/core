@@ -609,12 +609,8 @@ test('keys: a page that sets no keys leaves the arrow keys alone', async () => {
     assert.equal(await now(p), 'a')
     assert.equal(
       await p.evaluate(`document.scripts.length`),
-      1,
-      'only the base script',
-    )
-    assert.equal(
-      await p.evaluate(`document.scripts[0].text.includes('data-keys')`),
-      false,
+      0,
+      'no script at all',
     )
   })
 })
@@ -1138,11 +1134,12 @@ test('keys: in a row the side arrows move between the items and ArrowDown opens 
     await press(p, 'ArrowDown')
     assert.equal(await now(p), 'undo')
     assert.equal(await opened(p, 'm2'), true)
-    // the bar is no open layer, so this menu is no submenu
+    // the bar is no open layer, so this menu is no submenu: its side arrows go along the bar
     await press(p, 'ArrowLeft')
-    assert.equal(await now(p), 'redo')
+    assert.equal(await now(p), 'new')
+    assert.equal(await opened(p, 'm2'), false)
     await press(p, 'Escape')
-    await until(p, `${el('edit')} === document.activeElement`)
+    await until(p, `${el('file')} === document.activeElement`)
   })
   const info = {
     ...node('note', 'column', [btn('n1')]),
@@ -1247,4 +1244,25 @@ test('keys: the pointer moves no focus outside an open layer, off an item that t
       assert.equal(await now(p), 'a')
     },
   )
+})
+
+test('keys: in an open menu of a menubar a side arrow opens the menu of the next button, and Tab closes the menu and goes on from its button', async () => {
+  await open([...menubar(true), btn('after')], async p => {
+    await focus(p, 'file')
+    await press(p, 'ArrowDown')
+    assert.equal(await now(p), 'new')
+    await press(p, 'ArrowRight')
+    assert.equal(await p.evaluate(m1Open), false)
+    assert.equal(
+      await p.evaluate(
+        `document.activeElement.closest('[popover]').matches(':popover-open')`,
+      ),
+      true,
+    )
+    await press(p, 'ArrowLeft')
+    assert.equal(await now(p), 'new')
+    await p.tab()
+    assert.equal(await p.evaluate(m1Open), false)
+    assert.equal(await now(p), 'edit')
+  })
 })

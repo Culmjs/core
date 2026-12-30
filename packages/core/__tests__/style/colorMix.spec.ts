@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { shapeRefs } from '../../src/compile/elementsShape.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import { resolveColour } from '../../src/measure/designDoc.ts'
 import type { Look, Node, SiteStyles } from '../../src/document/index.ts'
 import { geometryBad } from '../../src/validate/tree.ts'
@@ -36,6 +36,9 @@ const outline = (v: unknown) =>
   checkStyle('button', { focus: { outline: v } }).problems
 const refusal = (key = 'bg') =>
   `style.base.${key} has a value that is not allowed; it takes ${hint(key as 'bg')}`
+/** The same for the colour of a value that is an object. */
+const inner = (key: string) =>
+  `style.${key}.color has a value that is not allowed; it takes ${hint('bg').replace(/, for example .*/, '')}`
 const css = (d: object) => declCss(d, ctx)
 const styles = {
   colors: [
@@ -172,14 +175,14 @@ test('a bad alpha or mix is refused at its own path with the sentence of every c
     assert.deepEqual(check(bad), [refusal()], JSON.stringify(bad))
   // the same sentence in a colour nested in another value
   assert.deepEqual(check({ width: 1, color: tint(2) }, 'border'), [
-    refusal('border'),
+    inner('base.border'),
   ])
   assert.deepEqual(
     check({ x: 0, y: 0, blur: 1, spread: 0, color: mix(A, B, 500) }, 'shadow'),
     [refusal('shadow')],
   )
   assert.deepEqual(outline({ color: tint(2), width: 2 }), [
-    refusal('outline').replace('style.base', 'style.focus'),
+    `${inner('focus.outline')} (a colour whose alpha is not 00)`,
   ])
 })
 
@@ -217,7 +220,7 @@ test('a site colour that the site does not have is named, in an alpha and in eac
 
 test('a colour at alpha 0 is as clear as one written #rrggbb00, so it is no focus ring', () => {
   assert.deepEqual(outline({ color: tint(0), width: 2 }), [
-    refusal('outline').replace('style.base', 'style.focus'),
+    `${inner('focus.outline')} (a colour whose alpha is not 00)`,
   ])
   assert.deepEqual(outline({ color: tint(0.01), width: 2 }), [])
   // the guard that judges a replacement of the outline reads it too
@@ -530,7 +533,9 @@ test('a site shadow layer and a site text style take an alpha and a mix of the s
     assert.deepEqual(r.problems, [], JSON.stringify(c))
     assert.equal(r.styles?.shadows.length, 1)
   }
-  const refused = ['styles.shadows "s" has a value that is not allowed']
+  const refused = [
+    'styles.shadows "s" has a value that is not allowed: a shadow is a list of 1 to 4 layers, each { "x", "y", "blur", "spread", "color" }, with a colour the site has',
+  ]
   assert.deepEqual(shadow(tint(0.5, 'gone')).problems, refused)
   assert.deepEqual(shadow(mix(A, { style: 'gone' }, 5)).problems, refused)
   assert.deepEqual(shadow(mix({ style: 'gone' }, B, 5)).problems, refused)

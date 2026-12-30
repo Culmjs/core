@@ -15,6 +15,7 @@ import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
 import { missingRefs, STYLE_ID_RE } from '../style/decl.ts'
 import { isFontRef } from '../style/fonts.ts'
 import { LOOK_KEYS } from '../style/look.ts'
+import { TREE_NEEDS, treeLacks } from './block.ts'
 import type { BlockDef, SettingFn } from './block.ts'
 import { checkDeclaration } from './declaration.ts'
 import type { Declaration } from './declaration.ts'
@@ -27,6 +28,8 @@ import { contours, rippleField } from './gpuBuiltins.ts'
 import {
   integrityOf,
   TOOL_SCRIPT_MAX,
+  TOOL_TABLE,
+  type HostIslandDef,
   type IslandDef,
   type RegisteredIsland,
 } from './island.ts'
@@ -42,7 +45,7 @@ export type Plugin = Declaration & {
   sources?: DataSource[]
   rules?: Rule[]
   effects?: RegisteredEffect[]
-  islands?: IslandDef[]
+  islands?: (IslandDef | HostIslandDef)[]
   kinds?: Record<string, KindSpec>
   settingFns?: Record<string, SettingFn>
   /** Colours and shadows a page may use like its own; each id starts with the namespace and a hyphen. A site style with the same id wins. */
@@ -57,8 +60,10 @@ export type Plugin = Declaration & {
   /**
    * Experimental. Finished script text that runs in every visitor's browser on pages with tools. Only a plug-in that runs in the
    * browser, is `in-page` and is not named like a package of the project may supply it, one per site, at most `TOOL_SCRIPT_MAX` bytes.
+   * `table` is the shape of tool table it reads: 2 (`TOOL_TABLE`). `more` is a second script, held to the same ceiling, which only a
+   * page loads that has a tool needing it (an entry `{ "m": … }` of the table).
    */
-  toolScript?: { code: string }
+  toolScript?: { code: string; more?: string; table: 2 }
   /** Experimental. Adds a probe and checks to `culm check`; needs `styles.namespace`. A probe runs in the page, so it needs `trust: 'in-page'`. */
   measure?: PluginMeasure
 }
@@ -115,6 +120,13 @@ export type ToolScript = {
   integrity: string
   bytes: number
   code: string
+  /** The script of the tools that need more than the first one does. */
+  more?: {
+    path: '_culm/agent-tools.js'
+    integrity: string
+    bytes: number
+    code: string
+  }
 }
 
 /** An npm package a person approved in the project: only a `trusted` one may run its islands in the page. */
@@ -162,13 +174,25 @@ export type Registry = {
 const GUIDE_MAX = 500
 const FIX_MAX = 500
 
-/** An optional part is a node below its look's root; a choose option names only parts some look lists as optional. */
+/** Every node of a look is whole; an optional part is a node below its look's root; a choose option names only parts some look lists as optional. */
 function checkParts(plugin: string, b: BlockDef): void {
   const refuse = (why: string): never => {
     throw new Error(`Plug-in "${plugin}": its block "${b.id}" has ${why}`)
   }
+  // every node it inserts carries the version, so without one each insert would be refused
+  if (typeof b.version !== 'number' || !(b.version >= 0))
+    refuse('no version: give it a number, for example version: 1.')
   const listed = new Set<string>()
   for (const l of Array.isArray(b.looks) ? b.looks : []) {
+    const lacks = treeLacks(l?.tree)
+    if (lacks) refuse(`a look "${l?.id}" in which ${lacks}. ${TREE_NEEDS}`)
+    if (isObj(l?.tree))
+      walk(l.tree, n => {
+        if (n.accept !== undefined)
+          refuse(
+            `a look "${l.id}" whose "${n.id}" accepts findings, which only a site may; name the rule in the plug-in's allow.`,
+          )
+      })
     if (l?.optional === undefined) continue
     if (
       !Array.isArray(l.optional) ||
@@ -279,9 +303,20 @@ export function createRegistry({
     const refuse = (why: string): never => {
       throw new Error(`Plug-in "${plugin}": ${why}`)
     }
-    const code = (field as { code?: unknown } | null)?.code
+    const { code, more, table } = Object(field) as Record<string, unknown>
     if (typeof code !== 'string' || !code)
       return refuse('its tool script needs "code", a non-empty string.')
+    if (more !== undefined && (typeof more !== 'string' || !more))
+      return refuse(
+        'its second tool script, "more", is a non-empty string, or left out.',
+      )
+    // an old script on this table would lose the hint of a tool that sends, and refuse each call with a parameter
+    if (table !== TOOL_TABLE)
+      return refuse(
+        typeof table === 'number' && table > TOOL_TABLE
+          ? 'its tool script reads a newer tool table; update @culmjs/core to the version of the plug-in.'
+          : 'its tool script reads an older tool table; update it to the version of @culmjs/core.',
+      )
     if (!Array.isArray(runs) || !runs.includes('browser'))
       return refuse('a tool script needs "runs" to include "browser".')
     if (trust !== 'in-page')
@@ -290,22 +325,37 @@ export function createRegistry({
       return refuse(
         'it is named like a package of the project, and a package may not supply a tool script.',
       )
-    const data = new TextEncoder().encode(code)
-    if (data.length > TOOL_SCRIPT_MAX)
-      return refuse(
-        `its tool script is ${data.length} bytes; the most is ${TOOL_SCRIPT_MAX}.`,
-      )
+    // `rest` goes in, not the result out: the client build gives `integrity` as a getter that throws, and a spread would read it
+    const shipped = <P extends string, T extends object>(
+      text: string,
+      what: string,
+      path: P,
+      rest: T,
+    ) => {
+      const data = new TextEncoder().encode(text)
+      if (data.length > TOOL_SCRIPT_MAX)
+        return refuse(
+          `its ${what} is ${data.length} bytes; the most is ${TOOL_SCRIPT_MAX}.`,
+        )
+      return Object.freeze({
+        ...rest,
+        path,
+        integrity: integrityOf(data),
+        bytes: data.length,
+        code: text,
+      })
+    }
+    const script = shipped(code, 'tool script', '_culm/agent.js', {
+      plugin,
+      ...(more && {
+        more: shipped(more, 'second tool script', '_culm/agent-tools.js', {}),
+      }),
+    })
     if (toolScript)
       return refuse(
         `a site has one tool script, and plug-in "${toolScript.plugin}" already supplies it.`,
       )
-    return Object.freeze({
-      plugin,
-      path: '_culm/agent.js',
-      integrity: integrityOf(data),
-      bytes: data.length,
-      code,
-    })
+    return script
   }
 
   // What a page may use from a plug-in's `styles`: the namespace form, the prefix of each id, and each value as a site style is checked.
@@ -665,7 +715,8 @@ export function createRegistry({
             trust: held.has(name) ? ('framed' as const) : d.trust,
             plugin: name,
             ...(held.get(name)?.trusted && { trusted: true as const }),
-          }),
+            // a host-drawn one lacks what a page needs, and no page takes it
+          } as RegisteredIsland),
         ]),
       )
       const k = stage('kind', kinds, Object.entries(p.kinds ?? {}), KINDS)

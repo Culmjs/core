@@ -1,4 +1,10 @@
-import type { CompiledSite, Look, Registry, SiteStyles } from '@culmjs/core'
+import type {
+  CompiledSite,
+  Look,
+  Picture,
+  Registry,
+  SiteStyles,
+} from '@culmjs/core'
 
 /** The deployment header applies to every output path, including navigable media.
  * An invalid site with no output grants no executable sources. */
@@ -21,6 +27,52 @@ export function mediaAddresses(files: readonly { path: string }[]) {
       if (!/[%#?\\\u0000-\u001f]/u.test(path)) urls.add('/' + path)
     }
   return urls
+}
+
+type Sized = { path: string; width?: number; height?: number }
+
+/**
+ * The pictures of `assets/` whose size is known, by address, each with the smaller copies kept beside it: `photo-800w.jpg` is a copy of
+ * `photo.jpg` when it is narrower and has the same shape. The width offered is the file's own, whatever its name says.
+ */
+export function mediaPictures(files: readonly Sized[]) {
+  const pictures = new Map<string, Picture>()
+  const copies = new Map<string, Required<Sized>[]>()
+  const sized = files.filter(
+    (f): f is Required<Sized> =>
+      f.path.startsWith('assets/') && !!f.width && !!f.height,
+  )
+  for (const f of sized) {
+    const of = f.path.replace(/-\d+w(\.\w+)$/, '$1')
+    if (of !== f.path) copies.set(of, [...(copies.get(of) ?? []), f])
+  }
+  const url = (path: string) =>
+    '/' + path.split('/').map(encodeURIComponent).join('/')
+  for (const f of sized) {
+    const offered = new Map([[f.width, f.path]])
+    for (const c of copies.get(f.path) ?? [])
+      if (
+        c.width < f.width &&
+        // a copy's height is rounded to a whole pixel, which a small one feels more
+        Math.abs(c.height - (c.width * f.height) / f.width) <=
+          Math.max(1, c.height / 100)
+      )
+        offered.set(c.width, c.path)
+    const picture: Picture = {
+      width: f.width,
+      height: f.height,
+      ...(offered.size > 1
+        ? {
+            srcset: [...offered]
+              .sort(([a], [b]) => a - b)
+              .map(([w, path]) => `${url(path)} ${w}w`)
+              .join(', '),
+          }
+        : {}),
+    }
+    for (const address of mediaAddresses([f])) pictures.set(address, picture)
+  }
+  return pictures
 }
 
 /** Decodes one segment if it holds a valid %HH escape, falling back to the raw segment on URIError (e.g. mixed literal `%` and `%HH`). */

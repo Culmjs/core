@@ -1,9 +1,22 @@
 import {
   BASE_SCRIPT,
+  CALENDAR_SCRIPT,
+  DAYS_SCRIPT,
   EMAIL_SCRIPT,
+  FOLLOW_SCRIPT,
+  SAY_SCRIPT,
+  SHARE_SCRIPT,
+  TABS_SCRIPT,
+  BACK_SCRIPT,
+  FORM_SCRIPT,
   KEYS_SCRIPT,
+  LAYER_SCRIPT,
+  READ_SCRIPT,
+  FILM_SCRIPT,
   OPEN_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  PICTURES_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
   GPU_HOST_INTEGRITY,
@@ -17,7 +30,7 @@ import { sitePolicy } from './policy.ts'
 /** A script written into the page (`code`, joined with its neighbours into one inline script) or a file the page loads with an integrity hash (`src`). */
 export type PageScript =
   | {
-      name: 'base' | 'states' | 'timeline' | 'gpuLoader'
+      name: 'base' | 'states' | 'pictures' | 'timeline' | 'gpuLoader'
       code: string
       worker?: true
       src?: undefined
@@ -25,13 +38,19 @@ export type PageScript =
     }
   | {
       name:
+        | 'rows'
         | 'live'
         | 'nav'
         | 'pointer'
         | 'beacon'
         | 'vendors'
+        | 'page'
+        | 'list-tools'
         | 'tools'
+        | 'search'
         | 'tool'
+        | 'tool-more'
+        | 'tool-surface'
         | 'islands'
         | `islands/${string}`
       src: string
@@ -56,17 +75,42 @@ export const inlineScripts = (scripts: PageScript[]): InlineScript[] =>
 export const joinScripts = (inline: InlineScript[]) =>
   inline.map(s => s.code).join(';')
 
-/** Every text each inline script can have. The base script has optional parts, each there or not, always in this order. */
-const KNOWN: Record<InlineScript['name'], ReadonlySet<string>> = {
-  base: new Set(
-    [OPEN_SCRIPT, EMAIL_SCRIPT, KEYS_SCRIPT, HOVER_SCRIPT].reduce(
-      (texts, part) => [...texts, ...texts.map(t => t + part)],
-      [BASE_SCRIPT],
-    ),
-  ),
-  states: new Set([STATES_SCRIPT]),
-  timeline: new Set([TIMELINE_SCRIPT, PLAYBACK_TIMELINE_SCRIPT]),
-  gpuLoader: new Set([GPU_LOADER_SCRIPT]),
+/** The parts of the base script, each on a page that uses it, in the order `build` writes them. No part starts with the whole text of another. */
+export const BASE_PARTS: readonly string[] = [
+  BASE_SCRIPT,
+  OPEN_SCRIPT,
+  EMAIL_SCRIPT,
+  KEYS_SCRIPT,
+  HOVER_SCRIPT,
+  FORM_SCRIPT,
+  LAYER_SCRIPT,
+  DAYS_SCRIPT,
+  FOLLOW_SCRIPT,
+  SAY_SCRIPT,
+  SHARE_SCRIPT,
+  TABS_SCRIPT,
+  BACK_SCRIPT,
+  CALENDAR_SCRIPT,
+  READ_SCRIPT,
+  FILM_SCRIPT,
+]
+/** Whether a text is parts of the base script, one or more, each at most once and in order, and not a character more. */
+const baseKnown = (code: string) => {
+  let at = 0
+  for (const part of BASE_PARTS)
+    if (code.startsWith(part, at)) at += part.length
+  return at > 0 && at === code.length
+}
+/** Whether an inline script's text is one Culm ships. */
+const KNOWN: Record<InlineScript['name'], (code: string) => boolean> = {
+  base: baseKnown,
+  states: code => code === STATES_SCRIPT,
+  pictures: code => code === PICTURES_SCRIPT,
+  timeline: code =>
+    code === TIMELINE_SCRIPT ||
+    code === TRIGGERS_TIMELINE_SCRIPT ||
+    code === PLAYBACK_TIMELINE_SCRIPT,
+  gpuLoader: code => code === GPU_LOADER_SCRIPT,
 }
 // one entry for each selection of known texts that a page has used
 const hashes = new Map<string, string>()
@@ -76,9 +120,9 @@ export function executableHashes(scripts: PageScript[]): string[] {
   const files = scripts.flatMap(s => (s.integrity ? [s.integrity] : []))
   const inline = inlineScripts(scripts)
   if (!inline.length) return files
-  if (inline[0]!.name !== 'base' || !KNOWN.base.has(inline[0]!.code))
+  if (inline.some(s => s.name === 'base' && !KNOWN.base(s.code)))
     throw new Error('Unknown base script.')
-  if (!inline.every(s => KNOWN[s.name]?.has(s.code)))
+  if (!inline.every(s => KNOWN[s.name]?.(s.code)))
     throw new Error('Unknown script.')
   const text = joinScripts(inline)
   let hash = hashes.get(text)

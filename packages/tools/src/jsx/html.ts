@@ -44,6 +44,7 @@ const paints = (v: unknown) =>
 const mark: Record<string, Record<string, unknown>> = {
   span: {},
   a: {},
+  code: {},
   b: { weight: 700 },
   strong: { weight: 700 },
   i: { italic: true },
@@ -391,6 +392,8 @@ export function htmlElements(
     nodes: Child[],
     style: Record<string, unknown> = {},
     link?: Record<string, string>,
+    code = false,
+    lang?: string,
   ): Part[] {
     return nodes.flatMap((c): Part[] => {
       if (!tag(c))
@@ -400,6 +403,8 @@ export function htmlElements(
                 text: c.data.replace(/\s+/g, ' '),
                 ...(Object.keys(style).length ? { style } : {}),
                 ...(link ? { link } : {}),
+                ...(code ? { code: true } : {}),
+                ...(lang ? { lang } : {}),
               },
             ]
           : []
@@ -408,7 +413,7 @@ export function htmlElements(
         bad(`<${c.name}> cannot be placed inside paragraph text.`, loc(c))
         return []
       }
-      attrs(c, c.name === 'a' ? ['href'] : [])
+      attrs(c, c.name === 'a' ? ['href', 'lang'] : ['lang'])
       const s = styles(c)
       if (s.phone || s.tablet || s.hover || s.dark || c.attribs.id)
         bad(
@@ -419,6 +424,8 @@ export function htmlElements(
         c.children,
         { ...style, ...mark[c.name], ...s.style },
         c.name === 'a' && c.attribs.href ? anchor(c.attribs.href) : link,
+        code || c.name === 'code',
+        c.attribs.lang || lang,
       )
     })
   }
@@ -461,9 +468,12 @@ export function htmlElements(
       }
       if (
         /^h[1-6]$/.test(n) ||
-        ['p', 'span', 'a', 'strong', 'em', 'b', 'i', 'u', 's'].includes(n)
+        ['p', 'span', 'a', 'strong', 'em', 'b', 'i', 'u', 's', 'code'].includes(
+          n,
+        )
       ) {
-        attrs(c, n === 'a' ? ['href'] : [])
+        attrs(c, n === 'a' ? ['href', 'lang'] : ['lang'])
+        if (c.attribs.lang) p.lang = c.attribs.lang
         for (const [l, d] of Object.entries(ls)) p[l] = layoutDecl(d)
         const el = element('Text', at, {
           ...p,
@@ -474,6 +484,7 @@ export function htmlElements(
           // The link run carries the colour itself, so the base `a` rule cannot override it.
           href && base.color ? { ...mark[n], color: base.color } : mark[n],
           href ? anchor(href) : undefined,
+          n === 'code',
         )
         return [el]
       }
@@ -502,6 +513,9 @@ export function htmlElements(
           'section',
           'article',
           'aside',
+          'figure',
+          'figcaption',
+          'blockquote',
           'main',
           'div',
           'nav',
@@ -551,7 +565,17 @@ export function htmlElements(
           delete d.display
         }
       }
-      if (['section', 'article', 'aside'].includes(n) && kind === 'Column')
+      if (
+        [
+          'section',
+          'article',
+          'aside',
+          'figure',
+          'figcaption',
+          'blockquote',
+        ].includes(n) &&
+        kind === 'Column'
+      )
         p.as = n
       if (n === 'nav' && kind === 'Row') p.as = n
       if (kind === 'List') p.marker = n === 'ol' ? 'decimal' : 'disc'

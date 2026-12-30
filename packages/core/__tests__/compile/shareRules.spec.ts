@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Look, Node } from '../../src/document/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import { compilePage, compileSubtree } from '../../src/compile/index.ts'
 import {
   ruleList,
@@ -342,7 +342,7 @@ test('details of two classes with one opening write its slide once, after the la
   const E = 'cubic-bezier(0,0,0.2,1)'
   const slide = `height 200ms ${E} 0ms,content-visibility 200ms allow-discrete 0ms`
   const row = `grid-template-rows 200ms ${E} 0ms`
-  const group = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){${list('')}{interpolate-size:allow-keywords}${list('::details-content')}{display:flow-root;height:0;overflow:clip;transition:${slide}}${list('[open]::details-content')}{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete 200ms}}@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${list('')}{--s-do:0;transition-property:all,--s-do;transition-duration:200ms,0s;transition-delay:0ms,200ms;transition-behavior:normal,allow-discrete}${list(':where([open])')}{--s-do:1;transition-delay:0ms,0s}${list('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${row}}@container style(--s-do:1){${list('::details-content')}{content-visibility:visible}}${list('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${row},overflow 0s allow-discrete 200ms}${list('>div')}{min-height:0}}}`
+  const group = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){${list('')}{interpolate-size:allow-keywords}${list('::details-content')}{display:flow-root;height:0;overflow:clip;transition:${slide}}${list('[open]::details-content')}{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete 200ms}${list(':has(:target)::details-content')}{transition:none}}@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${list('')}{--s-do:0;transition-property:all,--s-do;transition-duration:200ms,0s;transition-delay:0ms,200ms;transition-behavior:normal,allow-discrete}${list(':where([open])')}{--s-do:1;transition-delay:0ms,0s}${list('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${row}}@container style(--s-do:1){${list('::details-content')}{content-visibility:visible}}${list('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${row},overflow 0s allow-discrete 200ms}${list('>div')}{min-height:0}${list(':has(:target)::details-content')}{transition:none}}}`
   assert.ok(css.includes(group), css)
   // after both base rules, which set a transition too
   assert.ok(css.indexOf(group) > css.indexOf(`.${b}{padding:8px`), css)
@@ -615,25 +615,19 @@ const menu = (id: string, pad: number, more: object = {}): Node[] => [
   } as Node,
 ]
 
-test('menus with one look write their panel, its placement, its last position, its hold and its start once; each keeps its own anchor', () => {
-  const doc = page(...['m1', 'm2', 'm3'].flatMap(id => menu(id, 4)))
+test('menus that differ in their padding alone write their placement, its last position, its hold and its start once', () => {
+  const doc = page(...['m1', 'm2', 'm3'].flatMap((id, i) => menu(id, 4 + i)))
   const { css, classOf } = compileStyles(doc, ctx)
   const cls = ['m1', 'm2', 'm3'].map(id => classOf.get(id)!)
   const list = cls.map(c => `.${c}`).join(',')
   const PLACE =
-    'margin:0;margin-inline-start:4px;position-area:inline-end span-block-end;width:max-content'
+    'position-anchor:var(--s-a);margin:0;margin-inline-start:4px;position-area:inline-end span-block-end;width:max-content'
   assert.equal(count(css, `${list}{${PLACE}`), 1, css)
   assert.equal(count(css, PLACE), 1)
   assert.equal(count(css, '{transition-property:all,display,overlay'), 1)
   assert.equal(count(css, '@starting-style'), 1)
   // one last position, in the base and in the md block
   assert.equal(count(css, '@position-try --s-b4{'), 2)
-  cls.forEach((c, i) =>
-    assert.deepEqual(
-      ruleBodies(css, `.${c}`).filter(b => b.includes('position-anchor')),
-      Array(2).fill(`position-anchor:--s-a-m${i + 1}`),
-    ),
-  )
   const off = unshared(() => compileStyles(doc, ctx)).css
   assert.ok(css.length < off.length * 0.65, `${off.length} to ${css.length}`)
 })
@@ -643,7 +637,7 @@ test('one menu alone writes its placement as one rule, as with sharing off', () 
   const { css, classOf } = compileStyles(doc, ctx)
   assert.equal(css, unshared(() => compileStyles(doc, ctx)).css)
   assert.ok(
-    css.includes(`.${classOf.get('m1')}{position-anchor:--s-a-m1;margin:0;`),
+    css.includes(`.${classOf.get('m1')}{position-anchor:var(--s-a);margin:0;`),
     css,
   )
 })

@@ -4,11 +4,7 @@ import { test } from 'node:test'
 import { compilePage } from '../../src/compile/index.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import { validateSite, type Node } from '../../src/index.ts'
-import {
-  BASE_SCRIPT,
-  HOVER_SCRIPT,
-  KEYS_SCRIPT,
-} from '../../src/scripts/scriptsMin.ts'
+import { HOVER_SCRIPT, KEYS_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 import { found, n, surfaceDoc } from '../surfaceKit.ts'
 
@@ -30,7 +26,7 @@ const layer = (kids: Node[], props: object = {}): Node => ({
 const tagOf = (html: string) =>
   /<button[^>]*popovertarget="w-lay"[^>]*>/.exec(html)![0]
 const NONE =
-  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or remove openOn.'
+  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or give it a link beside its opens, or remove openOn.'
 const said = (props: object, lay: object = {}) =>
   validateSite(siteWith([btn('b', props), layer([text('t', 'x')], lay)]), reg)
     .filter(p => p.nodeId === 'b')
@@ -44,9 +40,9 @@ test('openOn marks the button data-hover and adds the hover script as the last p
   const r = compiled(kids({ openOn: 'hover' })),
     plain = compiled(kids({}))
   assert.match(tagOf(r.html), / data-hover[ >]/)
-  assert.equal(r.scripts[0]!.code, BASE_SCRIPT + KEYS_SCRIPT + HOVER_SCRIPT)
+  assert.equal(r.scripts[0]!.code, KEYS_SCRIPT + HOVER_SCRIPT)
   assert.equal(r.scripts.length, 1, 'no states script')
-  assert.equal(plain.scripts[0]!.code, BASE_SCRIPT + KEYS_SCRIPT)
+  assert.equal(plain.scripts[0]!.code, KEYS_SCRIPT)
   const strip = (s: string) =>
     s
       .replace(HOVER_SCRIPT, '')
@@ -112,7 +108,7 @@ test('openOn goes beside a command that shows a popover, of either kind, and is 
   )
   for (const openOn of ['focus', '', true, 1, null])
     assert.deepEqual(said({ ...HOVER, openOn }), [
-      ['props.openOn', 'Its openOn is not one of the choices.'],
+      ['props.openOn', 'Its openOn is not one of the choices: "hover".'],
     ])
   assert.deepEqual(
     validateSite(
@@ -157,6 +153,66 @@ test("a component's button with openOn is judged at its use: an override that ta
     use(HOVER, { command: 'hide-popover' }).map(x => x[1]),
     [NONE],
   )
+})
+
+test('a link or a submit with opens and openOn and no command names its layer in data-hover, and keeps its own click', () => {
+  const HOVERS = { opens: 'lay', openOn: 'hover' }
+  const link = { link: { url: 'https://x.org' } }
+  const words = [text('t', 'A card')]
+  const r = compiled([
+    btn('b', { ...HOVERS, ...link }),
+    {
+      ...layer(words),
+      style: { base: { anchor: { side: 'bottom' } } },
+    } as Node,
+  ])
+  const a = /<a [^>]*>/.exec(r.html)![0]
+  assert.match(a, / href="https:\/\/x\.org"/)
+  assert.match(a, / data-hover="w-lay"/)
+  assert.match(a, / aria-describedby="w-lay"/)
+  assert.match(a, /anchor-name:--s-a-lay/)
+  assert.doesNotMatch(a, /popovertarget|commandfor/)
+  assert.ok(r.scripts[0]!.code!.endsWith(HOVER_SCRIPT))
+  assert.deepEqual(said({ ...HOVERS, ...link }), [])
+  // with nothing to click it is not a link: it still needs a command
+  assert.deepEqual(
+    said(HOVERS).map(x => x[0]),
+    ['props.openOn', 'props.command'],
+  )
+  assert.deepEqual(said({ opens: 'lay', ...link }), [
+    ['props.command', 'Its command and its target go together.'],
+  ])
+  assert.deepEqual(
+    said({ ...HOVERS, ...link }, { layer: 'dialog', label: 'x' }).map(
+      x => x[0],
+    ),
+    ['props.opens'],
+  )
+  assert.deepEqual(
+    said({ ...HOVERS, ...link, opens: 'gone' }).map(x => x[0]),
+    ['props.opens'],
+  )
+  const form = compiled([
+    {
+      ...node('f', 'form', [btn('b', { ...HOVERS, type: 'submit' })]),
+    } as Node,
+    layer(words),
+  ])
+  assert.match(
+    form.html,
+    /<button(?=[^>]* type="submit")(?=[^>]* data-hover="w-lay")[^>]*>/,
+  )
+})
+
+test('a button with a tip keeps it as its one description, and its layer adds none', () => {
+  const words = [text('t', 'A card')]
+  const { html } = compiled([
+    btn('b', { ...HOVER, tip: 'Short' }),
+    layer(words),
+  ])
+  assert.match(tagOf(html), / aria-description="Short"/)
+  assert.match(tagOf(html), / data-hover[ >]/)
+  assert.doesNotMatch(tagOf(html), /aria-describedby/)
 })
 
 test('the editor writes no mark and runs no script for openOn', () => {

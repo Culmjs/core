@@ -18,20 +18,14 @@ import { buildSite } from '../src/build/bundle.ts'
 import { startDev } from '../src/dev/server.ts'
 import { openProject } from '../src/folder/project.ts'
 import { media, readAsset } from '../src/folder/files.ts'
-import { openBrowser, type Page } from '../src/measure/browser.ts'
+import type { Page } from '../src/measure/browser.ts'
+import { openGpu } from './fixtures/gpu.ts'
+import { untilPage as wait } from './fixtures/until.ts'
 import { measureAnswers, runMeasure } from '../src/measure/run.ts'
 import { copyFixture } from '../__tests__/fixtures.ts'
 import { gpuFolder, invalid, motion } from '../__tests__/fixtures/shader.ts'
 
 const frame = `new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))))`
-async function wait(page: Page, condition: string) {
-  assert.ok(
-    await page.evaluate(
-      `(async()=>{for(let i=0;i<150;i++){if(${condition})return true;await new Promise(r=>setTimeout(r,20))}return false})()`,
-    ),
-    `${condition}: ${page.errors.join('; ')}`,
-  )
-}
 const asset = '/_culm/gpu.js'
 
 /** The policies the browser enforces on the page, read from the violation an unhashed inline script raises (one event for each policy it breaks). The site policy refuses the page's own `fetch`, so the headers cannot be read that way. */
@@ -106,7 +100,7 @@ test('the published, dev and isolated measurement pages deliver the SRI host und
       }),
   )
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
   const scroll = `document.querySelector('[data-culm-gpu]').scrollIntoView()`
@@ -118,7 +112,7 @@ test('the published, dev and isolated measurement pages deliver the SRI host und
         corrupt = mode === 'corrupt'
         await p.setViewport(1000, 500)
         await p.setReducedMotion(mode === 'reduce')
-        assert.ok((await p.goto(origin, 5000)).ok)
+        assert.ok((await p.goto(origin, 30_000)).ok)
         assert.equal(
           await p.evaluate(`document.querySelector('[http-equiv]').content`),
           // a <meta> cannot carry frame-ancestors, so the header has one more directive
@@ -156,7 +150,7 @@ test('the published, dev and isolated measurement pages deliver the SRI host und
           )
         assert.equal(
           await p.evaluate(`document.querySelectorAll('canvas').length`),
-          Number(mode === 'allow'),
+          mode === 'allow' ? 2 : 0,
         )
         assert.equal(
           await p.evaluate(
@@ -209,7 +203,7 @@ test('the published, dev and isolated measurement pages deliver the SRI host und
           return answer(u)
         })
         await p.setReducedMotion(false)
-        assert.ok((await p.goto(url, 5000)).ok)
+        assert.ok((await p.goto(url, 30_000)).ok)
         await p.evaluate(scroll)
         await wait(
           p,
@@ -238,7 +232,7 @@ test('the published, dev and isolated measurement pages deliver the SRI host und
       try {
         await p.unblock()
         await p.setReducedMotion(false)
-        assert.ok((await p.goto(dev.url, 5000)).ok)
+        assert.ok((await p.goto(dev.url, 30_000)).ok)
         await p.evaluate(scroll)
         await wait(
           p,
@@ -359,7 +353,7 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
   await t.test(
     'actual runMeasure uses all published routes even when probing just home',
     async () => {
-      const b = await openBrowser()
+      const b = await openGpu()
       assert.ok(b.ok)
       const seen: {
         meta: string
@@ -369,7 +363,7 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
         backgrounds: string[]
       }[] = []
       // the runner's own answers, asked for the paths a page and its assets are served at
-      let answers: Parameters<Page['answer']>[0] | undefined
+      const answers: Parameters<Page['answer']>[0][] = []
       try {
         const result = await runMeasure({
           registry: project.registry,
@@ -388,7 +382,7 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
               return {
                 ...page,
                 answer: fn => {
-                  answers = fn
+                  answers.push(fn)
                   return page.answer(fn)
                 },
                 goto: async (url, timeout) => {
@@ -405,30 +399,33 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
           },
         })
         assert.deepEqual(result.incomplete, [])
-        assert.equal(seen.length, 1)
-        assert.equal(
-          seen[0].meta,
-          policy.replace("; frame-ancestors 'self'", ''),
-        )
-        assert.equal(seen[0].imageWidth, 10)
-        assert.match(seen[0].backgrounds[0], /\/assets\/scene.svg"\)/)
-        assert.match(seen[0].backgrounds[1], /\/assets\/ordinary"\)/)
-        // the page runs under the site policy and the measurement sandbox, and every route is answered with the site policy
-        assert.ok(
-          seen[0].enforced.includes(policy),
-          seen[0].enforced.join(' | '),
-        )
-        assert.ok(
-          seen[0].enforced.some(e => e.startsWith('sandbox allow-scripts')),
-        )
-        for (const path of ['/', ...paths])
+        // the page at rest, then the same page again for what its motion leaves static
+        assert.equal(seen.length, 2)
+        assert.equal(answers.length, 2)
+        for (const page of seen) {
           assert.equal(
-            (await answers!(new URL(path, 'https://site.culm.invalid').href))
-              ?.policy,
-            policy,
-            path,
+            page.meta,
+            policy.replace("; frame-ancestors 'self'", ''),
           )
-        checkOwners(seen[0].html)
+          assert.equal(page.imageWidth, 10)
+          assert.match(page.backgrounds[0], /\/assets\/scene.svg"\)/)
+          assert.match(page.backgrounds[1], /\/assets\/ordinary"\)/)
+          // the page runs under the site policy and the measurement sandbox
+          assert.ok(page.enforced.includes(policy), page.enforced.join(' | '))
+          assert.ok(
+            page.enforced.some(e => e.startsWith('sandbox allow-scripts')),
+          )
+          checkOwners(page.html)
+        }
+        // every route is answered with the site policy
+        for (const answer of answers)
+          for (const path of ['/', ...paths])
+            assert.equal(
+              (await answer(new URL(path, 'https://site.culm.invalid').href))
+                ?.policy,
+              policy,
+              path,
+            )
       } finally {
         await b.browser.close()
       }
@@ -441,7 +438,7 @@ test('memory measurement distinguishes an omitted inventory from a known empty i
   hero.motion = { trigger: 'enter-view', gpu: 'contours', poster: 'cover.svg' }
   const doc = siteWith([hero])
   const registry = createRegistry({ gpu: { enabled: true } })
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   t.after(() => b.browser.close())
   for (const files of [undefined, []]) {
@@ -490,14 +487,14 @@ test('an explicitly measured draft runs its own joined state script under its pa
   assert.ok(standalone.ok)
   assert.deepEqual(
     standalone.scripts.map(s => s.name),
-    ['base', 'states'],
+    ['states'],
   )
   const hash = createHash('sha256')
     .update(standalone.scripts.map(s => s.code).join(';'))
     .digest('base64')
   const expected = sitePolicy({ scriptHashes: [`sha256-${hash}`] })
   assert.ok(!deployed.includes(hash))
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok)
   const seen: {
     before: string

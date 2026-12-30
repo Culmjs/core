@@ -1,6 +1,12 @@
-import type { Frame, MotionTarget, Step, StepMotion } from './motion.ts'
+import {
+  split,
+  type Frame,
+  type MotionTarget,
+  type Step,
+  type StepMotion,
+} from './motion.ts'
 import { ID_RE } from './kinds.ts'
-import { fieldsOf, isInt, isNum, isObj, oneOf } from './rules.ts'
+import { choices, fieldsOf, isInt, isNum, isObj, oneOf } from './rules.ts'
 
 export type Say = (message: string, path: string) => void
 const stepKeys = fieldsOf<Step>({
@@ -9,9 +15,11 @@ const stepKeys = fieldsOf<Step>({
   to: true,
   durationMs: true,
   delayMs: true,
+  with: true,
   staggerMs: true,
   ease: true,
   mask: true,
+  path: true,
 })
 const targetKeys = fieldsOf<Exclude<MotionTarget, string>>({
   id: true,
@@ -22,13 +30,32 @@ const bounds = {
   xPx: [-2000, 2000],
   yPx: [-2000, 2000],
   xPercent: [-200, 200],
+  yPercent: [-200, 200],
   scale: [0, 8],
   scaleX: [0, 8],
+  scaleY: [0, 8],
   rotateDeg: [-360, 360],
   draw: [0, 1],
   blur: [0, 100],
-} satisfies Record<keyof Frame, [number, number]>
-export const split = ['lines', 'words', 'letters'] as const
+  clipTop: [0, 100],
+  clipRight: [0, 100],
+  clipBottom: [0, 100],
+  clipLeft: [0, 100],
+  along: [0, 1],
+} satisfies Record<Exclude<keyof Frame, 'color' | 'bg'>, [number, number]>
+const frameKeys = [...Object.keys(bounds), 'color', 'bg']
+const eases = [
+  'linear',
+  'ease-out',
+  'expo-out',
+  'smooth',
+  'out',
+  'in-out',
+  'spring',
+  'sine',
+  'ease',
+]
+export { split }
 
 export function checkKeys(
   o: Record<string, unknown>,
@@ -38,42 +65,70 @@ export function checkKeys(
 ) {
   for (const k of Object.keys(o))
     if (!keys.has(k))
-      say('This motion field is not supported.', `${path}.${k.slice(0, 40)}`)
+      say(
+        `This motion field is not supported. It takes ${choices(keys)}.`,
+        `${path}.${k.slice(0, 40)}`,
+      )
 }
 
 function checkFrame(v: unknown, path: string, say: Say) {
   if (!isObj(v) || !Object.keys(v).length)
-    return say('A frame needs at least one motion property.', path)
+    return say(
+      `A frame needs at least one motion property: ${choices(frameKeys)}.`,
+      path,
+    )
   for (const [k, n] of Object.entries(v)) {
     const at = `${path}.${k.slice(0, 40)}`
-    if (!Object.hasOwn(bounds, k)) say('This is not a motion property.', at)
+    if (k === 'color' || k === 'bg') {
+      // which colours there are, the site's styles say (validate/motion.ts)
+      if (typeof n !== 'string' && !isObj(n))
+        say(`This value must be a colour, as style.${k} takes it.`, at)
+    } else if (!Object.hasOwn(bounds, k))
+      say(
+        `This is not a motion property. A frame takes ${choices(frameKeys)}.`,
+        at,
+      )
     else {
-      const [lo, hi] = bounds[k as keyof Frame]
+      const [lo, hi] = bounds[k as keyof typeof bounds]
       if (!isNum(n, lo, hi))
         say(`This value must be a finite number from ${lo} to ${hi}.`, at)
     }
   }
-  if (('xPx' in v && 'xPercent' in v) || ('scale' in v && 'scaleX' in v))
-    say('Use one horizontal translation and one scale per frame.', path)
+  if (
+    ('xPx' in v && 'xPercent' in v) ||
+    ('yPx' in v && 'yPercent' in v) ||
+    ('scale' in v && ('scaleX' in v || 'scaleY' in v))
+  )
+    say(
+      'Use one of xPx and xPercent, one of yPx and yPercent, and scale without scaleX and scaleY.',
+      path,
+    )
 }
+
+const isCurve = (v: unknown) =>
+  Array.isArray(v) &&
+  v.length === 4 &&
+  v.every((n, i) => (i % 2 ? isNum(n, -2, 3) : isNum(n, 0, 1)))
 
 function isTarget(v: unknown): v is MotionTarget {
   if (!isObj(v)) return oneOf(v, ['self', 'children', 'path', ...split])
   if (
     !Object.keys(v).every(k => targetKeys.has(k)) ||
     typeof v.id !== 'string' ||
-    v.id.length > 41 ||
-    (Object.hasOwn(v, 'part') && v.part !== 'path')
+    (Object.hasOwn(v, 'part') && !oneOf(v.part, ['path', 'children']))
   )
     return false
-  const parts = v.id.split('.')
-  return parts.length <= 2 && parts.every(x => ID_RE.test(x))
+  return isId(v.id)
+}
+const isId = (id: string) => {
+  const parts = id.split('.')
+  return id.length <= 41 && parts.length <= 2 && parts.every(x => ID_RE.test(x))
 }
 
 /** The same data grammar for authored steps, registration probes and actual factory results. */
 export function checkSteps(steps: unknown, say: Say) {
-  if (!Array.isArray(steps) || steps.length < 1 || steps.length > 16)
-    return say('A motion sequence needs 1 to 16 steps.', 'motion.steps')
+  if (!Array.isArray(steps) || steps.length < 1 || steps.length > 64)
+    return say('A motion sequence needs 1 to 64 steps.', 'motion.steps')
   for (const [i, s] of steps.entries()) {
     const path = `motion.steps.${i}`
     if (!isObj(s)) {
@@ -102,16 +157,29 @@ export function checkSteps(steps: unknown, say: Say) {
           `Use a whole number from ${lo} to ${hi} milliseconds.`,
           `${path}.${k}`,
         )
-    if (
-      s.ease !== undefined &&
-      !oneOf(s.ease, ['linear', 'ease-out', 'expo-out'])
-    )
-      say('Use linear, ease-out or expo-out.', `${path}.ease`)
+    if (s.with !== undefined && (s.with !== 'previous' || !i))
+      say('with takes "previous", on any step but the first.', `${path}.with`)
+    if (s.ease !== undefined && !oneOf(s.ease, eases) && !isCurve(s.ease))
+      say(
+        `Use ${choices(eases)}, or a curve of four numbers [x1, y1, x2, y2]: x from 0 to 1, y from -2 to 3.`,
+        `${path}.ease`,
+      )
     if (
       s.mask !== undefined &&
       (typeof s.mask !== 'boolean' || !oneOf(s.target, split))
     )
       say('Mask is a switch for split text only.', `${path}.mask`)
+    const goes = isObj(from) && 'along' in from
+    if (goes && (typeof s.path !== 'string' || !isId(s.path)))
+      say(
+        'along needs path, the id of a path shape in this block.',
+        `${path}.path`,
+      )
+    else if (!goes && s.path !== undefined)
+      say(
+        'path is the line that along follows: name along in from and to, or leave path out.',
+        `${path}.path`,
+      )
     if (!isTarget(s.target))
       say('This motion target is not valid.', `${path}.target`)
     else if (
@@ -121,6 +189,25 @@ export function checkSteps(steps: unknown, say: Say) {
       !(typeof s.target === 'object' && s.target.part === 'path')
     )
       say('Drawing a stroke needs an explicit path target.', `${path}.target`)
+    else if (
+      isObj(from) &&
+      ('color' in from || 'bg' in from) &&
+      (s.target === 'path' ||
+        (typeof s.target === 'object' && s.target.part === 'path'))
+    )
+      say(
+        'A line has no text colour and no fill to change: color and bg are for a block.',
+        `${path}.target`,
+      )
+    else if (
+      goes &&
+      (oneOf(s.target, ['path', ...split]) ||
+        (typeof s.target === 'object' && s.target.part === 'path'))
+    )
+      say(
+        'along moves a whole block: not a line, and not the parts of a text.',
+        `${path}.target`,
+      )
   }
 }
 
@@ -128,10 +215,12 @@ export function checkSteps(steps: unknown, say: Say) {
 export function stepsTier(steps: Step[]): 1 | 2 {
   const first = steps[0].target
   return steps.some(
-    ({ target: t, staggerMs }) =>
+    ({ target: t, staggerMs, with: w, path }) =>
       !!staggerMs ||
+      !!path ||
+      !!w ||
       (typeof t === 'object'
-        ? t.part === 'path' || typeof first !== 'object' || first.id !== t.id
+        ? !!t.part || typeof first !== 'object' || first.id !== t.id
         : (t !== 'self' && t !== 'children') || first !== t),
   )
     ? 2

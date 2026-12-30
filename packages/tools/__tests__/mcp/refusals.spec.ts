@@ -15,7 +15,7 @@ import {
 } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
-import { createMcpServer } from '../../src/mcp/server.ts'
+import { createMcpServer, warningText } from '../../src/mcp/server.ts'
 
 const data: Data = { rows: {} }
 // core refuses an `origin.block` that is not registered, and these documents say `hero`
@@ -171,8 +171,8 @@ test('the receipt names the pages an addPage created, and only then', async () =
     { op: 'addPage', page: 'about', slug: '/about', title: 'About' },
   ])
   assert.deepEqual(a.json.pages, [
-    { id: 'p1', slug: '/' },
-    { id: 'about', slug: '/about' },
+    { id: 'p1', slug: '/', root: 'n1' },
+    { id: 'about', slug: '/about', root: 'n2' },
   ])
   const b = await write(insert(text('x')), 'about')
   assert.deepEqual(Object.keys(b.json), ['cut', 'revision', 'sections'])
@@ -496,7 +496,7 @@ test('a contrast refusal of the look says how to fix it', async () => {
   assert.equal(r.error, true)
   assert.match(
     messages(r)[0]!,
-    /^In light, the brand colour is too faint on the background\. It needs a contrast of at least 4\.5 to 1: pick a darker colour or a lighter background/,
+    /^In light, the brand colour is too faint on the background: #cf4e2f on #f5f2e9 is \d\.\d+ to 1, and it needs 4\.5\. Pick a darker colour or a lighter background/,
   )
   // the other profiles keep the core text, byte for byte
   const full = await connect(blank(), false)
@@ -510,9 +510,9 @@ test('a contrast refusal of the look says how to fix it', async () => {
     ],
   })
   assert.equal(f.error, true)
-  assert.equal(
-    messages(f)[0],
-    'In light, the brand colour is too faint on the background.',
+  assert.match(
+    messages(f)[0]!,
+    /^In light, the brand colour is too faint on the background: .* it needs 4\.5\.$/,
   )
 })
 
@@ -537,6 +537,72 @@ test('converted theme keys reach the site colours and text presets, not only the
   const font = (id: string) =>
     (d.styles!.text.find(t => t.id === id)!.decl as { font?: string }).font
   assert.equal(font('h1'), 'sys:serif')
+})
+
+test('theme.text merges the text presets by id, and removes one no block uses', async () => {
+  const { write, doc } = await connect()
+  const theme = (text: unknown, more = {}) => ({
+    op: 'theme',
+    value: { ...more, text },
+  })
+  const presets = async () => (await doc()).styles!.text
+  const before = (await presets()).map(t => t.id)
+  const made = await write([
+    theme(
+      [
+        { id: 'deck', name: 'Deck', decl: { size: 22, lineHeight: 1.4 } },
+        { id: before[0], decl: { size: 51 } },
+      ],
+      { bodyFont: 'sys:serif' },
+    ),
+    { op: 'insert', node: { kind: 'text', id: 'p2', text: 'A' } },
+    { op: 'insert', node: { kind: 'text', id: 'p3', text: 'B' } },
+    { op: 'update', id: 'p2', props: { textStyle: 'deck' } },
+    { op: 'update', id: 'p3', props: { textStyle: 'deck' } },
+  ])
+  assert.equal(made.error, false, made.text)
+  let now = await presets()
+  assert.deepEqual(
+    now.map(t => t.id),
+    [...before, 'deck'],
+  )
+  assert.equal(now[0]!.decl.size, 51)
+  assert.equal((await doc()).look.bodyFont, 'sys:serif')
+
+  const cleared = await write([
+    theme([{ id: 'deck', decl: { lineHeight: null, weight: 600 } }]),
+  ])
+  assert.equal(cleared.error, false, cleared.text)
+  now = await presets()
+  assert.deepEqual(now.at(-1), {
+    id: 'deck',
+    name: 'Deck',
+    decl: { size: 22, weight: 600 },
+  })
+
+  const refused = async (text: unknown) =>
+    messages(await write([theme(text)]))[0]
+  assert.equal(
+    await refused([{ id: 'deck', decl: null }]),
+    'Text style "deck" is used by 2 blocks (p2, p3). Change them first.',
+  )
+  assert.equal(
+    await refused([{ id: 'other', decl: { size: 20 } }]),
+    '"other" is a new text style: give it a name and a decl.',
+  )
+  assert.match((await refused([{ id: 'deck', decl: { bg: 'ink' } }]))!, /deck/)
+  assert.match((await refused([]))!, /^theme\.text takes a list/)
+
+  const gone = await write([
+    { op: 'update', id: 'p2', props: { textStyle: null } },
+    { op: 'update', id: 'p3', props: { textStyle: null } },
+    theme([{ id: 'deck', decl: null }]),
+  ])
+  assert.equal(gone.error, false, gone.text)
+  assert.deepEqual(
+    (await presets()).map(t => t.id),
+    before,
+  )
 })
 
 test('each conversion says what it did', async () => {
@@ -721,7 +787,10 @@ test('the full profile still refuses every converted value', async () => {
 test('a conversion that changed nothing says nothing, and two warnings show together', async () => {
   const none = await connect()
   const a = await none.write([
-    { op: 'theme', value: { fonts: {}, colors: {}, corners: 6 } },
+    {
+      op: 'theme',
+      value: { fonts: {}, colors: {}, corners: 6, bg: '#fafaf9' },
+    },
   ])
   assert.equal(a.error, false, a.text)
   assert.equal(a.json.warningCount, undefined, a.text)
@@ -729,7 +798,11 @@ test('a conversion that changed nothing says nothing, and two warnings show toge
   const b = await same.write([
     {
       op: 'theme',
-      value: { headingFont: 'sys:serif', fonts: { heading: 'sys:serif' } },
+      value: {
+        bg: '#fafaf9',
+        headingFont: 'sys:serif',
+        fonts: { heading: 'sys:serif' },
+      },
     },
   ])
   assert.equal(b.json.warningCount, undefined, b.text)
@@ -738,6 +811,7 @@ test('a conversion that changed nothing says nothing, and two warnings show toge
     {
       op: 'theme',
       value: {
+        bg: '#fafaf9',
         colors: { brand: '#415b38' },
         fonts: { heading: 'sys:serif' },
       },
@@ -748,7 +822,11 @@ test('a conversion that changed nothing says nothing, and two warnings show toge
     c.json.warning,
     /theme\.colors was applied.* theme\.fonts was applied/,
   )
-  assert.ok(c.json.warning.length <= 220)
+  // whole, not cut in the middle
+  assert.equal(
+    warningText([{ message: 'a'.repeat(1500) }, { message: 'b'.repeat(900) }]),
+    `${'a'.repeat(1500)} And 1 more.`,
+  )
 })
 
 // Replayed from out-g-head (google/gemini-4-hydrogen): build-01.culm.1[0], build-01.culm.2[0], build-01.culm.3[0], build-04.culm.3[0], build-02.culm.1[0]
@@ -775,8 +853,8 @@ test('addPage with id, path and name is read as page, slug and title, with one w
     const r = await write(pages)
     assert.equal(r.error, false, r.text)
     assert.deepEqual(r.json.pages, [
-      { id: 'home', slug: '/' },
-      { id: 'repairs', slug: '/repairs' },
+      { id: 'home', slug: '/', root: 'n1' },
+      { id: 'repairs', slug: '/repairs', root: 'n2' },
     ])
     assert.equal((await doc()).pages[1]!.title, 'Repairs')
     // the same spelling twice is one warning, not one per page
@@ -825,7 +903,10 @@ test('op "site" with a name sets the site name; anything else is still an unknow
   const { write } = await connect()
   const bad = await write([{ op: 'site', value: { colour: 'red' } }])
   assert.equal(bad.error, true)
-  assert.match(messages(bad)[0]!, /^Use insert, update, move, remove, theme/)
+  assert.match(
+    messages(bad)[0]!,
+    /^Use insert, update, replace, move, remove, theme/,
+  )
   // setSite is not an op of this profile, only the conversion reaches it
   const direct = await write([{ op: 'setSite', name: 'X' }])
   assert.equal(direct.error, true)
@@ -1027,14 +1108,13 @@ test('font "heading" and "body" are roles: left out with a warning, not fetched 
 })
 
 // G1 fix round
-test('op "site" sets the name and nothing else: every other key is refused, not dropped', async () => {
+test('op "site" sets the name, what a language changes, and nothing else: every other key is refused, not dropped', async () => {
   const extras: Record<string, unknown>[] = [
     { op: 'site', name: 'Lakeside', backends: [{ id: 'b' }] },
     { op: 'site', name: 'Lakeside', origins: { img: ['https://x.test'] } },
     { op: 'site', name: 'Lakeside', values: [{ id: 'v' }] },
     { op: 'site', name: 'Lakeside', navigation: 'swap' },
     { op: 'site', value: { name: 'Lakeside', navigation: 'swap' } },
-    { op: 'site', value: { name: 'Lakeside', languages: [{ code: 'fr' }] } },
     { op: 'site', value: { name: 'Lakeside' }, centreMaxWidth: false },
   ]
   for (const op of extras) {
@@ -1042,7 +1122,10 @@ test('op "site" sets the name and nothing else: every other key is refused, not 
     const before = await doc()
     const r = await write([op])
     assert.equal(r.error, true, JSON.stringify(op))
-    assert.match(messages(r)[0]!, /^Unknown field "\w+"\. Expected op, name\.$/)
+    assert.match(
+      messages(r)[0]!,
+      /^Unknown field "\w+"\. Expected op, name, languages\.$/,
+    )
     assert.deepEqual(await doc(), before, JSON.stringify(op))
   }
   // the name alone still lands, and only the name
@@ -1053,6 +1136,58 @@ test('op "site" sets the name and nothing else: every other key is refused, not 
   const after = await doc()
   assert.equal(after.name, 'Lakeside')
   assert.deepEqual({ ...after, name: before.name }, before)
+})
+
+test('op "site" changes only the overrides of the languages the site has', async () => {
+  const fa = {
+    code: 'fa',
+    name: 'فارسی',
+    dir: 'rtl',
+    labels: { menu: 'فهرست' },
+  }
+  const en = { code: 'en' }
+  const tail =
+    ' This op changes only the overrides of the languages the site has. For the rest a person edits site.json, or culm mcp --full takes setSite.'
+  const cases: [string, unknown, string][] = [
+    ['add', [fa, en, { code: 'fr' }], 'no language "fr"; it has fa, en.'],
+    ['add alone', [{ code: 'fr', overrides: {} }], 'no language "fr"'],
+    ['remove', [en], 'leaves out "fa", and a language cannot be removed here'],
+    ['remove all', [], 'a list of {code, overrides}'],
+    ['reorder', [en, fa], 'in the order of the site: fa, en.'],
+    ['twice', [fa, fa, en], 'Give each language once'],
+    ['rename', [{ ...fa, name: 'Farsi' }, en], '"name" of the language "fa"'],
+    [
+      'name it',
+      [fa, { ...en, name: 'English' }],
+      '"name" of the language "en"',
+    ],
+    ['direction', [fa, { ...en, dir: 'rtl' }], '"dir" of the language "en"'],
+    ['labels', [{ ...fa, labels: {} }, en], '"labels" of the language "fa"'],
+    ['cookie', [fa, { ...en, labels: { accept: 'No' } }], '"labels" of'],
+    ['a new field', [fa, { ...en, x: 1 }], '"x" of the language "en"'],
+    ['no list', { code: 'en' }, 'a list of {code, overrides}'],
+    ['no language', [null], 'a list of {code, overrides}'],
+  ]
+  for (const [name, languages, said] of cases)
+    for (const op of [
+      { op: 'site', languages },
+      { op: 'site', value: { name: 'Lakeside', languages } },
+    ]) {
+      const site = { ...blank(), languages: [fa, en] } as SiteDocument
+      const { write, doc } = await connect(site)
+      const before = await doc()
+      const r = await write([op])
+      assert.equal(r.error, true, name)
+      const [message] = messages(r)
+      assert.ok(message!.includes(said) && message!.endsWith(tail), message)
+      assert.deepEqual(await doc(), before, name)
+    }
+  // a site that names no language has none to change
+  const { write } = await connect()
+  const r = await write([
+    { op: 'site', value: { name: 'Lakeside', languages: [{ code: 'fr' }] } },
+  ])
+  assert.match(messages(r)[0]!, /^The site has no language "fr"\. This op/)
 })
 
 test('op "site" with cache or dnsPrefetch is refused with where the value goes', async () => {
@@ -1070,7 +1205,7 @@ test('op "site" with cache or dnsPrefetch is refused with where the value goes',
       assert.deepEqual(
         messages(r),
         [
-          `This op sets the site's name alone. Write ${key} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
+          `This op sets the site's name and what its languages change in the header and footer. Write ${key} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
         ],
         JSON.stringify(op),
       )
@@ -1172,11 +1307,11 @@ test('op "site" refuses a value that is not an object, a second name, an empty n
   for (const [op, message] of [
     [
       { op: 'site', name: 'L', value: 'str' },
-      /^Unknown field "value"\. Expected op, name\.$/,
+      /^Unknown field "value"\. Expected op, name, languages\.$/,
     ],
     [
       { op: 'site', name: 'L', value: { name: 'M' } },
-      /^Unknown field "value"\. Expected op, name\.$/,
+      /^Unknown field "value"\. Expected op, name, languages\.$/,
     ],
     [{ op: 'site', name: '' }, /^name must not be empty\.$/],
     [{ op: 'site', value: { name: '   ' } }, /^name must not be empty\.$/],
@@ -1253,14 +1388,14 @@ test('an unknown op is answered with the ops this site takes, and no other', asy
   assert.equal(plain.error, true)
   assert.equal(
     messages(plain)[0],
-    'Use insert, update, move, remove, theme, addPage, removePage or setPage.',
+    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage or site.',
   )
   // a site with live data is offered the live operations, so its list names them
   const live = await connect({ ...blank(), values: [{}] } as never)
   const named = await live.write([{ op: 'frobnicate' }])
   assert.equal(
     messages(named)[0],
-    'Use insert, update, move, remove, theme, addPage, removePage, setPage, setValues or setLiveSources.',
+    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage, site, setValues or setLiveSources.',
   )
 })
 
@@ -1284,4 +1419,49 @@ test('a key the write does not take is refused by its name, at that key', async 
   // ops that is not a list is still a refusal at ops
   const none = await call('write', { baseRevision: 0 })
   assert.equal(none.json.problems[0].path, 'ops')
+})
+
+test('a write reply says what the page leaves out, once, and a site colour written as a bare name is refused with its form', async () => {
+  const { write } = await connect()
+  await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
+  const icon = { kind: 'icon', id: 'van', props: { name: 'truck' } }
+  const a = await write(insert(icon), 'home')
+  assert.equal(a.error, false, a.text)
+  assert.match(a.json.warning, /"van": Its icon "truck" is not one Culm has/)
+  const b = await write(insert(text('later')), 'home')
+  assert.equal(b.error, false, b.text)
+  assert.doesNotMatch(b.json.warning ?? '', /truck/)
+  const c = await write(
+    insert({ kind: 'column', id: 'c1', style: { bg: 'canvas' } }),
+    'home',
+  )
+  assert.match(messages(c).join(), /write \{ style: "canvas" \}/)
+})
+
+test('a refusal of plan or apply that is cut says how many problems it leaves out', async () => {
+  const site = emptySite('Ada', LOOK)
+  const ids = Array.from({ length: 40 }, (_, i) => `c${i}`)
+  site.pages[0]!.root.children = ids.map(id => ({
+    id,
+    kind: 'column',
+    name: id,
+    slot: { grow: 0, align: 'stretch' },
+  }))
+  const { call } = await connect(site, false)
+  const wrong = (ids: string[]) => ({
+    baseRevision: 0,
+    key: 'k',
+    ops: ids.map(id => ({
+      op: 'setProps',
+      tree: { page: site.pages[0]!.id },
+      id,
+      props: { wrong: 1 },
+    })),
+  })
+  for (const name of ['plan', 'apply']) {
+    const { json } = await call(name, wrong(ids))
+    assert.deepEqual([json.problems.length, json.more], [20, 20], name)
+    const few = await call(name, wrong(ids.slice(0, 20)))
+    assert.deepEqual([few.json.problems.length, few.json.more], [20, undefined])
+  }
 })

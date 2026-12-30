@@ -1,20 +1,21 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compilePage } from '../../src/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import type { Look, Node } from '../../src/document/index.ts'
+import type { IslandDef } from '../../src/registry/island.ts'
 import { baseCss, BASE_GROUPS } from '../../src/style/baseCss.ts'
 import { SYSTEM_STACKS } from '../../src/style/fonts.ts'
 import {
   agentRegistry,
   LOOK,
-  node,
   pressTool,
   siteWith,
   text,
   twoPages,
 } from '../kit.ts'
-import { counter, island, registryWith } from '../islandKit.ts'
+import { counter, island, packageRegistry, registryWith } from '../islandKit.ts'
 import {
   beta3,
   BETA5,
@@ -43,6 +44,26 @@ const FORM_LINK =
 const SKIP =
   ':where(.s-skip){position:absolute;inset-inline-start:8px;top:8px;z-index:50;padding:8px 12px;background:var(--s-bg);color:var(--s-ink);transform:translateY(-200%)}:where(.s-skip):focus{transform:none}'
 
+const HELP =
+  ':where(.s-hint,.s-error){font-size:.875em;font-weight:400}:where(.s-error){color:color-mix(in srgb,#d92d20 70%,var(--s-ink))}:where(.s-words){display:flex;flex-direction:column;gap:2px;min-width:0}:where(.s-to){scroll-margin-top:3em}'
+const LABEL =
+  ':where(.s-site) :where(.s-lb){font-family:var(--s-label,inherit);text-transform:var(--s-label-case,none);letter-spacing:var(--s-label-track,normal)}'
+const LONG_FORM =
+  ':where(.s-site) :where(blockquote){margin:0}:where(.s-site) :where(th,caption){text-align:inherit}'
+const PICTURE =
+  ':where(.s-pic,.s-pic-w){height:auto}:where(.s-pic-w){width:auto}'
+const READ =
+  ':where(.s-site) :where([aria-current=location]){text-decoration:underline;text-underline-offset:4px}'
+const LINKS =
+  ':where(.s-site) :where(header,nav){--s-lu:none;--s-lv:none}:where(.s-a){color:var(--s-lc,var(--s-brand));text-decoration-line:var(--s-lu,underline)}:where(.s-a:hover,.s-a:focus-visible){color:var(--s-lh,var(--s-lc,var(--s-brand)));text-decoration-line:var(--s-lv,var(--s-lu,underline))}'
+const CALENDAR =
+  ':where(.s-cal){display:flex;flex-wrap:wrap;gap:8px}.s-cal>select{width:auto;flex:1 1 auto;min-width:0}'
+const TWO =
+  ':where(.s-two){--s-ar:var(--s-ar-w)}:where(.s-two>svg:last-of-type){display:none}@media (max-width:600px){:where(.s-two){--s-ar:var(--s-ar-p)}:where(.s-two>svg:first-of-type){display:none}:where(.s-two>svg:last-of-type){display:inline}}'
+// code reads left to right on a right-to-left page (beta.11)
+const CODE =
+  ':where(.s-code){font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;direction:ltr;unicode-bidi:isolate;padding:.1em .3em;border-radius:4px;background:color-mix(in srgb,currentColor 8%,transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone}:where(.s-code code){font:inherit}'
+
 test('the plain page writes no flex:0 1 auto, and keeps the flex of a grown or sized child', () => {
   const css = styleOf(pageOf(plainDoc()))
   assert.ok(!css.includes('flex:0 1 auto'))
@@ -61,8 +82,18 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
   assert.ok(was.endsWith('font:500 14px/1.4 system-ui,sans-serif}'))
   // the two rules beta.4 adds to the embed group, right after the link's rules
   const at = was.indexOf(':where(.s-embed) :where(iframe)')
-  // the skip rule (beta.9) is a group of its own; beta.3 had no skip link
-  const everyRule = baseCss(all).replace(SKIP, '')
+  // the skip rule (beta.9) and a field's help and error code among words a linked button's label, quotes and table heads, a picture's own size the two views of a chart, the `links` style and the part being read (beta.11) are groups of their own; beta.3 had none
+  const everyRule = baseCss(all)
+    .replace(SKIP, '')
+    .replace(CALENDAR, '')
+    .replace(HELP, '')
+    .replace(CODE, '')
+    .replace(LABEL, '')
+    .replace(LONG_FORM, '')
+    .replace(PICTURE, '')
+    .replace(TWO, '')
+    .replace(LINKS, '')
+    .replace(READ, '')
   assert.equal(everyRule, BETA5(was.slice(0, at) + FORM_LINK + was.slice(at)))
   assert.equal(
     everyRule.length,
@@ -79,6 +110,8 @@ test('a page writes only the base groups its markup uses', () => {
     'data-s-pattern=glow',
     'dialog:not([open])',
     's-placeholder',
+    's-a)',
+    'aria-current=location',
   ])
     assert.ok(!plain.includes(gone), gone)
   const features = styleOf(pageOf(featuresDoc()))
@@ -109,24 +142,80 @@ test('edit mode writes the placeholder rule for a sample image, and the live pag
   assert.ok(!styleOf(pageOf(doc, 'live')).includes('.s-placeholder'))
 })
 
-test('a page that draws an island, or carries a host script, keeps every base group', () => {
-  const grouped = [':where(.s-trap)', 'dialog:not([open])', 's-embed-go']
-  const page = (doc: ReturnType<typeof siteWith>, hostScripts?: string[]) => {
-    const r = compilePage(doc, 'home', {
-      registry: registryWith(counter()),
+const GROUPED = {
+  layer: 'dialog:not([open])',
+  form: ':where(.s-trap)',
+  table: ':where(th,caption)',
+  quote: ':where(blockquote)',
+}
+const NEVER = ['s-embed-go', 'data-s-pattern', 's-placeholder', 's-mk-', 's-to']
+/** The groups of elements a page's CSS has rules for; a group of Culm's own classes fails. */
+const has = (css: string) => {
+  for (const g of NEVER) assert.ok(!css.includes(g), g)
+  return Object.entries(GROUPED).flatMap(([k, v]) =>
+    css.includes(v) ? [k] : [],
+  )
+}
+
+test('an island, a host script or a tool script brings the base rules of the elements its text makes, and no others', () => {
+  const page = (module: string, creates?: IslandDef['creates']) => {
+    const def = counter({ module, budget: 20000, ...(creates && { creates }) })
+    const r = compilePage(siteWith([island('a')]), 'home', {
+      registry: registryWith(def),
       mode: 'live',
-      ...(hostScripts && { hostScripts }),
     })
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
-    return styleOf(r.html)
+    assert.deepEqual(r.problems, [])
+    return has(styleOf(r.html))
   }
-  const bare = page(siteWith([text('t', 'x')]))
-  for (const g of grouped) assert.ok(!bare.includes(g), g)
-  for (const css of [
-    page(siteWith([island('a')])),
-    page(siteWith([text('t', 'x')]), ['window.a=1']),
+  const m = (body: string) => `export default (el)=>{${body}}`
+  assert.deepEqual(page(m('el.textContent=1')), [])
+  for (const [body, groups] of [
+    ['el.innerHTML="<dialog>"', ['layer']],
+    ['document.createElement("dialog")', ['layer']],
+    ['el.firstChild.showModal()', ['layer']],
+    ['el.setAttribute("popover","")', ['layer']],
+    ['document.createElement("form")', ['form']],
+    ['el.innerHTML=`<FORM action=x>`', ['form']],
+    ['h("th",{})', ['table']],
+    ["el.innerHTML='<caption>a</caption>'", ['table']],
+    ['h("blockquote")', ['quote']],
+    // names that only begin alike
+    ['el.innerHTML="<thead></thead>";const formal=1,dialogue=2', []],
+  ] as const)
+    assert.deepEqual(page(m(body)), groups, body)
+  // what the text does not show, the descriptor says
+  assert.deepEqual(page(m('el.innerHTML=x'), ['form', 'quote']), [
+    'form',
+    'quote',
   ])
-    for (const g of grouped) assert.ok(css.includes(g), g)
+
+  const host = (hostScripts: string[]) => {
+    const r = compilePage(siteWith([text('t', 'x')]), 'home', {
+      registry: registryWith(counter()),
+      mode: 'live',
+      hostScripts,
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return has(styleOf(r.html))
+  }
+  assert.deepEqual(host(['window.a=1']), [])
+  assert.deepEqual(host(['window.a=1', 'x("form")']), ['form'])
+})
+
+test('a frame brings no base rule: its document is its own', () => {
+  const def = counter({
+    module: 'export default el=>{el.innerHTML="<form>"}',
+    budget: 20000,
+    creates: ['quote'],
+  })
+  const r = compilePage(siteWith([island('a')]), 'home', {
+    registry: packageRegistry(def),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.ok(r.html.includes('data-f="counter"'))
+  assert.deepEqual(has(styleOf(r.html)), [])
 })
 
 test('the skip rule is in the CSS only when the link is', () => {
@@ -135,27 +224,6 @@ test('the skip rule is in the CSS only when the link is', () => {
   const withLink = baseCss(new Set(['skip'] as const))
   assert.equal(withLink, baseCss(new Set()) + SKIP.replace(/^/, ''))
   assert.equal(Buffer.byteLength(SKIP), 200)
-})
-
-test('a page that writes every group because of an island or a host script pays for the skip rule only with a skip link', () => {
-  const page = (doc: ReturnType<typeof siteWith>) => {
-    const r = compilePage(doc, 'home', {
-      registry: registryWith(counter()),
-      mode: 'live',
-      hostScripts: ['window.a=1'],
-    })
-    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
-    return styleOf(r.html)
-  }
-  const plain = siteWith([text('t', 'x')])
-  assert.ok(page(plain).includes(':where(.s-trap)'), 'every other group')
-  assert.ok(!page(plain).includes('s-skip'))
-  const doc = siteWith([text('t', 'x')])
-  doc.header = {
-    ...doc.header,
-    children: [{ ...node('mn', 'menu'), props: { which: 'menu' } }],
-  }
-  assert.ok(page(doc).includes(SKIP))
 })
 
 test('a page with no group writes the core only', () => {
@@ -179,24 +247,23 @@ test('a page with no group writes the core only', () => {
   assert.ok(core.includes('.s-vh') && core.includes('.s-sent'))
 })
 
-test("a page that loads a plug-in's tool script keeps every base group", () => {
-  const grouped = [':where(.s-trap)', 'dialog:not([open])', 's-embed-go']
+test("a page that loads a plug-in's tool script has the base rules of what that script makes", () => {
   const page = (tools: boolean, nodes = [pressTool('go')]) => {
     const r = compilePage(
       twoPages(nodes, [text('t', 'Hi')], tools ? { agents: { tools } } : {}),
       'home',
-      { registry: agentRegistry('void 0'), mode: 'live' },
+      { registry: agentRegistry('x("dialog")'), mode: 'live' },
     )
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
     return { css: styleOf(r.html), loads: r.html.includes('_culm/agent.js') }
   }
   const on = page(true)
   assert.ok(on.loads)
-  for (const g of grouped) assert.ok(on.css.includes(g), g)
+  assert.deepEqual(has(on.css), ['layer'])
   // tools off, or a page with no tool: the script is not loaded, and the groups follow the markup
   for (const off of [page(false), page(true, [text('x', 'Hi')])]) {
     assert.ok(!off.loads)
-    for (const g of grouped) assert.ok(!off.css.includes(g), g)
+    assert.deepEqual(has(off.css), [])
   }
 })
 

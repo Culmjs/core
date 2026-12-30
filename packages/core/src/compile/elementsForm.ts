@@ -1,10 +1,15 @@
-import { postedName, walk, type Link } from '../document/index.ts'
+import { postedName, type Link } from '../document/index.ts'
+import { WEEKDAYS } from '../document/kinds.ts'
 import { fieldRole, isTextarea } from '../document/tools.ts'
-import { nameOk } from '../document/app.ts'
-import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
-import { EMBEDS, embedUrl } from '../document/embed.ts'
+import { nameOk, usedAlone } from '../document/app.ts'
+import { foldsOn } from '../document/layers.ts'
+import { langOf } from '../document/languages.ts'
+import { PAGE_MENUS } from '../document/pageMenus.ts'
+import { DETAILS_NAME, isObj, oneOf } from '../document/rules.ts'
 import {
+  SAFE_ID,
   UI,
+  domId,
   el,
   glyph,
   labelOf,
@@ -13,14 +18,14 @@ import {
   type Build,
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
-import { href, passwordBar } from './links.ts'
+import { href } from './links.ts'
 import { selectIcon } from '../style/openingPlan.ts'
 
 /** The kinds that gather others: embed, menu, form, field and details. */
 export function formElement(b: Build): HtmlNode | null {
   switch (b.w.kind) {
     case 'embed':
-      return embed(b)
+      return b.ctx.parts?.embed(b) ?? null
     case 'menu':
       return menu(b)
     case 'form':
@@ -32,43 +37,6 @@ export function formElement(b: Build): HtmlNode | null {
   }
 }
 
-/**
- * The static markup the embed host takes over: a play link, over the poster when the provider has one, or for a form
- * provider an open link with no poster. No frame, no script.
- */
-function embed({ p, attrs, cls, plate }: Build): HtmlNode | null {
-  const src = embedUrl(p.provider, p.id, 'page')
-  if (!src) return plate('video')
-  const spec = EMBEDS[p.provider as string]
-  const poster = !spec.form && embedUrl(p.provider, p.id, 'poster')
-  return el('div', { ...attrs, class: cls('s-embed') }, [
-    el(
-      'a',
-      {
-        class: spec.form ? 's-embed-go s-embed-form' : 's-embed-go',
-        href: src,
-        target: '_blank',
-        rel: 'noopener noreferrer',
-        'data-embed': p.provider as string,
-        'data-embed-id': p.id as string,
-      },
-      [
-        poster &&
-          ({
-            tag: 'img',
-            attrs: {
-              src: poster,
-              alt: '',
-              loading: 'lazy',
-              referrerpolicy: 'no-referrer',
-            },
-          } as HtmlNode),
-        el('span', {}, [(spec.form ? UI.open : UI.play)(spec.name)]),
-      ],
-    ),
-  ])
-}
-
 /** The `type` of a field's input; `email` and `password` also tell the browser and a password manager what they hold. */
 const INPUT: Record<string, { type: string; autocomplete?: string }> = {
   email: { type: 'email', autocomplete: 'email' },
@@ -77,21 +45,25 @@ const INPUT: Record<string, { type: string; autocomplete?: string }> = {
   number: { type: 'number' },
   date: { type: 'date' },
   range: { type: 'range' },
+  tel: { type: 'tel', autocomplete: 'tel' },
 }
+
+/** Puts the links of a menu in its landmark, folded or not. */
+export type Wrap = (
+  label: string,
+  lang: string | undefined,
+  items: HtmlNode[],
+  aria: string,
+) => HtmlNode
 
 const TOGGLES = ['icon', 'box', 'outline']
 function menu(b: Build): HtmlNode | null {
   const { p, ctx, attrs } = b
   const { doc, links, mode } = ctx
   const live = mode === 'live'
-  const fold = p.foldOn === 'phone'
+  const fold = foldsOn(p.foldOn)
   const dropdown = p.as === 'dropdown' || fold
-  const wrap = (
-    label: string,
-    lang: string | undefined,
-    items: HtmlNode[],
-    aria: string,
-  ) =>
+  const wrap: Wrap = (label, lang, items, aria) =>
     dropdown
       ? el('nav', { ...attrs, 'aria-label': aria }, [
           el(
@@ -111,37 +83,24 @@ function menu(b: Build): HtmlNode | null {
         ])
       : el('nav', { ...attrs, 'aria-label': aria }, items)
   // the site's languages: every alternate the host passed, named in its own language; with none there is nothing to draw
-  if (p.which === 'languages') {
-    const alts = ctx.alternates ?? []
-    if (!alts.length) return null
-    const now = alts.find(a => a.code === ctx.lang)
-    // the page's own dir comes from the same list; a link written the other way says so, or it would inherit the page's
-    const dirOf = (code?: string) =>
-      doc.languages?.find(l => l.code === code)?.dir === 'rtl' ? 'rtl' : 'ltr'
-    const pageDir = dirOf(ctx.lang)
-    return wrap(
-      now?.name ?? labelOf(ctx, 'languages'),
-      now?.code,
-      alts.map(a =>
-        el(
-          'a',
-          {
-            href: live ? a.href : undefined,
-            lang: a.code,
-            dir: dirOf(a.code) === pageDir ? undefined : dirOf(a.code),
-            hreflang: live ? a.code : undefined,
-            'aria-current': a === now ? 'page' : undefined,
-          },
-          [a.name],
-        ),
-      ),
-      labelOf(ctx, 'languages'),
-    )
+  if (p.which === 'languages') return ctx.parts?.languageMenu(ctx, wrap) ?? null
+  if (ctx.parts && oneOf(p.which, PAGE_MENUS)) {
+    const m = ctx.parts.pageMenu(p, ctx)
+    // the editor keeps the block in reach; a page has no landmark with nothing in it
+    if (!m) return live ? null : el('nav', attrs)
+    const word = labelOf(ctx, p.which === 'page' ? 'onThisPage' : 'menu')
+    return wrap(word, undefined, m.items, m.name)
   }
   const footer = p.which === 'footer'
+  const many = doc.pages.some(pg => pg.lang !== undefined)
   // href() also drops a page that is off or whose address is unsafe.
   const pages = doc.pages
-    .filter(pg => (footer ? pg.inFooter : pg.inMenu))
+    // a site whose pages say their language has a menu for each
+    .filter(
+      pg =>
+        (footer ? pg.inFooter : pg.inMenu) &&
+        (!many || langOf(doc, pg) === ctx.lang),
+    )
     .flatMap(pg => {
       const to = href({ page: pg.slug }, doc, links)
       return to === undefined ? [] : [{ pg, to }]
@@ -175,7 +134,10 @@ function menu(b: Build): HtmlNode | null {
         'aria-current': pg.id === ctx.current ? 'page' : undefined,
       },
       // `icons: on` draws each page's own icon above its name; the name stays the link's words
-      [p.icons === 'on' && glyph(pg.icon), pg.navLabel ?? pg.title],
+      [
+        p.icons === 'on' && glyph(pg.icon, {}, ctx.icons),
+        pg.navLabel ?? pg.title,
+      ],
     ),
   )
   if (all !== undefined)
@@ -197,6 +159,8 @@ function menu(b: Build): HtmlNode | null {
         ],
       ),
     )
+  // a landmark with nothing in it says nothing
+  if (live && !items.length) return null
   return wrap(
     labelOf(ctx, 'menu'),
     undefined,
@@ -205,73 +169,25 @@ function menu(b: Build): HtmlNode | null {
   )
 }
 
-function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
+function form(b: Build): HtmlNode {
+  if (b.ctx.parts) return b.ctx.parts.siteForm(b)
   // A surface sends nothing: no address (`links.form` is not asked), no form id or trap, no names.
-  if (ctx.surface) {
-    const inner = kids()
-    unname(inner, 'details')
-    return el('form', { ...attrs, method: 'dialog' }, inner)
-  }
-  const to = ctx.links.form?.()
-  const live = isObj(w.live)
-  // A live form is sent by the live script. Without the script its native submit must do nothing: no address, `method="dialog"` (a no-op outside a dialog), no static form id, and no `name` on its fields (the script reads `data-key`). The honeypot stays: the script reads it.
-  let action = to !== undefined && urlOk(to) && !live ? to : undefined
-  const inner = kids()
-  // judged by what was drawn, so a field of a component, an override or a look counts
-  // an address that cannot be used counts where the host says it takes a password: dropped, the password would go to the page itself
-  const bar =
-    to !== undefined &&
-    !live &&
-    (action !== undefined || ctx.links.passwords) &&
-    inner.some(holdsPassword)
-      ? passwordBar(to, ctx.links)
-      : undefined
-  if (bar) {
-    action = undefined
-    walk(w, n => {
-      if (n.kind !== 'field' || n.props?.input !== 'password') return
-      // a field in a list is told once, at its id in the document (a row adds `~n`)
-      const nodeId = n.id.replace(/~[^.~]+/g, '')
-      if (!ctx.barred?.some(b => b.nodeId === nodeId))
-        ctx.barred?.push({
-          code: 'POLICY_VIOLATION',
-          message: bar,
-          nodeId,
-          path: 'props.input',
-        })
-    })
-  }
-  if (live) unname(inner)
-  return el('form', { ...attrs, action, method: live ? 'dialog' : 'post' }, [
-    live
-      ? ''
-      : {
-          tag: 'input',
-          attrs: {
-            type: 'hidden',
-            name: 'form',
-            value: str(p.formId, 'Contact'),
-          },
-        },
-    // `inert`: tabindex -1 alone still takes the focus a dialog gives its first control
-    el('label', { class: 's-trap', 'aria-hidden': 'true', inert: true }, [
-      labelOf(ctx, 'trap'),
-      {
-        tag: 'input',
-        attrs: { name: 'website', tabindex: -1, autocomplete: 'off' },
-      },
-    ]),
-    ...inner,
-  ])
+  const inner = b.kids()
+  unname(inner, 'details')
+  return el(
+    'form',
+    {
+      ...b.attrs,
+      method: 'dialog',
+      // the mount says it where a hidden box holds the form back; a surface is in its first language
+      'data-missing': b.ctx.doc.languages?.[0]?.labels?.missing,
+    },
+    inner,
+  )
 }
 
-const holdsPassword = (e: HtmlNode | string): boolean =>
-  typeof e !== 'string' &&
-  ((e.tag === 'input' && e.attrs?.type === 'password') ||
-    (e.children ?? []).some(holdsPassword))
-
 /** Takes the `name` off every control below, so a native submit would carry nothing. An element with the tag `keep` is no control and keeps its own. */
-function unname(
+export function unname(
   nodes: (HtmlNode | string)[],
   keep?: string,
   seq = { n: 0 },
@@ -285,7 +201,9 @@ function unname(
           typeof n.attrs['data-key'] === 'string'
             ? `r-${n.attrs['data-key']}`
             : group
-      else if (n.attrs && n.tag !== keep) delete n.attrs.name
+      // the name of a slot is the place of an island the page draws, and is never sent
+      else if (n.attrs && n.tag !== keep && n.tag !== 'slot')
+        delete n.attrs.name
       if (n.children)
         unname(
           n.children,
@@ -296,8 +214,34 @@ function unname(
     }
 }
 
-function field({ p, attrs, ctx, w }: Build): HtmlNode {
-  const name = postedName(p)
+/** The controls with no words of their own, which take no `dir`. */
+const NO_TEXT = ['checkbox', 'radio', 'switch', 'range']
+
+function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
+  // a link or a trigger that points at the field lands on its control, which takes the focus (the first choice of a radio group)
+  const { id: target, ...attrs } = all
+  // outside a form nothing is posted; a radio group still needs one name of its own, and in a repeated row its id carries the row
+  const name =
+    ctx.inForm || !usedAlone(w)
+      ? postedName(p)
+      : p.input === 'radio'
+        ? `r-${w.id}`
+        : undefined
+  // a value kept for the view starts again when the visitor comes back, and so does the field that sets it: a browser would give it its text again
+  const starts =
+    !ctx.inForm &&
+    !ctx.surface &&
+    (Array.isArray(w.on) ? w.on : []).some(
+      t =>
+        isObj(t?.do) &&
+        'value' in t.do &&
+        ctx.doc.values?.some(
+          v =>
+            v.name === (t.do as { value: string }).value && v.keep === 'view',
+        ),
+    )
+      ? 'off'
+      : undefined
   const role = fieldRole(p)
   const bare = !str(p.label) && !!str(p.placeholder)
   const choice =
@@ -307,8 +251,28 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
     p.input === 'switch'
       ? p.input
       : undefined
+  const own = SAFE_ID.test(w.id) ? domId(w.id) : undefined
+  const hint = own && str(p.hint)
+  const error = own && str(p.error)
+  // the words under the control describe it: they are not part of its name, though they sit in its label
+  const under = [
+    hint && el('span', { id: `${own}-h`, class: 's-hint' }, [hint]),
+    error && el('span', { id: `${own}-e`, class: 's-error' }, [error]),
+  ]
+  const more = !!(hint || error)
+  const described: Attrs = more
+    ? {
+        'aria-describedby': [hint && `${own}-h`, error && `${own}-e`]
+          .filter(Boolean)
+          .join(' '),
+        'aria-labelledby': bare ? undefined : `${own}-l`,
+      }
+    : {}
   const input: Attrs = {
+    id: target,
     name,
+    ...(choice === 'radio' ? {} : described),
+    'aria-invalid': error ? 'true' : undefined,
     // a drawn tick control (a switch, or `appearance: none`) also carries the class of its mark, the rules of its `::before`; a drawn range the classes of its thumb, one for each vendor's pseudo-element; a text control with a placeholder colour the class of its `::placeholder`
     class:
       [
@@ -316,6 +280,8 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
         ctx.classOf.get(`${w.id}:mark`),
         ctx.classOf.get(`${w.id}:mark2`),
         ctx.classOf.get(`${w.id}:ph`),
+        // a link to it stops above its label
+        target && !ctx.surface && 's-to',
       ]
         .filter(Boolean)
         .join(' ') || undefined,
@@ -326,14 +292,35 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
         : str(p.placeholder) || undefined,
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
     'aria-label': bare ? str(p.placeholder) : undefined,
-    required: p.required ? '' : undefined,
+    // while a followed state hides it, a field must not hold the form back: the script says `required` when it shows
+    required: p.required && !ctx.follow?.asked.has(w.id) ? '' : undefined,
+    'data-req': p.required && ctx.follow?.asked.has(w.id) ? '' : undefined,
+    dir:
+      !NO_TEXT.includes(p.input as string) &&
+      (p.dir === 'ltr' || p.dir === 'rtl')
+        ? p.dir
+        : undefined,
     // the editor disables every control; `data-off` marks the one whose prop is on, which the `disabled` layer follows there
     disabled: ctx.mode === 'edit' || p.disabled === true ? '' : undefined,
     'data-off': ctx.mode === 'edit' && p.disabled === true ? '' : undefined,
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
+    ...(starts && { autocomplete: starts }),
   }
-  const label = bare ? '' : str(p.label, UI[role])
+  // A question that waits for an answer holds no choice made in advance: with scripts off it would be sent though nobody was asked. The script sets it when the question
+  // first shows. A range keeps its own, since a browser sends some number for it in any case, and a field that follows a site value takes that.
+  const later = ctx.mode !== 'edit' && !!ctx.follow?.asked.has(w.id)
+  const first = (v: string | undefined | false) =>
+    later && v && attrs['data-vf'] === undefined ? v : undefined
+  // what a browser may fill a select or a message with; an input writes its own, below
+  const fill = {
+    autocomplete: ctx.surface ? undefined : str(p.autocomplete) || starts,
+  }
+  const said = bare ? '' : str(p.label, UI[role])
+  const label =
+    more && said && choice !== 'radio'
+      ? el('span', { id: `${own}-l` }, [said])
+      : said
   const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
   // `value` names the option a radio or a select starts on
   const start = (v: unknown) => typeof p.value === 'string' && p.value === v
@@ -351,14 +338,14 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
       // the icon (if any) is drawn beside the select, in a holder that places it
       withIcon(
         // the blank first choice holds the placeholder: a required select with nothing chosen is invalid
-        el('select', input, [
+        el('select', { ...input, ...fill, 'data-pre': first(str(p.value)) }, [
           el('option', { value: '' }, [str(p.placeholder)]),
           ...options.reduce<HtmlNode[]>((out, o) => {
             const opt = el(
               'option',
               {
                 value: str(o.value),
-                selected: start(o.value) ? '' : undefined,
+                selected: !later && start(o.value) ? '' : undefined,
               },
               [str(o.label)],
             )
@@ -373,6 +360,7 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
           }, []),
         ]),
       ),
+      ...under,
     ])
   if (choice === 'checkbox' || choice === 'switch')
     return el('label', attrs, [
@@ -382,35 +370,52 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
           ...input,
           type: 'checkbox',
           role: choice === 'switch' ? 'switch' : undefined,
-          checked: p.checked === true ? '' : undefined,
+          checked: !later && p.checked === true ? '' : undefined,
+          'data-pre': first(p.checked === true && 'true'),
         },
       },
-      label,
+      more ? el('span', { class: 's-words' }, [label, ...under]) : label,
     ])
   if (choice === 'radio')
-    return el('fieldset', { ...attrs, 'aria-label': input['aria-label'] }, [
-      label && el('legend', {}, [label]),
-      ...options.map(o =>
-        el('label', { class: ctx.classOf.get(`${w.id}:opt`) }, [
-          {
-            tag: 'input',
-            attrs: {
-              ...input,
-              'aria-label': undefined,
-              type: 'radio',
-              value: str(o.value),
-              checked: start(o.value) ? '' : undefined,
+    return el(
+      'fieldset',
+      {
+        ...attrs,
+        class:
+          [attrs.class, ctx.classOf.get(`${w.id}:legend`)]
+            .filter(Boolean)
+            .join(' ') || undefined,
+        'aria-label': input['aria-label'],
+        'aria-describedby': described['aria-describedby'],
+      },
+      [
+        label && el('legend', {}, [label]),
+        ...options.map((o, i) =>
+          el('label', { class: ctx.classOf.get(`${w.id}:opt`) }, [
+            {
+              tag: 'input',
+              attrs: {
+                ...input,
+                id: i ? undefined : target,
+                'aria-label': undefined,
+                type: 'radio',
+                value: str(o.value),
+                checked: !later && start(o.value) ? '' : undefined,
+                'data-pre': first(start(o.value) && str(o.value)),
+              },
             },
-          },
-          str(o.label),
-        ]),
-      ),
-    ])
+            str(o.label),
+          ]),
+        ),
+        ...under,
+      ],
+    )
   const kind =
     typeof p.input === 'string' && Object.hasOwn(INPUT, p.input)
       ? INPUT[p.input]
       : undefined
   const bound = (k: string) =>
+    p[k] !== 'today' &&
     kind &&
     (p.input === 'number' || p.input === 'date' || p.input === 'range') &&
     p[k] !== undefined
@@ -422,9 +427,14 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
     isTextarea(p)
       ? el(
           'textarea',
-          { ...input, rows: typeof p.rows === 'number' ? p.rows : 3 },
+          {
+            ...input,
+            rows: typeof p.rows === 'number' ? p.rows : 3,
+            ...fill,
+            'data-pre': first(str(p.value)),
+          },
           // an HTML parser drops one newline straight after the tag, so a page writes a text that starts with one with another; a surface builds its elements with no parser
-          typeof p.value === 'string' && p.value
+          !later && typeof p.value === 'string' && p.value
             ? [(p.value[0] === '\n' && !ctx.surface ? '\n' : '') + p.value]
             : [],
         )
@@ -433,28 +443,57 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
           attrs: {
             ...input,
             type: kind?.type ?? (role === 'email' ? 'email' : undefined),
+            'data-cal':
+              kind?.type === 'date' && p.calendar === 'persian' && !ctx.surface
+                ? 'persian'
+                : undefined,
+            'data-day': kind?.type === 'date' ? dayRule(p, ctx) : undefined,
             min: bound('min'),
             max: bound('max'),
-            step: bound('step'),
+            // a surface takes any number where none is set: the browser's own step of 1 would refuse 12.5
+            step:
+              bound('step') ??
+              (ctx.surface && p.input === 'number' ? 'any' : undefined),
             // where a range starts: a number; what another input starts with: its text (validate/tree.ts)
             value:
               p.input === 'range'
                 ? bound('value')
-                : typeof p.value === 'string' && p.input !== 'password'
+                : !later &&
+                    typeof p.value === 'string' &&
+                    p.input !== 'password'
                   ? p.value
                   : undefined,
+            'data-pre':
+              p.input === 'range' || p.input === 'password'
+                ? undefined
+                : first(str(p.value)),
             // Only a `name` the author wrote: a field with none also posts as `name`, and may hold anything. A surface sends nothing, and its host takes no `autocomplete`.
             autocomplete: ctx.surface
               ? undefined
-              : kind
-                ? kind.autocomplete
-                : p.name === 'name' || p.name === 'email'
-                  ? p.name
-                  : undefined,
+              : str(p.autocomplete) ||
+                starts ||
+                (kind
+                  ? kind.autocomplete
+                  : p.name === 'name' || p.name === 'email'
+                    ? p.name
+                    : undefined),
             maxlength: role === 'subject' ? 200 : undefined,
           },
         },
+    ...under,
   ])
+}
+
+/** What the days part of the page script reads of a date field. The build reads no clock: with scripts off the server judges the day. */
+function dayRule(p: Build['p'], ctx: Build['ctx']): string | undefined {
+  if (ctx.surface) return
+  const days = Array.isArray(p.days) ? p.days.map(d => WEEKDAYS.indexOf(d)) : []
+  const rule = {
+    ...(p.min === 'today' && { min: 1 }),
+    ...(p.max === 'today' && { max: 1 }),
+    ...(days.length && { days, say: labelOf(ctx, 'wrongDay') }),
+  }
+  return Object.keys(rule).length ? JSON.stringify(rule) : undefined
 }
 
 function details({ w, p, attrs, cls, kids, ctx }: Build): HtmlNode {

@@ -431,6 +431,18 @@ test('updateBlock keeps a required mark on a node that stays, and still refuses 
   )
 })
 
+test('updateBlock keeps the findings a node accepts, on a node that stays', () => {
+  const doc = structuredClone(withBlock())
+  subtree(doc, 'b1').accept = { overlap: 'why' }
+  subtree(doc, 'b1.title').accept = { 'orphan-heading': 'why' }
+  const r = ok(update(doc, 'b1', demoV2Registry()))
+  assert.deepEqual(subtree(r.doc!, 'b1').accept, { overlap: 'why' })
+  assert.deepEqual(subtree(r.doc!, 'b1.title').accept, {
+    'orphan-heading': 'why',
+  })
+  assert.ok(!r.notes!.some(n => n.ids.includes('b1')))
+})
+
 test('updateBlock reports a setting value the new version rejects in a reset note', () => {
   const withSize = (version: number, options: string[]) => {
     const r = createRegistry()
@@ -658,4 +670,136 @@ test('setBlockSetting with an unknown key or a bad value is INVALID_OPERATION', 
   refused(setting(doc, 'b1', 'heading', 3), 'INVALID_OPERATION', {
     path: 'heading',
   })
+})
+
+test('a second copy of a block opens its own dialog, also where a use names it in set or overrides', () => {
+  const opener = {
+    id: 'opener',
+    name: 'Opener',
+    root: {
+      ...node('go', 'button'),
+      props: { label: 'Open', command: 'show-modal' },
+    },
+    props: [
+      {
+        key: 'target',
+        label: 'Target',
+        type: 'text',
+        part: 'go',
+        field: 'opens',
+      },
+      {
+        key: 'words',
+        label: 'Words',
+        type: 'text',
+        part: 'go',
+        field: 'label',
+      },
+      { key: 'to', label: 'To', type: 'link', part: 'more', field: 'link' },
+    ],
+    variants: [],
+  } as unknown as SiteDocument['components'][number]
+  // hands its setting to the use inside; its own `opens` is a text
+  const outer = {
+    id: 'outer',
+    name: 'Outer',
+    root: node('box', 'column', [
+      { ...node('in', 'instance'), component: 'opener' },
+      text('say', 'x'),
+    ]),
+    props: [
+      { key: 'to', label: 'To', type: 'text', part: 'in', setting: 'target' },
+      { key: 'opens', label: 'Say', type: 'text', part: 'say', field: 'text' },
+    ],
+    variants: [],
+  } as unknown as SiteDocument['components'][number]
+  const use = (id: string, more: object): Node => ({
+    ...node(id, 'instance'),
+    component: 'opener',
+    ...more,
+  })
+  const uses = (id: string) => ({ props: { opens: id } })
+  const r = createRegistry()
+  r.use({
+    name: 'ask',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build' as const],
+    trust: 'declarative' as const,
+    blocks: [
+      {
+        id: 'ask',
+        version: 1,
+        name: 'Ask',
+        category: 'utility',
+        settings: [
+          {
+            key: 'late',
+            label: 'Late',
+            type: 'switch' as const,
+            actions: [
+              {
+                do: 'choose' as const,
+                options: { true: { parts: ['late'] }, false: { parts: [] } },
+                default: 'false',
+              },
+            ],
+          },
+        ],
+        looks: [
+          {
+            id: 'default',
+            name: 'Default',
+            optional: ['late'],
+            tree: node('root', 'column', [
+              // the words of a setting are words, also when they are an id
+              use('a', { set: { target: 'dlg', words: 'dlg' } }),
+              use('b', { overrides: { go: uses('dlg') } }),
+              use('c', {
+                overrides: {
+                  go: { on: [{ on: 'click', do: { open: 'dlg' } }] },
+                },
+              }),
+              use('d', { set: { to: { url: '#dlg' } } }),
+              use('e', {
+                set: { target: 'shared' },
+                overrides: { go: uses('shared') },
+              }),
+              use('f', {
+                component: 'outer',
+                set: { to: 'dlg', opens: 'dlg' },
+              }),
+              use('g', { set: { target: 'root' } }),
+              use('late', { set: { target: 'dlg' } }),
+              {
+                ...node('dlg', 'column', [text('t', 'Hi')]),
+                props: { layer: 'dialog' },
+              },
+            ]),
+          },
+        ],
+      },
+    ],
+  })
+  let doc = siteWith([], { components: [opener, outer] })
+  for (const id of ['one', 'two'])
+    doc = ok(ins(doc, { block: 'ask', id }, r)).doc
+  for (const id of ['one', 'two']) {
+    const [a, b, c, d, e, f, g] = subtree(doc, id).children!
+    assert.deepEqual(a.set, { target: `${id}.dlg`, words: 'dlg' })
+    assert.deepEqual(b.overrides, { go: uses(`${id}.dlg`) })
+    assert.deepEqual(c.overrides!.go.on![0].do, { open: `${id}.dlg` })
+    assert.deepEqual(d.set, { to: { url: `#${id}.dlg` } })
+    assert.deepEqual(
+      [e.set, e.overrides],
+      [{ target: 'shared' }, { go: uses('shared') }],
+    )
+    assert.deepEqual(f.set, { to: `${id}.dlg`, opens: 'dlg' })
+    assert.deepEqual(g.set, { target: id }, 'the block itself')
+  }
+  // a part a setting brings in later follows too, and what a person has set since is left alone
+  subtree(doc, 'two').children![0].set = { target: 'dlg' }
+  const two = subtree(ok(setting(doc, 'two', 'late', true, r)).doc, 'two')
+  assert.deepEqual(find(two, 'two.late')!.set, { target: 'two.dlg' })
+  assert.deepEqual(two.children![0].set, { target: 'dlg' })
 })

@@ -12,6 +12,9 @@ import {
   type SiteDocument,
 } from '@culmjs/core'
 import { createMcpServer } from '@culmjs/tools'
+import { BASE_SCRIPT } from '../../core/src/scripts/scriptsMin.ts'
+import { shortening } from '../../core/src/compile/shortCss.ts'
+import { withPattern } from '../../core/__tests__/withPattern.ts'
 import { openBrowser, type Browser, type Page } from '../src/measure/browser.ts'
 import { scenes } from '../__tests__/fixtures/motion-scenes.ts'
 import { connectClient } from '../__tests__/mcp/serve.ts'
@@ -290,18 +293,48 @@ for (const width of [1280, 390])
     })
 
 test('pre-stage control bytes, script-free editor and the shipped feature mixes', async t => {
+  // the text as it is before beta.11 makes it shorter
+  shortening.on = false
+  t.after(() => void (shortening.on = true))
   const plain = await scenes.control()
   const sha = (s: string) => createHash('sha256').update(s).digest('hex')
   // Preserve the original goldens (pre-motion commit a1ca779). Removing only
   // the two delivery policy artifacts must recover the *entire* previous result.
   // The four digests moved once since, for a reason outside motion: the page and the body gained min-height:100dvh.
   // They moved again when a flow child stopped writing `flex:0 1 auto` (beta.4 B1), again when a page began to write only the base groups its markup uses (beta.4 B2), again when a box with equal sides took its short form (beta.4 B4), and again when a dark page, fixed or automatic, began to declare `color-scheme` (beta.5 E2 and M2).
+  // Since beta.11 a page with no pattern field carries no pattern script: `withPattern` puts it back, and the site's record of it is put back by hand.
   const meta = /<meta http-equiv="Content-Security-Policy" content="[^"]+">/
   const control = compiled(plain)
+  control.html = withPattern(control.html)
   // `policy` is a third delivery artifact: it leaves the digest like the two it repeats; `toolPages` is a report, written nowhere
   const compiledSite = compileSite(plain, { registry })
   assert.deepEqual(compiledSite.toolPages, [])
-  const site = { ...compiledSite, policy: undefined, toolPages: undefined }
+  assert.deepEqual(compiledSite.manifest.scripts, [])
+  const site = {
+    ...compiledSite,
+    files: compiledSite.files.map(f => ({
+      ...f,
+      content:
+        f.path === '_headers'
+          ? f.content.replace(
+              "script-src 'none'",
+              `script-src 'sha256-${createHash('sha256').update(BASE_SCRIPT).digest('base64')}'`,
+            )
+          : withPattern(f.content),
+    })),
+    manifest: {
+      ...compiledSite.manifest,
+      scripts: [
+        {
+          name: 'base',
+          bytes: Buffer.byteLength(BASE_SCRIPT),
+          pages: ['home'],
+        },
+      ],
+    },
+    policy: undefined,
+    toolPages: undefined,
+  }
   assert.equal(
     sha(control.html.replace(meta, '')),
     '47105eaef42d33db01b8cf43cf9688410223863fab203f3885f55837c281266d',
@@ -344,7 +377,10 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
     )
     const { stats, html } = compiled(doc)
     const { base, states, timeline = 0 } = stats.scriptBytes
-    const actual = Buffer.byteLength(html.match(/<script>(.*?)<\/script>/s)![1])
+    // a scene with neither a timeline nor a state has no script
+    const actual = Buffer.byteLength(
+      html.match(/<script>(.*?)<\/script>/s)?.[1] ?? '',
+    )
     assert.equal(actual, base + states + timeline)
     if (scene === 'native' || scene === 'control')
       assert.deepEqual([timeline, states], [0, 0])
@@ -359,18 +395,22 @@ test('measure reports the actual over-budget CSS on a timeline page', async t =>
   const doc = await scenes.type()
   // Many distinct, valid rules, below the node limit. The host has a fixed
   // size; do not monkey-patch it or any limit to manufacture a script overage.
-  for (let i = 0; i < 350; i++)
+  for (let i = 0; i < 650; i++)
     doc.pages[0].root.children!.push({
       id: `swatch${i}`,
       name: 'Swatch',
       kind: 'box',
       slot: {},
       style: {
-        base: { height: { n: i + 1, unit: 'px' }, bg: '#254238', padding: i },
+        base: {
+          height: { n: i + 1, unit: 'px' },
+          bg: '#254238',
+          padding: i % 350,
+        },
       },
     })
   const r = compilePage(doc, 'home', { registry, mode: 'measure' })
-  assert.ok(r.ok)
+  assert.ok(r.ok, JSON.stringify(r.problems))
   const n = Buffer.byteLength(r.css)
   const call = await connectClient(
     createMcpServer({
@@ -384,7 +424,7 @@ test('measure reports the actual over-budget CSS on a timeline page', async t =>
   const described = await call('describe')
   assert.equal(described.error, false)
   const limits = described.json.ceilings.page
-  assert.equal(limits.css, 16000)
+  assert.equal(limits.css, 40000)
   assert.ok(n > limits.css)
   assert.deepEqual(
     r.problems.map(p => [p.code, p.path]),
@@ -400,9 +440,14 @@ test('measure reports the actual over-budget CSS on a timeline page', async t =>
       check: 'invalid',
       nodes: [],
       at: ['1280'],
-      message: `css is ${n}, the ceiling is 16000`,
+      message: r.problems[0]!.message,
     },
   ])
+  assert.ok(
+    report.json.findings[0].message.startsWith(
+      `css is ${n}, the ceiling is 40000: raise it with limits.css in culm.json (the limits option of a compile). The most is from "`,
+    ),
+  )
   t.diagnostic(report.json.findings[0].message)
 })
 

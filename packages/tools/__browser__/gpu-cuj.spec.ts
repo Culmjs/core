@@ -9,7 +9,8 @@ import { parse } from 'jsonc-parser'
 import { type GpuEffectDef } from '@culmjs/core'
 import { main, folderMcpOptions } from '../src/cli/main.ts'
 import { openProject } from '../src/folder/project.ts'
-import { openBrowser, type Page } from '../src/measure/browser.ts'
+import type { Page } from '../src/measure/browser.ts'
+import { openGpu } from './fixtures/gpu.ts'
 import { createMcpServer } from '../src/mcp/server.ts'
 import { copyFixture } from '../__tests__/fixtures.ts'
 import { connectClient, files } from '../__tests__/mcp/serve.ts'
@@ -272,7 +273,7 @@ test('CUJ 5: GPU and WASM authoring via MCP, CLI check/build, CSP enforcement, a
   )
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 
-  const b = await openBrowser()
+  const b = await openGpu()
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
 

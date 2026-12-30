@@ -1,3 +1,4 @@
+import '../../../core/__tests__/asWritten.ts'
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -10,6 +11,7 @@ import {
 } from 'node:fs'
 import { createHash } from 'node:crypto'
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -39,6 +41,7 @@ import {
   usedPackages,
 } from '../../src/build/bundle.ts'
 import { withUses } from '../../../core/__tests__/islandKit.ts'
+import { withPattern } from '../../../core/__tests__/withPattern.ts'
 import { edit } from '../cuj/kit.ts'
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
@@ -81,6 +84,22 @@ test('build writes index.html, menu/index.html, about/index.html, assets/ and cu
   assert.match(m.build, /^[0-9a-f]{64}$/)
   assert.deepEqual(m, r.manifest)
   for (const f of r.files) assert.ok(await exists(join(r.out, f)), f)
+})
+
+test('dotfiles and the prompts of generated pictures stay out of the output and of its hash', async () => {
+  const dir = await site()
+  await mkdir(join(dir, 'assets/gen'), { recursive: true })
+  await writeFile(join(dir, 'assets/gen/kiln.png'), 'P')
+  const before = await buildSite(await openProject(dir))
+  assert.ok(before.ok)
+  await mkdir(join(dir, 'assets/.git'))
+  for (const f of ['.env', '.DS_Store', '.git/config', 'gen/kiln.json'])
+    await writeFile(join(dir, 'assets', f), 'SECRET')
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok)
+  assert.equal(r.manifest.build, before.manifest.build)
+  assert.deepEqual(await readdir(join(r.out, 'assets/gen')), ['kiln.png'])
+  assert.ok(!(await all(r.out)).some(f => /(^|\/)\./.test(f)))
 })
 
 test('a picture whose assetId differs from the file name in letter case is refused, on every file system', async () => {
@@ -413,10 +432,22 @@ test('a folder that appears at the output during the build, not written by Culm,
   )
 })
 
-test('a build that cannot take the folder lock says so and writes nothing', async () => {
+test('a build that cannot take the folder lock says so and writes nothing', async t => {
   const dir = await site()
   await writeFile(join(dir, '.culm'), 'not a folder')
-  const r = await buildSite(await openProject(dir))
+  const file = await buildSite(await openProject(dir))
+  assert.ok(!file.ok)
+  assert.match(
+    file.problems[0]!.message,
+    /^\.culm is not a folder, .* Move it out/,
+  )
+  await rm(join(dir, '.culm'))
+  if (process.platform === 'win32' || process.getuid?.() === 0)
+    return t.skip('a folder is always writable here')
+  await chmod(dir, 0o555)
+  const r = await buildSite(await openProject(dir)).finally(() =>
+    chmod(dir, 0o755),
+  )
   assert.ok(!r.ok)
   assert.match(
     r.problems[0]!.message,
@@ -574,6 +605,7 @@ test('a catalogue font whose file is missing from fonts/ is a problem', async ()
   assert.ok(hit?.line)
   // Culm ships no font file, so the problem says where one comes from
   assert.ok(hit.message.includes('{ google: "Inter" }'), hit.message)
+  assert.ok(hit.message.includes('culm add font "Inter"'), hit.message)
   assert.ok(hit.message.includes('up:inter'), hit.message)
   assert.equal(await exists(join(dir, 'dist')), false)
   await mkdir(join(dir, 'fonts'))
@@ -648,6 +680,20 @@ test('usedPackages counts a package whose island an instance override names, and
   const viaVariant = withUses(1)
   viaVariant.components[0]!.variants = [{ when: {}, patch: named }] as never
   assert.deepEqual(used(viaVariant), new Set(['shop']))
+  // and one that only another language names, in the header
+  const inEnglish = withUses(1)
+  inEnglish.header = {
+    id: 'header',
+    kind: 'row',
+    name: 'Header',
+    slot: {},
+    children: [{ id: 'live', kind: 'island', name: 'Live', slot: {} }],
+  }
+  inEnglish.languages = [
+    { code: 'fa' },
+    { code: 'en', overrides: { live: { props: { island: 'stock' } } } },
+  ]
+  assert.deepEqual(used(inEnglish), new Set(['shop']))
   assert.deepEqual(used(withUses(1)), new Set())
 })
 
@@ -771,6 +817,81 @@ test('an asset or font linked to a project source file is refused by build, whic
   for (const f of ['assets/x.json', 'fonts/c.woff2'])
     assert.ok(
       r.problems.some(p => p.file === f),
+      f,
+    )
+  assert.ok(!(await exists(join(dir, 'dist'))))
+})
+
+test('a link to a picture of a dot folder is published under its own name; the file named by itself is refused for its dot', async () => {
+  const dir = await site()
+  await mkdir(join(dir, 'assets/.src'))
+  await writeFile(join(dir, 'assets/.src/logo.svg'), SVG)
+  await symlink('.src/logo.svg', join(dir, 'assets/logo.svg'))
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.equal(await readFile(join(r.out, 'assets/logo.svg'), 'utf8'), SVG)
+  assert.ok(!(await exists(join(r.out, 'assets/.src'))))
+
+  const about = join(dir, 'pages/about.json')
+  const text = await readFile(about, 'utf8')
+  for (const id of ['.src/logo.svg', '.logo.svg']) {
+    await writeFile(about, text.replace('"loaf.svg"', JSON.stringify(id)))
+    const no = await buildSite(await openProject(dir))
+    assert.ok(!no.ok)
+    assert.match(no.problems[0]!.message, /starts with a dot. Rename it/, id)
+  }
+  await writeFile(about, text)
+  for (const [f, key, value] of [
+    ['culm.json', 'favicon', 'assets/.src/logo.svg'],
+    ['pages/about.json', 'image', '.src/logo.svg'],
+  ] as const) {
+    const was = await readFile(join(dir, f), 'utf8')
+    await writeFile(
+      join(dir, f),
+      was.replace('{', `{ "${key}": ${JSON.stringify(value)},`),
+    )
+    const no = await buildSite(await openProject(dir))
+    assert.ok(!no.ok, f)
+    assert.ok(
+      no.problems.some(p => /starts with a dot. Rename it/.test(p.message)),
+      JSON.stringify(no.problems),
+    )
+    await writeFile(join(dir, f), was)
+  }
+})
+
+test('a link to a dotfile or to the prompt of a picture is refused by build, which writes nothing', async () => {
+  const dir = await site()
+  await mkdir(join(dir, 'assets/gen'))
+  await writeFile(join(dir, 'assets/.env'), 'SECRET')
+  await writeFile(join(dir, 'assets/gen/kiln.json'), 'SECRET')
+  await symlink('.env', join(dir, 'assets/x.txt'))
+  await symlink('x.txt', join(dir, 'assets/twice.txt'))
+  await symlink('gen/kiln.json', join(dir, 'assets/kiln.txt'))
+  for (const d of ['.git', '.src/.culm', '.aws']) {
+    await mkdir(join(dir, 'assets', d), { recursive: true })
+    await writeFile(join(dir, 'assets', d, 'config'), 'SECRET')
+  }
+  await symlink('.git/config', join(dir, 'assets/git.txt'))
+  // the ending of the file counts, not that of the link
+  await symlink('.aws/config', join(dir, 'assets/aws.svg'))
+  await symlink('.src/.culm/config', join(dir, 'assets/culm.txt'))
+  const r = await buildSite(await openProject(dir))
+  assert.ok(!r.ok)
+  for (const f of [
+    'x.txt',
+    'twice.txt',
+    'kiln.txt',
+    'git.txt',
+    'culm.txt',
+    'aws.svg',
+  ])
+    assert.ok(
+      r.problems.some(
+        p =>
+          p.file === `assets/${f}` &&
+          /Remove the link, or put a copy/.test(p.message),
+      ),
       f,
     )
   assert.ok(!(await exists(join(dir, 'dist'))))
@@ -923,7 +1044,7 @@ test('a site that names no fetched font builds byte for byte as before the folde
     )
 })
 
-test('the result says what tools ship: pages that are on, the script by npm name, the largest table', async () => {
+test('the result says how many pages are on, that one with a tool changes in place too, and what tools ship: the script by npm name, the largest table', async () => {
   const dir = await toolSite()
   await edit(
     dir,
@@ -936,21 +1057,18 @@ test('the result says what tools ship: pages that are on, the script by npm name
   const build = async () => {
     const r = await buildSite(await openProject(dir))
     assert.ok(r.ok, JSON.stringify(r))
-    return r.tools
+    return { ...r.tools, swap: r.swap }
   }
-  const pages = (about: boolean) => [
-    { id: 'home', fullLoad: false },
-    { id: 'about', fullLoad: about },
-  ]
+  const swap = { pages: 2, full: [] }
 
   const off = await build()
-  assert.deepEqual(off.pages, pages(false))
+  assert.deepEqual(off.swap, swap)
   assert.equal(off.largestTable, 0)
   assert.equal(off.unshipped, false)
 
   await edit(dir, 'site.json', ['agents'], { tools: true })
   const on = await build()
-  assert.deepEqual(on.pages, pages(true))
+  assert.deepEqual(on.swap, swap)
   assert.equal(on.script?.plugin, 'culm-tool-fixture')
   assert.ok(on.script!.bytes > 0 && on.largestTable > 0)
   assert.equal(on.unshipped, false)
@@ -958,7 +1076,7 @@ test('the result says what tools ship: pages that are on, the script by npm name
   await writeFile(join(dir, 'culm.json'), '{ "plugins": [] }')
   const unlisted = await build()
   assert.deepEqual(unlisted, {
-    pages: pages(false),
+    swap,
     largestTable: 0,
     unshipped: true,
   })
@@ -967,10 +1085,13 @@ test('the result says what tools ship: pages that are on, the script by npm name
 // sha256 of every file the build lists, keys sorted: the method of fixtures/site-basic.hashes.json
 async function hashed(dir: string, files: string[]) {
   const out: Record<string, string> = {}
-  for (const f of [...files].sort())
+  for (const f of [...files].sort()) {
+    const content = await readFile(join(dir, ...f.split('/')))
     out[f] = createHash('sha256')
-      .update(await readFile(join(dir, ...f.split('/'))))
+      // beta.11: only a page with a pattern has the pattern script
+      .update(f.endsWith('.html') ? withPattern(String(content)) : content)
       .digest('hex')
+  }
   return out
 }
 async function built(culm?: string) {
@@ -982,7 +1103,13 @@ async function built(culm?: string) {
 }
 // The page files and the manifest's lists are unchanged since beta.9; only the manifest's `build` field moves, with SCRIPTS_DIGEST
 // (it is hashed into the build identity). b1fb3e61 changed the beacon script, so the digest and this one hash moved.
+// beta.11: the search script joined the scripts and nav.js leaves a page with a search list alone; with the digest of before, the hash is the one of before.
 // beta.10 Task 1.33: rules of one body in one layer share a selector list, so each page's CSS, and the style sizes in the manifest, moved.
+// beta.11: the email and hover scripts changed and the reading script came, so the digest moved `build`, and nothing else in the manifest.
+// beta.11: the script a field that follows a value runs puts it back after a refused tool call; with the digest of before, the hash is the one of before.
+// beta.11: the live, rows and search scripts changed; with the digest of before, the hash is the one of before.
+// beta.11: the source of the split text changed for the room in a mask; with the digest of before, the hash is the one of before.
+// beta.11: the date, follow, form, film and rows scripts changed, so the digest moved `build` and nothing else in the manifest.
 const BEFORE = JSON.parse(
   readFileSync(
     new URL('./fixtures/site-basic.hashes.json', import.meta.url),
@@ -1004,12 +1131,12 @@ test('llms off: the site-basic build is byte-equal to the build before the setti
     )
 })
 
-test('llms on: every file as before, plus llms.txt and a twin per page, and the manifest byte-equal', async () => {
+test('llms on: llms.txt, llms-full.txt and a twin per page, which its page names, and the manifest byte-equal', async () => {
   const { r, hashes, dir } = await built(
     '{ "plugins": [], "out": "dist", "features": { "llms": true } }',
   )
-  const { 'llms.txt': llms, ...withTwins } = hashes
-  assert.ok(llms)
+  const { 'llms.txt': llms, 'llms-full.txt': full, ...withTwins } = hashes
+  assert.ok(llms && full)
   const twins = Object.keys(withTwins).filter(f => f.endsWith('.html.md'))
   assert.deepEqual(twins, [
     'about/index.html.md',
@@ -1019,6 +1146,16 @@ test('llms on: every file as before, plus llms.txt and a twin per page, and the 
   const rest = Object.fromEntries(
     Object.entries(withTwins).filter(([f]) => !twins.includes(f)),
   )
+  // a page has one link more, and is else as before
+  for (const f of Object.keys(rest).filter(f => f.endsWith('.html')))
+    if (twins.includes(`${f}.md`)) {
+      const html = await readFile(join(r.out, f), 'utf8')
+      const link = `<link rel="alternate" type="text/markdown" href="/${f}.md">`
+      assert.equal(html.split(link).length, 2, f)
+      rest[f] = createHash('sha256')
+        .update(withPattern(html.replace(link, '')))
+        .digest('hex')
+    }
   assert.deepEqual(rest, BEFORE)
   assert.equal(hashes['culm-manifest.json'], BEFORE['culm-manifest.json'])
   const text = await readFile(join(r.out, 'llms.txt'), 'utf8')
@@ -1041,10 +1178,10 @@ test('"llms": "yes" is refused with a problem at features.llms', async () => {
   assert.match(hit.message, /features\.llms/)
 })
 
-/** A copy of site-basic whose about page holds 700 text nodes, each with a colour of its own: far over 16,000 bytes of CSS. */
+/** A copy of site-basic whose about page holds 1,400 text nodes, each with a colour of its own: over 40,000 bytes of CSS. */
 async function heavy(culm?: string) {
   const dir = await copyFixture('site-basic')
-  const nodes = Array.from({ length: 700 }, (_, i) => {
+  const nodes = Array.from({ length: 1_400 }, (_, i) => {
     const c = (0x100000 + i * 997).toString(16).padStart(6, '0').slice(-6)
     return `{ "id": "heavy${i}", "kind": "text", "name": "Heavy", "props": { "level": "p", "runs": [{ "text": "x" }] }, "style": { "base": { "color": "#${c}" } } },`
   })
@@ -1066,7 +1203,9 @@ test('a page over the CSS ceiling is refused, and builds when culm.json raises o
       refused.problems.some(
         p =>
           p.code === 'RESOURCE_LIMIT_EXCEEDED' &&
-          /^css is \d+, the ceiling is 16000$/.test(p.message),
+          /^css is \d+, the ceiling is 40000: .*limits\.css in culm\.json/.test(
+            p.message,
+          ),
       ),
     JSON.stringify(!refused.ok && refused.problems),
   )
@@ -1088,7 +1227,7 @@ test('a page over the CSS ceiling is refused, and builds when culm.json raises o
   )
   assert.equal(low.ok, false)
   assert.ok(
-    !low.ok && low.problems.some(p => /the ceiling is 20000$/.test(p.message)),
+    !low.ok && low.problems.some(p => /the ceiling is 20000: /.test(p.message)),
   )
 })
 
@@ -1274,4 +1413,30 @@ test('buildSite and buildPreflight refuse a damaged .culm/journal.json and write
       )
     assert.equal(existsSync(join(dir, 'dist')), false, content)
   }
+})
+
+test('a build says what a page asks for and leaves out, at its file and line, and still builds', async () => {
+  const dir = await site()
+  const about = join(dir, 'pages/about.json')
+  const t = await readFile(about, 'utf8')
+  await writeFile(
+    about,
+    t.replace(
+      '"children": [',
+      `"children": [
+{ "id": "nowhere", "kind": "button", "name": "Go", "props": { "label": "Go", "icon": "truck", "link": { "page": "/nowhere" } } },
+`,
+    ),
+  )
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const said = r.notices.filter(n => n.nodeId === 'nowhere')
+  assert.deepEqual(
+    said.map(n => [n.file, n.path]),
+    [
+      ['pages/about.json', 'props.icon'],
+      ['pages/about.json', 'props.link'],
+    ],
+  )
+  assert.ok(said.every(n => n.line! > 1))
 })

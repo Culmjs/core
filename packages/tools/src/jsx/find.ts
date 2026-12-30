@@ -194,7 +194,7 @@ export type Query = {
 }
 
 /** At most `n` units, ending in `…`; never between the halves of a surrogate pair. */
-const clip = (s: string, n: number) => {
+export const clip = (s: string, n: number) => {
   if (s.length <= n) return s
   const end = /[\uD800-\uDBFF]/.test(s[n - 2]!) ? n - 2 : n - 1
   return `${s.slice(0, end)}…`

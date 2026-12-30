@@ -1,23 +1,26 @@
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
-import { createReadStream, watch } from 'node:fs'
+import { createReadStream, existsSync, watch } from 'node:fs'
 import type { FSWatcher } from 'node:fs'
-import {
-  lstat,
-  readdir,
-  readFile,
-  readlink,
-  stat,
-  writeFile,
-} from 'node:fs/promises'
+import { lstat, readdir, readFile, readlink, stat } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { compileSite, policyHeader, policyMeta } from '@culmjs/core'
-import { cacheProblems, fontProblems, slugProblems } from '../build/bundle.ts'
+import { shown } from '@culmjs/core/internal/projection'
+import {
+  cacheProblems,
+  everyProblem,
+  fontProblems,
+  redirectFileProblems,
+  slugProblems,
+} from '../build/bundle.ts'
+import { pagesInMemory } from '../build/pageCache.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
+import { linkedHistory } from '../folder/links.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
+import { withFolderLock, writeAtomic } from '../folder/store.ts'
 import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
 import { packagesOf } from '../packages/view.ts'
 import { authoringSchema } from '../schema/authoring.ts'
@@ -25,11 +28,14 @@ import {
   decodePathSegments,
   MIME,
   mediaAddresses,
+  mediaPictures,
   NO_SCRIPTS,
 } from '../shared.ts'
 import { CLIENT_SCRIPT } from './client.ts'
 
 const PAUSE_MS = 50
+/** The key of the page for an unknown address: no request path is empty. */
+const NOT_FOUND = ''
 const clientHash = `'sha256-${createHash('sha256').update(CLIENT_SCRIPT).digest('base64')}'`
 
 /** The site's policy with what the dev client needs: its own script, and `fetch` to this server for its event stream. */
@@ -52,7 +58,7 @@ const forDev = (policy: string) =>
  */
 export async function startDev(
   dir: string,
-  options: { port?: number } = {},
+  options: { port?: number; plugins?: readonly string[] } = {},
 ): Promise<{
   url: string
   port: number
@@ -64,6 +70,7 @@ export async function startDev(
   const root = resolve(dir)
   let pages = new Map<string, string>() // `/` or `/slug` -> html
   let assets = new Map<string, string>()
+  let moved = new Map<string, string>() // old address, decoded -> new one
   let policy = `script-src ${clientHash}; worker-src 'none'`
   let assetPolicy = NO_SCRIPTS
   let problems: Located[] = []
@@ -110,16 +117,18 @@ export async function startDev(
     return JSON.stringify([
       project.loaded.files.map(f => [f.path, f.text]),
       pkgs,
+      project.plugins.loaded.map(p => p.hash),
       project.loaded.problems,
       media.sort(),
     ])
   }
+  const reuse = pagesInMemory()
   let last = ''
   let notice: string | undefined
 
   async function reload(): Promise<void> {
     try {
-      const project = await openProject(root)
+      const project = await openProject(root, { plugins: options.plugins })
       const now = await stamp(project)
       // the file system may report one save in two bursts more than the pause apart; the second finds nothing new
       const same = now === last
@@ -129,15 +138,26 @@ export async function startDev(
       // the schema follows the registry (blocks/, culm.json); the watcher ignores this file
       const schema = `${JSON.stringify(authoringSchema(project.registry), null, 2)}\n`
       const schemaFile = join(root, 'culm.schema.json')
-      if ((await readFile(schemaFile, 'utf8').catch(() => '')) !== schema)
-        await writeFile(schemaFile, schema)
+      const linked = await linkedHistory(root)
+      if (
+        !linked &&
+        (await readFile(schemaFile, 'utf8').catch(() => '')) !== schema
+      )
+        await withFolderLock(root, () =>
+          writeAtomic(root, 'culm.schema.json', schema),
+        )
       const { loaded } = project
       notice = widenedNotice(
         project.config.analytics,
         loaded.doc?.origins?.img !== undefined,
       )
       let next: Map<string, string> | undefined
-      let found: Located[] = [...loaded.problems]
+      let found: Located[] = [
+        ...(linked ? [linked] : []),
+        ...(await everyProblem(project)).filter(
+          p => p.message !== linked?.message,
+        ),
+      ]
       if (loaded.doc && !found.length) {
         const files = await media(root)
         const site = compileSite(
@@ -147,6 +167,7 @@ export async function startDev(
             data: loaded.data,
             links: project.links,
             availableMedia: mediaAddresses(files.hashes),
+            pictures: mediaPictures(files.hashes),
             fonts: project.held.fonts,
             icons: project.held.icons,
             ...(project.config.limits ? { limits: project.config.limits } : {}),
@@ -155,11 +176,12 @@ export async function startDev(
               : {}),
             ...trackerOptions(project.config),
           },
-          project.config.features?.llms === true ? { llms: true } : undefined,
+          { ...project.config.features, reuse: reuse(project) },
         )
         found = [
           ...slugProblems(loaded.doc, loaded),
           ...cacheProblems(loaded.doc, loaded, project.config.host),
+          ...redirectFileProblems(loaded.doc, loaded, project.config),
           ...site.problems.map(p => loaded.map.locateProblem(p)),
           ...[...files.refused].map(([rel, why]) => refusal(rel, why)),
           ...fontProblems(site.files, files.hashes, loaded, project.held.fonts),
@@ -180,7 +202,9 @@ export async function startDev(
               return [
                 path === 'index.html'
                   ? '/'
-                  : `/${path.slice(0, -'/index.html'.length)}`,
+                  : path === '404.html'
+                    ? NOT_FOUND
+                    : `/${path.slice(0, -'/index.html'.length)}`,
                 html,
               ]
             }),
@@ -188,6 +212,9 @@ export async function startDev(
           policy = devPolicy
           assetPolicy = basePolicy
           assets = content
+          moved = new Map(
+            site.redirects?.map(r => [decodeURIComponent(r.from), r.to]),
+          )
         }
       }
       if (!found.length && !loaded.doc)
@@ -207,6 +234,10 @@ export async function startDev(
         },
       ]
     }
+    // the overlay shows these: no character of the project may change what the person reads
+    problems = JSON.parse(JSON.stringify(problems), (_, v) =>
+      typeof v === 'string' ? shown(v) : v,
+    ) as Located[]
     if (problems.length) broadcast('problems', problems)
     else broadcast('reload', {})
   }
@@ -239,6 +270,16 @@ export async function startDev(
     },
   )
   watcher.on('error', () => {})
+  // a plug-in being written may stand anywhere; inside the project the watcher above sees it too, and one save is one reload
+  const pluginWatchers = (options.plugins ?? [])
+    .map(folder => resolve(root, folder))
+    .filter(folder => existsSync(folder))
+    .map(folder =>
+      watch(folder, { recursive: true }, (_e, name) => {
+        if (!name || !/(^|[\\/])node_modules([\\/]|$)/.test(name.toString()))
+          schedule()
+      }).on('error', () => {}),
+    )
 
   const page = (html: string) => {
     const at = html.lastIndexOf('</body>')
@@ -314,21 +355,29 @@ export async function startDev(
       if (js === undefined) return end(res, 404)
       return void res
         .writeHead(200, {
-          'content-type': MIME['.js']!,
+          'content-type': MIME[extname(path)] ?? MIME['.js']!,
           'content-security-policy': assetPolicy,
           'cache-control': 'no-cache',
           'x-content-type-options': 'nosniff',
         })
         .end(js)
     }
-    if (path === '/llms.txt' || path.endsWith('.md')) {
+    if (
+      path === '/llms.txt' ||
+      path === '/llms-full.txt' ||
+      path === '/sitemap.xml' ||
+      path === '/feed.xml' ||
+      path.endsWith('.md')
+    ) {
       const text = assets.get(path.slice(1))
       if (text !== undefined)
         return void res
           .writeHead(200, {
             'content-type': path.endsWith('.md')
               ? 'text/markdown; charset=utf-8'
-              : MIME['.txt']!,
+              : path.endsWith('.xml')
+                ? 'application/xml; charset=utf-8'
+                : MIME['.txt']!,
             'content-security-policy': assetPolicy,
             'cache-control': 'no-cache',
             'x-content-type-options': 'nosniff',
@@ -342,6 +391,12 @@ export async function startDev(
       if (path.startsWith(prefix))
         return void file(res, base, path.slice(prefix.length))
     const slug = path.length > 1 ? path.replace(/\/+$/, '') : path
+    const to = moved.get(slug)
+    // not a permanent one: a browser would remember it after the site has changed
+    if (to !== undefined)
+      return void res
+        .writeHead(302, { location: to, 'cache-control': 'no-store' })
+        .end()
     const html = pages.get(slug)
     if (html !== undefined)
       return void res
@@ -367,7 +422,16 @@ export async function startDev(
               : `<!doctype html>${policyMeta(policy)}<title>Culm</title><body>No pages yet.</body>`,
           ),
         )
-    end(res, 404)
+    const lost = pages.get(NOT_FOUND)
+    if (lost === undefined) return end(res, 404)
+    res
+      .writeHead(404, {
+        'content-type': MIME['.html']!,
+        'content-security-policy': policy,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'no-cache',
+      })
+      .end(page(lost))
   })
 
   await new Promise<void>((ok, bad) => {
@@ -376,6 +440,7 @@ export async function startDev(
   }).catch(e => {
     clearTimeout(timer)
     watcher?.close()
+    pluginWatchers.forEach(w => w.close())
     throw e
   })
   const { port, address } = server.address() as {
@@ -393,6 +458,7 @@ export async function startDev(
       clearTimeout(timer)
       watcher?.close()
       watcher = undefined
+      pluginWatchers.forEach(w => w.close())
       await chain
       clients.forEach(c => c.end())
       clients.clear()

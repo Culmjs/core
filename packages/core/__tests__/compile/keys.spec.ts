@@ -1,4 +1,5 @@
 // Task 1.35: `props.keys: 'arrows'` on a container moves focus between its buttons and links with the arrow keys, Home and End.
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -8,7 +9,6 @@ import { API_VERSION, validateSite } from '../../src/index.ts'
 import type { Node } from '../../src/index.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import {
-  BASE_SCRIPT,
   EMAIL_SCRIPT,
   KEYS_SCRIPT,
   OPEN_SCRIPT,
@@ -80,7 +80,7 @@ test('a container takes keys: "arrows", and any other value is refused at props.
   for (const keys of ['arrow', 'Arrows', 'wasd', '', true, false, 1, null, {}])
     assert.deepEqual(
       said(holder('column', { keys }, [item('i')])),
-      [['props.keys', 'Its keys is not one of the choices.']],
+      [['props.keys', 'Its keys is not one of the choices: "arrows".']],
       String(keys),
     )
 })
@@ -162,7 +162,10 @@ test('a keys container is written data-keys, on a layer, a row and a list, and o
     '',
   )
   assert.equal(html.match(/data-keys/g)?.length, 3, html)
-  assert.match(html, /<div class="c\d+" id="w-layer" data-keys popover="auto">/)
+  assert.match(
+    html,
+    /<div class="c\d+" id="w-layer" data-keys popover="auto"( style="[^"]*")?>/,
+  )
   assert.match(html, /<div class="c\d+" data-keys><button/)
   assert.match(html, /<ul class="c\d+" data-keys>/)
   // the opener, the items and the box carry none
@@ -181,9 +184,9 @@ test('keys writes no role, no tabindex and no aria attribute', () => {
   assert.equal(body(strip(html)), body(plain))
 })
 
-test('a page with a keys container adds the keys script to the base script, and only then', () => {
+test('a page with a keys container adds the keys script, and only then', () => {
   const r = compiled([menus('arrows')])
-  assert.equal(r.scripts[0]!.code, BASE_SCRIPT + KEYS_SCRIPT)
+  assert.equal(r.scripts[0]!.code, KEYS_SCRIPT)
   assert.deepEqual(
     r.scripts.map(s => s.name),
     ['base'],
@@ -191,7 +194,7 @@ test('a page with a keys container adds the keys script to the base script, and 
   )
   assert.ok(r.html.includes(KEYS_SCRIPT))
   const plain = compiled([menus()])
-  assert.equal(plain.scripts[0]!.code, BASE_SCRIPT)
+  assert.deepEqual(plain.scripts, [])
   assert.ok(!plain.html.includes(KEYS_SCRIPT))
 })
 
@@ -203,10 +206,7 @@ test('the keys script joins the open and email parts in their order, with the st
     mailButton,
     stateful(),
   ])
-  assert.equal(
-    r.scripts[0]!.code,
-    BASE_SCRIPT + OPEN_SCRIPT + EMAIL_SCRIPT + KEYS_SCRIPT,
-  )
+  assert.equal(r.scripts[0]!.code, OPEN_SCRIPT + EMAIL_SCRIPT + KEYS_SCRIPT)
   assert.deepEqual(
     r.scripts.map(s => s.name),
     ['base', 'states'],
@@ -215,11 +215,10 @@ test('the keys script joins the open and email parts in their order, with the st
   assert.deepEqual(r.problems, [])
 })
 
-test('the page policy allows the hash of the bytes it ships, for a page with keys and for one without', () => {
+test('the page policy allows the hash of the bytes it ships, for a page with keys, and a page with no script allows none', () => {
   for (const doc of [
     [menus('arrows')],
     [menus('arrows'), openPopover(), mail(), mailButton, stateful()],
-    [menus()],
   ]) {
     const r = compiled(doc)
     const policy = /script-src ((?:&#39;sha256-[A-Za-z0-9+/=]+&#39; ?)+)/.exec(
@@ -233,24 +232,18 @@ test('the page policy allows the hash of the bytes it ships, for a page with key
       policy,
     )
   }
+  assert.match(compiled([menus()]).html, /script-src &#39;none&#39;;/)
 })
 
-test('the keys script adds its bytes to stats.scriptBytes.base, and a page without keys reports what it did before', () => {
+test('the keys script adds its bytes to stats.scriptBytes.base, and a page without keys has none', () => {
   const withKeys = compiled([menus('arrows')])
   const without = compiled([menus()])
   const bytes = (s: string) => Buffer.byteLength(s)
-  assert.equal(without.stats.scriptBytes.base, bytes(BASE_SCRIPT))
-  assert.equal(
-    withKeys.stats.scriptBytes.base,
-    bytes(BASE_SCRIPT + KEYS_SCRIPT),
-  )
-  assert.equal(
-    withKeys.stats.scriptBytes.base - without.stats.scriptBytes.base,
-    bytes(KEYS_SCRIPT),
-  )
+  assert.equal(without.stats.scriptBytes.base, 0)
+  assert.equal(withKeys.stats.scriptBytes.base, bytes(KEYS_SCRIPT))
 })
 
-test("a document that uses no keys compiles as it did at beta.9, apart from the bytes of Culm's own scripts, but for the rules of one body Task 1.33 shares and the place of an anchor's name in its rule", () => {
+test("a document that uses no keys compiles as it did at beta.9, apart from the bytes of Culm's own scripts, but for the rules of one body Task 1.33 shares and where an anchor's name is written", () => {
   // the script bodies and their hashes are left out: this test is about keys, not about the scripts' text
   const r = compiled([menus(), stateful()])
   assert.equal(
@@ -280,7 +273,7 @@ test('a surface refuses keys under surface.trigger, with a sentence, at its node
   assert.deepEqual(found(doc), [['POLICY_VIOLATION', 'surface.trigger', 'k']])
   assert.equal(
     validateSite(doc, surfaceRegistry(), PROFILE)[0]!.message,
-    'A surface cannot have a setting that moves focus with the arrow keys.',
+    'A surface cannot have a setting that moves focus with the arrow keys. Remove keys.',
   )
   // the same container without keys is fine, and a surface compile of the refused one writes nothing
   assert.deepEqual(
@@ -356,6 +349,6 @@ test('wave 5: a linked row, a current button and a menubar whose buttons open an
   )
   assert.match(
     html,
-    /<div class="c\d+" data-keys><button [^>]*popovertarget="w-m1"[^>]*>file<\/button><\/div><div class="c\d+" id="w-m1" data-keys popover="auto">/,
+    /<div class="c\d+" data-keys><button [^>]*popovertarget="w-m1"[^>]*>file<\/button><\/div><div class="c\d+" id="w-m1" data-keys popover="auto" style="--s-a:--s-a-m1">/,
   )
 })

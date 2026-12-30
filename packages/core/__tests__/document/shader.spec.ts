@@ -206,6 +206,63 @@ test('host types, shadow-free bindings, constructors, builtin signatures and con
     assert.equal(checkShader(source, {}).ok, false, source)
 })
 
+test('fract, floor, step, mod, pow, sqrt, atan: signatures and costs', () => {
+  // over `return vec4(1.0)` (1) and an initializer (1)
+  for (const [body, ops] of [
+    ['float x=fract(1.5);', 1],
+    ['vec2 x=floor(uv);', 1],
+    ['float x=step(0.5,1.0);', 1],
+    ['vec2 x=step(0.5,uv);', 1],
+    ['vec2 x=step(uv,uv);', 1],
+    ['vec2 x=mod(uv,2.0);', 2],
+    ['vec2 x=mod(uv,uv);', 2],
+    ['vec2 x=pow(uv,uv);', 4],
+    ['float x=sqrt(2.0);', 4],
+    ['float x=atan(1.0);', 8],
+    ['vec2 x=atan(uv,uv);', 8],
+  ] as const)
+    assert.equal(cost(shade(body)).ops, 2 + ops, body)
+  for (const body of [
+    'float x=fract(1);',
+    'float x=floor(uv);',
+    'vec2 x=pow(uv,2.0);',
+    'float x=mod(1.0,uv);',
+    'vec2 x=step(uv,0.5);',
+    'vec2 x=atan(uv,1.0);',
+    'float x=sqrt(1.0,2.0);',
+    'float mod=1.0;',
+  ])
+    assert.equal(checkShader(shade(body), {}).ok, false, body)
+})
+
+test('compound assignment costs the sum and the assignment, and keeps types and counters', () => {
+  assert.equal(cost(shade('vec2 v=uv;v*=0.5;')).ops, 1 + 2 + 1)
+  assert.equal(cost(shade('vec2 v=uv;v.x+=uv.y;')).ops, 1 + 2 + 2 + 1)
+  assert.equal(cost(shade('int n=1;n-=1;n/=2;')).ops, 1 + 4 + 1)
+  for (const body of [
+    'float v=1.0;v*=uv;',
+    'float v=1.0;v+=1;',
+    'bool v=true;v+=true;',
+    'uv.xx+=uv;',
+    'u_pointer+=uv;',
+    'vec4(1.0)+=1.0;',
+  ])
+    assert.equal(checkShader(shade(body), {}).ok, false, body)
+  for (const op of ['%=', '<<=', '>>=', '&=', '|=', '^='])
+    rejects_at_source_line(shade(`int v=1;\nv${op}2;`), [
+      'shader.assignment',
+      3,
+      op,
+      '=, +=, -=, *= or /=',
+    ])
+  rejects_at_source_line(shade(loop(2, '\ni+=1;')), [
+    'shader.loop',
+    3,
+    'i',
+    'read-only counter',
+  ])
+})
+
 test('charges_each_call including operands, nested passes and loop control', () => {
   const source =
     'float sampleAt(vec2 uv){return texture(u_noise,uv).r;}\n' +

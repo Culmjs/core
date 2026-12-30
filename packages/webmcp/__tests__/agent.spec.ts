@@ -3,10 +3,13 @@
 import test, { afterEach, beforeEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { hostAgent } from '../src/agentHost.ts'
+import { hostMore } from '../src/agentTools.ts'
 
 type Watch = { o: Observer; filter?: string[] }
 
 let checks = 0
+/** The end of each field's selector in the table: not switched off, not the spam trap. */
+const OPEN = ':enabled:not(.s-trap *)'
 
 class El extends EventTarget {
   tag: string
@@ -15,12 +18,17 @@ class El extends EventTarget {
   parent: El | null = null
   shown = true
   valid = true
+  checked = false
+  disabled = false
   held = ''
   textContent = ''
   watches: Watch[] = []
   /** What was done to the element, shared by the whole document. */
   log: string[] = []
   focused = false
+  /** Laid out with an opacity of 0. */
+  clear = false
+  place = 0
   constructor(tag: string, attrs: Record<string, string>, kids: El[]) {
     super()
     this.tag = tag
@@ -32,16 +40,13 @@ class El extends EventTarget {
   get value() {
     return this.held
   }
-  set value(v: string) {
+  set value(given: string) {
+    const v = String(given)
     if (this.tag === 'textarea') this.held = v.replace(/\r\n?/g, '\n')
     else {
       const line = v.replace(/[\r\n]/g, '')
       this.held = this.type === 'email' ? line.trim() : line
     }
-  }
-  /** Not enforced on a script's write, as in the browser. */
-  get maxLength() {
-    return Number(this.attrs.maxlength ?? -1)
   }
   get tagName() {
     return this.tag.toUpperCase()
@@ -60,6 +65,17 @@ class El extends EventTarget {
     for (let a = this.parent; a; a = a.parent)
       for (const w of a.watches) if (!w.filter) w.o.queue()
   }
+  get dataset() {
+    const at = (k: string) => 'data-' + k
+    return new Proxy({} as Record<string, string>, {
+      get: (_, k: string) => this.getAttribute(at(k)) ?? undefined,
+      set: (_, k: string, v: string) => (this.setAttribute(at(k), v), true),
+    })
+  }
+  get parentNode() {
+    return this.parent
+  }
+  setCustomValidity() {}
   removeAttribute(n: string) {
     delete this.attrs[n]
     for (const w of this.watches)
@@ -67,9 +83,23 @@ class El extends EventTarget {
     for (let a = this.parent; a; a = a.parent)
       for (const w of a.watches) if (!w.filter) w.o.queue()
   }
-  matches(sel: string) {
+  matches(given: string): boolean {
+    // as a browser reads it: `undefined` is the name of an element
+    const sel = String(given)
     if (sel[0] === '.')
       return (this.attrs.class ?? '').split(' ').includes(sel.slice(1))
+    if (sel === '*') return true
+    if (sel[0] === '#') return this.attrs.id === sel.slice(1)
+    if (sel.includes(',')) return sel.split(',').some(s => this.matches(s))
+    if (sel.endsWith(OPEN))
+      return (
+        !this.disabled &&
+        !this.closest('.s-trap') &&
+        this.matches(sel.slice(0, -OPEN.length))
+      )
+    if (sel === ':disabled') return this.disabled
+    if (sel.endsWith(':enabled'))
+      return !this.disabled && this.matches(sel.slice(0, -8))
     if (!sel.startsWith('[')) return this.tag === sel
     const m = /^\[([\w-]+)(?:(~?=)("?)([^"\]]*)\3)?\]$/.exec(sel)
     if (!m) throw Error(`stand-in: selector ${sel}`)
@@ -77,6 +107,13 @@ class El extends EventTarget {
     const have = Object.hasOwn(this.attrs, name!) ? this.attrs[name!]! : null
     if (have === null) return false
     return !op || (op === '=' ? have === want : have.split(' ').includes(want!))
+  }
+  get isConnected(): boolean {
+    const up = this.parent
+    return up
+      ? up.kids.includes(this) &&
+          Reflect.get(El.prototype, 'isConnected', up) === true
+      : this.tag === 'body'
   }
   closest(sel: string): El | null {
     return this.matches(sel)
@@ -94,9 +131,17 @@ class El extends EventTarget {
   querySelector(sel: string) {
     return El.prototype.querySelectorAll.call(this, sel)[0] ?? null
   }
-  checkVisibility() {
+  checkVisibility(o?: { opacityProperty?: number }) {
     checks++
-    return this.shown
+    return this.shown && !(o?.opacityProperty && this.clear)
+  }
+  // each at a place of its own; the document finds it there again
+  getBoundingClientRect() {
+    return { x: this.place * 10, y: 0, width: 8, height: 8 }
+  }
+  scrollIntoView() {}
+  compareDocumentPosition(other: El) {
+    return this.place < other.place ? 4 : 2
   }
   // the text of what is shown; an input's value is not text
   get innerText(): string {
@@ -108,8 +153,13 @@ class El extends EventTarget {
     this.log.push(`${what} ${this.attrs.id ?? this.tag}`)
   }
   click() {
+    // a tick box turns round and a radio is chosen, unless a listener stops the press
+    const was = this.checked
+    if (this.type === 'checkbox') this.checked = !was
+    if (this.type === 'radio') this.checked = true
     this.did('click')
-    this.dispatchEvent(new Event('click'))
+    if (!this.dispatchEvent(new Event('click', { cancelable: true })))
+      this.checked = was
   }
   focus() {
     this.focused = true
@@ -122,6 +172,9 @@ class El extends EventTarget {
     if (this.valid) this.dispatchEvent(new Event('submit'))
   }
 }
+
+/** Its own class: the script calls a form's methods through its prototype. */
+class FormEl extends El {}
 
 class Observer {
   records = 0
@@ -151,21 +204,55 @@ class Observer {
       this.node.watches = this.node.watches.filter(w => w.o !== this)
   }
 }
-;(globalThis as any).MutationObserver = Observer
+Object.assign(globalThis, {
+  MutationObserver: Observer,
+  Element: El,
+  HTMLElement: El,
+})
 
-beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }))
+beforeEach(() => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  // the stand-in never runs a timer that is given no time; a browser takes it as 0
+  const set = globalThis.setTimeout as (
+    f: () => void,
+    ms: number,
+    ...a: unknown[]
+  ) => unknown
+  Object.assign(globalThis, {
+    setTimeout: (f: () => void, ms = 0, ...a: unknown[]) => set(f, ms, ...a),
+  })
+})
 afterEach(() => mock.timers.reset())
 
 const h = (tag: string, attrs: Record<string, string> = {}, ...kids: El[]) =>
-  new El(tag, attrs, kids)
+  new (tag === 'form' ? FormEl : El)(tag, attrs, kids)
 
-const entry = (n: string, k: string, extra: Record<string, unknown> = {}) => ({
+/** An entry as the compiler writes it: `c` is the tool's class, `p` each parameter's key or posted name, `s` a state's name. */
+const entry = (
+  n: string,
+  k: string,
+  { c, p, s, ...rest }: Record<string, any> = {},
+) => ({
   n,
   d: `Does ${n}.`,
   i: { type: 'object', properties: {} },
-  c: 'p',
+  h: {
+    ...(c === 'r' && { readOnlyHint: true }),
+    ...(c === 's' && { consequentialHint: true }),
+    ...((k === 'a' || rest.x) && { untrustedContentHint: true }),
+  },
   k,
-  ...extra,
+  ...(k === 'a' && { a: { name: n } }),
+  ...(p && {
+    p: Object.fromEntries(
+      Object.entries(p).map(([name, by]) => [
+        name,
+        `[${rest.l ? 'data-key' : 'name'}="${by as string}"]${OPEN}`,
+      ]),
+    ),
+  }),
+  ...(s && { s: `data-s-${s}` }),
+  ...rest,
 })
 
 const input = (types: Record<string, string>, required?: string[]) => ({
@@ -184,15 +271,12 @@ type Tool = {
   execute: (input: unknown) => Promise<any>
 }
 
-function boot(
-  table: unknown,
-  elements: El[],
-  mc?: unknown,
-  winExtra?: Record<string, unknown>,
-) {
+function boot(table: unknown, elements: El[], mc?: unknown, more: object = {}) {
   const tools: Tool[] = []
   const signals: AbortSignal[] = []
   const log: string[] = []
+  /** What `document.getAnimations()` gives. */
+  const fades: object[] = []
   const root = h('body', {}, ...elements)
   if (table !== undefined) {
     const el = h('script', { id: 'culm-tools' })
@@ -201,13 +285,24 @@ function boot(
     root.kids.push(el)
   }
   const all = (e: El): El[] => [e, ...e.kids.flatMap(all)]
-  for (const e of all(root)) e.log = log
-  const doc = new EventTarget()
+  const placed = all(root)
+  placed.forEach((e, i) => {
+    e.log = log
+    e.place = i
+  })
   const d = {
     documentElement: root,
-    addEventListener: doc.addEventListener.bind(doc),
+    // the second script watches the document itself
+    watches: root.watches,
     querySelector: (s: string) => root.querySelector(s),
     querySelectorAll: (s: string) => root.querySelectorAll(s),
+    getAnimations: () => fades,
+    // for a question of a tool's own
+    createElement: () => ({ value: '', checkValidity: () => true }),
+    elementFromPoint(x: number) {
+      const e = placed[Math.floor(x / 10)]
+      return e?.shown ? e : root
+    },
     getElementById: (id: string) => root.querySelector(`[id="${id}"]`),
     modelContext:
       mc === undefined
@@ -220,26 +315,83 @@ function boot(
           }
         : mc,
   }
-  const w = Object.assign(new EventTarget(), winExtra)
+  const w = Object.assign(new EventTarget(), {
+    HTMLFormElement: FormEl,
+    ...more,
+  })
+  // the page loads the second script for a tool that answers with text or waits
+  if (Array.isArray(table) && table.some((e: any) => e?.x || e?.w))
+    hostMore(d as any, w as any)
   hostAgent(d as any, w as any)
   return {
+    root,
     tools,
     signals,
     log,
-    call: (name: string, input: unknown = {}) =>
-      tools.findLast(t => t.name === name)!.execute(input),
+    fades,
+    // as the browser hands it on: a JSON copy, with no key that is undefined
+    call: async (name: string, input: unknown = {}) => {
+      const got = await tools.findLast(t => t.name === name)!.execute(input)
+      return got === undefined ? got : JSON.parse(JSON.stringify(got))
+    },
+    /** The visitor's press, as the window hears it. */
+    submit: (form: El, stop = false) => {
+      const e = Object.defineProperty(
+        new Event('submit', { cancelable: true }),
+        'target',
+        { value: form },
+      )
+      w.dispatchEvent(e)
+      if (stop) e.preventDefault()
+    },
+    /** The visitor empties the form, or a sheet that another row opens does. */
+    reset: (form: El) =>
+      w.dispatchEvent(
+        Object.defineProperty(new Event('reset'), 'target', { value: form }),
+      ),
+    /** A call on a form that waits already: its new words get a second to be read. */
+    again: async (name: string, input: unknown = {}) => {
+      const got = tools.findLast(t => t.name === name)!.execute(input)
+      for (let n = 0; n < 12; n++) {
+        await flush()
+        mock.timers.tick(99)
+      }
+      return JSON.parse(JSON.stringify(await got))
+    },
     // the debounce runs after a resize
     resize: () => (w.dispatchEvent(new Event('resize')), mock.timers.tick(99)),
-    toggle: () => doc.dispatchEvent(new Event('toggle')),
+    fire: (type: string) => w.dispatchEvent(new Event(type)),
   }
 }
 
+/** A refused call that names the parameter to change. */
+const invalid = (field?: string) => ({
+  ok: false,
+  reason: 'invalid',
+  ...(field === undefined ? {} : { field }),
+})
+
 const flush = () => new Promise(r => setImmediate(r))
 
-/** What the live script does in the gesture: `loading`, synchronously. The test writes the outcome. */
+/** What the live script does in the gesture: `loading`, synchronously. The test writes the outcome, which waits for the gesture where that is still to come. */
 function live(node: El, on: El = node, event = 'submit') {
-  on.addEventListener(event, () => node.setAttribute('data-s-live', 'loading'))
-  return (state: string) => node.setAttribute('data-s-live', state)
+  const write = (state: string) => node.setAttribute('data-s-live', state)
+  let asked = false,
+    next: string | undefined
+  const settle = (state: string) => {
+    if (asked) write(state)
+    else next = state
+    asked = false
+  }
+  on.addEventListener(event, () => {
+    write('loading')
+    asked = true
+    if (next === undefined) return
+    const state = next
+    next = undefined
+    queueMicrotask(() => settle(state))
+  })
+  return settle
 }
 
 test('leaves at once without the API, without a table, or with an unreadable one', () => {
@@ -332,26 +484,10 @@ test('each class and kind registers its hints', () => {
   assert.deepEqual(
     page.tools.map(t => t.annotations),
     [
-      {
-        readOnlyHint: true,
-        consequentialHint: false,
-        untrustedContentHint: false,
-      },
-      {
-        readOnlyHint: false,
-        consequentialHint: true,
-        untrustedContentHint: false,
-      },
-      {
-        readOnlyHint: false,
-        consequentialHint: false,
-        untrustedContentHint: false,
-      },
-      {
-        readOnlyHint: false,
-        consequentialHint: false,
-        untrustedContentHint: true,
-      },
+      { readOnlyHint: true },
+      { consequentialHint: true },
+      {},
+      { untrustedContentHint: true },
     ],
   )
 })
@@ -373,7 +509,7 @@ test('click: with `s` the state of the nearest holder, without it an empty resul
 
 /** A form; a static one has a hidden control and a not-visible field of the same name before the one the visitor sees. */
 function formPage(attr: 'name' | 'data-key', key = 'title') {
-  const hidden = h('input', { type: 'hidden', [attr]: key })
+  const hidden = h('input', { type: 'hidden', name: 'form' })
   const unseen = h('input', { [attr]: key })
   unseen.shown = false
   const field = h('input', { [attr]: key })
@@ -477,26 +613,26 @@ test('a visible field is preferred, one that is not is still filled', async () =
   assert.equal(f.hidden.value, '')
 })
 
-test('a confirm form: fields set, the submit button focused, nothing sent', async () => {
+test('a confirm form: fields set, the focus left where it is, nothing sent', async () => {
   const f = formPage('name')
   const page = boot([save({ w: 1 })], [f.form])
   assert.deepEqual(await page.call('save', { title: 'Hello' }), {
     pending: 'visitor',
   })
   assert.equal(f.field.value, 'Hello')
-  assert.equal(f.submit.focused, true)
+  assert.equal(f.submit.focused, false)
   assert.deepEqual(page.log, [])
 })
 
-test('a confirm form that fails its validity check is invalid: not focused, nothing sent', async () => {
+test('a confirm form whose field fails its own check is invalid, by its parameter: not focused, nothing sent', async () => {
   const f = formPage('name')
-  f.form.valid = false
+  f.field.valid = false
   const page = boot([save({ w: 1 })], [f.form])
-  assert.deepEqual(await page.call('save', { title: 'Hello' }), {
-    ok: false,
-    reason: 'invalid',
-  })
-  assert.equal(f.field.value, 'Hello')
+  assert.deepEqual(
+    await page.call('save', { title: 'Hello' }),
+    invalid('title'),
+  )
+  assert.equal(f.field.value, '')
   assert.equal(f.submit.focused, false)
   assert.deepEqual(page.log, [])
 })
@@ -511,6 +647,254 @@ test('a confirm form with no submit button keeps focus and still returns pending
   assert.equal(field.focused, false)
   assert.equal(form.focused, false)
   assert.deepEqual(page.log, [])
+})
+
+test('a confirm form refuses, by name, what it would send and the visitor cannot see; where the button is not in sight either, the answer names it', async () => {
+  const f = formPage('name')
+  const page = boot(
+    [
+      save({
+        w: 1,
+        i: input({ title: 'string', count: 'number' }),
+        p: { title: 'title', count: 'count' },
+      }),
+    ],
+    [f.form],
+  )
+  f.count.shown = false
+  assert.deepEqual(
+    await page.call('save', { title: 'Hello', count: 3 }),
+    invalid('count'),
+  )
+  assert.deepEqual([f.field.value, f.count.value], ['', ''])
+  assert.equal(f.submit.focused, false)
+  // a form in steps: the visitor passes the field on the way to the button
+  f.submit.shown = false
+  assert.deepEqual(await page.call('save', { title: 'Hello', count: 3 }), {
+    pending: 'visitor',
+    unseen: ['count'],
+  })
+  // left out, it still holds words nobody saw
+  assert.deepEqual(await page.again('save', { title: 'Again' }), {
+    pending: 'visitor',
+    kept: ['count'],
+    unseen: ['count'],
+  })
+  assert.deepEqual(page.log, [])
+})
+
+test('while a form waits, every other call that acts is busy with the name of its tool; one that reads goes through', async () => {
+  const f = formPage('name')
+  const press = h('button', { id: 'press', 'data-t': 'next look' })
+  const island = h('div', { 'data-t': 'sort' })
+  const acts: string[] = []
+  island.addEventListener('culm-act', e => {
+    acts.push('sort')
+    e.preventDefault()
+    ;(e as CustomEvent).detail.reply(1)
+  })
+  const other = h('input', { name: 'note' })
+  const page = boot(
+    [
+      save({ w: 1 }),
+      entry('next', 'c'),
+      entry('look', 'c', { c: 'r' }),
+      entry('sort', 'a'),
+      entry('tell', 'f', { i: input({ note: 'string' }), p: { note: 'note' } }),
+      entry('ask', 'f', {
+        w: 1,
+        i: input({ note: 'string' }),
+        p: { note: 'note' },
+      }),
+    ],
+    [f.form, press, island, h('form', { 'data-t': 'tell ask' }, other)],
+  )
+  const busy = { ok: false, reason: 'busy', tool: 'save' }
+  // a refused call waits for nobody
+  assert.deepEqual(await page.call('save', { title: 3 }), invalid('title'))
+  assert.deepEqual(await page.call('next'), {})
+  page.log.length = 0
+
+  await page.call('save', { title: 'Hello' })
+  for (const [name, given] of [
+    ['next', {}],
+    ['sort', {}],
+    ['tell', { note: 'x' }],
+    ['ask', { note: 'x' }],
+  ] as const)
+    assert.deepEqual(await page.call(name, given), busy, name)
+  assert.deepEqual([acts, page.log, other.value], [[], [], ''])
+  assert.deepEqual(await page.call('look'), {})
+  // its own tool may write anew; refused, the form still waits
+  assert.deepEqual(await page.call('save', { title: 3 }), invalid('title'))
+  assert.deepEqual(await page.call('next'), busy)
+
+  // the visitor sends it
+  page.submit(f.form)
+  mock.timers.tick(9)
+  assert.deepEqual(await page.call('sort'), 1)
+
+  // or it goes with its page
+  await page.call('save', { title: 'Hello' })
+  assert.deepEqual(await page.call('sort'), busy)
+  page.root.kids.splice(page.root.kids.indexOf(f.form), 1)
+  assert.deepEqual(await page.call('sort'), 1)
+})
+
+test('a field that is displayed gets a moment to fade in; a press in it is stopped, and the answer says so', async () => {
+  const fading = async (then: (page: any, f: any) => void) => {
+    const f = formPage('name')
+    f.field.clear = true
+    const page = boot(
+      [save({ w: 1 }), entry('next', 'c')],
+      [f.form, h('button', { 'data-t': 'next' })],
+    )
+    const got = page.call('save', { title: 'Hello' })
+    await flush()
+    // the form is not to be written by two calls at once
+    for (const name of ['save', 'next'])
+      assert.deepEqual(await page.call(name, { title: 'x' }), {
+        ok: false,
+        reason: 'busy',
+        tool: 'save',
+      })
+    then(page, f)
+    for (let n = 0; n < 12; n++) {
+      mock.timers.tick(99)
+      await flush()
+    }
+    return [await got, await page.call('next'), f.field.value]
+  }
+  assert.deepEqual(await fading((_, f) => (f.field.clear = false)), [
+    { pending: 'visitor' },
+    { ok: false, reason: 'busy', tool: 'save' },
+    'Hello',
+  ])
+  // one that stays as it was is refused
+  assert.deepEqual(await fading(() => {}), [invalid('title'), {}, ''])
+  assert.deepEqual(
+    (
+      await fading((page, f) => {
+        page.submit(f.form)
+        f.field.clear = false
+      })
+    )[0],
+    { pending: 'visitor', stopped: true },
+  )
+  // a form that left holds nothing
+  assert.deepEqual(
+    (
+      await fading((page, f) =>
+        page.root.kids.splice(page.root.kids.indexOf(f.form), 1),
+      )
+    )[1],
+    {},
+  )
+})
+
+test('each call that acts holds the lock until its own reply, also past its answer at 10 seconds; at a minute, or with its part of the page, it ends', async () => {
+  const wait = { title: 'Hello' }
+  const busy = { ok: false, reason: 'busy', tool: 'sort' }
+  const start = () => {
+    const f = formPage('name')
+    const island = h('div', { 'data-t': 'sort' })
+    const replies: ((v: unknown) => void)[] = []
+    island.addEventListener('culm-act', e => {
+      e.preventDefault()
+      replies.push((e as CustomEvent).detail.reply)
+    })
+    const page = boot([save({ w: 1 }), entry('sort', 'a')], [f.form, island])
+    return { page, island, replies }
+  }
+  const pending = { pending: 'visitor' }
+  // two calls of one tool: the first to end does not end the second
+  let { page, island, replies } = start()
+  const two = [page.call('sort'), page.call('sort')]
+  replies[0]!(1)
+  await two[0]
+  assert.deepEqual(await page.call('save', wait), busy)
+  mock.timers.tick(10000)
+  assert.deepEqual(await two[1], { ok: false, reason: 'timeout' })
+  assert.deepEqual(await page.call('save', wait), busy)
+  replies[1]!(1)
+  await flush()
+  assert.deepEqual(await page.call('save', wait), pending)
+  // one that never replies
+  ;({ page, island, replies } = start())
+  void page.call('sort')
+  mock.timers.tick(59999)
+  assert.deepEqual(await page.call('save', wait), busy)
+  mock.timers.tick(1)
+  assert.deepEqual(await page.call('save', wait), pending)
+  // its island goes
+  ;({ page, island, replies } = start())
+  void page.call('sort')
+  page.root.kids.splice(page.root.kids.indexOf(island), 1)
+  assert.deepEqual(await page.call('save', wait), pending)
+})
+
+test('a submit that a later listener stops leaves the form waiting', async () => {
+  const f = formPage('name')
+  const page = boot(
+    [save({ w: 1 }), entry('next', 'c')],
+    [f.form, h('button', { 'data-t': 'next' })],
+  )
+  await page.call('save', { title: 'Hello' })
+  page.submit(f.form, true)
+  mock.timers.tick(99)
+  assert.deepEqual(await page.call('next'), {
+    ok: false,
+    reason: 'busy',
+    tool: 'save',
+  })
+  page.submit(f.form)
+  mock.timers.tick(99)
+  assert.deepEqual(await page.call('next'), {})
+})
+
+test('a form does not begin to wait while another call that acts is on its way', async () => {
+  const f = formPage('name')
+  const island = h('div', { 'data-t': 'sort' })
+  let reply: (v: unknown) => void = () => {}
+  island.addEventListener('culm-act', e => {
+    e.preventDefault()
+    reply = (e as CustomEvent).detail.reply
+  })
+  const page = boot([save({ w: 1 }), entry('sort', 'a')], [f.form, island])
+  const first = page.call('sort')
+  assert.deepEqual(await page.call('save', { title: 'Hello' }), {
+    ok: false,
+    reason: 'busy',
+    tool: 'sort',
+  })
+  assert.equal(f.field.value, '')
+  reply(1)
+  assert.equal(await first, 1)
+  assert.deepEqual(await page.call('save', { title: 'Hello' }), {
+    pending: 'visitor',
+  })
+})
+
+test('a form whose submit buttons are all switched off is not sent, and one that waits still waits', async () => {
+  const f = formPage('name')
+  const other = h('button', { type: 'submit' })
+  f.form.kids.push(other)
+  other.parent = f.form
+  f.submit.disabled = other.disabled = true
+  const page = boot([save()], [f.form])
+  assert.deepEqual(await page.call('save', { title: 'Hello' }), {
+    ok: false,
+    reason: 'not-ready',
+  })
+  assert.deepEqual([f.field.value, page.log], ['', []])
+  assert.deepEqual(
+    await boot([save({ w: 1 })], [f.form]).call('save', { title: 'Hello' }),
+    { pending: 'visitor' },
+  )
+  other.disabled = false
+  const again = boot([save()], [f.form])
+  await again.call('save', { title: 'Hello' })
+  assert.deepEqual(again.log, ['requestSubmit form'])
 })
 
 test('act: a cancelable culm-act event on the island, the first reply copied', async () => {
@@ -528,7 +912,8 @@ test('act: a cancelable culm-act event on the island, the first reply copied', a
     [entry('sort', 'a', { i: input({ by: 'string' }) })],
     [island],
   )
-  const got = await page.call('sort', { by: 'name' })
+  // not `call`, which copies
+  const got = await page.tools[0]!.execute({ by: 'name' })
   assert.deepEqual(seen, ['culm-act', true, 'sort', { by: 'name' }])
   assert.deepEqual(got, value)
   assert.notEqual(got, value)
@@ -634,23 +1019,27 @@ test('a trigger-loaded tool with no parameters and no form is pressed', async ()
 })
 
 test('invalid: bad input, a failing form or a missing field; nothing is pressed', async () => {
-  const invalid = { ok: false, reason: 'invalid' }
   const f = formPage('name')
   const page = boot([save()], [f.form])
-  for (const bad of [
-    { title: 5 },
-    {},
-    { count: 1 },
-    { title: 'a', x: 'b' },
-    { title: 'a', constructor: 'b' },
-    JSON.parse('{"title":"a","__proto__":"b"}'),
-    null,
-    'title',
+  for (const [bad, field] of [
+    [{ title: 5 }, 'title'],
+    [{}, 'title'],
+    [{ count: 1 }, 'title'],
+    [{ title: 'a', x: 'b' }, 'x'],
+    [{ title: 'a', constructor: 'b' }, 'constructor'],
+    [JSON.parse('{"title":"a","__proto__":"b"}'), '__proto__'],
+    [null],
+    ['title'],
   ])
-    assert.deepEqual(await page.call('save', bad), invalid, JSON.stringify(bad))
+    assert.deepEqual(
+      await page.call('save', bad),
+      invalid(field),
+      JSON.stringify(bad),
+    )
   assert.equal(f.field.value, '')
   f.form.valid = false
-  assert.deepEqual(await page.call('save', { title: 'a' }), invalid)
+  // what is wrong is no parameter's
+  assert.deepEqual(await page.call('save', { title: 'a' }), invalid())
   assert.deepEqual(page.log, [])
 
   // a required name that every object inherits is still missing
@@ -658,13 +1047,13 @@ test('invalid: bad input, a failing form or a missing field; nothing is pressed'
     [save({ i: input({ constructor: 'string' }, ['constructor']), p: {} })],
     [h('form', { 'data-t': 'save' })],
   )
-  assert.deepEqual(await odd.call('save', {}), invalid)
+  assert.deepEqual(await odd.call('save', {}), invalid('constructor'))
   assert.deepEqual(odd.log, [])
 
   for (const w of [undefined, 1]) {
     const bare = h('form', { 'data-t': 'save' })
     const none = boot([save({ w })], [bare])
-    assert.deepEqual(await none.call('save', { title: 'a' }), invalid)
+    assert.deepEqual(await none.call('save', { title: 'a' }), invalid('title'))
     assert.deepEqual(none.log, [])
   }
 })
@@ -709,7 +1098,9 @@ test('not-ready: an element no longer visible, and an act nobody acknowledges', 
 /** A call on a tool that returns text, settled `ready` after `draw` has written the node. */
 async function returned(node: El, draw: () => void = () => {}) {
   const fire = h('button', { id: 'go', 'data-tf': 'find' })
-  const { page, settle } = trigger(node, fire, [node, fire], false, { x: 1 })
+  const { page, settle } = trigger(node, fire, [node, fire], false, {
+    x: 'Leave this empty',
+  })
   const got = page.call('find')
   await flush()
   draw()
@@ -723,18 +1114,31 @@ test('returns text: the shown text of the node, read when the request has settle
   const { result, page } = await returned(node, () => {
     row.textContent = 'Open: 3 cabins'
   })
-  assert.deepEqual(result, { state: 'ready', text: 'Open: 3 cabins' })
+  assert.deepEqual(result, {
+    state: 'ready',
+    text: 'Open: 3 cabins',
+    truncated: false,
+  })
   assert.deepEqual(page.tools[0]!.annotations, {
     readOnlyHint: true,
-    consequentialHint: false,
     untrustedContentHint: true,
   })
 })
 
-test('returns text: at most 4,000 code units, and none from a node that is not visible', async () => {
-  const long = h('div', { 'data-t': 'find' })
-  long.textContent = 'a'.repeat(5000)
-  assert.equal((await returned(long)).result.text, 'a'.repeat(4000))
+test('returns text: at most 4,000 code units, marked when cut, and none from a node that is not visible', async () => {
+  for (const [length, truncated] of [
+    [4000, false],
+    [4001, true],
+    [5000, true],
+  ] as const) {
+    const long = h('div', { 'data-t': 'find' })
+    long.textContent = 'a'.repeat(length)
+    assert.deepEqual((await returned(long)).result, {
+      state: 'ready',
+      text: 'a'.repeat(4000),
+      truncated,
+    })
+  }
 
   // a trigger-loaded tool is listed by its firing element, so the node may be hidden
   const hidden = h('div', { 'data-t': 'find' })
@@ -743,7 +1147,17 @@ test('returns text: at most 4,000 code units, and none from a node that is not v
   assert.deepEqual((await returned(hidden)).result, {
     state: 'ready',
     text: '',
+    truncated: false,
   })
+})
+
+test('returns text: without the words of the spam trap', async () => {
+  const trap = h('label', { class: 's-trap' })
+  trap.textContent = 'Leave this empty'
+  const said = h('p')
+  said.textContent = 'Saved'
+  const node = h('div', { 'data-t': 'find' }, trap, said)
+  assert.equal((await returned(node)).result.text, 'Saved')
 })
 
 test("returns text: no input's value and nothing hidden", async () => {
@@ -758,6 +1172,7 @@ test("returns text: no input's value and nothing hidden", async () => {
   assert.deepEqual((await returned(node)).result, {
     state: 'ready',
     text: 'Name',
+    truncated: false,
   })
 })
 
@@ -783,19 +1198,24 @@ test('timeout: a request that never settles and an island that never replies, at
   assert.deepEqual(done, [timeout, timeout])
 })
 
-test('a second call in flight: the first is a timeout at once, the second gets the state', async () => {
+test('a second call on a node whose answer is still to come is busy, sends nothing, and leaves the first its answer', async () => {
   const f = formPage('data-key')
   const settle = live(f.form)
   const page = boot([save({ l: 1 })], [f.form])
-  const done: unknown[] = []
-  page.call('save', { title: 'a' }).then(v => done.push(v))
+  const first = page.call('save', { title: 'a' })
   await flush()
-  const second = page.call('save', { title: 'b' })
-  await flush()
-  // no tick: not the 10 second timer
-  assert.deepEqual(done, [{ ok: false, reason: 'timeout' }])
+  const sent = page.log.length
+  assert.deepEqual(await page.call('save', { title: 'b' }), {
+    ok: false,
+    reason: 'busy',
+  })
+  assert.equal(page.log.length, sent)
   settle('ready')
-  assert.deepEqual(await second, { state: 'ready' })
+  assert.deepEqual(await first, { state: 'ready' })
+  // the next call is free again
+  const next = page.call('save', { title: 'c' })
+  settle('empty')
+  assert.deepEqual(await next, { state: 'empty' })
   assert.equal(f.form.watches.length, 0)
 })
 
@@ -845,24 +1265,30 @@ test('live form: the first data-key match is filled, the one the live script rea
 })
 
 test('invalid: a value the control would change or that is too long is not sent', async () => {
-  const invalid = { ok: false, reason: 'invalid' }
+  const i = input({ title: 'string' })
+  Object.assign(i.properties.title!, { maxLength: 3 })
   for (const [attrs, title] of [
     [{}, 'a\nb'],
     [{ type: 'email' }, ' a@b.c '],
-    [{ maxlength: '3' }, 'abcd'],
-    [{ maxlength: '0' }, 'a'],
+    [{}, 'abcd'],
   ] as const)
     for (const w of [undefined, 1]) {
       const field = h('input', { name: 'title', ...attrs })
       const submit = h('button', { type: 'submit' })
       const form = h('form', { 'data-t': 'save' }, field, submit)
-      const page = boot([save({ w })], [form])
-      assert.deepEqual(await page.call('save', { title }), invalid, title)
+      const page = boot([save({ w, i })], [form])
+      assert.deepEqual(
+        await page.call('save', { title }),
+        invalid('title'),
+        title,
+      )
       assert.deepEqual(page.log, [])
       assert.equal(submit.focused, false)
+      // the next call would send what is left here
+      assert.equal(field.value, '')
     }
-  const field = h('input', { name: 'title', maxlength: '3' })
-  const page = boot([save()], [h('form', { 'data-t': 'save' }, field)])
+  const field = h('input', { name: 'title' })
+  const page = boot([save({ i })], [h('form', { 'data-t': 'save' }, field)])
   assert.equal(await page.call('save', { title: 'abc' }), undefined)
   assert.equal(page.log.length, 1)
 })
@@ -879,10 +1305,10 @@ test('invalid: a missing field leaves every field as it was', async () => {
   const field = h('input', { name: 'title' })
   field.value = 'before'
   const page = boot([save()], [h('form', { 'data-t': 'save' }, field)])
-  assert.deepEqual(await page.call('save', { title: 'a', count: 1 }), {
-    ok: false,
-    reason: 'invalid',
-  })
+  assert.deepEqual(
+    await page.call('save', { title: 'a', count: 1 }),
+    invalid('count'),
+  )
   assert.equal(field.value, 'before')
   assert.deepEqual(page.log, [])
 })
@@ -928,7 +1354,6 @@ test('a click result holds only the state, not what the page shows', async () =>
 })
 
 test('invalid: arrays, non-finite numbers, inherited properties, and schemas without properties', async () => {
-  const invalid = { ok: false, reason: 'invalid' }
   const f = formPage('name')
   const island = h('div', { 'data-t': 'act' })
   island.addEventListener('culm-act', e => {
@@ -943,28 +1368,33 @@ test('invalid: arrays, non-finite numbers, inherited properties, and schemas wit
     ],
     [f.form, island, h('button', { 'data-t': 'bare' })],
   )
-  for (const bad of [
-    [],
-    ['x'],
-    { title: 'a', count: Number.NaN },
-    { title: 'a', count: Number.POSITIVE_INFINITY },
-    { title: 'a', count: Number.NEGATIVE_INFINITY },
-    Object.create({ title: 'spoofed' }),
+  for (const [bad, field] of [
+    [[]],
+    [['x']],
+    ['a'],
+    [''],
+    [5],
+    [{ title: 'a', count: Number.NaN }, 'count'],
+    [{ title: 'a', count: Number.POSITIVE_INFINITY }, 'count'],
+    [{ title: 'a', count: Number.NEGATIVE_INFINITY }, 'count'],
   ])
-    assert.deepEqual(await page.call('save', bad), invalid)
-  assert.deepEqual(await page.call('act', []), invalid)
-  assert.deepEqual(await page.call('act', { n: Number.NaN }), invalid)
-  assert.deepEqual(
-    await page.call('act', { n: Number.POSITIVE_INFINITY }),
-    invalid,
-  )
+    assert.deepEqual(
+      await page.call('save', bad),
+      invalid(field as string | undefined),
+    )
+  // an inherited key is not a parameter given: nothing is written
+  await page.call('save', Object.create({ title: 'spoofed' }))
+  assert.equal(f.field.value, '')
+  assert.deepEqual(page.log.splice(0), ['requestSubmit form'])
+  assert.deepEqual(await page.call('act', []), invalid())
+  for (const n of [Number.NaN, Number.POSITIVE_INFINITY])
+    assert.deepEqual(await page.call('act', { n }), invalid('n'))
   assert.deepEqual(await page.call('bare', {}), {})
-  assert.deepEqual(await page.call('bare', { extra: 1 }), invalid)
+  assert.deepEqual(await page.call('bare', { extra: 1 }), invalid('extra'))
   assert.deepEqual(page.log, ['click button'])
 })
 
 test('invalid: an act input outside its enum or bounds never reaches the island', async () => {
-  const invalid = { ok: false, reason: 'invalid' }
   const island = h('div', { 'data-t': 'pick' })
   const seen: unknown[] = []
   island.addEventListener('culm-act', e => {
@@ -993,7 +1423,7 @@ test('invalid: an act input outside its enum or bounds never reaches the island'
     { start: Number.NaN },
     { start: '5' },
   ])
-    assert.deepEqual(await page.call('pick', bad), invalid)
+    assert.deepEqual(await page.call('pick', bad), invalid(Object.keys(bad)[0]))
   assert.deepEqual(seen, [])
   for (const good of [{ tone: 'bold', start: 10 }, { start: 0 }])
     assert.deepEqual(await page.call('pick', good), { ok: true })
@@ -1007,15 +1437,17 @@ test('not-ready: a trigger-loaded tool whose target data-t element is missing do
   assert.deepEqual(page.log, [])
 })
 
-test('timeout disconnects the MutationObserver so no observer leaks', async () => {
+test('after a timeout the MutationObserver leaves when the request settles, so no observer leaks', async () => {
   const f = formPage('data-key')
-  live(f.form)
+  const settle = live(f.form)
   const page = boot([save({ l: 1 })], [f.form])
   const pending = page.call('save', { title: 'a' })
   await flush()
   assert.equal(f.form.watches.length, 1)
   mock.timers.tick(10_000)
   assert.deepEqual(await pending, { ok: false, reason: 'timeout' })
+  settle('ready')
+  await flush()
   assert.equal(f.form.watches.length, 0)
 })
 
@@ -1043,12 +1475,14 @@ test('aria-busy="false" is not busy: the press is offered and runs', async () =>
   assert.deepEqual(b.log, ['click button'])
 })
 
-test('a click tool still busy after 2 seconds is a timeout, and its observer leaves', async () => {
+test('a click tool still busy after 10 seconds is a timeout, and its observer leaves once it rests', async () => {
   const { b, page } = paged()
   const pending = page.call('more')
   await flush()
-  mock.timers.tick(2000)
+  mock.timers.tick(10_000)
   assert.deepEqual(await pending, { ok: false, reason: 'timeout' })
+  b.removeAttribute('aria-busy')
+  await flush()
   assert.equal(b.watches.length, 0)
 })
 
@@ -1070,7 +1504,7 @@ test('a toggle on the document lists a tool the debounce then finds shown', () =
   b.shown = false
   const page = boot([entry('b', 'c')], [b])
   b.shown = true
-  page.toggle()
+  page.fire('toggle')
   assert.equal(page.tools.length, 0, 'not before the debounce')
   mock.timers.tick(99)
   assert.deepEqual(
@@ -1165,16 +1599,15 @@ test('static form skips off-screen .s-trap honeypot controls even when checkVisi
     h('label', { class: 's-trap' }, onlyTrap),
   )
   const page2 = boot([spec], [trapOnlyForm])
-  assert.deepEqual(await page2.call('send', { website: 'https://a.test' }), {
-    ok: false,
-    reason: 'invalid',
-  })
+  assert.deepEqual(
+    await page2.call('send', { website: 'https://a.test' }),
+    invalid('website'),
+  )
   assert.equal(onlyTrap.value, '')
   assert.deepEqual(page2.log, [])
 })
 
 test('named controls clobbering HTMLFormElement methods and getters do not break registration, fill, submit or text read', async () => {
-  class FormEl extends El {}
   const clobber = (form: FormEl) => {
     const decoy = h('input', { name: 'decoy' })
     for (const k of [
@@ -1213,7 +1646,7 @@ test('named controls clobbering HTMLFormElement methods and getters do not break
     [
       save({
         l: 1,
-        x: 1,
+        x: 'Leave this empty',
         i: input({ title: 'string' }, ['title']),
         p: { title: 'title' },
       }),
@@ -1226,8 +1659,6 @@ test('named controls clobbering HTMLFormElement methods and getters do not break
       entry('peek', 'c', { s: 'open' }),
     ],
     [form],
-    undefined,
-    { HTMLFormElement: FormEl },
   )
   assert.deepEqual(
     page.tools.map(t => t.name),
@@ -1239,11 +1670,15 @@ test('named controls clobbering HTMLFormElement methods and getters do not break
   assert.equal(field.value, 'Hello')
   assert.deepEqual(page.log, ['requestSubmit clob'])
   settle('ready')
-  assert.deepEqual(await got, { state: 'ready', text: 'Saved ok' })
+  assert.deepEqual(await got, {
+    state: 'ready',
+    text: 'Saved ok',
+    truncated: false,
+  })
   // Click tool inside a clobbered <form> state holder still reads data-s-*
   assert.deepEqual(await page.call('peek'), { state: 'on' })
 
-  // Confirm form with clobbered querySelector still focuses submit button
+  // Confirm form with clobbered querySelector still waits
   const confirmForm = new FormEl('form', { id: 'cf', 'data-t': 'confirm' }, [
     h('input', { name: 'title' }),
     h('button', { type: 'submit' }),
@@ -1259,48 +1694,656 @@ test('named controls clobbering HTMLFormElement methods and getters do not break
       }),
     ],
     [confirmForm],
-    undefined,
-    { HTMLFormElement: FormEl },
   )
   assert.deepEqual(await page2.call('confirm', { title: 'Hi' }), {
     pending: 'visitor',
   })
-  assert.equal(confirmForm.kids[1]!.focused, true)
+  assert.equal(confirmForm.kids[0]!.value, 'Hi')
 })
 
-test('click tool clears its 2s timeout when end() resolves synchronously or asynchronously', async () => {
-  const realSet = globalThis.setTimeout
-  const realClear = globalThis.clearTimeout
-  const active = new Set<unknown>()
-  ;(globalThis as any).setTimeout = (fn: any, ms: number) => {
-    const id = realSet(fn, ms)
-    if (ms === 2000) active.add(id)
-    return id
+/** A form with a tick box, a radio group of two and a text, `w` for one that waits. */
+function choices(attr: 'name' | 'data-key', w?: 1, p = ['ok', 'room']) {
+  const tick = h('input', { type: 'checkbox', [attr]: 'ok' })
+  const radio = (value: string) => {
+    const el = h('input', { type: 'radio', [attr]: 'room' })
+    el.value = value
+    return el
   }
-  ;(globalThis as any).clearTimeout = (id: unknown) => {
-    active.delete(id)
-    return realClear(id as any)
-  }
-  try {
-    const plain = h('button', { 'data-t': 'plain' })
-    const busyBtn = h('button', { 'data-t': 'more' })
-    busyBtn.addEventListener('click', () =>
-      busyBtn.setAttribute('aria-busy', 'true'),
-    )
-    const page = boot(
-      [entry('plain', 'c'), entry('more', 'c')],
-      [plain, busyBtn],
-    )
-    assert.deepEqual(await page.call('plain'), {})
-    assert.equal(active.size, 0, 'sync click tool must not leak 2s timer')
+  const rooms = [radio('bar'), radio('hall')]
+  const form = h('form', { id: 'form', 'data-t': 'book' }, tick, ...rooms)
+  const page = boot(
+    [
+      entry('book', 'f', {
+        c: 's',
+        i: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean', description: 'ok' },
+            room: { type: 'string', description: 'r', enum: ['bar', 'hall'] },
+          },
+        },
+        p: Object.fromEntries(p.map(k => [k, k])),
+        ...(w && { w }),
+        ...(attr === 'data-key' && { l: 1 }),
+      }),
+    ],
+    [form],
+  )
+  return { tick, rooms, form, page }
+}
 
-    const pending = page.call('more')
+test('a tick box and a radio are pressed as a visitor presses them, and only to change them', async () => {
+  for (const attr of ['name', 'data-key'] as const) {
+    const { tick, rooms, form, page } = choices(attr)
+    if (attr === 'data-key') live(form)
+    void page.call('book', { ok: true, room: 'hall' })
     await flush()
-    busyBtn.removeAttribute('aria-busy')
-    assert.deepEqual(await pending, {})
-    assert.equal(active.size, 0, 'async busy click tool must clear 2s timer')
-  } finally {
-    globalThis.setTimeout = realSet
-    globalThis.clearTimeout = realClear
+    assert.equal(tick.checked, true)
+    assert.deepEqual(
+      rooms.map(r => r.checked),
+      [false, true],
+    )
+    // no value is written over what the control posts
+    assert.equal(rooms[1]!.value, 'hall')
+    assert.deepEqual(page.log, [
+      'click input',
+      'click input',
+      'requestSubmit form',
+    ])
   }
+  const same = choices('name')
+  same.tick.checked = true
+  await same.page.call('book', { ok: true })
+  assert.deepEqual(same.page.log, ['requestSubmit form'])
+  await same.page.call('book', { ok: false })
+  assert.equal(same.tick.checked, false)
+})
+
+test('invalid: a tick the page takes back, a required tick refused, and a choice that is not there, each by name', async () => {
+  const stopped = choices('name')
+  stopped.tick.addEventListener('click', e => e.preventDefault())
+  assert.deepEqual(await stopped.page.call('book', { ok: true }), invalid('ok'))
+  const must = choices('name')
+  must.tick.valid = false
+  assert.deepEqual(await must.page.call('book', { ok: false }), invalid('ok'))
+  assert.deepEqual(
+    await must.page.call('book', { room: 'roof' }),
+    invalid('room'),
+  )
+  assert.deepEqual(await must.page.call('book', { ok: 'yes' }), invalid('ok'))
+  for (const { page } of [stopped, must])
+    assert.ok(!page.log.includes('requestSubmit form'))
+})
+
+test('invalid: a tick or a radio the visitor cannot see is not pressed', async () => {
+  for (const w of [undefined, 1] as const)
+    for (const [input, name] of [
+      [{ ok: true }, 'ok'],
+      [{ room: 'bar' }, 'room'],
+    ] as const) {
+      const { tick, rooms, page } = choices('data-key', w)
+      for (const c of [tick, ...rooms]) c.shown = false
+      assert.deepEqual(await page.call('book', input), invalid(name))
+      assert.deepEqual(
+        [tick, ...rooms].map(c => c.checked),
+        [false, false, false],
+      )
+      assert.deepEqual(page.log, [])
+    }
+})
+
+test('a refused call puts back every tick, radio and value it changed, and tells the page', async () => {
+  const { tick, rooms, form, page } = choices('name')
+  rooms[1]!.checked = true
+  // only the form as a whole refuses, so every field has been filled
+  form.valid = false
+  const told: string[] = []
+  tick.addEventListener('change', () => told.push(`ok ${tick.checked}`))
+  assert.deepEqual(
+    await page.call('book', { ok: true, room: 'bar' }),
+    invalid(),
+  )
+  assert.deepEqual(
+    [tick, ...rooms].map(c => c.checked),
+    [false, false, true],
+  )
+  assert.deepEqual(told, ['ok false'])
+
+  const f = formPage('name')
+  f.field.value = 'mine'
+  f.count.valid = false
+  const page2 = boot([save()], [f.form])
+  assert.deepEqual(
+    await page2.call('save', { title: 'yours', count: 3 }),
+    invalid('count'),
+  )
+  assert.equal(f.field.value, 'mine')
+  assert.equal(f.count.value, '')
+  assert.deepEqual(page2.log, [])
+})
+
+test('a form that waits leaves a required tick to the visitor', async () => {
+  // it is no parameter: the build sees to that
+  const { tick, form, page } = choices('name', 1, ['room'])
+  tick.valid = false
+  form.valid = false
+  assert.deepEqual(await page.call('book', { room: 'bar' }), {
+    pending: 'visitor',
+  })
+  assert.equal(tick.checked, false)
+  assert.ok(!page.log.includes('requestSubmit form'))
+})
+
+test('busy: a call while a write is on its way fills nothing, and the first still gets its answer', async () => {
+  const f = formPage('data-key')
+  f.form.addEventListener('submit', () =>
+    f.form.setAttribute('data-s-live', 'sending'),
+  )
+  const page = boot([save({ l: 1 })], [f.form])
+  const first = page.call('save', { title: 'a' })
+  await flush()
+  const second = page.call('save', { title: 'b' })
+  await flush()
+  // one that is not refused would wait for an answer that never comes: end it, so that the test fails
+  mock.timers.tick(9_999)
+  f.form.setAttribute('data-s-live', 'ready')
+  assert.deepEqual(await second, {
+    ok: false,
+    reason: 'busy',
+  })
+  assert.equal(f.field.value, 'a')
+  assert.deepEqual(await first, { state: 'ready' })
+  assert.deepEqual(page.log, ['requestSubmit form'])
+})
+
+test('a closed layer’s tool leaves the list when its transition is over, whatever event ends it or none', () => {
+  const b = h('button', { 'data-t': 'b' })
+  const page = boot([entry('b', 'c')], [b])
+  page.fades.push({ transitionProperty: 'opacity' })
+  page.fire('toggle')
+  mock.timers.tick(99)
+  assert.equal(page.signals[0]!.aborted, false)
+  b.shown = false
+  page.fades.length = 0
+  mock.timers.tick(99)
+  assert.equal(page.signals[0]!.aborted, true)
+  assert.equal(page.tools.length, 1)
+  // an animation that never ends is not waited for
+  page.fades.push({ animationName: 'spin' })
+  page.fire('toggle')
+  mock.timers.tick(99)
+  const seen = checks
+  mock.timers.tick(990)
+  assert.equal(checks, seen)
+})
+
+test('what a call leaves out and the field holds is named, unless the field starts with it', async () => {
+  const text = (key: string, value: string) => {
+    const el = h('input', { 'data-key': key })
+    el.value = value
+    return el
+  }
+  const tick = h('input', { type: 'checkbox', 'data-key': 'news' })
+  const form = h(
+    'form',
+    { 'data-t': 'save' },
+    text('note', 'a draft'),
+    text('size', '5'),
+    text('blank', ''),
+    tick,
+  )
+  const settle = live(form)
+  const i = input({
+    note: 'string',
+    size: 'number',
+    blank: 'string',
+    news: 'boolean',
+  })
+  ;(i.properties.size as any).default = 5
+  ;(i.properties.news as any).default = false
+  const p = { note: 'note', size: 'size', blank: 'blank', news: 'news' }
+  const ask = async (w: object, given: object = {}) => {
+    const got = boot([save({ l: 1, i, p, ...w })], [form]).call('save', given)
+    settle('ready')
+    return await got
+  }
+  assert.deepEqual(await ask({}), { state: 'ready', kept: ['note'] })
+  tick.checked = true
+  assert.deepEqual(await ask({ x: 'trap' }), {
+    state: 'ready',
+    kept: ['note', 'news'],
+    text: '',
+    truncated: false,
+  })
+  assert.deepEqual(await ask({ w: 1 }, { note: 'mine' }), {
+    pending: 'visitor',
+    kept: ['news'],
+  })
+})
+
+test('every value for a question that is switched off is named at once, nothing is sent and all is put back', async () => {
+  const field = (key: string) => h('input', { 'data-key': key })
+  const [plan, hours, note] = [field('plan'), field('hours'), field('note')]
+  plan.value = 'yes'
+  hours.disabled = note.disabled = true
+  // as the page does: the first question decides whether the others are asked
+  plan.addEventListener(
+    'input',
+    () => (hours.disabled = note.disabled = plan.value !== 'part'),
+  )
+  const form = h('form', { 'data-t': 'save' }, plan, hours, note)
+  const settle = live(form)
+  const names = { plan: 'plan', hours: 'hours', note: 'note' }
+  const page = boot(
+    [
+      save({
+        l: 1,
+        i: input({ plan: 'string', hours: 'string', note: 'string' }),
+        p: names,
+      }),
+    ],
+    [form],
+  )
+  assert.deepEqual(
+    await page.call('save', { plan: 'no', hours: '3', note: 'x' }),
+    invalid('hours,note'),
+  )
+  assert.deepEqual(
+    [plan.value, hours.value, note.value, page.log],
+    ['yes', '', '', []],
+  )
+  // left out, a question that is not asked is no fault
+  const alone = page.call('save', { plan: 'no' })
+  settle('ready')
+  assert.deepEqual(await alone, { state: 'ready' })
+  const both = page.call('save', { plan: 'part', hours: '3' })
+  settle('ready')
+  assert.deepEqual(await both, { state: 'ready' })
+  assert.equal(hours.value, '3')
+})
+
+test('a second call while the first is still filling the form is busy, and mixes nothing into it', async () => {
+  const field = (key: string) => h('input', { 'data-key': key })
+  const [who, note] = [field('who'), field('note')]
+  const form = h('form', { 'data-t': 'save' }, who, note)
+  const settle = live(form)
+  const page = boot(
+    [
+      save({
+        l: 1,
+        i: input({ who: 'string', note: 'string' }),
+        p: { who: 'who', note: 'note' },
+      }),
+    ],
+    [form],
+  )
+  const first = page.call('save', { who: 'A', note: 'of A' })
+  const second = page.call('save', { who: 'B' })
+  settle('ready')
+  assert.deepEqual(await second, { ok: false, reason: 'busy' })
+  assert.deepEqual(await first, { state: 'ready' })
+  assert.deepEqual([who.value, note.value], ['A', 'of A'])
+  // a refused call leaves the form free for the next one
+  who.valid = false
+  assert.deepEqual(await page.call('save', { who: 'C' }), invalid('who'))
+  who.valid = true
+  const next = page.call('save', { who: 'D', note: 'of D' })
+  settle('ready')
+  assert.deepEqual(await next, { state: 'ready' })
+})
+
+test('an act is asked for by the name the island knows', async () => {
+  const quiz = h('div', { 'data-t': 'read_quiz' })
+  const heard: unknown[] = []
+  quiz.addEventListener('culm-act', e => {
+    e.preventDefault()
+    const { name, input, reply } = (e as CustomEvent).detail
+    heard.push(name, input)
+    reply('ok')
+  })
+  const page = boot([entry('read_quiz', 'a', { a: { name: 'read' } })], [quiz])
+  assert.equal(await page.call('read_quiz'), 'ok')
+  assert.deepEqual(heard, ['read', {}])
+})
+
+test('a page changed in place: the tools of the page left behind are off the list before the new ones are on it', async () => {
+  const old = h('button', { 'data-t': 'old both' })
+  const page = boot([entry('old', 'c'), entry('both', 'c')], [old])
+  const [signal] = page.signals
+  const table = page.root.querySelector('[id="culm-tools"]')!
+  // the change takes the old content and its table out
+  page.root.kids = page.root.kids.filter(k => k !== old)
+  const fresh = h('button', { 'data-t': 'fresh both' })
+  fresh.log = page.log
+  page.root.kids.unshift(fresh)
+  fresh.parent = page.root
+  table.textContent = JSON.stringify([
+    entry('fresh', 'c'),
+    { ...entry('both', 'c'), d: 'Now another.' },
+  ])
+  const before = page.tools.length
+  signal!.addEventListener('abort', () =>
+    assert.equal(page.tools.length, before),
+  )
+  page.fire('culm:nav')
+  // at once, with no timer
+  assert.equal(signal!.aborted, true)
+  assert.deepEqual(
+    page.tools.slice(before).map(t => [t.name, t.description]),
+    [
+      ['fresh', 'Does fresh.'],
+      ['both', 'Now another.'],
+    ],
+  )
+  // to a page with no table
+  page.root.kids = page.root.kids.filter(k => k !== table)
+  page.fire('culm:nav')
+  assert.ok(page.signals.every(s => s.aborted))
+  assert.equal(page.tools.length, before + 2)
+})
+
+test('the second script wraps each call, and an entry that waits for it is passed over', async () => {
+  const b = h('button', { 'data-t': 'go later' })
+  const seen: unknown[] = []
+  const page = boot(
+    [entry('go', 'c'), { m: entry('later', 'c') }],
+    [b],
+    undefined,
+    {
+      _culmTool:
+        (e: { n: string }, run: (i: unknown) => unknown) =>
+        async (i: unknown) => {
+          seen.push(e.n)
+          return [await run(i)]
+        },
+    },
+  )
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['go'],
+  )
+  assert.deepEqual(await page.call('go'), [{}])
+  assert.deepEqual(seen, ['go'])
+})
+
+test('without the API the second script does nothing, so neither does the one of a surface', () => {
+  const window = {}
+  // any other use of the document or the window throws
+  hostMore({} as any, window as any)
+  assert.deepEqual(window, {})
+})
+
+test('a description is told with no hidden character, and 9,000 at most', () => {
+  const said =
+    'one\ntwo\u202e three\u{e0041} \u0645\u06cc\u200c\u0634\u0648\u062f'
+  const page = boot(
+    [
+      {
+        ...entry('go', 'c'),
+        d: said,
+        i: {
+          type: 'object',
+          properties: {
+            row: { type: 'string', enum: ['a\nb'], description: said },
+            // a parameter may have this name
+            description: { type: 'string', description: 'x'.repeat(9999) },
+          },
+        },
+      },
+    ],
+    [h('button', { 'data-t': 'go' })],
+  )
+  const [tool] = page.tools
+  const clean = 'one two  three  \u0645\u06cc\u200c\u0634\u0648\u062f'
+  assert.equal(tool!.description, clean)
+  assert.deepEqual(tool!.inputSchema, {
+    type: 'object',
+    properties: {
+      row: { type: 'string', enum: ['a\nb'], description: clean },
+      description: { type: 'string', description: 'x'.repeat(9000) },
+    },
+  })
+})
+
+test('a button that is switched off is no tool', async () => {
+  const b = h('button', { 'data-t': 'go' })
+  const page = boot([entry('go', 'c')], [b])
+  b.disabled = true
+  assert.deepEqual(await page.call('go'), { ok: false, reason: 'not-ready' })
+  assert.deepEqual(page.log, [])
+  assert.deepEqual(boot([entry('go', 'c')], [b]).tools, [])
+})
+
+test('an act of the moment whose choices are no list, or whose input is one, is left out', () => {
+  const acts = [false, 0, '', 1, 'ab', {}].map((of, n) => ({
+    name: `odd${n}`,
+    description: 'D',
+    input: { properties: { n: { type: 'string', enum: of } } },
+  }))
+  const listed = { name: 'listed', description: 'D', input: [{}] }
+  const page = boot(
+    [{ m: entry('quiz', 'm', { a: { name: 'panel' } }) }, save({ w: 1 })],
+    [
+      h('div', {
+        'data-tm': 'quiz',
+        'data-acts': JSON.stringify([
+          ...acts,
+          listed,
+          { name: 'ok', description: 'D' },
+        ]),
+      }),
+    ],
+  )
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['quiz.ok'],
+  )
+})
+
+test('of two submit buttons the one in sight counts: a field the visitor cannot see beside it is refused', async () => {
+  const f = formPage('name')
+  const shown = h('button', { type: 'submit' })
+  f.form.kids.push(shown)
+  shown.parent = f.form
+  f.submit.shown = f.count.shown = false
+  const page = boot([save({ w: 1 })], [f.form])
+  assert.deepEqual(
+    await page.call('save', { title: 'Hello', count: 3 }),
+    invalid('count'),
+  )
+})
+
+test('a refused call on a form that waits leaves its unseen words held at once', async () => {
+  const f = formPage('name')
+  f.submit.shown = f.count.shown = false
+  const page = boot([save({ w: 1 })], [f.form])
+  await page.call('save', { title: 'Hello', count: 3 })
+  const held = f.form as El & { _X?: unknown }
+  assert.equal(held._X, 'count')
+  // the next words are laid out but not to be seen
+  f.field.clear = true
+  const got = page.call('save', { title: 'x' }).then(r => [r, held._X])
+  for (let n = 0; n < 12; n++) {
+    await flush()
+    mock.timers.tick(99)
+  }
+  assert.deepEqual(await got, [invalid('title'), 'count'])
+})
+
+test('a form that is emptied while its words are checked is the visitor’s again', async () => {
+  const f = formPage('data-key')
+  f.field.clear = true
+  const page = boot(
+    [save({ w: 1, o: 1, l: 1 }), entry('next', 'c')],
+    [f.form, h('button', { 'data-t': 'next' })],
+  )
+  const got = page.call('save', { title: 'Hello' })
+  await flush()
+  page.reset(f.form)
+  f.field.value = 'mine'
+  for (let n = 0; n < 12; n++) {
+    mock.timers.tick(99)
+    await flush()
+  }
+  // nothing waits for the visitor, so the answer does not say so
+  assert.deepEqual(await got, { ok: false, reason: 'not-ready' })
+  assert.equal(f.field.value, 'mine')
+  assert.deepEqual(await page.call('next'), {})
+  // and nothing is left on the form
+  assert.equal(f.form.watches.length, 0)
+  assert.equal(
+    (f.form as El & { autocomplete?: string }).autocomplete,
+    undefined,
+  )
+})
+
+test('a form that is emptied while a second call’s words are checked ends the call that was open for it', async () => {
+  const f = formPage('data-key')
+  const page = boot([save({ w: 1, o: 1, l: 1 })], [f.form])
+  const open = page.call('save', { title: 'Hello' })
+  await flush()
+  f.field.clear = true
+  const second = page.call('save', { title: 'Again' })
+  await flush()
+  page.reset(f.form)
+  for (let n = 0; n < 12; n++) {
+    mock.timers.tick(99)
+    await flush()
+  }
+  assert.deepEqual(await open, { pending: 'visitor' })
+  assert.deepEqual(await second, { ok: false, reason: 'not-ready' })
+})
+
+test('a refused call takes its own questions back at once, before any press of the visitor’s', async () => {
+  const button = h('button', { 'data-tf': 'find' })
+  const list = Object.assign(h('div', { 'data-t': 'find' }), {
+    _c: { send: { page: { text: 1 } } } as { send: object },
+  })
+  const page = boot(
+    [
+      save({ w: 1 }),
+      {
+        m: entry('find', 't', {
+          c: 'r',
+          l: 1,
+          i: input({ near: 'string' }),
+          q: { near: { type: 'text' } },
+        }),
+      },
+    ],
+    [button, list],
+  )
+  button.shown = false
+  assert.deepEqual(await page.call('find', { near: 'Oslo' }), {
+    ok: false,
+    reason: 'not-ready',
+  })
+  // no timer has run
+  assert.deepEqual(list._c.send, { page: { text: 1 } })
+})
+
+test('a choice and a starting value are told as they are: they are compared and sent, never cleaned', async () => {
+  const f = formPage('data-key')
+  const key = 'می\u200cروم\u200f\n'
+  const page = boot(
+    [
+      save({
+        l: 1,
+        i: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', enum: [key], default: key },
+          },
+        },
+      }),
+    ],
+    [f.form],
+  )
+  const { title } = (page.tools[0].inputSchema as any).properties
+  assert.deepEqual([title.enum, title.default], [[key], key])
+})
+
+test('a call while the visitor’s press is on its way is busy, also where the form only asks; once answered, the next press is the visitor’s own', async () => {
+  const f = formPage('data-key')
+  const page = boot(
+    [save({ w: 1, o: 1, l: 1 }), entry('next', 'c')],
+    [f.form, h('button', { 'data-t': 'next' })],
+  )
+  const state = async (v: string) => {
+    f.form.setAttribute('data-s-live', v)
+    await flush()
+  }
+  const press = async () => {
+    page.submit(f.form)
+    await state('loading')
+  }
+  const first = page.call('save', { title: 'Hello' })
+  await flush()
+  await press()
+  assert.deepEqual(await page.call('save', { title: 'x' }), {
+    ok: false,
+    reason: 'busy',
+  })
+  assert.equal(f.field.value, 'Hello')
+  await state('error')
+  assert.deepEqual(await first, { state: 'error' })
+  // an error leaves it waiting, and free for its own tool
+  const second = page.again('save', { title: 'Again' })
+  for (let n = 0; n < 14; n++) await flush()
+  await press()
+  await state('ready')
+  assert.deepEqual(await second, { state: 'ready' })
+  assert.deepEqual(await page.call('next'), {})
+  await press()
+  await state('error')
+  assert.deepEqual(await page.call('next'), {})
+})
+
+test('a form the visitor put away with every word seen gives its place to another; one with unseen words does not', async () => {
+  const start = () => {
+    const f = formPage('data-key')
+    const note = h('input', { name: 'note' })
+    const page = boot(
+      [
+        save({ w: 1, o: 1, l: 1 }),
+        entry('ask', 'f', {
+          w: 1,
+          i: input({ note: 'string' }),
+          p: { note: 'note' },
+        }),
+        entry('next', 'c'),
+      ],
+      [
+        f.form,
+        h('form', { 'data-t': 'ask' }, note),
+        h('button', { 'data-t': 'next' }),
+      ],
+    )
+    return { f, note, page }
+  }
+  let { f, note, page } = start()
+  const open = page.call('save', { title: 'Hello' })
+  await flush()
+  const busy = (tool: string) => ({ ok: false, reason: 'busy', tool })
+  assert.deepEqual(await page.call('ask', { note: 'x' }), busy('save'))
+  f.form.shown = false
+  // refused, it takes nobody's place
+  note.clear = true
+  assert.deepEqual(await page.again('ask', { note: 'x' }), invalid('note'))
+  f.form.shown = true
+  assert.deepEqual(await page.call('next'), busy('save'))
+  f.form.shown = note.clear = false
+  assert.deepEqual(await page.call('ask', { note: 'x' }), {
+    pending: 'visitor',
+  })
+  // the call that was open for the first is over: nobody waits for it
+  assert.deepEqual(await open, { pending: 'visitor' })
+  assert.deepEqual(await page.call('next'), busy('ask'))
+
+  ;({ f, note, page } = start())
+  f.submit.shown = f.count.shown = false
+  void page.call('save', { title: 'Hello', count: 3 })
+  await flush()
+  f.form.shown = false
+  assert.deepEqual(await page.call('ask', { note: 'x' }), busy('save'))
 })

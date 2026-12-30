@@ -8,6 +8,9 @@ export const CLIENT_MARKER = 'culm-dev-client'
  */
 export const CLIENT_SCRIPT = `/* ${CLIENT_MARKER} */
 (function () {
+  // a page that changes in place runs its inline scripts again: one event stream is enough, and the browser allows six
+  if (window.__culmDev) return
+  window.__culmDev = 1
   var box = null
   function clear() {
     if (box) box.remove()

@@ -63,7 +63,7 @@ const head = 'ذَهَبَ الْوَلَدُ إِلَى الْمَدْرَسَ�
 
 type Text = { lines: number; longest: number; last: number }
 
-/** Where the lines break depends on the system Arabic font, so these hold on any font: the probe's last line starts on a word, marks counted with their letters, and the check says orphan exactly when that line is one word or under a quarter of the longest. */
+/** Where the lines break depends on the system Arabic font, so these hold on any font: the probe's last line starts on a word, marks counted with their letters, and the check says orphan exactly when that line is under a quarter of the longest, or one word under half of it. */
 function agrees(said: string, t: Text, orphans: number) {
   const tail = said.slice(-t.last)
   assert.ok(t.lines >= 2, JSON.stringify(t))
@@ -72,17 +72,21 @@ function agrees(said: string, t: Text, orphans: number) {
     ' ',
     `last line ${JSON.stringify(tail)} starts mid-word`,
   )
-  const one = !tail.includes(' ') || t.last < 0.25 * t.longest
+  const one = t.last < (tail.includes(' ') ? 0.25 : 0.5) * t.longest
   assert.equal(orphans, one ? 1 : 0, JSON.stringify(t))
 }
 
 test('a diacritized Arabic heading that ends on one long word is an orphan', async () => {
   const said = head + ' الْمُسْتَشْفَى'
-  const r = await heading(said, 260)
-  // the word is 14 code points, each mark counted with its letter
-  assert.equal((r.text as Text).last, 14)
-  assert.equal(r.orphan.length, 1)
-  agrees(said, r.text as Text, r.orphan.length)
+  let orphans = 0
+  // a wide font needs a wider line before the word is under half of it
+  for (const width of [260, 360]) {
+    const r = await heading(said, width)
+    agrees(said, r.text as Text, r.orphan.length)
+    // the word is 14 code points, each mark counted with its letter
+    if ((r.text as Text).last === 14) orphans += r.orphan.length
+  }
+  assert.ok(orphans > 0)
 })
 
 test('a diacritized Arabic heading is an orphan only when its last line is', async () => {

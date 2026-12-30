@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import { KINDS } from '../../src/document/index.ts'
 import type { Look, Node, SiteStyles } from '../../src/document/index.ts'
 import { expand } from '../../src/data/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
+import { selectBox } from '../../src/compile/stylesRules.ts'
 import { defaultSiteStyles } from '../../src/style/index.ts'
 import { BASE_CSS } from '../../src/style/baseCss.ts'
 import { lookCss } from '../../src/style/look.ts'
@@ -251,6 +252,32 @@ test("a grow child with no basis is Expanded; a px-width child doesn't shrink", 
   assert.match(decl('w'), /width:200px/)
   assert.match(decl('w'), /flex-shrink:0/)
   assert.doesNotMatch(decl('g'), /flex-shrink/)
+})
+
+test('in a row that scrolls sideways a width in % or vw does not shrink; in a plain row it still does', () => {
+  const shrink = (overflow: object, unit: string, kind = 'row') => {
+    const r = {
+      id: 'r',
+      name: 'Row',
+      kind,
+      slot: {},
+      style: { base: overflow },
+      children: [txt('w', {}, { base: { width: { n: 25, unit } } as never })],
+    } as never
+    return /flex-shrink:0/.test(compileStyles(r, ctx()).css)
+  }
+  for (const unit of ['%', 'vw']) {
+    assert.equal(shrink({ overflow: 'scroll-x' }, unit), true, unit)
+    assert.equal(shrink({}, unit), false, unit)
+    // stacked, the main axis is the height: a child's width says nothing about it
+    assert.equal(shrink({ overflow: 'scroll-x' }, unit, 'column'), false, unit)
+    assert.equal(
+      shrink({ overflow: 'scroll-x', direction: 'column' }, unit),
+      false,
+      unit,
+    )
+  }
+  assert.equal(shrink({}, 'px'), true)
 })
 
 test('base css has no page frame', () => {
@@ -637,7 +664,7 @@ test('square and circle bullets draw their own glyphs', () => {
   assert.match(css, /content:"\\25E6"/)
 })
 
-test("a list's own padding beats the marker gutter; float writes inline floats", () => {
+test("a list's own padding is written after the marker gutter; float writes inline floats", () => {
   const list: Node = {
     id: 'lp',
     kind: 'list',
@@ -659,10 +686,9 @@ test("a list's own padding beats the marker gutter; float writes inline floats",
     { id: 'root', kind: 'free', name: 'P', slot: {}, children: [list, img] },
     ctx(),
   )
-  assert.match(css, /:where\(\.c[0-9a-z]+\)\{padding-inline-start:1\.5em\}/)
-  assert.doesNotMatch(
+  assert.match(
     css,
-    /\.c[0-9a-z]+\{counter-reset:[^}]*padding-inline-start/,
+    /padding-inline-start:1\.5em;[^}]*;padding:0px 0px 0px 40px/,
   )
   assert.match(css, /float:inline-end/)
 })
@@ -721,6 +747,16 @@ test('bullet markers are scaled, counters are not', () => {
     compileStyles(list('decimal'), ctx()).css,
     /content:counter\(s[\w-]+,decimal\) "\. "/,
   )
+  for (const m of ['persian', 'arabic-indic']) {
+    assert.match(
+      compileStyles(list(m), ctx()).css,
+      new RegExp(`content:counter\\(s[\\w-]+,${m}\\) "\\. "`),
+    )
+    assert.equal(
+      KINDS.list.tag(null, { props: { marker: m } } as never, null),
+      'ol',
+    )
+  }
 })
 
 const compileFor = (w: Partial<Node>, mode: 'edit' | 'live' = 'live') => {
@@ -946,7 +982,7 @@ test('open, checked and invalid selectors', () => {
     style: { checked: { opacity: 0.8 }, invalid: { opacity: 0.7 } },
   })
   assert.match(f, /:where\(:checked\)/)
-  assert.match(f, /:where\(:has\(:user-invalid\)\)/)
+  assert.match(f, /:where\(:has\(:user-invalid,\[aria-invalid=true\]\)\)/)
 })
 
 test("a menu's current layer lands on its current link", () => {
@@ -1461,7 +1497,7 @@ test('a code text gets its box, and each colour its class with a dark rule for b
     /font-family:ui-monospace[^}]*overflow-x:auto[^}]*padding:16px[^}]*border-radius:var\(--s-radius\)/,
   )
   assert.match(css, /margin:0;direction:ltr;unicode-bidi:isolate\}/)
-  assert.equal(classOf.get('code:#112233|#aabbcc'), 'k0')
+  assert.equal(classOf.get('code:{"color":"#112233"}|#aabbcc'), 'k0')
   assert.equal(
     css.split('.k0{color:#112233}').length,
     2,
@@ -1839,7 +1875,7 @@ test('a prefix reaches code colour classes and list counters, which stay apart b
   }
   const a = compileStyles(tree, { ...ctx(), prefix: 'a.x' })
   const b = compileStyles(tree, { ...ctx(), prefix: 'b.x' })
-  assert.equal(a.classOf.get('code:#112233|'), 'pa_x-k0')
+  assert.equal(a.classOf.get('code:{"color":"#112233"}|'), 'pa_x-k0')
   assert.ok(a.css.includes('.pa_x-k0{color:#112233}'))
   const counter = (r: typeof a) => /counter-reset:(\S+) 0/.exec(r.css)![1]
   assert.notEqual(counter(a), counter(b))
@@ -2578,7 +2614,7 @@ test("a field's input style is the control's own rule, after the field's paint, 
   )
   assert.ok(
     sel.css.includes(
-      `.${sel.c}{background-color:var(--s-ink);background-color:var(--s-bg);color:var(--s-ink);accent-color:var(--s-ink);border-color:var(--s-brand);border-radius:9px}`,
+      `.${sel.c}{${selectBox(false)};background-color:var(--s-ink);background-color:var(--s-bg);color:var(--s-ink);accent-color:var(--s-ink);border-color:var(--s-brand);border-radius:9px}`,
     ),
     sel.css,
   )
@@ -2780,12 +2816,12 @@ test("a checkbox or radio field's invalid layer applies while its control is inv
   for (const props of [{ input: 'checkbox' }, { input: 'radio', options }])
     assert.match(
       css({ name: 'name', required: true, ...props }),
-      /\.c\d+:where\(:has\(input:user-invalid\)\)\{opacity:0\.5\}/,
+      /\.c\d+:where\(:has\(input:user-invalid,\[aria-invalid=true\]\)\)\{opacity:0\.5\}/,
     )
   // a text field's label is never invalid itself: its control inside is
   assert.match(
     css({ name: 'name' }),
-    /\.c\d+:where\(:has\(:user-invalid\)\)\{opacity:0\.5\}/,
+    /\.c\d+:where\(:has\(:user-invalid,\[aria-invalid=true\]\)\)\{opacity:0\.5\}/,
   )
 })
 
@@ -2957,7 +2993,7 @@ test('pre in a centred grid fits 390px', () => {
   assert.doesNotMatch(rule('fit'), /contain/)
 })
 
-test('bordered radio fieldset legend has inline padding', () => {
+test('the legend of a radio group has room on its line in a frame, and starts where a label does without one', () => {
   const css = (style?: object) => {
     const r = compileStyles(
       {
@@ -2983,13 +3019,11 @@ test('bordered radio fieldset legend has inline padding', () => {
     return { css: r.css, cls: r.classOf.get('f') }
   }
   const bordered = css({ base: { border: { width: 1, color: 'line' } } })
-  assert.ok(
-    bordered.css.includes(`.${bordered.cls}>legend{padding-inline:.25em}`),
-  )
+  assert.ok(bordered.css.includes(`.${bordered.cls}>legend{padding:0 .25em;`))
   const card = css({ base: { surface: 'card' } })
-  assert.ok(card.css.includes(`.${card.cls}>legend{padding-inline:.25em}`))
-  // without a frame the legend lines up with its options
-  assert.ok(!css().css.includes('legend'))
+  assert.ok(card.css.includes(`.${card.cls}>legend{padding:0 .25em;`))
+  const bare = css()
+  assert.ok(bare.css.includes(`.${bare.cls}>legend{padding:0;`))
 })
 
 test('field-control radius follows --s-radius', () => {
@@ -3250,4 +3284,41 @@ test('a table row takes a transition, in a plain table and in a table that repea
   assert.ok(rowIds.length >= 3, `repeated rows: ${[...classOf.keys()].join()}`)
   for (const i of rowIds)
     assert.ok(css.includes(`.${classOf.get(i)!}{${MOVE(150)}}`), i)
+})
+
+test('under centreMaxWidth a text keeps its own `hyphens: manual` until the page uses hyphens, which a container then hands down', () => {
+  const css = (base: object) =>
+    compileStyles(
+      {
+        id: 'b',
+        kind: 'box',
+        name: 'b',
+        slot: {},
+        style: { base },
+        children: [txt('t')],
+      } as Node,
+      { ...ctx(), centre: true },
+    ).css
+  assert.match(css({ padding: 4 }), /word-break:normal;hyphens:manual\}/)
+  assert.match(css({ hyphens: 'auto' }), /word-break:normal\}/)
+})
+
+test('a block that scrolls both ways is a scroller wherever one is asked for', () => {
+  const { css, classOf } = compileStyles(
+    {
+      id: 'm',
+      kind: 'menu',
+      name: 'm',
+      slot: {},
+      props: { which: 'menu' },
+      style: { base: { overflow: 'scroll' } },
+    } as Node,
+    ctx(),
+  )
+  assert.match(
+    css,
+    new RegExp(
+      `\\.${classOf.get('m')}\\{[^}]*overflow:auto;overscroll-behavior:contain;flex-wrap:nowrap`,
+    ),
+  )
 })

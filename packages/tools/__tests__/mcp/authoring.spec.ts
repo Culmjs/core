@@ -3,7 +3,13 @@ import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { INSTRUCTIONS, SECTIONS_INSTRUCTIONS } from '../../src/mcp/server.ts'
-import { createRegistry, emptySite, fontSlug, type Data } from '@culmjs/core'
+import {
+  API_VERSION,
+  createRegistry,
+  emptySite,
+  fontSlug,
+  type Data,
+} from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
@@ -21,7 +27,8 @@ const closers: (() => Promise<void>)[] = []
 after(async () => {
   for (const c of closers) await c()
 })
-const fakeBrowser = () => {
+/** `past`: how many px wider than its window every page is. */
+const fakeBrowser = (past = 0) => {
   const page = {
     close: async () => {},
     blocked: [] as string[],
@@ -39,7 +46,8 @@ const fakeBrowser = () => {
     screenshot: async () => new Uint8Array(),
     evaluate: async (expr: string) => {
       const m = /\)\(document, window, (\d+)\)$/.exec(expr)
-      if (m) return { width: +m[1]!, docWidth: +m[1]!, nodes: [], wide: [] }
+      if (m)
+        return { width: +m[1]!, docWidth: +m[1]! + past, nodes: [], wide: [] }
       return expr.includes('fonts.ready') ? true : []
     },
   }
@@ -72,17 +80,19 @@ async function connect(
   seen: unknown[][] = [],
   jsonOps = false,
   sections = false,
+  kids: Node[] = [],
+  past = 0,
 ) {
   const registry = createRegistry()
-  const store = memoryStore({
-    s: { ...emptySite('Ada', LOOK), styles: STYLES },
-  })
+  const doc: SiteDocument = { ...emptySite('Ada', LOOK), styles: STYLES }
+  doc.pages[0]!.root.children = kids
+  const store = memoryStore({ s: doc })
   const server = createMcpServer({
     store,
     registry,
     site: 's',
     data,
-    browser: fakeBrowser() as never,
+    browser: fakeBrowser(past) as never,
     fetch: fakeFetch(seen) as never,
     jsonOps,
     sections,
@@ -695,6 +705,38 @@ test('sections: a receipt names at most 3 issues, one per check, and moreIssues 
   assert.ok(!('findings' in r.json))
 })
 
+test('sections: a receipt puts defects before advice, marks advice, and leaves out what a block accepts', async () => {
+  const kept = {
+    id: 'e',
+    kind: 'text',
+    name: 'E',
+    slot: { grow: 0, align: 'stretch' },
+    props: { level: 'p', runs: [{ text: '🚀' }] },
+    accept: { 'emoji-icon': 'The mark of the team.' },
+  } as Node
+  const { call } = await connect([], false, true, [kept], 40)
+  const r = await call('write', {
+    baseRevision: 0,
+    jsx:
+      '<Page path="/"><Text id="e">🚀</Text><Text id="g" style={{shadow:{x:0,y:0,blur:60,spread:0,color:"#0ff"}}}>Glow</Text>' +
+      '<Shape id="s1" geometry={{type:"rect"}} fill="#ff0000"/></Page>',
+  })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.deepEqual(
+    r.json.issues.map((i: { check: string; advice?: true }) => [
+      i.check,
+      i.advice,
+    ]),
+    [
+      ['raw-colour', undefined],
+      // found last, and wider than the window
+      ['h-scroll', undefined],
+      ['no-accent', true],
+    ],
+  )
+  assert.equal(r.json.accepted, 1)
+})
+
 test('sections: a clean write has no issues, no moreIssues, and no measuredRevision when measured at its own revision', async () => {
   const { call } = await connect([], false, true)
   const r = await call('write', {
@@ -907,7 +949,7 @@ test('compact insert and update keep current, invalid, focus, checked, pressed, 
           ...Object.fromEntries(layers.map(l => [l, { color: '#0000ff' }])),
         },
       }
-      // A field has to be inside a form.
+      // A field that nothing uses goes in a form.
       return {
         op: 'insert',
         node:
@@ -1157,64 +1199,63 @@ test('JSX carries atWidth and has in states, reads them back, and a rewrite of t
   assert.match(JSON.stringify(bad.json), /states\.atWidth/)
 })
 
-const SAID =
-  'atWidth cannot be changed on a block that is on the page: remove the block and add it again with the atWidth you want.'
-const SAID_HAS = SAID.replaceAll('atWidth', 'has')
+const LEFT_OUT = (k: string) =>
+  `"w" has ${k} and this write leaves it out. Write the list again to keep it, or ${k}: [] to remove it.`
 const qwPage = (inner: string) =>
   `<Page path="/"><Column id="q" style={{ queryWidth: true }}><Column id="w"${inner}><Text id="tt" level="p">x</Text></Column></Column></Page>`
-const withStates = (at: string, has = '') =>
-  ` states={{ atWidth: [{ min: ${at}, decl: { gap: 4 } }]${has} }}`
+const listStates = (at: string, has: string) =>
+  ` states={{ atWidth: ${at}, has: ${has} }}`
+const HAS = '[{ child: "text", decl: { padding: 2 } }]'
 
-test('a rewrite that changes, adds or drops the atWidth or has list of a block on the page is refused where the block is, and nothing is written', async () => {
+test('a rewrite changes and removes the atWidth and has lists of a block in one write, and one that leaves a list out is refused', async () => {
   const { call, store } = await connect()
-  const first = await call('write', {
-    baseRevision: 0,
-    jsx: qwPage(
-      withStates('448', ', has: [{ child: "text", decl: { padding: 2 } }]'),
-    ),
-  })
-  assert.equal(first.error, false, JSON.stringify(first.json))
+  let revision = 0
+  const put = async (inner: string) => {
+    const r = await call('write', {
+      baseRevision: revision,
+      jsx: qwPage(inner),
+    })
+    assert.equal(r.error, false, JSON.stringify(r.json))
+    revision = r.json.revision
+    return (await innerOf(store))[1]
+  }
+  const has = [{ child: 'text', decl: { padding: 2 } }]
+  await put(listStates('[{ min: 448, decl: { gap: 4 } }]', HAS))
+  assert.deepEqual(
+    await put(listStates('[{ min: 600, decl: { gap: 4 } }]', HAS)),
+    { atWidth: [{ min: 600, decl: { gap: 4 } }], has },
+  )
   const stored = await innerOf(store)
-  const refuse = async (jsx: string, said: string) => {
-    const r = await call('write', { baseRevision: 1, jsx })
-    assert.equal(r.error, true, jsx)
+  for (const [inner, k] of [
+    ['', 'atWidth'],
+    [` states={{ has: ${HAS} }}`, 'atWidth'],
+    [' states={{ atWidth: [{ min: 600, decl: { gap: 4 } }] }}', 'has'],
+  ] as const) {
+    const r = await call('write', {
+      baseRevision: revision,
+      jsx: qwPage(inner),
+    })
+    assert.equal(r.error, true, inner)
     assert.ok(
-      JSON.stringify(r.json).includes(said),
+      r.json.problems.some(
+        (x: { message: string }) => x.message === LEFT_OUT(k),
+      ),
       JSON.stringify(r.json).slice(0, 400),
     )
-    assert.equal(r.json.warning, undefined)
-    assert.deepEqual(await innerOf(store), stored, jsx)
-    assert.equal((await call('describe')).json.revision, 1, jsx)
+    assert.deepEqual(await innerOf(store), stored, inner)
   }
-  const has = ', has: [{ child: "text", decl: { padding: 2 } }]'
-  // a new width, a new entry, and the whole list dropped
-  await refuse(qwPage(withStates('600', has)), SAID)
-  await refuse(
-    qwPage(
-      ' states={{ atWidth: [{ min: 448, decl: { gap: 4 } }, { min: 600, decl: { gap: 8 } }]' +
-        has +
-        ' }}',
-    ),
-    SAID,
+  assert.deepEqual(await put(listStates('[]', HAS)), { has })
+  // a block that has no list needs none, and an empty one says the same
+  assert.deepEqual(await put(listStates('[]', '[]')), undefined)
+  assert.deepEqual(await put(listStates('[]', '[]')), undefined)
+  assert.deepEqual(await put(''), undefined)
+  assert.deepEqual(
+    await put(listStates('[{ min: 448, decl: { gap: 4 } }]', '[]')),
+    { atWidth: [{ min: 448, decl: { gap: 4 } }] },
   )
-  await refuse(qwPage(` states={{${has.slice(1)} }}`), SAID)
-  // the same for has, which merges into the base layer
-  await refuse(
-    qwPage(
-      ' states={{ atWidth: [{ min: 448, decl: { gap: 4 } }], has: [{ child: "text", decl: { padding: 6 } }] }}',
-    ),
-    SAID_HAS,
-  )
-  await refuse(qwPage(withStates('448')), SAID_HAS)
-  // a list on a block that had none cannot be stored either
-  const bare = await call('write', {
-    baseRevision: 1,
-    jsx: qwPage(''),
-  })
-  assert.equal(bare.error, true, JSON.stringify(bare.json))
 })
 
-test('a compact update that sets atWidth or has on a block is refused with what to do, and is no longer answered as dropped', async () => {
+test('a compact update writes atWidth or has whole, and says where a list goes', async () => {
   const { call, store } = await connect([], true)
   const made = await call('write', {
     baseRevision: 0,
@@ -1233,28 +1274,39 @@ test('a compact update that sets atWidth or has on a block is refused with what 
     ],
   })
   assert.equal(made.error, false, JSON.stringify(made.json))
+  const update = (more: object, baseRevision: number) =>
+    call('write', { baseRevision, ops: [{ op: 'update', id: 'w', ...more }] })
+  // a value written as CSS is read as in any layer
+  const r = await update(
+    { atWidth: [{ min: 700, decl: { gap: '4px' } }], has: null },
+    1,
+  )
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.deepEqual(await innerOf(store), [
+    QW,
+    { atWidth: [{ min: 700, decl: { gap: 4 } }] },
+  ])
   const stored = await innerOf(store)
-  for (const [key, said] of [
-    ['atWidth', SAID],
-    ['has', SAID_HAS],
-  ] as const)
-    for (const layer of ['style', 'tablet']) {
-      const r = await call('write', {
-        baseRevision: 1,
-        ops: [
-          {
-            op: 'update',
-            id: 'w',
-            [layer]: { [key]: [{ min: 700, child: 'text', decl: { gap: 4 } }] },
-          },
-        ],
-      })
-      assert.equal(r.error, true, `${key} ${layer} ${JSON.stringify(r.json)}`)
-      assert.equal(r.json.problems[0].message, said)
-      assert.equal(r.json.problems[0].path, `ops[0].${layer}.${key}`)
-      assert.ok(!JSON.stringify(r.json).includes('dropped'))
-      assert.deepEqual(await innerOf(store), stored)
-    }
+  for (const [more, path, said] of [
+    [
+      { style: { atWidth: [] } },
+      'ops[0].style.atWidth',
+      'atWidth is a list of its own: write it beside style, as "atWidth": [...].',
+    ],
+    [
+      { has: { child: 'text' } },
+      'ops[0].has',
+      'has must be a list of objects or null.',
+    ],
+  ] as const) {
+    const bad = await update(more, 2)
+    assert.equal(bad.error, true)
+    assert.deepEqual(
+      [bad.json.problems[0].path, bad.json.problems[0].message],
+      [path, said],
+    )
+    assert.deepEqual(await innerOf(store), stored)
+  }
 })
 
 /** A plug-in block `badge` whose optional text part `note` (with atWidth and has) is put in by its select setting `note`, and two MCP servers on one store: compact ops and JSX. */
@@ -1550,4 +1602,62 @@ test('an agent writes a select whose options carry a group, by compact ops and b
     JSON.stringify(split.json),
     /Its options has the group \\"Fruit\\" in two places: write the options of one group next to each other\./,
   )
+})
+
+test('a write to a page made from each row is judged by the rows, and names the page', async () => {
+  const registry = createRegistry()
+  registry.use({
+    name: 'articles',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    sources: [
+      { name: 'articles', fields: { page: 'text', title: 'text' }, sample: [] },
+    ],
+  })
+  const server = createMcpServer({
+    store: memoryStore({
+      s: { ...emptySite('Ada', LOOK), styles: STYLES },
+    }),
+    registry,
+    site: 's',
+    data: { rows: { articles: [{ page: '/news/rye', title: 'Rye' }] } },
+    browser: fakeBrowser() as never,
+    jsonOps: true,
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  closers.push(() => client.close())
+  let baseRevision = 0
+  const write = async (...ops: object[]) => {
+    const r = await client.callTool({
+      name: 'write',
+      arguments: { baseRevision, ops },
+    })
+    assert.ok(!r.isError, JSON.stringify(r.content))
+    const json = JSON.parse((r.content as { text: string }[])[0]!.text)
+    baseRevision = json.revision
+    return String(json.warning ?? '')
+  }
+  const page = {
+    op: 'addPage',
+    page: 'news',
+    title: '{title}',
+    each: 'articles',
+  }
+  assert.equal(await write({ ...page, slug: '{page}' }), '')
+  const link = (to: string) => ({
+    op: 'insert',
+    node: {
+      kind: 'button',
+      props: { label: 'Go', link: { page: to } },
+    },
+  })
+  assert.equal(await write(link('/news/rye')), '')
+  assert.match(await write(link('/no-such')), /"\/no-such"/)
+  const bad = await write({ op: 'setPage', page: 'news', slug: '/z/{title}' })
+  assert.match(bad, /"pages\.news\.slug": Row 1 of "articles"/)
+  assert.doesNotMatch(bad, /undefined/)
 })

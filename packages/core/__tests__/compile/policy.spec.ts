@@ -8,6 +8,7 @@ import {
 } from '../../src/index.ts'
 import {
   agentRegistry,
+  node,
   pressTool,
   sampleRegistry,
   siteWith,
@@ -124,6 +125,24 @@ test('policyHeader adds frame-ancestors, and a report-uri only when it has one',
   )
 })
 
+test("a backend on a path of the site opens 'self', and may take the reports", () => {
+  const site = compileSite(
+    twoPages([text('a', 'Home')], [text('b', 'About')], {
+      backends: [{ name: 'api', url: '/api', reports: true }],
+    }),
+    { registry },
+  )
+  assert.deepEqual(site.problems, [])
+  assert.match(site.policy, /connect-src 'self'; form-action 'self';/)
+  assert.ok(
+    site.files
+      .find(f => f.path === '_headers')!
+      .content.includes('; report-uri /api/csp-report\n'),
+  )
+  for (const reportUri of ['//x.com/r', '/r; script-src *'])
+    assert.doesNotMatch(policyHeader({ policy: '', reportUri }), /report-uri/)
+})
+
 test('every page of a compiled site carries site.policy first in its <meta>, and _headers carries the header form', () => {
   const doc = twoPages(
     [text('a', 'Home'), embed('youtube', 'dQw4w9WgXcQ')],
@@ -181,7 +200,7 @@ test('a site with no stage 5 key has the plain defaults, and a form address from
   const doc = siteWith([text('a', 'Home')])
   assert.equal(
     compileSite(doc, { registry }).policy,
-    sitePolicy({ scriptHashes: compileSiteHashes(doc) }),
+    sitePolicy({ scriptHashes: [] }),
   )
   const own = compileSite(doc, {
     registry,
@@ -198,12 +217,6 @@ test('a site with no stage 5 key has the plain defaults, and a form address from
   })
   assert.match(far.policy, /form-action https:\/\/forms\.example\.com;/)
 })
-
-function compileSiteHashes(doc: ReturnType<typeof siteWith>) {
-  return metaOf(compileSite(doc, { registry }).files[0].content).match(
-    /sha256-[A-Za-z0-9+/]+=*/g,
-  )!
-}
 
 test('assetOrigins that are not origins are refused', () => {
   const r = compilePage(siteWith([]), 'home', {
@@ -297,4 +310,50 @@ test('a vendor origin that is not https:// and a host is left out of the policy'
   assert.match(p, /script-src [^;]*https:\/\/www\.googletagmanager\.com/)
   assert.match(p, /connect-src [^;]*https:\/\/\*\.google-analytics\.com/)
   assert.doesNotMatch(p, /ok\.example\.com/)
+})
+
+test('each static form posts to its own address, and the policy allows every one of them', () => {
+  const form = (id: string, formId?: string, more = {}): Node =>
+    ({
+      ...node(id, 'form', [text(`${id}t`, 'x')]),
+      props: formId === undefined ? {} : { formId },
+      ...more,
+    }) as Node
+  const doc = siteWith([
+    form('a', 'Sales'),
+    form('b'),
+    form('c', 'News'),
+    form('d', 'Other'),
+  ])
+  const asked: (string | undefined)[] = []
+  const to: Record<string, string> = {
+    Sales: 'https://sales.example/in',
+    Contact: '/send',
+    News: 'https://news.example/in',
+  }
+  const options = {
+    registry,
+    links: {
+      page: (s: string) => s,
+      file: () => undefined,
+      form: (id?: string) => (asked.push(id), id ? to[id] : undefined),
+    },
+  }
+  const site = compileSite(doc, options)
+  assert.deepEqual(site.problems, [])
+  assert.match(
+    site.policy,
+    /form-action 'self' https:\/\/sales\.example https:\/\/news\.example;/,
+  )
+  const html = site.files[0]!.content
+  assert.deepEqual(
+    [...html.matchAll(/<form[^>]*>/g)].map(
+      m => /action="([^"]*)"/.exec(m[0])?.[1],
+    ),
+    ['https://sales.example/in', '/send', 'https://news.example/in', undefined],
+  )
+  assert.ok(asked.includes('Other'))
+  const one = compilePage(doc, 'home', options)
+  assert.ok(one.ok)
+  assert.equal(metaOf(one.html), site.policy)
 })

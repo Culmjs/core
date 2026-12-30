@@ -1,4 +1,7 @@
 import type {
+  AtWidth,
+  Has,
+  Page,
   Agents,
   Backend,
   Code,
@@ -14,7 +17,8 @@ import type {
   Look,
   Motion,
   Node,
-  Override,
+  Offered,
+  UseOverride,
   Placement,
   Problem,
   PropValue,
@@ -25,6 +29,7 @@ import type {
   Slot,
   StateDecl,
   StyleLayer,
+  When,
   Tool,
   Trigger,
   SurfaceAction,
@@ -55,6 +60,8 @@ type Nullable<T> = { [K in keyof T]?: T[K] | null }
 export type Op =
   | { op: 'add'; tree: TreeRef; parent: string; index: number; node: NewNode }
   | ({ op: 'remove' } & At)
+  /** `node` takes the place of the block and its id. Without `children` in it, the block's own stay. */
+  | ({ op: 'replace'; node: Omit<NewNode, 'required'> } & At)
   | ({ op: 'move'; parent: string; index: number; slot?: Slot } & At)
   | ({
       op: 'setProps'
@@ -67,14 +74,22 @@ export type Op =
       /** A `when` entry's `layer` names its own `hover`, `dark` or `darkHover`; without one, its `decl`. */
       layer:
         | StyleLayer
+        | 'atWidth'
+        | 'has'
         | {
             when: {
               state: string
-              is: string
+              /** A number or a boolean for a field of the row (`item.<field>`). */
+              is: string | number | boolean
               layer?: 'hover' | 'dark' | 'darkHover'
             }
           }
-      decl: Nullable<Decl>
+      /** May be left out beside `props` or `list`. */
+      decl?: Nullable<Decl>
+      /** The whole list of the layer `atWidth` or `has`, in place of `decl`; null or an empty list removes it. */
+      list?: AtWidth[] | Has[] | null
+      /** A `when` entry's own: the props it changes while it holds; null removes them. */
+      props?: Nullable<NonNullable<When['props']>> | null
     } & At)
   | ({ op: 'setHidden'; layout: Layout; hidden: boolean } & At)
   | ({ op: 'setSlot'; slot?: Slot; placement?: Placement | null } & At)
@@ -82,6 +97,7 @@ export type Op =
   | ({
       op: 'bindData'
       repeat?: Repeat | null
+      each?: string | null
       bind?: Record<string, Ref> | null
       showIf?: Ref | null
       showIfAny?: Ref[] | null
@@ -91,7 +107,7 @@ export type Op =
       state?: StateDecl[] | null
       on?: Trigger[] | null
     } & At)
-  | ({ op: 'setMotion'; motion: Motion | null } & At)
+  | ({ op: 'setMotion'; motion: Motion | Motion[] | null } & At)
   | ({ op: 'setLive'; live: Live | null } & At)
   | {
       op: 'insertBlock'
@@ -109,7 +125,7 @@ export type Op =
   | ({
       op: 'setInstance'
       set?: Record<string, PropValue | null>
-      overrides?: Record<string, Override | null>
+      overrides?: Record<string, UseOverride | null>
     } & At)
   | ({ op: 'detach' } & At)
   | { op: 'removeComponent'; component: string }
@@ -124,8 +140,18 @@ export type Op =
       inFooter?: boolean
       icon?: string
       navLabel?: string
+      group?: string
+      search?: boolean
       cache?: boolean | number
       dnsPrefetch?: boolean
+      description?: string
+      image?: string
+      jsonLd?: Page['jsonLd']
+      each?: string
+      lang?: string
+      translationOf?: string
+      titleOnly?: true
+      notFound?: true
     }
   | { op: 'removePage'; page: string }
   | {
@@ -137,20 +163,34 @@ export type Op =
       inMenu?: boolean
       inFooter?: boolean
       icon?: string
-      /** `null` takes this one and the two below away. */
+      /** `null` takes this one and those below away. */
       navLabel?: string | null
+      group?: string | null
+      search?: boolean | null
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
+      description?: string | null
+      image?: string | null
+      jsonLd?: Page['jsonLd'] | null
+      each?: string | null
+      lang?: string | null
+      translationOf?: string | null
+      titleOnly?: true | null
+      notFound?: true | null
     }
   | { op: 'movePage'; page: string; index: number }
   | {
       op: 'setSite'
       name?: string
       languages?: Language[]
-      centreMaxWidth?: boolean
+      centreMaxWidth?: boolean | 'all'
       navigation?: 'swap' | null
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
+      hideEmails?: boolean | null
+      print?: boolean | null
+      url?: string | null
+      redirects?: Record<string, string> | null
     }
   | { op: 'setLook'; look: Look }
   | { op: 'setSiteStyles'; styles: Nullable<SiteStyles> }
@@ -163,7 +203,7 @@ export type Op =
   | { op: 'setGrants'; grants: Grant[] }
   | { op: 'setAgents'; agents: Agents | null }
   | ({ op: 'setTool'; tool: Tool | null } & At)
-  | ({ op: 'setActs'; acts: string[] | null } & At)
+  | ({ op: 'setActs'; acts: Offered[] | null } & At)
 
 export type ChangeRequest = {
   site: string
@@ -198,9 +238,9 @@ export type ApplyResult =
       notes: Note[]
     }
   | { ok: false; problems: Problem[] }
-/** `doc` is the document the operation works on (for a `restore`, the revision it restores). `head` is the document it replaces, given for a `restore`. A surface batch also passes `setAction`. */
+/** `doc` is the document the operation works on (for a `restore`, the revision it restores). `head` is the document it replaces, given for a `restore`. A surface batch also passes `setAction` and `reset`. */
 export type Allow = (
-  op: Op | SetActionOp | { op: 'restore'; to: number },
+  op: Op | SetActionOp | ResetOp | { op: 'restore'; to: number },
   doc: SiteDocument,
   head?: SiteDocument,
 ) => Problem | undefined
@@ -215,6 +255,8 @@ export type SiteStore = {
   >
   /** The document at a revision, or `undefined`, and never a throw, for any revision the store does not hold (negative, above the head, or dropped). */
   get(site: string, revision: number): Promise<SiteDocument | undefined>
+  /** Asked by `restore` and the `diff` tool when `get` gave nothing: the problem when the store holds the revision and what it kept of it is damaged, else `undefined`. */
+  damaged?(site: string, revision: number): Promise<Problem | undefined>
   /** The limits revision `revision` was judged with: `{}` when it set none, `undefined` when they cannot be rebuilt (or the store does not hold the revision). A store without it keeps no limits per revision. */
   limitsAt?(site: string, revision: number): Promise<Limits | undefined>
   replay(
@@ -275,6 +317,15 @@ export type SetActionOp = {
   id: string
   action: SurfaceAction | null
 }
+/** Puts back what a person changed on a block of a surface; it changes no document. Not in `Op`, as `setAction`. */
+export type ResetOp = {
+  op: 'reset'
+  tree: TreeRef
+  /** A block, or a part of a piece as events name it (`c1.note`). */
+  id: string
+  /** One row, by the key an event reports. */
+  row?: string
+}
 /** The operations meant for a runtime surface. */
 export type SurfaceOp =
   | Extract<
@@ -289,9 +340,13 @@ export type SurfaceOp =
           | 'remove'
           | 'insertBlock'
           | 'setBlockSetting'
+          | 'replace'
+          | 'setStates'
+          | 'bindData'
       }
     >
   | SetActionOp
+  | ResetOp
 export type SurfaceRequest = Omit<ChangeRequest, 'ops'> & { ops: SurfaceOp[] }
 
 export const refuse = (

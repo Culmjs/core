@@ -11,13 +11,25 @@ import {
   renderAgentSource,
   plainAgentCode,
   renderProbe,
+  renderGpuHost,
+  renderGpuRefusals,
   renderGpuWorker,
   renderMount,
+  renderPage,
+  renderPageTools,
   renderFrame,
+  SURFACE_WITHOUT,
 } from '../gen-scripts.ts'
+import { compileSurface } from '../../packages/core/src/compile/surface.ts'
+import {
+  n,
+  surfaceDoc,
+  surfaceRegistry,
+  PROFILE,
+} from '../../packages/core/__tests__/surfaceKit.ts'
 import { renderWasmModule } from '../gen-gpu-wasm.ts'
 import { WASM_LIMITS } from '../../packages/core/src/registry/gpu.ts'
-import { byteLength } from '../../packages/core/src/compile/budgets.ts'
+import { BUDGETS, byteLength } from '../../packages/core/src/compile/budgets.ts'
 import { PROBE_SCRIPT } from '../../packages/core/src/measure/probeMin.ts'
 import {
   RIPPLE_WASM_BASE64,
@@ -31,12 +43,18 @@ import {
   HOVER_SCRIPT,
   KEYS_SCRIPT,
   OPEN_SCRIPT,
+  READ_SCRIPT,
   STATES_SCRIPT,
+  PICTURES_SCRIPT,
   TIMELINE_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   LIVE_SCRIPT,
   LIVE_INTEGRITY,
   NAV_SCRIPT,
+  PAGE_SCRIPT,
+  LIST_SCRIPT,
+  ROWS_SCRIPT,
   NAV_INTEGRITY,
   ISLANDS_SCRIPT,
   ISLANDS_INTEGRITY,
@@ -76,11 +94,9 @@ test('agentSource.ts is up to date', () => {
 
 test('AGENT_SOURCE is never longer than its key-shared form', () => {
   const shared = shareScriptKeys(plainAgentCode(), ['defaults', 'vars'])
-  const src = renderAgentSource()
-  assert.ok(
-    Buffer.byteLength(JSON.parse(src.slice(src.indexOf('= ') + 2))) <=
-      Buffer.byteLength(shared),
-  )
+  // the first of the two scripts it writes
+  const src = /AGENT_SOURCE = (.*)/.exec(renderAgentSource())![1]!
+  assert.ok(Buffer.byteLength(JSON.parse(src)) <= Buffer.byteLength(shared))
 })
 
 test('rippleModule.ts is up to date and within fixed WASM ceilings', async () => {
@@ -195,17 +211,27 @@ test('every selection of inline scripts authorizes exactly the executable bytes 
         HOVER_SCRIPT,
         KEYS_SCRIPT + HOVER_SCRIPT,
       ])
-        for (const states of [false, true])
+        for (const states of [
+          [],
+          ['states'],
+          ['pictures'],
+          ['states', 'pictures'],
+        ] as const)
           for (const timeline of [
             '',
             TIMELINE_SCRIPT,
             PLAYBACK_TIMELINE_SCRIPT,
+            TRIGGERS_TIMELINE_SCRIPT,
           ])
             for (const gpu of [false, true]) {
               const scripts: PageScript[] = [
                 { name: 'base', code: BASE_SCRIPT + open + email + keys },
               ]
-              if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
+              for (const name of states)
+                scripts.push({
+                  name,
+                  code: name === 'states' ? STATES_SCRIPT : PICTURES_SCRIPT,
+                })
               if (timeline) scripts.push({ name: 'timeline', code: timeline })
               if (gpu)
                 scripts.push({ name: 'gpuLoader', code: GPU_LOADER_SCRIPT })
@@ -232,14 +258,13 @@ test('a script that is not one of the shipped ones gets no hash: a base, states,
     BASE_SCRIPT + KEYS_SCRIPT + KEYS_SCRIPT,
     BASE_SCRIPT + HOVER_SCRIPT + KEYS_SCRIPT,
     BASE_SCRIPT + ';' + STATES_SCRIPT,
-    KEYS_SCRIPT,
+    KEYS_SCRIPT + BASE_SCRIPT,
   ])
     refused({ name: 'base', code })
-  for (const name of ['states', 'timeline', 'gpuLoader'] as const)
+  for (const name of ['states', 'pictures', 'timeline', 'gpuLoader'] as const)
     refused(base, { name, code: 'alert(1)' })
   refused(base, { name: 'states', code: STATES_SCRIPT + ';alert(1)' })
   refused(base, { name: 'timeline', code: STATES_SCRIPT })
-  refused({ name: 'states', code: STATES_SCRIPT })
 })
 
 test('the shipped scripts use no syntax newer than ES2017 and make no request and touch no storage', () => {
@@ -249,9 +274,12 @@ test('the shipped scripts use no syntax newer than ES2017 and make no request an
     EMAIL_SCRIPT,
     KEYS_SCRIPT,
     HOVER_SCRIPT,
+    READ_SCRIPT,
     STATES_SCRIPT,
+    PICTURES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
+    TRIGGERS_TIMELINE_SCRIPT,
   ]) {
     // esbuild lowers newer syntax instead of throwing: if es2017 output differs from esnext output, something was lowered
     const out = (target: string) =>
@@ -269,10 +297,10 @@ test('the shipped scripts use no syntax newer than ES2017 and make no request an
   }
 })
 
-test('the live script is a file of its own: ES2017, no markup writes', () => {
+test('the live script is a file of its own: ES2020, no markup writes', () => {
   const out = (target: string) =>
     transformSync(LIVE_SCRIPT, { target, minify: false }).code
-  assert.equal(out('es2017'), out('esnext'))
+  assert.equal(out('es2020'), out('esnext'))
   for (const word of [
     'innerHTML',
     'insertAdjacentHTML',
@@ -322,6 +350,7 @@ function listenersOnPage(script: string): {
     setAttribute() {},
     addEventListener: () => void onElements++,
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    dataset: {},
     style: { setProperty() {} },
     querySelectorAll: () => [],
     showPopover() {},
@@ -335,6 +364,7 @@ function listenersOnPage(script: string): {
   const document = {
     querySelectorAll: () => list,
     getElementById: () => el,
+    createTreeWalker: () => ({ nextNode() {} }),
     addEventListener: (t: string) => void onPage.push('document ' + t),
   }
   const window = {
@@ -403,15 +433,21 @@ test('the premises of the nav script hold: no other shipped script has the email
     OPEN_SCRIPT,
     KEYS_SCRIPT,
     HOVER_SCRIPT,
+    READ_SCRIPT,
     STATES_SCRIPT,
+    PICTURES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
+    TRIGGERS_TIMELINE_SCRIPT,
     GPU_LOADER_SCRIPT,
     LIVE_SCRIPT,
+    ROWS_SCRIPT,
     SCHEME_SCRIPT,
     BEACON_SCRIPT,
     VENDORS_SCRIPT,
     TOOLS_SCRIPT,
+    PAGE_SCRIPT,
+    LIST_SCRIPT,
     POINTER_SCRIPT,
   }))
     assert.ok(!text.includes(mark), name)
@@ -457,6 +493,39 @@ test('the keys script puts its four listeners (click, toggle, pointermove, keydo
   }
 })
 
+test('the pictures script puts its listeners on document, once, even when document.addEventListener is hidden, and looks again at the pictures of a page swapped in', () => {
+  const add = EventTarget.prototype.addEventListener
+  const on: string[] = []
+  EventTarget.prototype.addEventListener = function (type, ...rest) {
+    on.push(type)
+    return add.call(this, type, ...(rest as [never]))
+  }
+  try {
+    let looked = 0
+    const doc = Object.assign(new EventTarget(), {
+      addEventListener: () => {},
+      querySelectorAll: () => (looked++, []),
+    })
+    const run = () =>
+      new Function('document', 'window', PICTURES_SCRIPT)(doc, {
+        innerHeight: 800,
+      })
+    run()
+    run()
+    assert.deepEqual(on, [
+      'load',
+      'scroll',
+      'click',
+      'pointerover',
+      'pointerdown',
+      'focusin',
+    ])
+    assert.equal(looked, 2)
+  } finally {
+    EventTarget.prototype.addEventListener = add
+  }
+})
+
 test('the hover script puts its listeners on document, once, even when document.addEventListener is hidden, as the keys script does', () => {
   const add = EventTarget.prototype.addEventListener
   const on: string[] = []
@@ -487,6 +556,46 @@ test('the hover script puts its listeners on document, once, even when document.
   }
 })
 
+test('the reading script puts its listeners on window, once: a swap runs the page text again, which only marks the page', () => {
+  const on: string[] = []
+  const add = EventTarget.prototype.addEventListener
+  EventTarget.prototype.addEventListener = function (type) {
+    on.push(type)
+  }
+  try {
+    let frames = 0
+    const doc = {}
+    const run = () =>
+      new Function('document', 'window', 'requestAnimationFrame', READ_SCRIPT)(
+        doc,
+        {},
+        () => ++frames,
+      )
+    run()
+    run()
+    assert.deepEqual(on, ['scroll', 'resize', 'hashchange', 'load'])
+    // one frame is asked for at a time
+    assert.equal(frames, 1)
+  } finally {
+    EventTarget.prototype.addEventListener = add
+  }
+})
+
+test('gpuRefusalMin.ts is current, and only that copy of the GPU host holds the reasons', () => {
+  assert.equal(
+    readFileSync(
+      new URL(
+        '../../packages/core/src/measure/gpuRefusalMin.ts',
+        import.meta.url,
+      ),
+      'utf8',
+    ),
+    renderGpuRefusals(),
+  )
+  assert.match(renderGpuRefusals(), /gpuRefused/)
+  assert.doesNotMatch(renderGpuHost(), /gpuRefused|"covered"/)
+})
+
 test('probeMin.ts is current', () => {
   assert.equal(
     readFileSync(
@@ -501,12 +610,12 @@ test('probeMin.ts is current', () => {
 test('PROBE_SCRIPT is one function expression', () =>
   assert.equal(typeof new Function(`return (${PROBE_SCRIPT})`)(), 'function'))
 
-test('mount.js is up to date, self-contained, parses no markup', t => {
+test('mount.js is up to date, self-contained, parses no markup', async t => {
   const text = readFileSync(
     new URL('../../packages/surface/src/mount.js', import.meta.url),
     'utf8',
   )
-  assert.equal(text, renderMount(), 'run `npm run gen:scripts`')
+  assert.equal(text, await renderMount(), 'run `npm run gen:scripts`')
   const bytes = Buffer.byteLength(text)
   t.diagnostic(`mount.js: ${bytes} bytes`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/)
@@ -524,7 +633,7 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
       new URL('../../packages/surface/src/frameSource.ts', import.meta.url),
       'utf8',
     ),
-    renderFrame(),
+    await renderFrame(),
     'run `npm run gen:scripts`',
   )
   const { FRAME_SOURCE } =
@@ -551,4 +660,70 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
     /innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment|document\.write|setHTMLUnsafe/,
   )
   assert.doesNotMatch(js, /ui\/open-link|clientInfo/)
+})
+
+test('the script that makes page tools of a surface is generated and under its ceiling', async t => {
+  const text = readFileSync(
+    new URL('../../packages/surface/src/pageTools.js', import.meta.url),
+    'utf8',
+  )
+  assert.equal(text, renderPageTools(), 'run `npm run gen:scripts`')
+  // the first line says where the file comes from; the page is not sent it
+  const sent = byteLength(text.slice(text.indexOf('\n') + 1))
+  t.diagnostic(`surface-tools.js: ${sent} bytes`)
+  assert.ok(sent <= BUDGETS.surfaceTools)
+  assert.equal(BUDGETS.surfaceTools, 4_000)
+})
+
+test('the module of a surface in a page is generated, self-contained and under its ceiling', async t => {
+  const text = readFileSync(
+    new URL('../../packages/surface/src/page.js', import.meta.url),
+    'utf8',
+  )
+  assert.equal(text, await renderPage(), 'run `npm run gen:scripts`')
+  t.diagnostic(`page.js: ${byteLength(text)} bytes`)
+  assert.ok(byteLength(text) <= BUDGETS.surface)
+  assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/)
+  assert.match(text, /export\s*\{[^}]*\bas default\s*\}/)
+})
+
+test('a surface refuses each trigger whose code its scripts go without', () => {
+  const problems = (on: object[]) => {
+    const c = compileSurface(
+      surfaceDoc(
+        n('holder', 'column', {
+          state: [{ name: 'pick', values: ['a', 'b'], initial: 'a' }],
+          children: [n('x', 'button', { props: { label: 'Go' }, on } as never)],
+        }),
+      ),
+      { registry: surfaceRegistry(), profile: PROFILE },
+    )
+    return c.ok ? [] : c.problems
+  }
+  assert.deepEqual(
+    problems([{ on: 'click', do: { set: 'pick', to: 'b' } }]),
+    [],
+  )
+  for (const { triggers, code } of SURFACE_WITHOUT)
+    for (const t of triggers)
+      assert.ok(
+        problems([t]).some(
+          p =>
+            p.rule === 'surface.trigger' &&
+            p.path === (t.on === 'click' ? 'on.0.do.value' : 'on.0.on'),
+        ),
+        `a surface takes ${JSON.stringify(t)}, but its scripts go without \`${code}\`: take that part out of SURFACE_WITHOUT`,
+      )
+})
+
+test('the scripts of a surface go without the code of those triggers, and a page keeps it', () => {
+  const file = (name: string) =>
+    readFileSync(
+      new URL(`../../packages/surface/src/${name}`, import.meta.url),
+      'utf8',
+    )
+  const parts = [/mouseenter/, /IntersectionObserver/, /-view\$/]
+  for (const name of ['mount.js', 'page.js', 'frameSource.ts'])
+    for (const part of parts) assert.doesNotMatch(file(name), part, name)
+  for (const part of [...parts, /data-v-/]) assert.match(STATES_SCRIPT, part)
 })

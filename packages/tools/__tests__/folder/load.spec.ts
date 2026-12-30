@@ -101,6 +101,7 @@ test('a short form is expanded with the registered block and its settings applie
     file: 'pages/home.json',
     path: ['root', 'children', 0],
     form: 'in-short',
+    block: 'the block "hero" of the plug-in "local"',
     written: false,
   })
   // the menu page's card grid repeats over the source its setting names
@@ -430,7 +431,7 @@ test('a list tool action that names an unwritten id is refused as before', async
     )
   const l = await load({ 'pages/menu.json': at(`{ "turn": "${target}" }`) })
   assert.equal(l.doc, undefined)
-  assert.match(l.problems[0]!.message, /no written id/)
+  assert.ok(l.problems.some(p => /no written id/.test(p.message)))
 })
 
 test('a JSON syntax error in a file the loader owns is one problem and the load returns no document', async () => {
@@ -612,7 +613,7 @@ test('a link in pages/, blocks/ or data/ that leaves the project is refused at t
     const l = await loadFolder(dir, registry)
     assert.deepEqual(
       l.problems.map(p => [p.file, p.line, p.code]),
-      ['pages/zz.json', 'blocks/zz.json', 'data/zz.json'].map(f => [
+      ['blocks/zz.json', 'data/zz.json', 'pages/zz.json'].map(f => [
         f,
         1,
         'POLICY_VIOLATION',
@@ -741,7 +742,10 @@ test('a tool on a component use is refused: it belongs on the component', async 
   const p = l.problems[0]
   assert.ok(p, 'refused')
   assert.equal(p.file, 'pages/menu.json')
-  assert.match(p.message, /component use cannot carry a tool/)
+  assert.match(
+    p.message,
+    /piece use cannot carry a tool itself\. Write it in "overrides"/,
+  )
 })
 
 test('a site.json whose "name" is not text, or whose "look" is not an object, is a problem at the key', async () => {
@@ -771,6 +775,76 @@ test('a site.json whose "name" is not text, or whose "look" is not an object, is
     (await load({ 'site.json': JSON.stringify(rest) })).problems.filter(x =>
       /"name"|"look"/.test(x.message),
     ),
+    [],
+  )
+})
+
+test('a key of the wrong shape is a problem at the key, never dropped', async () => {
+  const PIECE = 'pieces/visit-card.json'
+  type Json = Record<string, unknown>
+  const cases: [string, (file: Json) => Json, string, unknown, string][] = [
+    [
+      PIECE,
+      f => f,
+      'settings',
+      {},
+      '"settings" must be a list of the settings a use may give.',
+    ],
+    [
+      PIECE,
+      f => f,
+      'variants',
+      {},
+      '"variants" must be a list of what each choice changes.',
+    ],
+    [PIECE, f => f, 'name', 4, '"name" must be text.'],
+    [PIECE, f => f.root as Json, 'name', 4, '"name" must be text.'],
+    [PIECE, f => f.root as Json, 'slot', 'x', '"slot" must be an object.'],
+    [
+      'pages/about.json',
+      f => (f.root = { block: 'hero' }) as Json,
+      'look',
+      4,
+      '"look" must be text: the id of a look of the block.',
+    ],
+    ['site.json', f => f, 'fonts', {}, '"fonts" must be a list of fonts.'],
+    ['site.json', f => f, 'styles', [], '"styles" must be an object.'],
+    [
+      'site.json',
+      f => f,
+      'languages',
+      'fa',
+      '"languages" must be a list of languages.',
+    ],
+    [
+      'site.json',
+      f => f,
+      'centreMaxWidth',
+      'yes',
+      '"centreMaxWidth" must be true, false or "all".',
+    ],
+  ]
+  for (const [name, at, key, value, message] of cases)
+    for (const wrong of [value, null]) {
+      const file = structuredClone(parseFile(text(name)).value) as Json
+      at(file)[key] = wrong
+      const l = await load({ [name]: JSON.stringify(file, null, 2) })
+      const label = `${name} ${key} ${JSON.stringify(wrong)}`
+      assert.deepEqual(
+        l.problems.map(p => [p.code, p.message, p.file, p.line !== undefined]),
+        [['INVALID_DOCUMENT', message, name, true]],
+        label,
+      )
+      assert.equal(l.doc, undefined, label)
+    }
+  // false is the default written out
+  const site = parseFile(text('site.json')).value as Json
+  assert.deepEqual(
+    (
+      await load({
+        'site.json': JSON.stringify({ ...site, centreMaxWidth: false }),
+      })
+    ).problems,
     [],
   )
 })

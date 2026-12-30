@@ -39,6 +39,7 @@ const view = mountSurface(
         { name: 'culm_surface_event', arguments: { event } },
         draw,
       ),
+    appear: document.body.getAttribute('data-appear') as 'fade',
   },
 )
 addEventListener('message', ({ source, data: m }) => {
@@ -70,7 +71,7 @@ addEventListener('message', ({ source, data: m }) => {
 send(
   'ui/initialize',
   {
-    appInfo: { name: 'culm-surface', version: '0.0.1-beta.10' },
+    appInfo: { name: 'culm-surface', version: '0.0.1-beta.11' },
     appCapabilities: {},
     protocolVersion: '2026-01-26',
   },
@@ -82,7 +83,8 @@ send(
       const width = d.scrollWidth
       // the body's: the root's is at least the frame's own height, so a frame the host sized never shrinks
       const height = document.body.scrollHeight
-      if (width !== lw || height !== lh)
+      // nothing is drawn yet: a host that did as told would close the frame
+      if ((height || lh) && (width !== lw || height !== lh))
         send(NOTE + 'size-changed', {
           width: (lw = width),
           height: (lh = height),

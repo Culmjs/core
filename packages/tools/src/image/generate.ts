@@ -290,7 +290,7 @@ export function collectImageRequests(
   const problems: Problem[] = []
   ops.forEach((op, i) => {
     if (!isObj(op)) return
-    if (op.op === 'add')
+    if (op.op === 'add' || op.op === 'replace')
       scanNodeGen(op.node, i, 'node', config, wants, problems)
     else if (
       op.op === 'setProps' &&
@@ -415,7 +415,7 @@ export function rewriteImageOps(
 ): unknown[] {
   return ops.map(op => {
     if (!isObj(op)) return op
-    if (op.op === 'add')
+    if (op.op === 'add' || op.op === 'replace')
       return { ...op, node: rewriteNode(op.node, resolved, config) }
     if (
       op.op === 'setProps' &&
@@ -423,7 +423,7 @@ export function rewriteImageOps(
       op.props.generate !== undefined
     )
       return { ...op, props: rewriteProps(op.props, resolved, config).props }
-    if (op.op === 'setStyle')
+    if (op.op === 'setStyle' && op.decl !== undefined)
       return { ...op, decl: rewriteDecl(op.decl, resolved, config) }
     return op
   })

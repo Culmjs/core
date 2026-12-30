@@ -6,6 +6,7 @@ export const LIST_TOOLS = [
   'more',
   'turn',
   'scheme',
+  'sort',
 ] as const
 export type ListTool = (typeof LIST_TOOLS)[number]
 
@@ -32,7 +33,12 @@ export const TOOL_TARGETS = [
   'filter',
   'more',
   'turn',
+  'sort',
 ] as const
+
+/** The two that compare the data of the rows, which the rows script does (scripts/rowsHost.ts): every sort, and a filter by a field or on one. */
+export const byData = (on: unknown, d: object): boolean =>
+  'sort' in d || ('filter' in d && ('field' in d || on === 'change'))
 
 /** Whether `v` is the action's own word rather than a node's id. */
 export const toolWord = (verb: string, v: unknown) =>

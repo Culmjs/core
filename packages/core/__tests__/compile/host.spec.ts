@@ -1,4 +1,6 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import {
@@ -290,7 +292,7 @@ test('with no host option, every fixture page is byte for byte what it was', () 
   const all = FIXTURES.map(([name, d, o]) => {
     const r = compilePage(d, 'home', o)
     assert.ok(r.ok, name)
-    return r.html
+    return withPattern(r.html)
   }).join('\n')
   assert.equal(
     createHash('sha256').update(all).digest('hex'),
@@ -305,7 +307,12 @@ test('with no host option, every fixture page is byte for byte what it was', () 
     // beta.10 Task 1.33: rules of one body in one layer share a selector list, so the CSS of the pages shrinks; scripts unchanged; was 8f61f6910e98e0a6d1ce3d2d2ee60b55939c56e4e2d383fdaffb37aea016974c
     // beta.10 Task 2.7: the states script closes one thing for one Escape and ranks a tab list's tabs for its stop (3,205 to 3,453 bytes); markup and CSS unchanged; was e784564ea2ea565de6579ff9738d1a2c03fdc0714c42714564fa99eeefd2ed9a
     // beta.10: a form's trap label is inert, so a dialog never gives it the focus; nothing else changed; was eb2dfdac4989aa5bac4a49a0c4ec21bec76f8c0f88dc267be5add969d7cc527d
-    'e4837714a3f2792a4ea549d436b6a52e21a3c5f6ecf51079313f571470ffbdc5',
+    // beta.11: a menu with no links writes no landmark; nothing else changed; was e4837714a3f2792a4ea549d436b6a52e21a3c5f6ecf51079313f571470ffbdc5
+    // beta.11: the states script keeps `aria-pressed` on the choices of a state (3,453 to 3,539 bytes); markup and CSS unchanged; was 21b46999ddd44fd672e6778edf9261faf966f4e8fccc36d933c38351431a91cc
+    // beta.11: the states script says the choice of a button a patch draws, and reads the first state a click sets (3,539 to 3,676 bytes); markup and CSS unchanged; was b288d9594dab02752c34a4661cb06d451a0b4d69781f83a6d0854085e5f8bead
+    // beta.11: the states script follows a button with `pressed` (3,676 to 3,930 bytes); markup and CSS unchanged; was 8b9110bfe1ec72c4234f8fd5afc1b4b681da7ff4b4b179f972791abce88bca07
+    // beta.11: the email script puts the words of a hidden address right as the page loads (277 to 397 bytes); with the old script text the pages are as before; was 9d495f355fab65dddda75a1cf71f4dc0ffc68d4e7503b21bbf26d261571bbb9a
+    '1aecd975714eb6f25b2d5f21a8ad934320a8a5a6c7210272ac7b3ed02c19c400',
   )
 })
 
@@ -527,6 +534,17 @@ test("a language's labels name the menus, links and skip link; other languages k
   )
   const doc = {
     ...base,
+    // a menu with no links is not written, and `half` needs two
+    pages: ['', '2'].flatMap(n =>
+      base.pages.map(p => ({
+        ...p,
+        id: p.id + n,
+        slug: n ? '/two' : p.slug,
+        inMenu: true,
+        inFooter: true,
+        root: n ? { ...p.root, id: 'root2', children: [] } : p.root,
+      })),
+    ),
     header: { ...base.header, children: [m('hm', { which: 'menu' })] },
   }
   const alts = [{ code: 'ar', href: '/ar/', name: 'العربية' }]

@@ -777,6 +777,15 @@ test('add with an icon lucide:camera nested two deep writes LICENSE then camera.
   )
 })
 
+test('an icon of the block a replace gives is fetched', async () => {
+  const { dir, doc, o } = await site()
+  const { node } = nested('lucide:camera')
+  assert.ok(
+    (await fetchFor(dir, doc, [{ op: 'replace', id: 'x', node }], o)).ok,
+  )
+  assert.deepEqual(await svgs(dir), ['lucide/camera.svg'])
+})
+
 test('the LICENSE of an ISC, MIT or Apache-2.0 set holds the licence text and the holder; a CC-BY set holds the attribution only', async () => {
   const { dir, doc, o } = await site()
   const r = await fetchFor(
@@ -927,7 +936,124 @@ test('setProps name on an icon fetches; setProps name on a field does not', asyn
   assert.deepEqual(await svgs(b.dir), ['lucide/a2.svg'])
 })
 
-test('a dropped connection after LICENSE leaves LICENSE and no svg; the retry writes the svg', async () => {
+test('an icon a use of a piece names is fetched, in set and in overrides, and words that look like one are not', async () => {
+  const part = (id: string, kind: string, more: object) =>
+    ({ id, kind, name: id, slot: {}, ...more }) as never
+  const go = part('go', 'button', {
+    props: { label: 'Go' },
+    showIf: { from: 'item', field: 'open' },
+  })
+  const setting = (key: string, more: object) => ({
+    key,
+    label: key,
+    type: 'text' as const,
+    ...more,
+  })
+  const pieces = [
+    {
+      id: 'act',
+      name: 'Act',
+      root: part('top', 'row', { children: [go, part('ic', 'icon', {})] }),
+      props: [
+        setting('picture', { part: 'go', field: 'icon' }),
+        setting('words', { part: 'go', field: 'label' }),
+      ],
+      variants: [],
+    },
+    // a piece whose setting is handed to the use inside
+    {
+      id: 'outer',
+      name: 'Outer',
+      root: part('box', 'column', {
+        children: [part('in', 'instance', { component: 'act' })],
+      }),
+      props: [setting('sign', { part: 'in', setting: 'picture' })],
+      variants: [],
+    },
+  ]
+  const use = (component: string, more: object) => ({
+    op: 'add',
+    tree: { page: 'home' },
+    parent: 'root',
+    index: 0,
+    node: { id: 'u1', kind: 'instance', component, ...more },
+  })
+  const over = { overrides: { ic: { props: { name: 'lucide:camera' } } } }
+  const held = part('u0', 'instance', { component: 'act' })
+  const cases: [string, object, string[]][] = [
+    [
+      'set',
+      use('act', { set: { picture: 'lucide:camera' } }),
+      ['lucide/camera.svg'],
+    ],
+    [
+      'handed on',
+      use('outer', { set: { sign: 'lucide:camera' } }),
+      ['lucide/camera.svg'],
+    ],
+    ['overrides', use('act', over), ['lucide/camera.svg']],
+    [
+      'setInstance',
+      {
+        op: 'setInstance',
+        tree: { page: 'home' },
+        id: 'u0',
+        set: { picture: 'lucide:camera' },
+      },
+      ['lucide/camera.svg'],
+    ],
+    [
+      'one language',
+      {
+        op: 'setSite',
+        languages: [
+          {
+            code: 'de',
+            overrides: { u0: { set: { picture: 'lucide:camera' } } },
+          },
+        ],
+      },
+      ['lucide/camera.svg'],
+    ],
+    ['words', use('act', { set: { words: 'lucide:camera' } }), []],
+  ]
+  for (const [name, op, want] of cases) {
+    const { dir, doc, o } = await site()
+    doc.components = pieces
+    doc.pages[0]!.root.children = [held]
+    const r = await fetchFor(dir, doc, [op], o)
+    assert.ok(r.ok, `${name}: ${JSON.stringify(r)}`)
+    assert.deepEqual(await svgs(dir), want, name)
+  }
+})
+
+test("an icon and words that only one language's header has are fetched", async () => {
+  const { dir, doc: d0, o } = await site()
+  const doc = structuredClone(d0)
+  doc.header.children = [
+    { id: 'ic', kind: 'icon', name: 'ic', slot: {} },
+    { id: 'tx', kind: 'text', name: 'tx', slot: {}, props: { runs: [] } },
+  ]
+  const languages = [
+    { code: 'en' },
+    {
+      code: 'ru',
+      overrides: {
+        ic: { props: { name: 'lucide:camera' } },
+        tx: { text: 'Привет' },
+      },
+    },
+  ]
+  assert.ok((await fetchFor(dir, doc, [{ op: 'setSite', languages }], o)).ok)
+  assert.deepEqual(await svgs(dir), ['lucide/camera.svg'])
+  // the words are the site's by now, and the batch only names the font
+  doc.languages = languages
+  assert.ok((await fetchFor(dir, doc, set(slab()), o)).ok)
+  const held = await readdir(join(dir, 'fonts/roboto-slab'))
+  assert.ok(held.some(f => /cyrillic/.test(f)))
+})
+
+test('a connection dropped after the licence was read leaves nothing; the retry writes LICENSE and the svg', async () => {
   const { dir, doc, o } = await site()
   fake.fail('/iconify/lucide.json', 'drop')
   const ops = [addIcon('i1', { name: 'lucide:camera' })]
@@ -936,9 +1062,7 @@ test('a dropped connection after LICENSE leaves LICENSE and no svg; the retry wr
   assert.equal(r.problems[0]!.code, 'FETCH_FAILED')
   assert.ok(r.problems[0]!.message.includes('lucide:camera'))
   assert.deepEqual(await svgs(dir), [])
-  assert.ok(
-    (await readdir(join(dir, 'assets/icons/lucide'))).includes('LICENSE'),
-  )
+  await assert.rejects(readdir(join(dir, 'assets/icons/lucide')))
   assert.deepEqual(Object.keys((await readHeld(dir)).icons), [])
   fake.heal()
   assert.ok((await fetchFor(dir, doc, ops, o)).ok)

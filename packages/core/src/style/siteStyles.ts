@@ -1,10 +1,19 @@
-import { hint, missingRefs, PROPS, SPACE_STEPS, STYLE_ID_RE } from './decl.ts'
+import {
+  checkColor,
+  hint,
+  MAX_TEXT,
+  missingRefs,
+  PROPS,
+  SPACE_STEPS,
+  STYLE_ID_RE,
+} from './decl.ts'
 import {
   type Decl,
   type Look,
   type SiteShadowValue,
   type SiteStyles,
 } from '../document/index.ts'
+import { CODE_PARTS } from '../document/codeLanguages.ts'
 import { isObj } from '../document/rules.ts'
 
 /** The paragraph text styles the Studio offered before site styles; Lead, Body, Eyebrow and Muted keep these values. */
@@ -76,6 +85,7 @@ export function defaultSiteStyles(look: Look): SiteStyles {
 const TEXT_KEYS = [
   'font',
   'size',
+  'fluidSize',
   'weight',
   'lineHeight',
   'letterSpacing',
@@ -97,14 +107,21 @@ export function checkSiteStyles(
     !isObj(v) ||
     Object.keys(v).some(
       k =>
-        !['colors', 'text', 'space', 'shadows', 'motion', 'textRange'].includes(
-          k,
-        ),
+        ![
+          'colors',
+          'text',
+          'space',
+          'shadows',
+          'links',
+          'motion',
+          'textRange',
+          'code',
+        ].includes(k),
     )
   )
     return {
       problems: [
-        'styles must hold colors, text, space and shadows, and may hold motion',
+        'styles must hold colors, text, space and shadows, and may hold links and motion',
       ],
     }
   if (v.motion !== undefined && v.motion !== 'off')
@@ -123,7 +140,7 @@ export function checkSiteStyles(
           (r.displayMax === undefined ||
             (Number.isInteger(r.displayMax) &&
               (r.displayMax as number) >= (r.max as number) &&
-              (r.displayMax as number) <= 240))
+              (r.displayMax as number) <= MAX_TEXT))
         ? {
             min: r.min as number,
             max: r.max as number,
@@ -132,7 +149,7 @@ export function checkSiteStyles(
               : {}),
           }
         : (problems.push(
-            'styles.textRange needs a whole min and max, from 1 to 400, with min not above max; optional displayMax is a whole number from max to 240',
+            'styles.textRange needs a whole min and max, from 1 to 400, with min not above max; optional displayMax is a whole number from max to 600',
           ),
           undefined)
   const list = (key: 'colors' | 'text' | 'shadows') => {
@@ -200,7 +217,9 @@ export function checkSiteStyles(
     // A site shadow may use a site colour, never another shadow (a list holds none either): an empty list of shadows makes any `{ style }` layer a missing one.
     if (ok !== undefined && !missingRefs({ shadow: ok } as Decl, known).length)
       return [{ id: s.id, name: s.name, value: ok as SiteShadowValue }]
-    problems.push(`styles.shadows "${s.id}" has a value that is not allowed`)
+    problems.push(
+      `styles.shadows "${s.id}" has a value that is not allowed: a shadow is a list of 1 to 4 layers, each { "x", "y", "blur", "spread", "color" }, with a colour the site has`,
+    )
     return []
   })
   const text = list('text').flatMap(t => {
@@ -234,6 +253,33 @@ export function checkSiteStyles(
       },
     ]
   })
+  const code = v.code
+  if (code !== undefined) {
+    const wrong = isObj(code)
+      ? Object.keys(code).find(
+          k =>
+            !(CODE_PARTS as readonly string[]).includes(k) ||
+            checkColor(code[k]) === undefined ||
+            missingRefs({ color: code[k] } as Decl, known).length > 0,
+        )
+      : ''
+    if (wrong !== undefined)
+      problems.push(
+        `styles.code${wrong && ` "${wrong.slice(0, 40)}"`} is not allowed: it holds colours for ${CODE_PARTS.join(', ')}, each ${hint('color')}`,
+      )
+  }
+  const links = v.links === undefined ? undefined : PROPS.links.check(v.links)
+  if (
+    v.links !== undefined &&
+    (!links || missingRefs({ links } as Decl, known).length)
+  )
+    problems.push(
+      `styles.links has a value that is not allowed; it takes ${hint('links')}, with a colour the site has`,
+    )
+  else if (links?.color === 'inherit' && links.underline === false)
+    problems.push(
+      'With no colour and no line of their own, links in a paragraph look like words. Keep the underline for the site, and take it off on the titles that link.',
+    )
   const sp = v.space
   const space =
     isObj(sp) &&
@@ -258,8 +304,10 @@ export function checkSiteStyles(
           text,
           space,
           shadows,
+          ...(links ? { links: links as SiteStyles['links'] } : {}),
           ...(v.motion === 'off' ? { motion: 'off' as const } : {}),
           ...(range ? { textRange: range } : {}),
+          ...(code !== undefined ? { code: code as SiteStyles['code'] } : {}),
         },
         problems,
       }

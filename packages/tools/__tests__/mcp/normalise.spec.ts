@@ -20,6 +20,13 @@ function one(jsx: string, page = 'home') {
   return { node: add, ops: b.ops, warnings: b.warnings.map(w => w.message) }
 }
 
+/** What a write of one element is refused with. */
+const refused = (jsx: string) => {
+  const b = buildWrite(doc, registry, { page: 'home', jsx })
+  assert.ok(b.ok)
+  return b.errors.map(p => p.message)
+}
+
 // CSS authoring inputs and their normalized document values.
 const VALUES: [string, string, Obj][] = [
   ['width "100%"', '<Column style={{ width: "100%" }} />', { width: 'fill' }],
@@ -313,7 +320,7 @@ test('a font-family name is fetched as a Google font and written as up:<name>; a
   assert.match(old.warnings.join('\n'), /renamed; using "Source Sans 3"/)
 })
 
-test('a setting that does not apply is mapped to the closest equivalent, or dropped, with a warning with path, line and column', () => {
+test('a setting that does not apply is mapped to the closest equivalent with a warning, or refused, with path, line and column', () => {
   // justify on a Box: a Box does not lay out, so it becomes a Column
   const box = one(
     '<Box style={{ justify: "center", align: "center", width: 50 }}><Text level="p">x</Text></Box>',
@@ -324,15 +331,16 @@ test('a setting that does not apply is mapped to the closest equivalent, or drop
     box.warnings[0]!,
     /Box\[0\]: a Box does not align its children; made it a Column/,
   )
-  // align on a Grid has no equivalent: dropped
-  const grid = one(
-    '<Grid cols={2} style={{ align: "center", gap: 8 }}><Text level="p">x</Text></Grid>',
+  // direction on a Grid has no equivalent: refused
+  assert.deepEqual(
+    refused(
+      '<Grid cols={2} style={{ direction: "row", gap: 8 }}><Text level="p">x</Text></Grid>',
+    ),
+    ['Grid[0]: style: direction is not a style of a grid'],
   )
-  assert.deepEqual(grid.node.style.base, { gap: 8 })
-  assert.match(grid.warnings.join(), /align does not apply to a grid; dropped/)
   // bg on a Shape is its fill
   const shape = one(
-    '<Shape geometry={{ type: "rect", radius: 5 }} style={{ bg: "#cccccc", radius: 5 }} />',
+    '<Shape geometry={{ type: "rect", radius: 5 }} style={{ bg: "#cccccc" }} />',
   )
   assert.equal(shape.node.props.fill, '#cccccc')
   assert.equal(shape.node.style?.base?.bg, undefined)
@@ -342,18 +350,16 @@ test('a setting that does not apply is mapped to the closest equivalent, or drop
   // span on a cell and the setting written as a style
   const cell = one('<Grid cols={2}><Column style={{ span: 2 }} /></Grid>')
   assert.deepEqual((cell.node.children[0] as Obj).slot, { cols: 2 })
-  // an attribute that is not a setting is dropped; one that is a style moves to style
-  const attr = one(
-    '<Form><Field type="email" placeholder="Email" bogus="x" /></Form>',
-  )
+  // an attribute that is not a setting is refused; one that is a style moves to style
+  const attr = one('<Form><Field type="email" placeholder="Email" /></Form>')
   assert.equal((attr.node.children as Obj[])[0]!.props.name, 'email')
   assert.match(
     attr.warnings.join(),
     /type="email" is not a setting of <Field>; set name="email"/,
   )
   assert.match(
-    attr.warnings.join(),
-    /"bogus" is not a setting of <Field>.*dropped/,
+    refused('<Form><Field name="email" bogus="x" /></Form>').join(),
+    /"bogus" is not a setting of <Field>/,
   )
   const moved = one('<Column width="50%" />')
   assert.deepEqual(moved.node.style.base.width, { n: 50, unit: '%' })
@@ -507,7 +513,7 @@ test('translate becomes move in any layer, and JSX transform strings are read', 
   })
 })
 
-test('a translate past the offset range of core is dropped with a warning, not refused', () => {
+test('a translate past the offset range of core is refused in JSX, and a warning in pasted HTML', () => {
   for (const t of [
     'translateX(2001px)',
     'translate(0, -101%)',
@@ -524,11 +530,12 @@ test('a translate past the offset range of core is dropped with a warning, not r
         { convert: true },
       )
       assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
-      assert.deepEqual(diagnose(b, doc, registry), [], t)
+      const said = 'jsx' in source ? b.errors : b.warnings
       assert.ok(
-        b.warnings.some(w => /transform/.test(w.message)),
-        JSON.stringify(b.warnings),
+        said.some(w => /transform/.test(w.message)),
+        JSON.stringify(said),
       )
+      if ('html' in source) assert.deepEqual(diagnose(b, doc, registry), [], t)
     }
   }
   // the ends of the range still move
@@ -760,13 +767,10 @@ test('a maximum of none or one that fills less is kept in CSS, in a patch and th
       d,
     )
   }
-  // another calc keeps its warning, another size keeps `none` dropped
+  // another calc is refused, another size keeps `none` dropped
   const em = css('maxWidth: "calc(100% - 3em)"')
   assert.ok(em.ok)
-  assert.match(
-    em.warnings.map(w => w.message).join(),
-    /is not a length Culm has/,
-  )
+  assert.match(em.errors.map(w => w.message).join(), /is not a length Culm has/)
   assert.equal(
     one('<Column style={{ width: "none" }} />').node.style?.base?.width,
     undefined,
@@ -787,7 +791,7 @@ test('a maximum of none or one that fills less is kept in CSS, in a patch and th
   }
 })
 
-test('only a valid calc fills less, and an unset maximum is none; inherit and max-content on a maximum are dropped with a note', () => {
+test('only a valid calc fills less, and an unset maximum is none; inherit and max-content on a maximum are refused', () => {
   const run = (decl: string) => {
     const b = buildWrite(doc, registry, {
       page: 'home',
@@ -797,7 +801,7 @@ test('only a valid calc fills less, and an unset maximum is none; inherit and ma
     const add = b.ops.find(o => o.op === 'add')!.node as Obj
     return {
       base: add.style?.base as Obj | undefined,
-      notes: b.warnings.map(w => w.message).join(),
+      notes: b.errors.map(w => w.message).join(),
     }
   }
   for (const bad of [

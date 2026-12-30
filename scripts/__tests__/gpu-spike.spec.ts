@@ -40,11 +40,14 @@ test('the mixed HTML delivers the priced executable and one inert recoverable mo
 test('the final fixture budgets include all style bodies and the inert body script', async () => {
   const { makePage } = await import('../gpu-spike/pages.ts')
   for (const [name, cssBytes, bodyElements] of [
-    ['control', 4840, 41],
-    ['shader', 5243, 42],
-    ['wasm', 5243, 42],
-    // 5921 before identical rules shared a selector list (Task 1.33); the same page with sharing off is still 5921
-    ['mixed', 5909, 58],
+    // beta.11 writes equal declarations of one rule once: 13 less on each page, a second `display:none;`. It also leaves out the wrapper
+    // of live rules, the rules of a scheme the site never shows (548 less), and the script of a page with no pattern (an element less;
+    // on the shader and wasm pages the loader stands in its place)
+    ['control', 4337, 40],
+    ['shader', 4740, 42],
+    ['wasm', 4740, 42],
+    // 5921 before identical rules shared a selector list (Task 1.33); the same page with sharing off is still 5921; 58 more where a row that folds drops its children's basis, then the 548 (beta.11)
+    ['mixed', 5428, 58],
   ] as const) {
     const page = await makePage(name)
     assert.deepEqual(

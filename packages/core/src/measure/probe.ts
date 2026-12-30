@@ -50,7 +50,7 @@ export function measureNodes(
   const left = within ? within.left : 0
 
   const byId = new Map<string, NodeRaw>()
-  const wideBy = new Map<string, number>()
+  const wideBy = new Map<string, { by: number; in?: string }>()
   for (const el of Array.from(
     (within ? within.root : doc).querySelectorAll(
       '[data-id]:not([data-culm-skip])',
@@ -86,6 +86,8 @@ export function measureNodes(
       ['auto', 'scroll'].includes(cs.overflowY)
     )
       node.scroll = true
+    const pull = [cs.marginLeft, cs.marginRight].map(m => -parseFloat(m) || 0)
+    if (pull.some(n => n > 0)) node.pull = pull as [number, number]
     if (shown) {
       node.visible =
         !!(el.textContent || '').trim() ||
@@ -106,7 +108,13 @@ export function measureNodes(
         dict = false,
         ink0 = Infinity,
         ink1 = -Infinity
-      const lines: { top: number; n: number }[] = []
+      const lines: {
+        top: number
+        n: number
+        x0: number
+        x1: number
+        h: number
+      }[] = []
       const items: (Text | null)[] = []
       const tw =
         typeof doc.createTreeWalker === 'function' &&
@@ -182,8 +190,18 @@ export function measureNodes(
             broken = true
           wordTop = gap || join ? null : (wordTop ?? q.top)
           const last = lines[lines.length - 1]
-          if (last && Math.abs(q.top - last.top) < q.height / 2) last.n++
-          else lines.push({ top: q.top, n: 1 })
+          if (last && Math.abs(q.top - last.top) < q.height / 2) {
+            last.n++
+            last.x0 = Math.min(last.x0, q.left)
+            last.x1 = Math.max(last.x1, q.right)
+          } else
+            lines.push({
+              top: q.top,
+              n: 1,
+              x0: q.left,
+              x1: q.right,
+              h: q.height,
+            })
         }
       }
       if (chars)
@@ -194,9 +212,116 @@ export function measureNodes(
           broken,
           x0: round(ink0 + win.scrollX),
           x1: round(ink1 + win.scrollX),
+          rects: lines.map(l => [
+            round(l.x0 + win.scrollX),
+            round(l.top + win.scrollY),
+            round(l.x1 - l.x0),
+            round(l.h),
+          ]),
           size: parseFloat(cs.fontSize),
           weight: parseInt(cs.fontWeight, 10) || 400,
+          said: items
+            .map(t => (t ? t.nodeValue : ' '))
+            .join('')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 40),
         }
+      // The words of a layer (a block placed by position) that a block around it cuts. A layer cut whole is put away on purpose.
+      if (chars) {
+        let layer = false
+        // a clip between a layer and the block it is placed against does not reach it
+        let free = false
+        // the layer is one of a row or a column of layers: a rail, whose last one shows in part
+        let rail = false
+        let l = ink0,
+          r1 = ink1,
+          t = lines[0].top,
+          b = Math.max(...lines.map(q => q.top + q.h))
+        const was = [l, r1, t, b]
+        for (
+          let a: Element | null = el;
+          a && !a.classList.contains('s-site');
+          a = a.parentElement
+        ) {
+          const s = win.getComputedStyle(a)
+          if (s.position !== 'static' || (s.transform || 'none') !== 'none')
+            free = false
+          if (layer && !free) {
+            const c = a.getBoundingClientRect()
+            // words cut by the window's own edge are a crop, not a layer that does not fit its block
+            if (['hidden', 'clip'].includes(s.overflowX)) {
+              if (c.left > left + 1) l = Math.max(l, c.left)
+              if (c.right < left + width - 1) r1 = Math.min(r1, c.right)
+            }
+            if (['hidden', 'clip'].includes(s.overflowY)) {
+              t = Math.max(t, c.top)
+              b = Math.min(b, c.bottom)
+            }
+          }
+          // a dialog, a popover and a fixed block are placed against the window
+          if (s.position === 'fixed') break
+          if (s.position === 'absolute') {
+            layer = free = true
+            const at = a.getBoundingClientRect()
+            rail ||= Array.from(a.parentElement?.children ?? []).some(q => {
+              const o = q.getBoundingClientRect()
+              return (
+                q !== a &&
+                o.width > 0 &&
+                (Math.abs(o.top - at.top) < 2 ||
+                  Math.abs(o.left - at.left) < 2) &&
+                win.getComputedStyle(q).position === 'absolute'
+              )
+            })
+          }
+        }
+        const across = Math.max(l - was[0], was[1] - r1)
+        const down = Math.max(t - was[2], was[3] - b)
+        // a line's box is taller than its letters: a third of a line may go before a letter does
+        if (!rail && r1 > l && b > t && (across > 2 || down > lines[0].h / 3))
+          node.cut = Math.round(Math.max(across, down))
+      }
+      // A shape's labels, at the size the drawing's scale leaves them, and how far one passes the side of the drawing.
+      for (const t of Array.from(
+        el.querySelectorAll('text'),
+      ) as unknown as SVGTextElement[]) {
+        const svg = t.closest('svg')
+        const m = t.getScreenCTM && t.getScreenCTM()
+        const said = (t.textContent || '')
+          .trim()
+          .replace(/\s+/g, ' ')
+          .slice(0, 40)
+        if (
+          !m ||
+          !svg ||
+          !said ||
+          // the words round a stamp are its ornament
+          t.querySelector('textPath') ||
+          t.closest('[data-id]') !== el ||
+          !t.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+        )
+          continue
+        const size = round(
+          parseFloat(win.getComputedStyle(t).fontSize) *
+            Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)),
+        )
+        if (!node.smallLabel || size < node.smallLabel.size)
+          node.smallLabel = { size, said }
+        const q = t.getBoundingClientRect()
+        const c = svg.getBoundingClientRect()
+        const by = Math.round(Math.max(c.left - q.left, q.right - c.right))
+        // a turned label has a box wider than its letters
+        if (
+          by > 2 &&
+          q.right > c.left &&
+          q.left < c.right &&
+          Math.abs(m.b) < 0.01 &&
+          win.getComputedStyle(svg).overflowX !== 'visible' &&
+          by > (node.cutLabel ? node.cutLabel.by : 0)
+        )
+          node.cutLabel = { by, said }
+      }
       // Past the window edge, once ancestors that clip (but not .s-site, which clips everything) have cut the box.
       let x0 = r.left,
         x1 = r.right,
@@ -212,6 +337,31 @@ export function measureNodes(
         a = a.parentElement
       ) {
         const s = win.getComputedStyle(a)
+        // an open dialog or popover: it is judged against the window, and what is in it against its own edges, unless it means to cut
+        if (
+          (a as HTMLElement).popover ||
+          ((a as HTMLDialogElement).open === true && a.tagName === 'DIALOG')
+        ) {
+          if (a === el) break
+          const b = a.getBoundingClientRect()
+          fixed = true
+          const by = Math.ceil(Math.max(x1 - b.right, b.left - x0))
+          const at = a.getAttribute('data-id')
+          if (
+            at &&
+            by > 1 &&
+            x1 > b.left &&
+            x0 < b.right &&
+            ['auto', 'scroll'].includes(s.overflowX) &&
+            // a photo alone is one a visitor moves about in, enlarged
+            ((el.textContent || '').trim() ||
+              !(el.matches('img') || el.querySelector('img')))
+          ) {
+            if (by > (wideBy.get(id)?.by ?? 0))
+              wideBy.set(id, { by, in: at.replace(/~[^.~]+/g, '') })
+          }
+          break
+        }
         if (s.position === 'fixed') {
           fixed = true
           break
@@ -228,13 +378,12 @@ export function measureNodes(
         r.width > 0 &&
         (x1 > left + width + 1 || (x0 < left - 1 && x1 > left + 1))
       ) {
-        wideBy.set(
-          id,
-          Math.max(
-            wideBy.get(id) ?? 0,
+        wideBy.set(id, {
+          by: Math.max(
+            wideBy.get(id)?.by ?? 0,
             Math.ceil(x1 > left + width + 1 ? x1 - left - width : left - x0),
           ),
-        )
+        })
       }
     }
     const prev = byId.get(id)
@@ -262,6 +411,7 @@ export function measureNodes(
     prev.bg = prev.bg ?? node.bg
     prev.clip = prev.clip || node.clip
     if (node.scroll) prev.scroll = true
+    prev.pull = prev.pull ?? node.pull
     prev.fixedOrSticky = prev.fixedOrSticky || node.fixedOrSticky
     if (node.text)
       prev.text = prev.text
@@ -272,9 +422,18 @@ export function measureNodes(
             broken: prev.text.broken || node.text.broken,
             x0: Math.min(prev.text.x0 ?? Infinity, node.text.x0 ?? Infinity),
             x1: Math.max(prev.text.x1 ?? -Infinity, node.text.x1 ?? -Infinity),
+            rects: [...(prev.text.rects ?? []), ...(node.text.rects ?? [])],
           }
         : node.text
     prev.tap = prev.tap ?? node.tap
+    if (
+      node.smallLabel &&
+      node.smallLabel.size < (prev.smallLabel?.size ?? Infinity)
+    )
+      prev.smallLabel = node.smallLabel
+    if (node.cutLabel && node.cutLabel.by > (prev.cutLabel?.by ?? 0))
+      prev.cutLabel = node.cutLabel
+    if (node.cut) prev.cut = Math.max(prev.cut ?? 0, node.cut)
   }
   return {
     width,
@@ -282,7 +441,7 @@ export function measureNodes(
       ? within.root.querySelector('.s-site')!.scrollWidth
       : doc.documentElement.scrollWidth,
     nodes: Array.from(byId.values()),
-    wide: Array.from(wideBy, ([id, by]) => ({ id, by })),
+    wide: Array.from(wideBy, ([id, w]) => ({ id, ...w })),
   }
 }
 

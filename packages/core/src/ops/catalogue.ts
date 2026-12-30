@@ -1,4 +1,5 @@
 import { KINDS } from '../document/index.ts'
+import { canRepeat } from '../document/kinds.ts'
 import { walkBlocks } from '../document/tree.ts'
 import { split } from '../document/motionSteps.ts'
 import { defaultEffectSteps } from '../registry/effect.ts'
@@ -254,7 +255,7 @@ function kindView(kind: string, spec: KindSpec): Entryview {
         ...(states.more ? { moreStates: states.more } : {}),
         bindable: bindable.items,
         ...(bindable.more ? { moreBindable: bindable.more } : {}),
-        repeatable: spec.repeatable === true,
+        repeatable: canRepeat(spec, kind),
       },
       HEADER,
       ['styles', 'states', 'bindable', 'parents'].filter(
@@ -429,6 +430,10 @@ function blockView(b: BlockDef, site: Head | undefined): Entryview {
 }
 
 /** An island, listed with the blocks as `island:<name>`: what it takes and the room it keeps, never its module. */
+/** The islands a page of the site may hold: one the host of a surface draws is none of them. */
+const pageIslands = (registry: Registry) =>
+  registry.islands().filter(i => i.drawn !== 'host')
+
 function islandView(i: RegisteredIsland): Entryview {
   const size = {
     ...withNum('w', i.size?.w),
@@ -453,12 +458,16 @@ function islandView(i: RegisteredIsland): Entryview {
         ...(arr(i.sources).length
           ? { sources: listed(i.sources, LISTED, x => str(x)).items }
           : {}),
+        ...(arr(i.creates).length
+          ? { creates: listed(i.creates, LISTED, x => str(x)).items }
+          : {}),
       }
       const acts = listed(i.acts, LISTED, a =>
         isObj(a)
           ? {
               name: str(a.name),
               class: str(a.class, 20),
+              ...(a.changes === true && { changes: true }),
               description: str(a.description, GUIDE),
             }
           : undefined,
@@ -710,13 +719,11 @@ function entry<K extends Op['op']>(
   }
 }
 
-const LAYER = `${STATES.map(l => `'${l}'`).join(' | ')} | { when: { state: string, is: string, layer?: 'hover' | 'dark' | 'darkHover' } }`
-const TREE = "'header' | 'footer' | { page: id } | { component: id }"
-const NODE =
-  'a node: { kind, id?, name?, slot?, props?, style?, children? ... }'
-const UNSET = 'object: key -> value | null (null unsets)'
-const VALUE_T =
-  'string | number | boolean | list | object (as the setting takes)'
+const LAYER = `${[...STATES, 'atWidth', 'has'].join('|')} | {when:{state,is,layer?:hover|dark|darkHover}}`
+const TREE = 'header|footer|{page:id}|{component:id}'
+const NODE = '{kind,id?,name?,slot?,props?,style?,children?...}'
+const UNSET = '{key:value}, null unsets'
+const VALUE_T = "the setting's type"
 const T = { page: 'home' }
 const ROOT = 'homeroot'
 const tree: [string, false] = [TREE, false]
@@ -766,6 +773,16 @@ export const OPERATIONS: readonly Entry[] = [
   ),
   entry('remove', { tree, id }, { op: 'remove', tree: T, id: 'bt' }),
   entry(
+    'replace',
+    { tree, id, node: [NODE, false] },
+    {
+      op: 'replace',
+      tree: T,
+      id: 'sub',
+      node: { kind: 'button', props: { label: 'Label' } },
+    },
+  ),
+  entry(
     'move',
     {
       tree,
@@ -797,7 +814,9 @@ export const OPERATIONS: readonly Entry[] = [
       tree,
       id,
       layer: [LAYER, false],
-      decl: [UNSET, false],
+      decl: [UNSET, true],
+      list: ['list|null', true],
+      props: ['object|null', true],
     },
     {
       op: 'setStyle',
@@ -838,6 +857,7 @@ export const OPERATIONS: readonly Entry[] = [
       tree,
       id,
       repeat: ['object|null', true],
+      each: ['string|null', true],
       bind: ['object|null', true],
       showIf: ['object|null', true],
       showIfAny: ['list|null', true],
@@ -866,7 +886,7 @@ export const OPERATIONS: readonly Entry[] = [
   ),
   entry(
     'setMotion',
-    { tree, id, motion: ['Motion|null', false] },
+    { tree, id, motion: ['object|list|null', false] },
     {
       op: 'setMotion',
       tree: T,
@@ -945,8 +965,18 @@ export const OPERATIONS: readonly Entry[] = [
       inFooter: ['boolean', true],
       icon: ['string', true],
       navLabel: ['string', true],
+      group: ['string', true],
+      search: ['boolean', true],
       cache: ['boolean|number', true],
       dnsPrefetch: ['boolean', true],
+      description: ['string', true],
+      image: ['string', true],
+      jsonLd: ['object|list', true],
+      each: ['string', true],
+      lang: ['string', true],
+      translationOf: ['string', true],
+      titleOnly: ['true', true],
+      notFound: ['true', true],
     },
     { op: 'addPage', title: 'About', slug: '/about', page: 'about' },
   ),
@@ -966,8 +996,18 @@ export const OPERATIONS: readonly Entry[] = [
       inFooter: ['boolean', true],
       icon: ['string', true],
       navLabel: ['string|null', true],
+      group: ['string|null', true],
+      search: ['boolean|null', true],
       cache: ['boolean|number|null', true],
       dnsPrefetch: ['boolean|null', true],
+      description: ['string|null', true],
+      image: ['string|null', true],
+      jsonLd: ['object|list|null', true],
+      each: ['string|null', true],
+      lang: ['string|null', true],
+      translationOf: ['string|null', true],
+      titleOnly: ['true|null', true],
+      notFound: ['true|null', true],
     },
     { op: 'setPage', page: 'home', title: 'Start' },
   ),
@@ -981,10 +1021,14 @@ export const OPERATIONS: readonly Entry[] = [
     {
       name: ['string', true],
       languages: ['list', true],
-      centreMaxWidth: ['boolean', true],
+      centreMaxWidth: ['boolean|string', true],
       navigation: ['string', true],
       cache: ['boolean|number|null', true],
       dnsPrefetch: ['boolean|null', true],
+      hideEmails: ['boolean|null', true],
+      print: ['boolean|null', true],
+      url: ['string|null', true],
+      redirects: ['object|null', true],
     },
     { op: 'setSite', name: 'My site' },
   ),
@@ -1147,7 +1191,11 @@ const LIVE_OPS = new Set([
 ])
 
 const hasTool = (n: unknown): boolean =>
-  isObj(n) && (n.tool !== undefined || arr(n.children).some(hasTool))
+  isObj(n) &&
+  (n.tool !== undefined ||
+    (isObj(n.overrides) &&
+      Object.values(n.overrides).some(o => isObj(o) && isObj(o.tool))) ||
+    arr(n.children).some(hasTool))
 
 /** Whether the site has `agents` or any tool: only then do the guide and the operations list name the tool operations. */
 const usesTools = (site: Head | undefined) => {
@@ -1229,7 +1277,7 @@ export function catalogue(
       unknown = 'UNKNOWN_BLOCK'
       views = [
         ...registry.blocks().map(b => blockView(b, site)),
-        ...registry.islands().map(islandView),
+        ...pageIslands(registry).map(islandView),
       ]
     } else if (query.what === 'sources') {
       unknown = 'UNKNOWN_SOURCE'
@@ -1360,7 +1408,7 @@ export function catalogue(
                   (!TOOL_OPS.has(v.name) || usesTools(site)))) &&
               (query.what !== 'kinds' ||
                 v.name !== 'island' ||
-                registry.islands().length > 0),
+                pageIslands(registry).length > 0),
           )
           .map(v => v.list()),
         revision,

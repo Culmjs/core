@@ -20,9 +20,16 @@ export type Part =
       text: string
       style?: Record<string, unknown>
       link?: Record<string, string>
+      code?: true
+      lang?: string
     }
   | { br: true }
-type Marks = { style?: Record<string, unknown>; link?: Record<string, string> }
+type Marks = {
+  style?: Record<string, unknown>
+  link?: Record<string, string>
+  code?: true
+  lang?: string
+}
 /** The marks a Text may hold between its words, and the style each one stands for. */
 const INLINE: Record<string, Record<string, unknown>> = {
   b: { weight: 700 },
@@ -33,6 +40,7 @@ const INLINE: Record<string, Record<string, unknown>> = {
   s: { strike: true },
   span: {},
   a: {},
+  code: {},
 }
 /** An `href` as a core link: `/about` a page, `mailto:` an email, anything else a web address. */
 export const linkOf = (h: string): Record<string, string> =>
@@ -333,6 +341,7 @@ export function parseJsx(src: string): El[] {
             const as = attrs()
             let style: Record<string, unknown> | undefined
             let link: Record<string, string> | undefined
+            let lang: string | undefined
             for (const [k, v] of as) {
               if (
                 k === 'style' &&
@@ -347,11 +356,13 @@ export function parseJsx(src: string): El[] {
                 typeof v.value === 'string'
               )
                 link = linkOf(v.value)
+              else if (k === 'lang' && typeof v.value === 'string')
+                lang = v.value
               else
                 fail(
                   nm === 'a'
-                    ? `<a> takes href="..." and style={{...}}; "${k}" is not one.`
-                    : `<${nm}> takes style={{...}}; "${k}" is not one.`,
+                    ? `<a> takes href="...", lang="..." and style={{...}}; "${k}" is not one.`
+                    : `<${nm}> takes lang="..." and style={{...}}; "${k}" is not one.`,
                   at,
                 )
             }
@@ -362,6 +373,8 @@ export function parseJsx(src: string): El[] {
             const m: Marks = {
               style: { ...marks?.style, ...INLINE[nm], ...style },
               link: link ?? marks?.link,
+              ...((nm === 'code' || marks?.code) && { code: true }),
+              ...((lang ?? marks?.lang) && { lang: lang ?? marks?.lang }),
             }
             if (!Object.keys(m.style!).length) delete m.style
             if (!m.link) delete m.link
@@ -411,6 +424,8 @@ export function parseJsx(src: string): El[] {
             text: t,
             ...(p.marks?.style ? { style: p.marks.style } : {}),
             ...(p.marks?.link ? { link: p.marks.link } : {}),
+            ...(p.marks?.code ? { code: true } : {}),
+            ...(p.marks?.lang ? { lang: p.marks.lang } : {}),
           })
       })
       el.parts = parts

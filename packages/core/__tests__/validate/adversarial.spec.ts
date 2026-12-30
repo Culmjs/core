@@ -110,7 +110,9 @@ test('nested component whose root is an instance of a field component cannot sit
     components: [inner, outer],
   })
   assert.ok(
-    validateSite(badDoc, reg).some(p => /inside a form/.test(p.message)),
+    validateSite(badDoc, reg).some(p =>
+      /^Nothing uses this field: put it in a form/.test(p.message),
+    ),
   )
   const okDoc = siteWith([node('fm', 'form', [inst('u1', 'outer')])], {
     components: [inner, outer],

@@ -1,4 +1,5 @@
 // What `compileSurface` returns, drawn in a real shadow root. No script of Culm's runs: the harness is the whole renderer.
+import { shortening } from '../../core/src/compile/shortCss.ts'
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -225,21 +226,28 @@ test('each layout in a 1400 px window has the boxes of the compiled page at that
   assert.equal(new Set(sizes).size, 3, `fluid type sizes ${sizes.join()}`)
 })
 
-test('control: the same css with its width queries left in differs at phone', async () => {
+test('control: the same css with its width queries left in differs at phone', async t => {
+  shortening.on = false
+  t.after(() => void (shortening.on = true))
   const doc = layoutDoc()
   const made = surface(doc, { ...PROFILE, layout: 'phone' })
-  const { css } = pageOf(doc)
+  const { html, css } = pageOf(doc)
+  // the page's own elements, since a surface names its classes another way
+  const site = /<div class="s-site[^]*<\/div>(?=<\/body>|<script)/.exec(
+    html,
+  )![0]
   const sheet = css.slice(css.indexOf(':where(*,*::before,*::after)'))
   const reset = made.css.slice(0, made.css.indexOf('}') + 1)
   const width = LAYOUT_WIDTH.phone
   const end = '.s-site{min-height:0}'
-  // so the two sheets differ by `forLayout` and by nothing else
-  assert.equal(reset + vwToPx(forLayout(sheet, 'phone'), width) + end, made.css)
+  const drawn = (rules: string) =>
+    drawnBoxes({ html: site, css: reset + vwToPx(rules, width) + end }, 'phone')
   const expected = await reference(doc, 'phone')
-  const actual = await drawnBoxes(
-    { html: made.html, css: reset + vwToPx(sheet, width) + end },
-    'phone',
-  )
+  // so the two sheets differ by `forLayout` and by nothing else
+  const cut = await drawn(forLayout(sheet, 'phone'))
+  assert.deepEqual(apart(expected.boxes, cut.boxes), [])
+  assert.equal(cut.folded, expected.folded)
+  const actual = await drawn(sheet)
   const differ = apart(expected.boxes, actual.boxes)
   for (const id of ['cell2', 'nophone'])
     assert.ok(differ.includes(id), `${id} is among ${differ.join()}`)

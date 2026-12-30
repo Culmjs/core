@@ -103,6 +103,55 @@ test('a bounded, two-step program addresses its owner and an authored descendant
     )
 })
 
+test('a scroll range and steps that run together are checked', () => {
+  const scroll = (o: object) =>
+    raw({ trigger: 'scroll', steps: [step()], ...o })
+  for (const o of [
+    { startPercent: 20 },
+    { endPercent: 50 },
+    { startPercent: 0, endPercent: 100 },
+  ])
+    assert.deepEqual(validateSite(scroll(o), reg), [])
+  for (const [o, path] of [
+    [{ startPercent: 50, endPercent: 50 }, 'startPercent'],
+    [{ startPercent: -1 }, 'startPercent'],
+    [{ endPercent: 101 }, 'endPercent'],
+    [{ endPercent: '50' }, 'endPercent'],
+    [{ endPercent: 50, trigger: 'load' }, 'endPercent'],
+    [{ startPercent: 20, pinPx: 400 }, 'startPercent'],
+  ] as const)
+    refused(scroll(o), `motion.${path}`)
+
+  const beside = (s: Partial<Step>, first = step()) =>
+    raw(motion(first, { ...step(), with: 'previous', ...s }))
+  const move = { from: { xPx: 0 }, to: { xPx: 9 } }
+  for (const doc of [
+    beside({ target: { id: 'title' } }),
+    beside(move),
+    // one after another is free to animate the same property
+    raw(motion(step(), step())),
+  ])
+    assert.deepEqual(validateSite(doc, reg), [])
+  refused(beside({}), 'motion.steps.1.with')
+  // the block's children include the one the id names
+  refused(
+    beside({ target: { id: 'title' } }, step('children')),
+    'motion.steps.1.with',
+  )
+  refused(
+    beside(
+      { from: { xPercent: 0 }, to: { xPercent: 9 } },
+      { ...step(), ...move },
+    ),
+    'motion.steps.1.with',
+  )
+  refused(raw(motion({ ...step(), with: 'previous' })), 'motion.steps.0.with')
+  refused(
+    raw(motion(step(), { ...step('children'), with: 'next' as 'previous' })),
+    'motion.steps.1.with',
+  )
+})
+
 test('refusals describe the field on the stored node, including on direct compile', () => {
   for (const durationMs of [0, -1, 1.5, 10001, NaN, Infinity]) {
     const doc = site({ ...step(), durationMs })
@@ -123,7 +172,7 @@ test('refusals describe the field on the stored node, including on direct compil
     ['ease', 'url(foo)'],
   ] as const)
     refused(site({ ...step(), [key]: val }), `motion.steps.0.${key}`)
-  for (const steps of [[], Array(17).fill(step()), {}, null])
+  for (const steps of [[], Array(65).fill(step()), {}, null])
     refused(raw({ trigger: 'load', steps }), 'motion.steps')
   refused(raw({ trigger: 'load', steps: [null] }), 'motion.steps.0')
   refused(raw(null), 'motion')
@@ -160,6 +209,7 @@ test('frames have matching, nonempty, finite properties with bounded units', () 
 
 test('closed objects and exclusive program branches; unresolved effects never pass', () => {
   refused(raw({ ...motion(step()), repeat: 'forever' }), 'motion.repeat')
+  refused(raw({ ...motion(step()), physical: false }), 'motion.physical')
   refused(
     raw({ trigger: 'load', steps: [{ ...step(), css: 'color:red' }] }),
     'motion.steps.0.css',
@@ -224,7 +274,7 @@ test('state triggers use ancestor and header context, never a sibling declaratio
   delete doc.pages[0].root.state
   doc.header.state = state
   assert.deepEqual(validateSite(doc, reg), [])
-  doc.pages[0].root.children![0].motion!.trigger = {
+  ;(doc.pages[0].root.children![0].motion as Motion).trigger = {
     state: 'mode',
     is: 'unknown',
   }
@@ -615,7 +665,7 @@ test('hover clamping cannot reveal a pin child that has no box to hover', () => 
     { state: 'mode', is: 'on', decl: { clampLines: 1, hidden: true } },
   ]
   assert.deepEqual(validateSite(doc, reg), [])
-  delete extra.style.when[0].decl.hidden
+  delete extra.style.when[0].decl!.hidden
   refused(doc, 'motion.pinPx', 'panel') // the declared state, not hover, supplies a box
 })
 

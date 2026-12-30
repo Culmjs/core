@@ -4,31 +4,41 @@ import {
   type Node,
   type StateDecl,
 } from '../document/index.ts'
+import { slotOf } from '../document/components.ts'
 import { LAYERS } from '../document/kinds.ts'
 import { panelShows, tabSets, tabsOf } from '../document/tabs.ts'
 import { isObj } from '../document/rules.ts'
 import {
   isListTool,
+  LIST_TOOLS,
   SCHEMES,
   tagLost,
   tagWords,
   toolEvent,
+  byData,
   type ListTool,
 } from '../document/listTools.ts'
-import { RESERVED, STATE_NAME, stateNameOk } from '../style/decl.ts'
+import { RESERVED, STATE_NAME, lastsOk, stateNameOk } from '../style/decl.ts'
 import {
+  MAX_TRIGGERS,
   add,
   isInt,
   oneOf,
   only,
+  OTHER_ROW,
+  otherRow,
+  sheetBad,
   type Ctx,
   type Entry,
   type Obj,
   type TCtx,
   type Tree,
 } from './common.ts'
+import { filterBad, rowsBad, sortBad } from './listActions.ts'
 import { linkBad } from './tree.ts'
 import { valueTriggerBad } from './live.ts'
+import { runLists } from '../document/whenProps.ts'
+import { followable, followedAs, hides, valuesOf } from '../document/follows.ts'
 
 export const EVENTS = [
   'click',
@@ -37,9 +47,25 @@ export const EVENTS = [
   'leave-view',
   'submit',
   'scroll',
+  'change',
 ]
+/** What a trigger does: the one key of its `do` that is not a setting of it. */
+export const ACTIONS = [
+  'set',
+  'toggle',
+  'step',
+  'scrollTo',
+  'goTo',
+  'open',
+  'close',
+  'play',
+  'pause',
+  'value',
+  'clear',
+  'load',
+  ...LIST_TOOLS,
+] as const
 export const MAX_STATES = 8
-export const MAX_TRIGGERS = 8
 export const MAX_STATE_VALUES = 16
 
 export const declIn = (list: unknown, name: unknown): StateDecl | undefined =>
@@ -76,24 +102,29 @@ export function masterStates(
 export function slotStates(
   c: Ctx,
   comp: Component | undefined,
+  /** The child that sits in the slot, which may name one. */
+  child?: Node,
   seen = new Set<string>(),
 ): StateDecl[] {
   if (!comp || seen.has(comp.id)) return []
   seen.add(comp.id)
   const tree = c.compTrees.get(comp.id)
   if (!tree) return []
-  const props = Array.isArray(comp.props) ? comp.props : []
-  const slotId = props.find(
-    p => isObj(p) && p.type === 'slot' && typeof p.part === 'string',
-  )?.part as string | undefined
-  const entry = slotId ? tree.entries.find(e => e.w.id === slotId) : undefined
+  const slot = slotOf(comp, child)
+  const entry = slot && tree.entries.find(e => e.w.id === slot.part)
   if (!entry) return []
   const list: StateDecl[] = []
+  // a slot handed to a use inside: what goes in it goes in that setting of the use
+  let below: Node | undefined =
+    slot.setting === undefined
+      ? undefined
+      : ({ slot: { into: slot.setting } } as unknown as Node)
   for (let a: Entry | null = entry; a; a = a.parent) {
     if (Array.isArray(a.w.state))
       for (const s of a.w.state) if (isObj(s)) list.push(s as StateDecl)
     if (a.w.kind === 'instance' && typeof a.w.component === 'string')
-      list.push(...slotStates(c, c.comps.get(a.w.component), seen))
+      list.push(...slotStates(c, c.comps.get(a.w.component), below, seen))
+    below = a.w
   }
   return list
 }
@@ -142,15 +173,17 @@ export function stateIn(
           ? s.values
           : [],
   })
+  let below: Node | undefined
   for (let a = e; a; a = a.parent) {
     const s =
       declIn(a.w.state, name) ??
       (a.w.kind === 'instance'
-        ? slotStates(c, c.comps.get(a.w.component as string)).find(
+        ? slotStates(c, c.comps.get(a.w.component as string), below).find(
             x => x.name === name,
           )
         : undefined)
     if (s) return found(s)
+    below = a.w
   }
   const site =
     t.which === 'page' || t.which === 'footer'
@@ -240,6 +273,57 @@ export function stateWordProblems(
   })
 }
 
+/** Why nothing but its field may set a state, if it follows one. */
+export const followsField = (s: StateDecl | undefined): string | undefined =>
+  s?.follows === undefined
+    ? undefined
+    : `The state "${s.name}" follows a field, so nothing else can set it: change the field.`
+
+/** Why a state may not follow the node it names: it is not inside the holder, is drawn more than once, or has other values. */
+function followsBad(
+  c: Ctx,
+  t: Tree,
+  e: Entry,
+  s: StateDecl,
+): string | undefined {
+  const says = `The state "${s.name}"`
+  const named = `${says} follows "${String(s.follows).slice(0, 40)}"`
+  const inside = t.entries.find(x => x.w.id === s.follows)
+  let copied = false
+  let a: Entry | null | undefined = inside
+  for (; a && a.w !== e.w; a = a.parent) copied ||= a.w.repeat !== undefined
+  if (!inside || !a || inside.w === e.w)
+    return `${named}, which is not inside this block: put the state on a block that holds the field.`
+  if (copied)
+    return `${named}, which is drawn more than once: follow a field that is there once.`
+  if (!followable(inside.w))
+    return `${named}, which is neither a field nor a block with fields: a row, column, grid, box or form.`
+  const { w } = inside
+  const as = followedAs(w)
+  const p = isObj(w.props) ? w.props : {}
+  if (as !== 'pick' && s.values !== 'on-off')
+    return `${says} follows a ${w.kind === 'field' ? (as === 'tick' ? String(p.input) : 'field that is filled or not') : 'block'}, so its values are "on-off".`
+  if (as === 'right') return
+  let starts = p.checked === true ? 'on' : 'off'
+  if (as === 'pick') {
+    const options = (Array.isArray(p.options) ? p.options : []).map(o =>
+      isObj(o) ? (o as Obj).value : undefined,
+    )
+    const odd = valuesOf(s).find(x => x !== s.initial && !options.includes(x))
+    if (odd !== undefined)
+      return `${says} follows a field with no option "${odd}": its values are the field's options, and one more for "none chosen".`
+    starts = valuesOf(s).find(x => x === p.value) ?? s.initial
+  }
+  // a value the page brings is there only when it runs
+  const bound = isObj(w.bind) && (w.bind.value ?? w.bind.checked)
+  // a question asked after another starts with nothing chosen (validate/follows.ts)
+  let asked = false
+  for (a = inside; a; a = a.parent)
+    asked ||= hides(a.w).some(name => stateIn(c, t, a!, name)?.s.follows)
+  if (!bound && !asked && starts !== s.initial)
+    return `${says} starts as "${s.initial}", but its field starts as "${starts}".`
+}
+
 export function checkStates(
   c: Ctx,
   t: TCtx,
@@ -288,14 +372,14 @@ export function checkStates(
         }
         if (
           !isObj(s) ||
-          !only(s, ['name', 'values', 'initial']) ||
+          !only(s, ['name', 'values', 'initial', 'follows', 'lasts']) ||
           !stateNameOk(s.name) ||
           !values ||
           typeof s.initial !== 'string' ||
           !values.includes(s.initial)
         ) {
           say(
-            'A state it holds needs a name, 2 to 16 values and a starting value, all of 1 to 32 lowercase letters, digits and dashes.',
+            'A state it holds is { "name", "values", "initial" }: a name, "on-off" or 2 to 16 different values, and in "initial" the value it starts at, all of 1 to 32 lowercase letters, digits and dashes.',
             'state',
           )
           continue
@@ -332,12 +416,24 @@ export function checkStates(
           const m = heldBad(e, name)
           if (m) say(m, 'state')
         }
+        const lost =
+          s.follows !== undefined &&
+          followsBad(c, t, e, s as unknown as StateDecl)
+        if (lost) say(lost, 'state')
+        if (s.lasts !== undefined)
+          if (!lastsOk(s.lasts)) say('A state lasts 3000 to 60000 ms.', 'state')
+          else if (s.follows !== undefined)
+            say(
+              `The state "${name}" follows a field, so it cannot also have lasts.`,
+              'state',
+            )
         names.add(name)
       }
     }
   }
   claimProblems(c, t, e, say)
   tagProblems(w, say)
+  if (w.kind === 'video') filmProblems(c, t, e, say)
   if (w.on !== undefined) {
     if (!Array.isArray(w.on) || w.on.length > MAX_TRIGGERS)
       say(`Its triggers are not a list of at most ${MAX_TRIGGERS}.`, 'on')
@@ -347,16 +443,55 @@ export function checkStates(
         const off = readBad(c, w, trig)
         if (off) say(off, `on.${i}.do`)
         const read = listRead(c, t, trig)
-        if (read)
-          say(
-            `This action reads data-s-${read} on the list, which the state "${read}" held there also writes; rename the state.`,
-            `on.${i}.do`,
-          )
+        if (read) say(listReadSaid(read), `on.${i}.do`)
         if (typeof m === 'string') say(m, `on.${i}`)
         else if (m)
           say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
       })
   }
+}
+
+/** A film that starts by itself is silent, and a visitor can stop it. */
+function filmProblems(
+  c: Ctx,
+  t: TCtx,
+  e: Entry,
+  say: (message: string, path: string) => void,
+) {
+  const p = isObj(e.w.props) ? e.w.props : {}
+  if (p.autoplay !== true) {
+    if (p.playing !== undefined)
+      say(
+        'playing says whether a film with autoplay plays: add autoplay, or remove playing.',
+        'props.playing',
+      )
+    return
+  }
+  if (p.muted !== true)
+    say('A browser starts only a silent video: add muted.', 'props.autoplay')
+  const stops = (x: Entry) =>
+    Array.isArray(x.w.on) &&
+    x.w.on.some(
+      k => k?.on === 'click' && isObj(k.do) && (k.do as Obj).pause === e.w.id,
+    )
+  if (
+    p.controls === false &&
+    ![t, ...(t.comp ? [] : [c.header, c.footer])].some(x =>
+      x?.entries.some(stops),
+    )
+  )
+    say(
+      `A film that plays by itself needs a way to stop it: leave its controls on, or add a button with do: { "pause": ${JSON.stringify(e.w.id)} }.`,
+      'props.controls',
+    )
+  if (
+    p.playing !== undefined &&
+    stateIn(c, t, e, p.playing)?.s.values !== 'on-off'
+  )
+    say(
+      'playing names an on or off state that this node or the nodes around it hold.',
+      'props.playing',
+    )
 }
 
 const tagKinds = ['box', 'row', 'column', 'grid', 'button']
@@ -378,7 +513,13 @@ export function tagProblems(
   if (lost.length) say(tagLostMessage(lost), 'props.tag')
   if (
     Array.isArray(w.on) &&
-    w.on.some(trig => isObj(trig) && isObj(trig.do) && 'filter' in trig.do) &&
+    w.on.some(
+      trig =>
+        isObj(trig) &&
+        isObj(trig.do) &&
+        'filter' in trig.do &&
+        !byData(trig.on, trig.do),
+    ) &&
     tagWords(tag).includes(' ')
   )
     say('A filter button takes one word as its tag.', 'props.tag')
@@ -400,8 +541,10 @@ function ownRead(c: Ctx, w: Node, trig: unknown): string | undefined {
   return READS[verb]!.find(name => set[name] === undefined && holds(c, w, name))
 }
 
+export const listReadSaid = (read: string) =>
+  `This action reads data-s-${read} on the list, which the state "${read}" held there also writes; rename the state.`
 /** The same for what an action reads off another node: a filtered list's rows (`tag`) and a turned list's own `chunk`. */
-function listRead(c: Ctx, t: TCtx, trig: unknown): string | undefined {
+export function listRead(c: Ctx, t: TCtx, trig: unknown): string | undefined {
   const d = isObj(trig) && isObj(trig.do) ? trig.do : {}
   const list = (id: unknown) =>
     typeof id === 'string' ? t.targets.get(id) : undefined
@@ -432,21 +575,42 @@ export function triggerBad(
     return 'Submit can only go on a form.'
   // The action's own key, whatever order stored JSON keeps its keys in.
   const d = trig.do
-  const verb = Object.keys(d).find(
-    k => k !== 'to' && k !== 'by' && k !== 'over' && k !== 'from',
-  )
+  const verb = ACTIONS.find(k => Object.hasOwn(d, k))
   if ((verb === 'open' || verb === 'close') && trig.on !== 'click')
     return 'Open and close work on a click.'
   if (verb === 'goTo' && trig.on !== 'click' && trig.on !== 'submit')
     return 'Going to another page works on a click or when a form is sent.'
+  if (trig.on === 'change' && w.kind !== 'field')
+    return 'Change can only go on a field.'
+  if (
+    trig.on === 'change' &&
+    !oneOf(verb, ['value', 'clear', 'load', 'filter', 'sort'])
+  )
+    return 'A change of a field sets or clears a site value, loads a live node, or filters or sorts a list: { value, from } keeps what was chosen.'
   if (trig.on === 'scroll' && verb !== 'progress')
     return 'Scrolling only sizes a progress bar.'
-  if (isListTool(verb)) return listToolBad(t, trig.on, verb, d)
+  if (isListTool(verb)) return listToolBad(c, t, e, trig.on, verb, d)
   const target = (id: unknown) =>
     typeof id === 'string' ? t.targets.get(id) : undefined
+  if (d.valid !== undefined && (verb === 'set' || verb === 'step')) {
+    let a: Entry | null = e
+    while (a && a.w.kind !== 'form') a = a.parent
+    if (d.valid !== true || trig.on !== 'click' || (!a && !t.comp))
+      return 'valid is true, on a click inside a form: the step moves only when the fields that show are right.'
+    if (w.kind !== 'button' || w.props?.link !== undefined)
+      return 'valid works on a button with no link: remove link, or valid.'
+    if (a?.w.props?.validate === 'server')
+      return 'valid asks the browser to check the fields, and this form leaves that to the server: remove valid, or validate.'
+  }
+  if (oneOf(verb, ['set', 'toggle', 'step'])) {
+    const m = followsField(stateIn(c, t, e, d[verb])?.s)
+    if (m) return m
+  }
   switch (verb) {
     case 'set': {
-      const st = only(d, ['set', 'to']) ? stateIn(c, t, e, d.set) : undefined
+      const st = only(d, ['set', 'to', 'valid'])
+        ? stateIn(c, t, e, d.set)
+        : undefined
       if (!st)
         return 'A trigger sets a state that this node and the nodes around it do not hold.'
       return typeof d.to === 'string' && st.values.includes(d.to)
@@ -454,7 +618,7 @@ export function triggerBad(
         : 'A trigger sets a state to a value it does not have.'
     }
     case 'step': {
-      const st = only(d, ['step', 'by', 'over'])
+      const st = only(d, ['step', 'by', 'over', 'valid'])
         ? stateIn(c, t, e, d.step)
         : undefined
       if (!st || st.s.values === 'on-off')
@@ -480,7 +644,7 @@ export function triggerBad(
     case 'goTo':
       return only(d, ['goTo']) && !linkBad(d.goTo)
         ? null
-        : 'A trigger goes to a page or address that is not valid.'
+        : `A trigger's goTo ${linkBad(d.goTo) ?? 'has a key beside it that it does not take.'}`
     case 'open':
     case 'close': {
       const id = d[verb]
@@ -492,6 +656,9 @@ export function triggerBad(
           : undefined
       if (typeof layer !== 'string' || !LAYERS.includes(layer))
         return `A trigger ${verb}s a node that is not a popover or dialog in this tree.`
+      if (otherRow(c, t, e, id as string)) return OTHER_ROW
+      const no = verb === 'open' && sheetBad(t, e, id as string)
+      if (no) return no
       if (trig.on === 'click') {
         const p = isObj(w.props) ? w.props : {}
         const commands = (w.on ?? []).filter(
@@ -522,7 +689,7 @@ export function triggerBad(
     case 'value':
     case 'clear':
     case 'load':
-      return valueTriggerBad(c, t, e, d)
+      return valueTriggerBad(c, t, e, d, trig.on)
     default:
       return 'A trigger has an action this site does not know.'
   }
@@ -533,23 +700,22 @@ export function triggerBad(
  * does not repeat (or repeats live rows, which arrive after the script has wired the page), a `more` with no `chunk`, or a field it does not take.
  */
 function listToolBad(
+  c: Ctx,
   t: TCtx,
+  e: Entry,
   on: unknown,
   verb: ListTool,
   d: Obj,
 ): string | { message: string; path: string } | null {
+  const node = typeof d[verb] === 'string' ? t.targets.get(d[verb]) : undefined
+  if (byData(on, d) && (on === 'click' || on === 'change'))
+    return (verb === 'sort' ? sortBad : filterBad)(c, t, e, on, d, node)
   if (on !== toolEvent(verb))
     return verb === 'progress'
       ? 'A progress bar follows scrolling.'
       : `A ${verb} action works on a click.`
   const at = (message: string) => ({ message, path: 'do' })
-  const node = typeof d[verb] === 'string' ? t.targets.get(d[verb]) : undefined
-  const list =
-    node?.kind === 'list' &&
-    node.repeat !== undefined &&
-    node.live === undefined
-      ? node
-      : undefined
+  const rows = (says: string) => rowsBad(verb, d, node, says)
   switch (verb) {
     case 'copy':
       return only(d, ['copy']) && (d.copy === 'address' || node)
@@ -560,21 +726,24 @@ function listToolBad(
         ? null
         : at('A progress bar follows a node of this page, or the "page".')
     case 'filter':
-      return only(d, ['filter']) && list
-        ? null
-        : at('A filter button filters a list that repeats its rows.')
-    case 'turn':
-      return only(d, ['turn', 'by']) && (d.by === 1 || d.by === -1) && list
-        ? null
-        : at(
-            'A turn button moves a list that repeats its rows one row forward or back (by 1 or -1).',
-          )
-    case 'more':
-      return only(d, ['more']) && list && isInt(list.props?.chunk, 1, 50)
-        ? null
-        : at(
-            'A more button needs a list that repeats its rows and has a chunk: how many it shows at a time.',
-          )
+    case 'sort': {
+      const says = 'A filter button filters a list that repeats its rows.'
+      return only(d, ['filter']) ? rows(says) : at(says)
+    }
+    case 'turn': {
+      const says =
+        'A turn button moves a list that repeats its rows one row forward or back (by 1 or -1).'
+      return only(d, ['turn', 'by']) && (d.by === 1 || d.by === -1)
+        ? rows(says)
+        : at(says)
+    }
+    case 'more': {
+      const says =
+        'A more button needs a list that repeats its rows and has a chunk: how many it shows at a time.'
+      return only(d, ['more']) && isInt(node?.props?.chunk, 1, 50)
+        ? rows(says)
+        : at(says)
+    }
     case 'scheme':
       return only(d, ['scheme']) && oneOf(d.scheme, SCHEMES)
         ? null
@@ -584,17 +753,24 @@ function listToolBad(
   }
 }
 
-/** A tab (`aria-selected`) and a filter or scheme button (`aria-pressed`) already say their own state, so `current` is refused on them. */
+/** A tab (`aria-selected`) and a filter or scheme button (`aria-pressed`) already say their own state, so `current` is refused on them; a block is no link, so it takes `auto` alone. */
 export function currentProblem(w: Node): string | undefined {
-  if (w.kind !== 'button' || !isObj(w.props) || w.props.current !== true)
-    return undefined
+  const current = isObj(w.props) ? w.props.current : undefined
+  if (current !== true && current !== 'auto') return undefined
+  if (w.kind !== 'button')
+    return current === true && w.kind !== 'text'
+      ? 'A block is not a link: write current "auto" to mark the links inside it.'
+      : undefined
   if (tabsOf(w) === 'tab')
     return 'A tab is marked by its panel being open, not as the current page: remove current.'
   return Array.isArray(w.on) &&
     w.on.some(
-      x => isObj(x) && isObj(x.do) && ('filter' in x.do || 'scheme' in x.do),
+      x =>
+        isObj(x) &&
+        isObj(x.do) &&
+        ('filter' in x.do || 'scheme' in x.do || 'sort' in x.do),
     )
-    ? 'A filter or scheme button is marked while it is pressed, not as the current page: remove current.'
+    ? 'A filter, sort or scheme button is marked while it is pressed, not as the current page: remove current.'
     : undefined
 }
 
@@ -692,9 +868,8 @@ export function checkTabs(c: Ctx, t: Tree) {
         else if (
           x.w.kind === 'button' ||
           (x.w.kind === 'text' &&
-            Array.isArray(x.w.props?.runs) &&
-            (x.w.props.runs as { link?: unknown }[]).some(
-              r => isObj(r) && r.link !== undefined,
+            runLists(x.w).some(([, runs]) =>
+              runs.some(r => isObj(r) && r.link !== undefined),
             ))
         )
           loose = true

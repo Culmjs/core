@@ -1,5 +1,8 @@
+import { hasSignIn } from '../document/app.ts'
+import { languageProblems } from './languages.ts'
 import { checkAnchor } from './anchors.ts'
-import { checkApp, imageOriginProblems } from './app.ts'
+import { checkApp, imageOriginProblems, siteActionProblems } from './app.ts'
+import { conditionedRequired } from './conditioned.ts'
 import { checkBarOff } from './disabled.ts'
 import {
   checkClosedby,
@@ -8,21 +11,43 @@ import {
   checkRawDialog,
 } from './dialogs.ts'
 import type { SiteChecks } from './common.ts'
-import { checkComposedMotions, checkMotion, linkedHover } from './motion.ts'
+import { checkComposedLayers, checkSheet } from './composedLayers.ts'
+import { checkComposedStarts } from './consent.ts'
+import { checkFollows } from './follows.ts'
+import { checkHeadingAnchors } from './headingAnchors.ts'
+import { nestedForms } from './nestedForms.ts'
+import { checkPageMenus } from './pageMenus.ts'
+import { checkSearch } from './search.ts'
+import {
+  checkComposedMotions,
+  checkMotion,
+  linkedHover,
+  withEffects,
+} from './motion.ts'
 import { checkComposedRows, own, ownerOf } from './rows.ts'
-import { postNameProblems, toolProblems } from './tools.ts'
+import { allProblems } from './all.ts'
+import { checkedRegistrations } from './gpu.ts'
+import { checkTools } from './tools.ts'
 
 /** The site's own checks. Imported by the site's entry points only (`checkedSite`, `plan`, `checkedInput`), never on a surface's path. */
 export const SITE: SiteChecks = {
   checkMotion,
   checkComposedMotions,
   checkComposedRows,
+  checkComposedLayers,
+  checkSheet,
   own,
   ownerOf,
-  toolProblems,
-  postNameProblems,
+  hasSignIn,
+  checkTools,
+  withEffects,
+  checkedRegistrations,
+  allProblems,
   checkApp,
   imageOriginProblems,
+  siteActionProblems,
+  nestedForms,
+  conditionedRequired,
   checkAnchor,
   checkClosedby,
   checkDialogName,
@@ -30,4 +55,10 @@ export const SITE: SiteChecks = {
   checkComposedDialogs,
   linkedHover,
   checkBarOff,
+  checkHeadingAnchors,
+  languageProblems,
+  checkPageMenus,
+  checkSearch,
+  checkFollows,
+  checkComposedStarts,
 }

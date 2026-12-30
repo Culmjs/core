@@ -1325,7 +1325,7 @@ test('a menu lists the pages of the menu or the footer, or the languages', () =>
 })
 
 const TOGGLE =
-  'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.'
+  'The button style toggle only applies to a menu that folds: set foldOn to "phone", "sm", "md" or "tablet", or remove toggle.'
 const toggleMenu = (props: object) =>
   put({
     id: 'mn',
@@ -1738,6 +1738,42 @@ test('one node carries at most one of a tip, a spotlight and a cursor pattern, e
   assert.deepEqual(at(box({ pattern: pat }, { base: { spotlight: spot } })), [
     ['INVALID_NODE', 'b', 'style.base.spotlight'],
   ])
+})
+
+test('a visually hidden text takes no link and no motion', () => {
+  const t = (more: object, props: object = {}) =>
+    validateSite(
+      put({
+        id: 't1',
+        kind: 'text',
+        name: 'T',
+        slot: fs(),
+        props: {
+          level: 'span',
+          runs: [{ text: 'Opens in a new tab' }],
+          visuallyHidden: true,
+          ...props,
+        },
+        ...more,
+      } as never),
+      reg,
+    ).map(p => [p.path, p.message])
+  assert.deepEqual(t({}), [])
+  assert.deepEqual(
+    t({}, { runs: [{ text: 'x', link: { url: 'https://a.example' } }] }),
+    [
+      [
+        'props.visuallyHidden',
+        'A keyboard would land on a link nobody sees: show the text.',
+      ],
+    ],
+  )
+  assert.deepEqual(
+    t({
+      motion: { trigger: 'enter-view' },
+    })[0],
+    ['motion', 'Nobody sees this text move: remove the motion.'],
+  )
 })
 
 test("a text's direction is auto, ltr or rtl", () => {

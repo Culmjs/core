@@ -336,20 +336,18 @@ test('normalise: prototype names never leak functions, mark font drop removes ke
   }
   assert.equal('font' in sNode.props.marks[0]!, false)
 
-  // Updating an existing Box with align does not falsely claim it became a Column or emit invalid align
+  // Updating an existing Box with align does not falsely claim it became a Column: it is refused
   const d = doc()
   d.pages[0]!.root.children = [{ id: 'bx', kind: 'box', name: 'Box', slot: {} }]
   const upd = buildRequest(d, reg(), {
     page: 'home',
     ops: [{ op: 'update', id: 'bx', style: { align: 'center', padding: 12 } }],
   })
-  assert.ok(upd.ok, JSON.stringify(upd))
-  assert.deepEqual(diagnose(upd, d, reg()), [])
-  const setStyle = upd.ops.find(o => o.op === 'setStyle') as {
-    decl: Record<string, unknown>
-  }
-  assert.equal(setStyle.decl.align, undefined)
-  assert.equal(setStyle.decl.padding, 12)
+  assert.ok(!upd.ok)
+  assert.deepEqual(
+    upd.problems.map(p => p.message),
+    ['ops[0]: style: align does not apply to a box'],
+  )
 })
 
 test('batch & write: explicit addPage + insert in same batch, slot+placement merge, mergeFonts italic, and accent palette sync', () => {

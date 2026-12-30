@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { accessSync, constants, readdirSync, statSync } from 'node:fs'
-import { rmSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { Problem } from '@culmjs/core'
@@ -47,21 +47,25 @@ export type Page = {
   setReducedMotion(reduce: boolean): Promise<void>
   /** Emulate a system high-contrast theme (`forced-colors: active`). */
   setForcedColors(forced: boolean): Promise<void>
+  /** Draw the page as it is printed: `@media print`, at the window's own width. */
+  setPrint(print: boolean): Promise<void>
   /** Emulate a touch device's primary (coarse) pointer. */
   setTouch(enabled: boolean): Promise<void>
   /** Move focus with the browser's normal sequential keyboard navigation. */
   tab(): Promise<void>
   /** Send one trusted key transition (an activation key, Escape, an arrow key, Home or End), allowing observation while held. */
   key(key: keyof typeof KEY_CODES, down: boolean): Promise<void>
-  /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it; with `click`, press and release the left button there too. */
-  pointer(x: number, y: number, click?: boolean): Promise<void>
+  /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it; with `click`, press and release the left button there too, or only one of the two for a drag. */
+  pointer(x: number, y: number, click?: boolean | 'down' | 'up'): Promise<void>
+  /** Turn the wheel over a place, by CSS px: down is positive. */
+  wheel(x: number, y: number, by: number): Promise<void>
   /** Actual browser accessibility names, in tree order. */
   names(role: string): Promise<string[]>
   /** Every console error, uncaught exception and failed request the page logged, in order. */
   errors: string[]
   /** Scripts on or off for the next navigation and after (on by default). */
   setScripts(on: boolean): Promise<void>
-  /** For a page that reaches a local server: the page keeps `EventSource`, `WebSocket` and `window.open` (the next navigation on). Call it instead of `answer`, which would intercept every request; a page with no `answer` reaches the network. */
+  /** For a page that reaches a local server: the page, not its workers, keeps `EventSource`, `WebSocket` and `window.open` (the next navigation on). Call it instead of `answer`, which would intercept every request; a page with no `answer` reaches the network. */
   unblock(): Promise<void>
   /** Every request goes to `fn`; `undefined` fails the request and records its address in `blocked`. Nothing reaches the network. */
   answer(fn: (url: string) => Promise<Answer | undefined>): Promise<void>
@@ -228,6 +232,12 @@ function findChrome(o: OpenOptions): { path: string } | { problem: Problem } {
       }
 }
 
+/**
+ * `addArgs` of a Chrome that opens only pages answered from memory: no host has an address, an IP literal and a proxy included, so what gets past the
+ * interception (the first shared worker often does) goes nowhere.
+ */
+export const SEALED = ['--host-resolver-rules=MAP * ~NOTFOUND']
+
 /** The arguments Chrome is started with. */
 export function launchArgs(
   o: OpenOptions,
@@ -270,7 +280,8 @@ export async function openBrowser(
 > {
   const found = findChrome(o)
   if ('problem' in found) return { ok: false, problems: [found.problem] }
-  const profile = await mkdtemp(join(tmpdir(), 'culm-chrome-'))
+  // sync: a signal during a wait would end the process before the `exit` handler below, which removes the folder, is there
+  const profile = mkdtempSync(join(tmpdir(), 'culm-chrome-'))
   const args = launchArgs(o, found.path, profile)
   let child: ChildProcess | undefined
   let gone: Promise<void> = Promise.resolve()
@@ -492,6 +503,12 @@ type Hub = {
   /** The page that answered last: a shared or service worker has no opener to ask. ponytail: pages are measured one at a time. */
   last?: Owner
 }
+/** Sockets and WebRTC are not requests the interception sees: no page, frame or worker has them. */
+const SOCKETS =
+  "for (const k of ['RTCPeerConnection','webkitRTCPeerConnection','WebSocket','WebSocketStream','WebTransport','EventSource'])"
+const NO_SOCKETS = `${SOCKETS} delete self[k];`
+/** In a worker Chrome adds some of them after this has run, and never over a property that is fixed. */
+const NO_WORKER_SOCKETS = `${SOCKETS} Object.defineProperty(self, k, { value: undefined, configurable: false });`
 const AUTO = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }
 
 /**
@@ -554,10 +571,27 @@ function watch(cdp: Cdp): Hub {
         covered = true
         await hub.adopt(owner, sessionId).catch(() => {})
       } else {
+        if (t.type === 'shared_worker') listMissed(cdp, owner, sessionId)
         await hook(cdp, owner, sessionId)
         await hub.adopt(owner, sessionId)
         covered = true
       }
+      if (t.type === 'iframe') {
+        await cdp.send('Page.enable', {}, sessionId)
+        await cdp.send(
+          'Page.addScriptToEvaluateOnNewDocument',
+          { source: NO_SOCKETS },
+          sessionId,
+        )
+      } else
+        // not waited for: a service worker answers only once it runs, and takes this first, as it was sent first
+        cdp
+          .send(
+            'Runtime.evaluate',
+            { expression: NO_WORKER_SOCKETS },
+            sessionId,
+          )
+          .catch(() => {})
       await resume()
     } catch {
       // a target that went away, or one that could not be covered
@@ -570,6 +604,32 @@ function watch(cdp: Cdp): Hub {
   }
   cdp.on('', 'Target.attachedToTarget', ev => void attached(ev))
   return hub
+}
+
+/** Lists what a shared worker asked for past its hook, and only that: the hook ends its own refusals as blocked by the client. */
+function listMissed(cdp: Cdp, owner: Owner, session: string) {
+  const urls = new Map<string, string>()
+  cdp.on(session, 'Network.requestWillBeSent', ({ requestId, request }: Json) =>
+    urls.set(requestId, request.url),
+  )
+  cdp.on(
+    session,
+    'Network.loadingFailed',
+    async ({ requestId, errorText, canceled }: Json) => {
+      const url = urls.get(requestId)
+      if (
+        !url ||
+        canceled ||
+        errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')
+      )
+        return
+      // an address the page answers is no request to the outside
+      const answer = await owner.fn?.(url).catch(() => undefined)
+      if (!answer) owner.blocked.push(url)
+    },
+  )
+  // not waited for: it is sent before the worker is let run
+  cdp.send('Network.enable', {}, session).catch(() => {})
 }
 
 /** Fetch on a session, answered by the owner's current answer (set again by a second `answer`); a request with no answer fails and is listed. */
@@ -658,11 +718,15 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
   hub.owners.set(targetId, owner)
   hub.last = owner
   const errors: string[] = []
+  // the left button is down (`pointer`)
+  let held = false
   let scheme: 'light' | 'dark' | undefined,
     reduce = true,
-    forced = false
+    forced = false,
+    print = false
   const media = () =>
     s('Emulation.setEmulatedMedia', {
+      media: print ? 'print' : '',
       features: [
         ...(scheme ? [{ name: 'prefers-color-scheme', value: scheme }] : []),
         {
@@ -698,7 +762,7 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       if (entry.level === 'error')
         errors.push(`${entry.text}${entry.url ? ` ${entry.url}` : ''}`)
     })
-    // Sockets and WebRTC are not requests the interception sees: the page has none. A window the page opens is not made; the address is listed.
+    // A window the page opens is not made; the address is listed.
     await s('Runtime.enable')
     await s('Runtime.addBinding', { name: 'culmBlocked' })
     cdp.on(sessionId, 'Runtime.bindingCalled', ({ name, payload }: Json) => {
@@ -706,7 +770,7 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
     })
     guard = await s('Page.addScriptToEvaluateOnNewDocument', {
       source:
-        "for (const k of ['RTCPeerConnection','webkitRTCPeerConnection','WebSocket','WebSocketStream','EventSource']) delete window[k];" +
+        NO_SOCKETS +
         'window.open = u => { window.culmBlocked(String(u)); return null }',
     })
     if (initScript)
@@ -755,6 +819,10 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       forced = value
       return media()
     },
+    setPrint: value => {
+      print = value
+      return media()
+    },
     setTouch: enabled => s('Emulation.setTouchEmulationEnabled', { enabled }),
     async names(role) {
       const { nodes } = await s('Accessibility.getFullAXTree')
@@ -782,12 +850,28 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       })
     },
     async pointer(x, y, click) {
-      await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+      await s('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x,
+        y,
+        ...(held && { button: 'left', buttons: 1 }),
+      })
       if (!click) return
       const at = { x, y, button: 'left', clickCount: 1 }
-      await s('Input.dispatchMouseEvent', { type: 'mousePressed', ...at })
-      await s('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at })
+      held = click === 'down'
+      if (click !== 'up')
+        await s('Input.dispatchMouseEvent', { type: 'mousePressed', ...at })
+      if (click !== 'down')
+        await s('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at })
     },
+    wheel: (x, y, by) =>
+      s('Input.dispatchMouseEvent', {
+        type: 'mouseWheel',
+        x,
+        y,
+        deltaX: 0,
+        deltaY: by,
+      }),
     async answer(fn) {
       owner.fn = fn
       hub.last = owner
@@ -944,10 +1028,18 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
   }
 }
 
+const onlyIntegrity = (text: string) => {
+  try {
+    return Object.keys(JSON.parse(text)).join() === 'integrity'
+  } catch {
+    return false
+  }
+}
 /**
  * Speculation rules (prefetch, prerender) are loaded by the browser itself, where no interception reaches, and `'unsafe-inline'` allows them. So the page may run
  * only its own inline scripts, named by hash, plus files of its own origin and workers from blob: URLs. A hash is checked against text only, so only a script that runs
  * as JavaScript is hashed, and never one whose text is JSON: Chrome reads rules as strict JSON, so no rules text, written or copied later, matches a hash.
+ * The one exception is an import map that holds only `integrity`, which as rules asks for nothing: from Chrome 159 an island's file is refused without it.
  */
 function scriptPolicy(html: string): string {
   const hashes = [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
@@ -956,6 +1048,7 @@ function scriptPolicy(html: string): string {
         attrs,
       )
       const type = (t ? (t[1] ?? t[2] ?? t[3]!) : '').trim()
+      if (/^importmap$/i.test(type)) return onlyIntegrity(text!)
       if (!JS_TYPE.test(type)) return false
       try {
         JSON.parse(text!)

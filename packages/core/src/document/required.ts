@@ -1,3 +1,4 @@
+import { KINDS, LAYERS } from './kinds.ts'
 import { STATES, declPaths, whenDecls } from './layers.ts'
 import type {
   Component,
@@ -8,6 +9,7 @@ import type {
   SiteStyles,
   Style,
 } from './types.ts'
+import { runLists } from './whenProps.ts'
 
 /** Whether the node must stay in the site: marked `true`, or a form or field not marked `false` (a field also needs its form not marked `false`). With `explicitOnly`, only marked `true`. */
 export function isRequired(
@@ -30,18 +32,44 @@ const FIELDS = ['hidden', 'opacity'] as const
 const off = (d: Style['base'], f: (typeof FIELDS)[number]) =>
   f === 'hidden' ? d?.hidden === true : d?.opacity === 0
 
+type Judged = Pick<Override, 'hide' | 'style'> & {
+  motion?: unknown
+  kind?: Node['kind']
+  props?: Node['props']
+}
+
+/** A dialog or popover whose closed look is clear and whose open look is fully drawn. A patch has no kind, so it is never one. */
+const fadesIn = ({ kind, props, style: s }: Judged) =>
+  kind !== undefined &&
+  Object.hasOwn(KINDS, kind) &&
+  'layer' in KINDS[kind as keyof typeof KINDS].props &&
+  LAYERS.includes(props?.layer as string) &&
+  s?.base?.transition?.opening === true &&
+  // a faint open look (0.01) shows nothing, so nothing under 1 counts
+  s.open?.opacity === 1 &&
+  // a later layer (`phone`, `dark`, a `when` entry) is written over `open`, so none may dim it again
+  declPaths(s).every(
+    ([path, d]) =>
+      path === 'style.base' ||
+      path === 'style.print' ||
+      d.opacity === undefined ||
+      d.opacity === 1,
+  )
+
 const hiddenIn = (
-  s: Style | undefined,
-  motion: boolean,
+  x: Judged,
 ):
   | { where: string; field: (typeof FIELDS)[number]; i: number; part: string }
   | undefined => {
   // opacity 0 is the start of an entrance, so a node with motion is exempt from it
   for (const field of FIELDS) {
-    if (field === 'opacity' && motion) continue
+    if (field === 'opacity' && x.motion) continue
     // every layer, `when`, `atWidth` and `has` entry, in the order `declPaths` lists them: `style.hover` or `style.when[2].decl`
-    for (const [path, d] of declPaths(s)) {
+    for (const [path, d] of declPaths(x.style)) {
+      // what must stay is about the screen: a printed page may leave it out
+      if (path === 'style.print') continue
       if (!off(d, field)) continue
+      if (field === 'opacity' && path === 'style.base' && fadesIn(x)) continue
       const m = /^style\.(\w+)(?:\[(\d+)\]\.(\w+))?$/.exec(path)!
       return {
         where: m[1]!,
@@ -55,12 +83,10 @@ const hiddenIn = (
 }
 
 /** `hide`, `hidden: true` or `opacity: 0` on a node or on an override or variant patch, as the reason it gives. */
-export const reasonOf = (
-  x: Pick<Override, 'hide' | 'style'> & { motion?: unknown },
-) => {
+export const reasonOf = (x: Judged) => {
   const l = hideOf(x.hide)
   if (l) return { how: 'hide', where: l } as const
-  const s = hiddenIn(x.style, !!x.motion)
+  const s = hiddenIn(x)
   return s ? ({ how: 'hidden', ...s } as const) : undefined
 }
 
@@ -209,12 +235,11 @@ export function* nodeSizes(n: Node): Iterable<{ size: number; path: string }> {
           ],
       ),
     ),
-    ...arr(isObj(n.props) ? n.props.runs : undefined).map(
-      (r, i) =>
-        [`props.runs.${i}.style`, isObj(r) ? r.style : undefined] as [
-          string,
-          unknown,
-        ],
+    ...runLists(n).flatMap(([at, runs]) =>
+      runs.map((r, i): [string, unknown] => [
+        `${at}.${i}.style`,
+        isObj(r) ? r.style : undefined,
+      ]),
     ),
   ]
   for (const [at, d] of decls) yield* sizesOf(d, at)

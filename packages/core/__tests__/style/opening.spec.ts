@@ -1,3 +1,4 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type Look, type Node, type Problem } from '../../src/document/index.ts'
@@ -6,7 +7,7 @@ import { openingPlan } from '../../src/style/openingPlan.ts'
 import { plan } from '../../src/ops/index.ts'
 import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import { checkStyle, hint, PROPS } from '../../src/style/decl.ts'
 import { DECL_SCHEMAS } from '../../src/style/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
@@ -110,11 +111,9 @@ test('opening is one optional key of a transition: true, and nothing else', () =
     '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine"|"ease","delay"?:0 to 2000,"opening"?:true}'
   assert.equal(PROPS.transition.forms, forms)
   for (const bad of [false, 1, 'yes', null, {}, [true]])
-    assert.deepEqual(
-      check(MS('all', { opening: bad })),
-      [
-        `style.base.transition has a value that is not allowed; it takes ${hint('transition')}`,
-      ],
+    assert.match(
+      check(MS('all', { opening: bad })).join('|'),
+      /^style\.base\.transition\.opening has a value that is not allowed; it takes true$/,
       JSON.stringify(bad),
     )
   assert.ok(hint('transition').includes('"opening"?:true'))
@@ -437,11 +436,11 @@ test('a key the open layer sets and base does not is not restated; keys of both 
 })
 
 /** What a details writes for a browser with no `interpolate-size`, for `transition: all 200ms smooth`. */
-const ROW = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){.c1{--s-do:0;transition-property:all,--s-do;transition-duration:200ms,0s;transition-delay:0ms,200ms;transition-behavior:normal,allow-discrete}.c1:where([open]){--s-do:1;transition-delay:0ms,0s}.c1::details-content{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:grid-template-rows 200ms ${SMOOTH} 0ms}@container style(--s-do:1){.c1::details-content{content-visibility:visible}}.c1[open]::details-content{grid-template-rows:1fr;overflow:visible;transition:grid-template-rows 200ms ${SMOOTH} 0ms,overflow 0s allow-discrete 200ms}.c1>div{min-height:0}}}`
+const ROW = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){.c1{--s-do:0;transition-property:all,--s-do;transition-duration:200ms,0s;transition-delay:0ms,200ms;transition-behavior:normal,allow-discrete}.c1:where([open]){--s-do:1;transition-delay:0ms,0s}.c1::details-content{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:grid-template-rows 200ms ${SMOOTH} 0ms}@container style(--s-do:1){.c1::details-content{content-visibility:visible}}.c1[open]::details-content{grid-template-rows:1fr;overflow:visible;transition:grid-template-rows 200ms ${SMOOTH} 0ms,overflow 0s allow-discrete 200ms}.c1>div{min-height:0}.c1:has(:target)::details-content{transition:none}}}`
 
 test('a details slides its content, before the fold rules, and only where the browser can and the visitor has not asked for less motion', () => {
   const both2 = `height 200ms ${SMOOTH} 0ms,content-visibility 200ms allow-discrete 0ms`
-  const slide = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;overflow:clip;transition:${both2}}.c1[open]::details-content{height:auto;overflow:visible;transition:${both2},overflow 0s allow-discrete 200ms}}`
+  const slide = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;overflow:clip;transition:${both2}}.c1[open]::details-content{height:auto;overflow:visible;transition:${both2},overflow 0s allow-discrete 200ms}.c1:has(:target)::details-content{transition:none}}`
   assert.equal(
     rules(details(true)),
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
@@ -490,7 +489,7 @@ test("a block a state shows and hides: its starting rule is under the state's se
   assert.equal(
     rules(shown(true)),
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c1{display:flex;flex-direction:column}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
-      `.c1{opacity:0;display:none;transition-property:opacity;${TIMING};display:none}` +
+      `.c1{opacity:0;transition-property:opacity;${TIMING};display:none}` +
       '.c1{transition-property:opacity,display;transition-behavior:allow-discrete}' +
       ':where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:1}' +
       '@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:0}}' +
@@ -527,7 +526,7 @@ test("two when layers that show the block each get a starting rule; a layer that
     r.includes(
       '@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:0}}' +
         '@starting-style{:where([data-s-e="half"]) .c1,.c1:where([data-s-e="half"]){opacity:0}}' +
-        '@starting-style{:root[data-v-menu="open"] .c1{transform:scale(0.9)}}',
+        '@starting-style{:where(:root[data-v-menu="open"]) .c1{transform:scale(0.9)}}',
     ),
     r,
   )
@@ -779,7 +778,7 @@ test('a surface takes opening on a details and on a state-shown block as a site 
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   const css = r.css
   assert.ok(
-    /@media \(prefers-reduced-motion:no-preference\)\{@supports selector\(::details-content\) and \(interpolate-size:allow-keywords\)\{\.\w+\{interpolate-size:allow-keywords\}\.\w+::details-content\{display:flow-root;height:0;overflow:clip;transition:[^}]*\}\.\w+\[open\]::details-content\{height:auto;overflow:visible;transition:[^}]*overflow 0s allow-discrete 200ms\}\}/.test(
+    /@media \(prefers-reduced-motion:no-preference\)\{@supports selector\(::details-content\) and \(interpolate-size:allow-keywords\)\{\.\w+\{interpolate-size:allow-keywords\}\.\w+::details-content\{display:flow-root;height:0;overflow:clip;transition:[^}]*\}\.\w+\[open\]::details-content\{height:auto;overflow:visible;transition:[^}]*overflow 0s allow-discrete 200ms\}\.\w+:has\(:target\)::details-content\{transition:none\}\}/.test(
       css,
     ),
     css,
@@ -985,7 +984,7 @@ test("a look's patch that puts opening in a layer but base is refused at the com
   assert.deepEqual(ps, [
     [
       'root',
-      'variants',
+      'variants.0',
       'A look\'s change to "plain" has a style that is not allowed: Its transition opening applies on the base layer only: move it to base.',
     ],
   ])
@@ -1348,7 +1347,7 @@ test('a field whose only shared key is a paint key has nothing to play: it is re
   // and the compile of a tick box with opening holds on its wrapper
   assert.equal(
     rules(tick),
-    '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c1{display:flex;align-items:center;gap:.6em}.c2{flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;accent-color:var(--s-brand)}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}.c1{background-color:#ffffff;display:none;transition-property:opacity;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms;display:none}.c1{transition-property:opacity,display;transition-behavior:allow-discrete}.c2{transition-property:opacity;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms}:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){background-color:#eeeeee}@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){background-color:#ffffff}}@media (max-width: 600px){:where(.s-site--live) .c1{;display:none}}:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){display:flex}@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}',
+    '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c1{display:flex;align-items:center;gap:.6em}.c2{flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;accent-color:var(--s-brand)}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}.c1{background-color:#ffffff;transition-property:opacity;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms;display:none}.c1{transition-property:opacity,display;transition-behavior:allow-discrete}.c2{transition-property:opacity;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms}:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){background-color:#eeeeee}@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){background-color:#ffffff}}@media (max-width: 600px){:where(.s-site--live) .c1{;display:none}}:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){display:flex}@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}',
   )
 })
 
@@ -1484,11 +1483,11 @@ test('the dark starting rule carries the scheme test on the block, for a layer, 
   const site = rules(block({ state: 'site.plan', is: 'pro' }))
   assert.equal(
     dark(site),
-    '@starting-style{:root[data-v-plan="pro"] .c1:where(.s-site.s-scheme-dark *){opacity:0.2}}',
+    '@starting-style{:where(:root[data-v-plan="pro"]) .c1:where(.s-site.s-scheme-dark *){opacity:0.2}}',
   )
   assert.ok(
     site.includes(
-      '@media (prefers-color-scheme: dark){@starting-style{:root[data-v-plan="pro"] .c1:where(.s-site.s-scheme-auto *){opacity:0.2}}}',
+      '@media (prefers-color-scheme: dark){@starting-style{:where(:root[data-v-plan="pro"]) .c1:where(.s-site.s-scheme-auto *){opacity:0.2}}}',
     ),
     site,
   )

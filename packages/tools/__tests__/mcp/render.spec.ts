@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict'
 import test, { after } from 'node:test'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
 import {
   access,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -15,6 +20,7 @@ import {
   createRegistry,
   emptySite,
   insertBlock,
+  walk,
   type Plugin,
   type Registry,
   type SiteDocument,
@@ -165,6 +171,104 @@ test('render refuses an out path that is not an image file', async () => {
   } finally {
     await client.close()
   }
+})
+
+test('render writes over a file only through no link, outside what Culm keeps, and with a copy of it', async () => {
+  const dir = await makeDir()
+  const away = await makeDir()
+  const render = (out: string, text = 'SEAL', more: object = {}) =>
+    renderImage(
+      { out, node: { kind: 'shape', stamp: { text } }, ...more },
+      { cwd: dir, containInDir: true },
+    )
+  const refused = async (out: string, why: RegExp, more?: object) => {
+    const r = await render(out, 'SEAL', more)
+    assert.ok(!r.ok, out)
+    assert.equal(r.problems[0]!.path, 'out', out)
+    assert.match(r.problems[0]!.message, why, out)
+  }
+  for (const d of ['assets/icons/x', 'assets/gen', 'site/a', 'real'])
+    await mkdir(join(dir, d), { recursive: true })
+  await writeFile(join(dir, 'assets/icons/x/star.svg'), 'ICON')
+  await writeFile(
+    join(dir, 'site/culm-manifest.json'),
+    JSON.stringify({ build: 'a'.repeat(64) }),
+  )
+  await writeFile(join(dir, 'real/mine.svg'), 'MINE')
+  await writeFile(join(away, 'theirs.svg'), 'THEIRS')
+  await symlink('real/mine.svg', join(dir, 'link.svg'))
+  await symlink(join(away, 'gone.svg'), join(dir, 'dangling.svg'))
+  await symlink('real', join(dir, 'folder'))
+  await refused('assets/icons/x/star.svg', /culm add icon/)
+  await refused('Assets/ICONS/x/star.svg', /culm add icon/)
+  await refused('assets/gen/a.svg', /culm add icon/)
+  await refused('site/a/x.svg', /site\/, which culm build writes/)
+  // before the first build too: a build refuses a folder with a file it did not write
+  await writeFile(join(dir, 'culm.json'), '{ "out": "./public/site/" }')
+  await refused(
+    'public/site/a/x.svg',
+    /public\/site\/, which culm build writes/,
+  )
+  assert.ok((await render('public/x.svg')).ok)
+  await refused('link.svg', /not a plain file/)
+  await refused('dangling.svg', /not a plain file/)
+  await refused('folder/new.svg', /symbolic link/)
+  await refused('x.svg', /ends in \.svg and the picture is png/, {
+    format: 'png',
+  })
+  await refused('x.png', /ends in \.png and the picture is svg/, {
+    format: 'svg',
+  })
+  assert.equal(await readFile(join(dir, 'real/mine.svg'), 'utf8'), 'MINE')
+  assert.deepEqual(await readdir(away), ['theirs.svg'])
+
+  // a file a person put there is kept; an earlier render is not
+  const first = await render('real/mine.svg', 'ONE')
+  assert.ok(first.ok, JSON.stringify(first))
+  const kept =
+    /kept as (\.culm\/replaced\/real\/mine\.svg\.[0-9a-f]{64})\.$/.exec(
+      first.note ?? '',
+    )?.[1]
+  assert.ok(kept, first.note)
+  assert.equal(await readFile(join(dir, kept), 'utf8'), 'MINE')
+  const second = await render('real/mine.svg', 'TWO')
+  assert.ok(second.ok && second.note === undefined)
+  // the one copy, and the record of the last render
+  assert.deepEqual((await readdir(join(dir, '.culm/replaced/real'))).sort(), [
+    'mine.svg.drawn',
+    basename(kept),
+  ])
+  assert.ok(!(await readdir(join(dir, '.culm'))).includes('lock'))
+
+  // a record that is a link is not read, wherever it leads: the picture counts as unknown and is kept
+  const record = join(dir, '.culm/replaced/real/mine.svg.drawn')
+  const last = createHash('sha256')
+    .update(await readFile(join(dir, 'real/mine.svg')))
+    .digest('hex')
+  await writeFile(join(away, 'record'), last)
+  await rm(record)
+  await symlink(join(away, 'record'), record)
+  const planted = await render('real/mine.svg', 'THREE')
+  assert.ok(planted.ok)
+  assert.match(planted.note ?? '', /kept as/)
+  assert.equal(await readFile(join(away, 'record'), 'utf8'), last)
+  // a named pipe would hold the render, and the lock with it, for ever
+  if (process.platform !== 'win32') {
+    await rm(record)
+    execFileSync('mkfifo', [record])
+    const free = setTimeout(() => writeFileSync(record, ''), 3000)
+    const t = Date.now()
+    assert.ok((await render('real/mine.svg', 'FOUR')).ok)
+    clearTimeout(free)
+    assert.ok(Date.now() - t < 2500, 'the render waited for the pipe')
+  }
+
+  // no history through a link, and no lock left
+  await rm(join(dir, '.culm'), { recursive: true })
+  await symlink(away, join(dir, '.culm'))
+  const linked = await render('new.svg')
+  assert.ok(!linked.ok)
+  assert.match(linked.problems[0]!.message, /\.culm is a symbolic link/)
 })
 
 test('CLI culm render works standalone outside a project folder for SVG specs', async () => {
@@ -486,14 +590,19 @@ const kitSite = (allow: Plugin['allow']) => {
   return { registry, doc }
 }
 
-test('MCP render marks a finding a plug-in allows and counts it apart; with no exception the reply has neither', async () => {
+test('MCP render marks a finding a plug-in allows and counts it apart, and counts an accepted one; with neither the reply has no count', async () => {
   const dir = await makeDir()
-  const cases: [Plugin['allow'], boolean][] = [
+  const cases: [Plugin['allow'], boolean, boolean?][] = [
     [[{ rule: 'tap-target' }], true],
     [undefined, false],
+    [undefined, false, true],
   ]
-  for (const [allow, marked] of cases) {
+  for (const [allow, marked, accepts] of cases) {
     const { registry, doc } = kitSite(allow)
+    if (accepts)
+      walk(doc.pages[0]!.root, x => {
+        if (x.kind === 'button') x.accept = { 'tap-target': 'Small.' }
+      })
     const server = createMcpServer({
       store: memoryStore({ s: doc }),
       registry,
@@ -522,6 +631,7 @@ test('MCP render marks a finding a plug-in allows and counts it apart; with no e
         assert.equal(tap[0].allowedBy, 'kit')
         assert.equal(json.allowed, 1)
       } else assert.equal('allowed' in json, false)
+      assert.equal(json.accepted, accepts ? 1 : undefined)
     } finally {
       await client.close()
     }

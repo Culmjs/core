@@ -1,4 +1,6 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
@@ -65,7 +67,7 @@ test('a page that uses none of the four scroll decls compiles to the bytes it ha
     compiled(baselineDoc(), 'fa'),
   ]) {
     assert.ok(r.ok)
-    h.update(r.html).update('\0').update(r.css).update('\0')
+    h.update(withPattern(r.html)).update('\0').update(r.css).update('\0')
   }
   assert.equal(h.digest('hex'), BASELINE)
 })
@@ -487,5 +489,14 @@ test('an edgeFade in an atWidth or a has entry is refused beside a mask or a fad
       has: [{ before: 'text', decl: { edgeFade: true } }],
     }),
     ['motion.steps.0'],
+  )
+})
+
+test('the refusal of an overflow says which value is the auto of CSS', () => {
+  assert.deepEqual(
+    checkStyle('box', { base: { overflow: 'auto' } } as never).problems,
+    [
+      'style.base.overflow has a value that is not allowed; it takes one of visible, clip, scroll-x, scroll-y, scroll: scroll is what CSS calls auto and clip what it calls hidden, for example "clip"',
+    ],
   )
 })

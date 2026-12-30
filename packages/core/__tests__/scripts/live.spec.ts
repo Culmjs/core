@@ -86,6 +86,7 @@ class El {
   }
   matches(sel: string): boolean {
     return sel.split(',').some(one => {
+      if (one === '*') return true
       const m = /^\s*([a-z]*)((?:\[[^\]]+\])*)\s*$/.exec(
         one.replace(/#([\w-]+)/, '[id=$1]'),
       )
@@ -104,6 +105,9 @@ class El {
       ...(El.prototype.matches.call(k, sel) ? [k] : []),
       ...El.prototype.querySelectorAll.call(k, sel),
     ])
+  }
+  before(k: El) {
+    this.parent!.insertBefore(k, this)
   }
   querySelector(sel: string) {
     return El.prototype.querySelectorAll.call(this, sel)[0] ?? null
@@ -132,11 +136,12 @@ type Call = {
     method?: string
     headers: Record<string, string>
     credentials: string
+    keepalive?: boolean
     body?: string
     signal: AbortSignal
   }
   ok(body: unknown): void
-  bad(status?: boolean): void
+  bad(status?: number, body?: unknown): void
   html(): void
 }
 
@@ -201,8 +206,8 @@ function rig(
           init,
           ok: body =>
             resolve({ ok: true, status: 200, json: async () => body }),
-          bad: () =>
-            resolve({ ok: false, status: 401, json: async () => ({}) }),
+          bad: (status = 401, body = {}) =>
+            resolve({ ok: false, status, json: async () => body }),
           html: () =>
             resolve({
               ok: true,
@@ -215,6 +220,8 @@ function rig(
             reject(new Error('abort')),
           )
       }),
+    // the guard on a second press, which the browser specs drive (tools `rows`)
+    addEventListener: () => {},
     setTimeout: (f: () => void, ms: number) => {
       timers.push({ at: now + ms, f, id: ++id })
       return id
@@ -237,10 +244,23 @@ function rig(
       return local.s
     },
     __culm: undefined as undefined | Record<string, (...a: unknown[]) => never>,
-    ...(o.HTMLFormElement ? { HTMLFormElement: o.HTMLFormElement } : {}),
+    // what is watched is in view at once
+    IntersectionObserver: class {
+      constructor(private f: (es: unknown[]) => void) {}
+      observe(target: unknown) {
+        this.f([{ target, isIntersecting: true }])
+      }
+    },
+    HTMLFormElement: o.HTMLFormElement ?? class {},
   }
   const doc = {
     _P: o.put,
+    URL: w.location.href,
+    contains: (e: El) => {
+      let x: El | undefined = e
+      while (x && x !== html) x = x.parent
+      return !!x
+    },
     documentElement: html,
     body,
     createElement: (tag: string) => new El(tag),
@@ -458,6 +478,63 @@ test('replies_run_in_order_goTo_last', async () => {
   r2.calls[0]!.ok({})
   await flush()
   assert.deepEqual(r2.nav, [])
+  // of two that both run, the last one goes, and only that one
+  const two = new El('form', {
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'submit',
+      then: [{ goTo: 'next' }, { goTo: 'last' }],
+      else: [{ goTo: 'last' }, { status: 401, goTo: 'next' }],
+    }),
+  })
+  const pages = { next: '/next/', last: '/last/' }
+  const r3 = rig({ config: { ...cfg(), pages }, html: [two] })
+  two.fire('submit')
+  r3.calls[0]!.ok({})
+  await flush()
+  assert.deepEqual(r3.nav, ['/last/'])
+  two.fire('submit')
+  r3.calls[1]!.bad(401)
+  await flush()
+  assert.deepEqual(r3.nav, ['/last/', '/next/'])
+  two.fire('submit')
+  r3.calls[2]!.bad(500)
+  await flush()
+  assert.deepEqual(r3.nav, ['/last/', '/next/', '/last/'])
+})
+
+test('an empty text, 0 and false are three values: each is set, kept and sent as its own type', () => {
+  const r = rig({
+    config: cfg({
+      t: ['text', 'x', 'visits'],
+      m: ['number', 5, 'visits'],
+      b: ['boolean', true, 'visits'],
+    }),
+    html: [],
+  })
+  const { get, set } = r.culm()
+  const kept = (n: string) => r.store.local.m.get('culm-v-' + n)
+  // [the value, what is set, what it then holds, what is kept]; a value at its start is not kept
+  const steps: [string, unknown, unknown, string | undefined][] = [
+    ['t', '', '', '""'],
+    ['t', 0, '0', '"0"'],
+    ['t', '', '', '""'],
+    ['t', false, 'false', '"false"'],
+    ['t', 'x', 'x', undefined],
+    ['m', 0, 0, '0'],
+    ['m', '', 0, '0'],
+    ['m', '0', 0, '0'],
+    ['m', 5, 5, undefined],
+    ['b', false, false, 'false'],
+    ['b', 0, false, 'false'],
+    ['b', '', false, 'false'],
+    ['b', 'true', true, undefined],
+  ]
+  for (const [n, x, held, stored] of steps) {
+    set(n, x)
+    assert.strictEqual(get(n), held, `${n} set to ${JSON.stringify(x)}`)
+    assert.strictEqual(kept(n), stored, `${n} set to ${JSON.stringify(x)}`)
+  }
 })
 
 test('view_tab_visits', () => {
@@ -537,6 +614,9 @@ test('credentials follow the source, and a POST sends its JSON', async () => {
   assert.equal(post.init.method, 'POST')
   assert.equal(post.init.headers['Content-Type'], 'application/json')
   assert.deepEqual(JSON.parse(post.init.body!), { a: 'hello', k: 3, n: 0 })
+  // it outlives the page; a read does not
+  assert.equal(post.init.keepalive, true)
+  assert.equal(r.calls[0]!.init.keepalive, false)
 })
 
 test('by_never_below_zero', () => {
@@ -551,6 +631,339 @@ test('by_never_below_zero', () => {
   for (let i = 0; i < 5; i++) down.fire('click')
   assert.equal(r.culm().get('n'), 0)
   assert.equal(r.html.getAttribute('data-v-n'), '0')
+})
+
+test('a value change never sends a write again', async () => {
+  const calls = async (source: string) => {
+    const box = new El('div', {
+      'data-l': JSON.stringify({
+        source,
+        load: 'trigger',
+        send: { q: { value: 'q' } },
+      }),
+    })
+    box.attrs.set('id', 'w-box')
+    const go = new El('button', { 'data-l-on': 'click:load:w-box' })
+    const r = rig({ config: cfg(), html: [box, go] })
+    r.culm().set('q', 'a')
+    go.fire('click')
+    r.calls[0]!.ok({})
+    await flush()
+    r.culm().set('q', 'b')
+    await r.tick(1000)
+    return r.calls.length
+  }
+  assert.equal(await calls('save'), 1)
+  assert.equal(await calls('items'), 2)
+})
+
+test('a reply that clears what its own block sent keeps the rows it brought; a refusal and a later change do not', async () => {
+  const press = async (source: string, answer: (c: Call) => void) => {
+    const ul = list({
+      source,
+      load: 'trigger',
+      rows: 'rows',
+      send: { q: { value: 'q' } },
+      then: [{ clear: 'q' }],
+      else: [{ clear: 'q' }],
+    })
+    const go = new El('button', { 'data-l-on': 'click:load:w-list' })
+    const r = rig({ config: cfg(), html: [ul, go] })
+    r.culm().set('q', 'a')
+    go.fire('click')
+    r.calls[0]!.ok({ rows: [{ title: 'one' }] })
+    await flush()
+    assert.equal(r.culm().get('q'), '')
+    assert.deepEqual(titles(ul), ['one'], source)
+    assert.equal(ul.getAttribute('data-s-live'), 'ready')
+    r.culm().set('q', 'b')
+    go.fire('click')
+    answer(r.calls[1]!)
+    await flush()
+    return { ul, r }
+  }
+  for (const source of ['save', 'items']) {
+    const { ul, r } = await press(source, c =>
+      c.ok({ rows: [{ title: 'two' }] }),
+    )
+    assert.deepEqual(titles(ul), ['two'])
+    // the visitor's own change, or a sign-out
+    r.culm().set('q', 'c')
+    r.culm().set('q', '')
+    assert.deepEqual(titles(ul), [])
+    // the rows of an earlier answer are not what this one brought
+    assert.deepEqual(titles((await press(source, c => c.bad(500))).ul), [])
+  }
+})
+
+test('a reply that clears what its own block sent takes the rows of an earlier answer when its own were not drawn', async () => {
+  const ul = list({
+    source: 'save',
+    load: 'trigger',
+    rows: 'rows',
+    send: { q: { value: 'q' } },
+    then: [{ clear: 'q' }],
+  })
+  const go = new El('button', { 'data-l-on': 'click:load:w-list' })
+  const r = rig({ config: cfg(), html: [ul, go] })
+  const q = (x: string) => r.culm().set('q', x)
+  q('Ada')
+  go.fire('click')
+  r.calls[0]!.ok({ rows: [{ title: 'Ada' }] })
+  await flush()
+  assert.deepEqual(titles(ul), ['Ada'])
+  q('Bob')
+  go.fire('click')
+  q('Ada')
+  r.calls[1]!.ok({ rows: [{ title: 'Bob' }] })
+  await flush()
+  assert.equal(r.culm().get('q'), '')
+  assert.deepEqual(titles(ul), [])
+})
+
+test('an answer does not store over a value its block sent that has changed since', async () => {
+  const box = new El('div', {
+    id: 'w-box',
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'trigger',
+      send: { who: { value: 'who' }, q: { value: 'q' } },
+      then: [
+        { store: 'who', field: 'name' },
+        { store: 'n', field: 'n' },
+      ],
+      else: [{ store: 'who', field: 'name' }],
+    }),
+  })
+  const go = new El('button', { 'data-l-on': 'click:load:w-box' })
+  const r = rig({
+    config: cfg({ who: ['text', '', 'visits'] }),
+    html: [box, go],
+  })
+  let n = 0
+  const press = async (
+    meanwhile: () => void,
+    answer = (c: Call) => c.ok({ name: 'Ada L', n }),
+  ) => {
+    r.culm().set('who', 'Ada')
+    n++
+    go.fire('click')
+    meanwhile()
+    answer(r.calls.at(-1)!)
+    await flush()
+    return r.culm().get('who')
+  }
+  const who = (x: string) => () => r.culm().set('who', x)
+  assert.equal(await press(who('')), '')
+  assert.equal(r.store.local.m.get('culm-v-who'), undefined)
+  // the other replies run
+  assert.equal(r.culm().get('n'), 1)
+  assert.equal(await press(who('Grace')), 'Grace')
+  assert.equal(await press(who(''), c => c.bad(409, { name: 'Ada L' })), '')
+  // another value that it sends says nothing about this one, and the next press starts anew
+  assert.equal(await press(() => r.culm().set('q', 'x' + n)), 'Ada L')
+  assert.equal(await press(() => {}), 'Ada L')
+  assert.equal(r.culm().get('n'), 5)
+})
+
+test('an answer to before a key was cleared or changed does not store over it', async () => {
+  const box = new El('div', {
+    id: 'w-box',
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'trigger',
+      then: [
+        { clear: 'q' },
+        { store: 'token', field: 'token' },
+        { store: 'who', field: 'name' },
+      ],
+      else: [
+        { store: 'token', field: 'token' },
+        { store: 'q', field: 'error' },
+      ],
+    }),
+  })
+  const go = new El('button', { 'data-l-on': 'click:load:w-box' })
+  const r = rig({
+    config: cfg({
+      token: ['text', '', 'tab', 'api'],
+      who: ['text', '', 'visits'],
+    }),
+    html: [box, go],
+  })
+  const set = (x: string) => r.culm().set('token', x)
+  const late = { token: 'T2', name: 'Ada', error: 'no' }
+  const press = async (
+    meanwhile: () => void,
+    answer = (c: Call) => c.ok(late),
+  ) => {
+    set('T1')
+    r.culm().set('who', '')
+    r.culm().set('q', 'a')
+    go.fire('click')
+    meanwhile()
+    answer(r.calls.at(-1)!)
+    await flush()
+    // the key as this tab keeps it and as it is sent, the name, and a reply that stores nothing
+    const kept = r.store.session.m.get('culm-v-token')
+    // before the next press, whose refusal clears it too
+    const q = r.culm().get('q')
+    go.fire('click')
+    const sent = r.calls.at(-1)!.init.headers.Authorization
+    r.calls.at(-1)!.bad(500)
+    await flush()
+    return [
+      kept && JSON.parse(kept),
+      sent,
+      r.store.local.m.get('culm-v-who'),
+      q,
+    ]
+  }
+  // an ordinary refresh
+  assert.deepEqual(await press(() => {}), ['T2', 'Bearer T2', '"Ada"', ''])
+  // a sign-out: neither the key nor the name comes back, and what stores nothing still runs
+  assert.deepEqual(await press(() => set('')), [
+    undefined,
+    undefined,
+    undefined,
+    '',
+  ])
+  // a refusal may still say why
+  set('T1')
+  go.fire('click')
+  set('')
+  r.calls.at(-1)!.bad(403, late)
+  await flush()
+  assert.equal(r.culm().get('token'), 'unset')
+  assert.equal(r.culm().get('q'), 'no')
+  // another person has signed in, after a sign-out and without one
+  const other = () => (set(''), set('G1'))
+  assert.deepEqual(await press(other), ['G1', 'Bearer G1', undefined, ''])
+  assert.deepEqual(await press(other, c => c.bad(401, late)), [
+    'G1',
+    'Bearer G1',
+    undefined,
+    'no',
+  ])
+  // a key that only changed, as by another refresh, holds back no more than itself
+  assert.deepEqual(await press(() => set('T3')), [
+    'T3',
+    'Bearer T3',
+    '"Ada"',
+    '',
+  ])
+})
+
+test('after a key was cleared a late answer stores nothing, and its other replies run', async () => {
+  const more = [
+    { clear: 'q' },
+    { show: 'step', is: 'done' },
+    { close: true },
+    { goTo: 'next' },
+  ]
+  for (const then of [
+    [{ store: 'token', field: 'token' }, ...more, { store: 'n', field: 'n' }],
+    more,
+    // a word that every object knows names no page
+    [{ goTo: 'constructor' }, ...more.slice(0, 3)],
+  ]) {
+    const box = new El('div', {
+      id: 'w-box',
+      'data-l': JSON.stringify({ source: 'save', load: 'trigger', then }),
+    })
+    const go = new El('button', { 'data-l-on': 'click:load:w-box' })
+    const dialog = new El('dialog', { 'data-s-step': 'asked' }, [box])
+    let closed = 0
+    Object.assign(dialog, { close: () => closed++ })
+    const r = rig({ config: cfg(), html: [dialog, go] })
+    r.culm().set('token', 'T1')
+    r.culm().set('q', 'a')
+    go.fire('click')
+    r.culm().set('token', '')
+    r.calls[0]!.ok({ token: 'T2', n: 3 })
+    await flush()
+    assert.equal(r.culm().get('token'), 'unset')
+    assert.equal(r.culm().get('n'), 0)
+    assert.equal(r.culm().get('q'), '')
+    assert.equal(dialog.getAttribute('data-s-step'), 'done')
+    assert.equal(closed, 1)
+    assert.deepEqual(r.nav, then.includes(more[3]!) ? ['/next/'] : [])
+  }
+})
+
+test('a cleared key takes the rows off the lists that ask with it, and a late answer draws none', async () => {
+  const mine = list({ source: 'items', load: 'view', rows: 'rows' })
+  const other = list({ source: 'otherItems', load: 'view', rows: 'rows' }, 3, {
+    id: 'w-other',
+  })
+  const refresh = new El('div', {
+    id: 'w-box',
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'trigger',
+      then: [{ store: 'token', field: 'token' }],
+    }),
+  })
+  const go = new El('button', { 'data-l-on': 'click:load:w-box' })
+  const again = new El('button', { 'data-l-on': 'click:load:w-list' })
+  const r = rig({ config: cfg(), html: [mine, other, refresh, go, again] })
+  const key = (x: string) => r.culm().set('token', x)
+  const rows = { rows: [{ title: 'a' }] }
+  key('T1')
+  r.calls[0]!.ok(rows)
+  r.calls[1]!.ok(rows)
+  await flush()
+  assert.deepEqual([titles(mine), titles(other)], [['a'], ['a']])
+  // an ordinary refresh, twice: nothing is emptied and nothing asks again
+  for (const token of ['T2', 'T3']) {
+    go.fire('click')
+    r.calls.at(-1)!.ok({ token })
+    await r.tick(1000)
+    assert.equal(r.calls.at(-1)!.init.headers.Authorization !== undefined, true)
+    assert.deepEqual([titles(mine), titles(other)], [['a'], ['a']])
+  }
+  assert.equal(r.calls.length, 4)
+  // a sign-out: the rows go at once, and nothing asks by itself
+  again.fire('click')
+  key('')
+  assert.deepEqual([titles(mine), titles(other)], [[], ['a']])
+  r.calls.at(-1)!.ok(rows)
+  await r.tick(1000)
+  assert.deepEqual([titles(mine), titles(other)], [[], ['a']])
+  assert.equal(r.calls.length, 5)
+  // the next sign-in, and a request of its own
+  key('G1')
+  again.fire('click')
+  r.calls.at(-1)!.ok(rows)
+  await flush()
+  assert.deepEqual(titles(mine), ['a'])
+})
+
+test('a sign-in that clears the key before it stores its own leaves nothing of the person before', async () => {
+  const mine = list({ source: 'items', load: 'view', rows: 'rows' })
+  const form = new El('form', {
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'submit',
+      then: [{ clear: 'token' }, { store: 'token', field: 'token' }],
+    }),
+  })
+  const again = new El('button', { 'data-l-on': 'click:load:w-list' })
+  const r = rig({ config: cfg(), html: [mine, form, again] })
+  r.culm().set('token', 'T1')
+  r.calls[0]!.ok({ rows: [{ title: 'Ada' }] })
+  await flush()
+  again.fire('click')
+  form.fire('submit')
+  r.calls[2]!.ok({ token: 'G1' })
+  await flush()
+  assert.equal(r.culm().get('token'), 'set')
+  assert.deepEqual(titles(mine), [])
+  r.calls[1]!.ok({ rows: [{ title: 'Ada' }] })
+  await flush()
+  assert.deepEqual(titles(mine), [])
+  again.fire('click')
+  assert.equal(r.calls[3]!.init.headers.Authorization, 'Bearer G1')
 })
 
 test('value_change_reloads_once_after_300ms', async () => {
@@ -578,6 +991,10 @@ test('value_change_reloads_once_after_300ms', async () => {
   assert.equal(r.calls.length, 2)
   // setting the same value again is no change
   r.culm().set('q', 'abc')
+  await r.tick(1000)
+  assert.equal(r.calls.length, 2)
+  // nor is a change of a value it does not send
+  r.culm().set('n', 7)
   await r.tick(1000)
   assert.equal(r.calls.length, 2)
   // a form that sends on submit is not sent by a value change
@@ -664,7 +1081,7 @@ test('rows: text, checked links and images, the ceiling, and a bad reply is an e
 })
 
 test('an address that is not a web address is dropped, however it is written, and the good ones in the same reply are kept', async () => {
-  const ul = list({ source: 'items', load: 'view', rows: 'rows' }, 20)
+  const ul = list({ source: 'items', load: 'view', rows: 'rows' }, 30)
   const r = rig({ config: cfg(), html: [ul] })
   const bad = [
     'javascript:alert(1)',
@@ -674,6 +1091,12 @@ test('an address that is not a web address is dropped, however it is written, an
     'data:text/html,<b>x</b>',
     'vbscript:x',
     'file:///etc/passwd',
+    // a good word that is not at the start, or not the whole of the scheme
+    'javascript:"https://a.test/"',
+    'javascript:"mailto:a@b.test"',
+    'x-https://a.test/',
+    'httpsx:a',
+    'mailtox:a@b.test',
     42,
     null,
     { a: 1 },
@@ -703,6 +1126,14 @@ test('an address that is not a web address is dropped, however it is written, an
     ],
     // a link may be mailto, an image may not
     ['mailimg', '/ok', 'mailto:a@b.test', 'https://x.test/ok', null],
+    ['upper', 'MAILTO:a@b.test', 'MailTo:a@b.test', 'mailto:a@b.test', null],
+    [
+      'space',
+      ' HTTPS://A.test/x',
+      '\n HTTP://img.test/r.png',
+      'https://a.test/x',
+      'http://img.test/r.png',
+    ],
   ]
   r.calls[0]!.ok({
     rows: [
@@ -1114,4 +1545,330 @@ test('keep: "view" non-zero numeric initial value initializes intact instead of 
   assert.equal(r.html.getAttribute('data-v-page'), '42')
   assert.equal(show.text, '42')
   assert.equal(r.calls[0]!.url, 'https://api.test/items?page=42')
+})
+
+const poster = (live: Record<string, unknown> = {}, kids: El[] = []) =>
+  new El(
+    'form',
+    {
+      'data-l': JSON.stringify({ source: 'save', load: 'submit', ...live }),
+      'data-s-live': 'loading',
+    },
+    kids,
+  )
+const at = (e: El) => e.getAttribute('data-s-live')
+
+test('a second submit while a POST is on its way sends nothing, and the form can send again once it settles', async () => {
+  const f = poster()
+  const r = rig({ config: cfg(), html: [f] })
+  f.fire('submit')
+  assert.equal(at(f), 'sending')
+  f.fire('submit')
+  assert.equal(r.calls.length, 1)
+  assert.equal(r.calls[0]!.init.signal.aborted, false)
+  r.calls[0]!.bad(500)
+  await flush()
+  assert.equal(at(f), 'error')
+  f.fire('submit')
+  assert.equal(r.calls.length, 2, 'after a refusal')
+  r.calls[1]!.ok({})
+  await flush()
+  assert.equal(at(f), 'ready')
+  f.fire('submit')
+  assert.equal(r.calls.length, 3, 'after an answer')
+})
+
+test('a GET form still lets a newer submit win over the one on its way', () => {
+  const f = poster({ source: 'items' })
+  const r = rig({ config: cfg(), html: [f] })
+  f.fire('submit')
+  assert.equal(at(f), 'loading')
+  f.fire('submit')
+  assert.equal(r.calls.length, 2)
+  assert.equal(r.calls[0]!.init.signal.aborted, true)
+})
+
+test('a refresh that fails keeps the rows of the last good answer and says error', async () => {
+  const ul = list({ source: 'items', load: { every: 5 } })
+  const r = rig({ config: cfg(), html: [ul] })
+  r.calls[0]!.ok([{ title: 'a' }, { title: 'b' }])
+  await flush()
+  await r.tick(5000)
+  r.calls[1]!.bad(503)
+  await flush()
+  assert.deepEqual(titles(ul), ['a', 'b'])
+  assert.equal(at(ul), 'error')
+  await r.tick(5000)
+  r.calls[2]!.ok([])
+  await flush()
+  assert.deepEqual(titles(ul), [], 'an empty answer does clear them')
+  assert.equal(at(ul), 'empty')
+  for (const status of [401, 403]) {
+    await r.tick(5000)
+    r.calls.at(-1)!.ok([{ title: 'private' }])
+    await flush()
+    assert.deepEqual(titles(ul), ['private'])
+    await r.tick(5000)
+    r.calls.at(-1)!.bad(status)
+    await flush()
+    assert.deepEqual(titles(ul), [], `${status}: no longer theirs to see`)
+  }
+})
+
+test('a live block that is no list says empty when its rows are', async () => {
+  const box = new El('div', {
+    'data-l': JSON.stringify({ source: 'items', load: 'view', rows: 'events' }),
+  })
+  const r = rig({ config: cfg(), html: [box] })
+  r.calls[0]!.ok({ events: [] })
+  await flush()
+  assert.equal(at(box), 'empty')
+})
+
+test('else: a reply with a status runs for that status alone, and the body of a refusal is kept as text', async () => {
+  const run = async (end: (c: Call) => void) => {
+    const f = poster({
+      else: [
+        { store: 'q', field: 'error' },
+        { status: 401, show: 'who', is: 'signin' },
+        { status: 0, show: 'who', is: 'offline' },
+      ],
+    })
+    f.setAttribute('data-s-who', 'none')
+    const r = rig({ config: cfg(), html: [f] })
+    r.culm().set('q', 'the reason before')
+    f.fire('submit')
+    end(r.calls[0]!)
+    await flush()
+    assert.equal(at(f), 'error')
+    return [f.getAttribute('data-s-who'), r.culm().get('q')]
+  }
+  assert.deepEqual(await run(c => c.bad(401, { error: '<b>Full</b>' })), [
+    'signin',
+    '<b>Full</b>',
+  ])
+  // no reason this time: the one before does not stand for it
+  assert.deepEqual(await run(c => c.bad(500, {})), ['none', ''])
+  assert.deepEqual(await run(c => c.bad(500, { error: { deep: 1 } })), [
+    'none',
+    '',
+  ])
+  assert.deepEqual(await run(c => c.html()), ['offline', ''])
+})
+
+test('a close reply closes the dialog or the popover around the node', async () => {
+  for (const [tag, attrs, verb] of [
+    ['dialog', {}, 'close'],
+    ['div', { popover: '' }, 'hidePopover'],
+  ] as const) {
+    const f = poster({ then: [{ close: true }] })
+    const box = new El(tag, attrs, [f])
+    let closed = 0
+    Object.assign(box, { [verb]: () => closed++ })
+    const r = rig({ config: cfg(), html: [box] })
+    f.fire('submit')
+    assert.equal(closed, 0)
+    r.calls[0]!.ok({})
+    await flush()
+    assert.equal(closed, 1, tag)
+  }
+})
+
+test('after a sign-out a refusal of an earlier request stores nothing, and what stores nothing still runs', async () => {
+  const f = poster({
+    else: [
+      { store: 'q', field: 'error' },
+      { store: 'who', field: 'name' },
+      { show: 'step', is: 'failed' },
+    ],
+  })
+  f.setAttribute('data-s-step', 'asked')
+  const r = rig({
+    config: cfg({ who: ['text', '', 'visits'] }),
+    html: [f],
+  })
+  const say = { error: 'Ada, your card was declined', name: 'Ada' }
+  const send = async (meanwhile: () => void, status = 402) => {
+    r.culm().set('token', 'T1')
+    f.fire('submit')
+    // the press is over
+    await r.tick(1)
+    meanwhile()
+    r.calls.at(-1)!.bad(status, say)
+    await flush()
+    return [r.culm().get('q'), r.store.local.m.get('culm-v-who')]
+  }
+  for (const status of [402, 500]) {
+    f.setAttribute('data-s-step', 'asked')
+    const out = await send(() => r.culm().set('token', ''), status)
+    assert.deepEqual(out, ['', undefined])
+    assert.equal(f.getAttribute('data-s-step'), 'failed')
+  }
+  // another person has signed in
+  const other = await send(() => {
+    r.culm().set('token', '')
+    r.culm().set('token', 'G1')
+  })
+  assert.deepEqual(other, ['', undefined])
+  // nor does a sign-out of the first person that is refused once the other has signed in
+  r.culm().set('token', 'T1')
+  f.fire('submit')
+  r.culm().set('token', '')
+  await r.tick(1)
+  r.culm().set('token', 'G1')
+  r.calls.at(-1)!.bad(500, say)
+  await flush()
+  assert.deepEqual(
+    [r.culm().get('q'), r.store.local.m.get('culm-v-who')],
+    ['', undefined],
+  )
+  // with no sign-out it says why
+  assert.deepEqual(await send(() => {}), [say.error, '"Ada"'])
+})
+
+test('once another person has signed in, a late answer to the one before does nothing: no clear, show, close or goTo', async () => {
+  const replies = [
+    { clear: 'token' },
+    { clear: 'who' },
+    { show: 'step', is: 'done' },
+    { close: true },
+    { goTo: 'next' },
+  ]
+  // whether the press that sent the request signs out too, as a sign-out does, or a later one
+  for (const own of [true, false])
+    for (const answer of [
+      (c: Call) => c.ok({}),
+      (c: Call) => c.bad(401, { error: 'ended' }),
+    ])
+      for (const other of [true, false]) {
+        const f = poster({ then: replies, else: replies })
+        const dialog = new El('dialog', { 'data-s-step': 'asked' }, [f])
+        let closed = 0
+        Object.assign(dialog, { close: () => closed++ })
+        const r = rig({
+          config: cfg({ who: ['text', '', 'visits'] }),
+          html: [dialog],
+        })
+        const set = (n: string, x: string) => r.culm().set(n, x)
+        set('token', 'T1')
+        f.fire('submit')
+        if (own) set('token', '')
+        await r.tick(1)
+        if (!own) set('token', '')
+        await r.tick(1)
+        if (other) {
+          set('token', 'G1')
+          set('who', 'Grace')
+        }
+        answer(r.calls[0]!)
+        await flush()
+        assert.deepEqual(
+          [
+            r.culm().get('token'),
+            r.culm().get('who'),
+            dialog.getAttribute('data-s-step'),
+            closed,
+            r.nav,
+          ],
+          other
+            ? ['set', 'Grace', 'asked', 0, []]
+            : ['unset', '', 'done', 1, ['/next/']],
+        )
+      }
+})
+
+test('a late 401 to a key that was refreshed since, or to none before a sign-in, does not sign the visitor out', async () => {
+  for (const before of ['T1', '']) {
+    const f = poster({
+      else: [
+        { status: 401, clear: 'token' },
+        { status: 401, goTo: 'next' },
+        { store: 'q', field: 'error' },
+      ],
+    })
+    const r = rig({ config: cfg(), html: [f] })
+    r.culm().set('token', before)
+    const late = async (status: number, key?: string) => {
+      f.fire('submit')
+      await r.tick(1)
+      if (key) r.culm().set('token', key)
+      r.calls.at(-1)!.bad(status, { error: 'why' + status })
+      await flush()
+      return [r.culm().get('token'), r.culm().get('q'), r.nav.length]
+    }
+    assert.deepEqual(await late(401, 'T2'), ['set', '', 0])
+    // another refusal still says why
+    assert.deepEqual(await late(402, 'T3'), ['set', 'why402', 0])
+    // and one to the key as it is ends the session
+    assert.deepEqual(await late(401), ['unset', 'why401', 1])
+  }
+})
+
+test('the key of another backend that goes does not open the way for a late answer', async () => {
+  const f = poster({ else: [{ clear: 'token' }, { goTo: 'next' }] })
+  const r = rig({
+    config: cfg({ key2: ['text', '', 'view', 'other'] }),
+    html: [f],
+  })
+  const set = (n: string, x: string) => r.culm().set(n, x)
+  set('token', 'T1')
+  set('key2', 'K1')
+  f.fire('submit')
+  await r.tick(1)
+  set('token', '')
+  set('token', 'G1')
+  set('key2', '')
+  r.calls[0]!.bad(401)
+  await flush()
+  assert.deepEqual([r.culm().get('token'), r.nav], ['set', []])
+})
+
+test('a refusal takes away the reason of another status, and the same reason again changes nothing', async () => {
+  const f = poster({
+    else: [
+      { status: 422, store: 'q', field: 'error' },
+      { status: 429, store: 'who', field: 'error' },
+    ],
+  })
+  const near = list({
+    source: 'items',
+    load: 'view',
+    rows: 'rows',
+    send: { q: { value: 'q' } },
+  })
+  const r = rig({
+    config: cfg({ who: ['text', '', 'view'] }),
+    html: [f, near],
+  })
+  const refuse = async (status: number, body: unknown) => {
+    f.fire('submit')
+    r.calls.at(-1)!.bad(status, body)
+    await flush()
+    return [r.culm().get('q'), r.culm().get('who')]
+  }
+  assert.deepEqual(await refuse(422, { error: 'Full' }), ['Full', ''])
+  await r.tick(400)
+  r.calls.at(-1)!.ok({ rows: [{ title: 'a' }] })
+  await flush()
+  const asked = r.calls.length
+  assert.deepEqual(await refuse(422, { error: 'Full' }), ['Full', ''])
+  await r.tick(400)
+  assert.deepEqual(titles(near), ['a'])
+  assert.equal(r.calls.length, asked + 1)
+  assert.deepEqual(await refuse(429, { error: 'Slow down' }), ['', 'Slow down'])
+  assert.deepEqual(await refuse(500, {}), ['', ''])
+})
+
+test('a number of an earlier refusal goes when the new one cannot be read as a number', async () => {
+  const f = poster({ else: [{ store: 'n', field: 'after' }] })
+  const r = rig({ config: cfg(), html: [f] })
+  const refuse = async (after: unknown) => {
+    f.fire('submit')
+    r.calls.at(-1)!.bad(429, { after })
+    await flush()
+    return r.culm().get('n')
+  }
+  assert.equal(await refuse(30), 30)
+  assert.equal(await refuse('later'), 0)
+  assert.equal(await refuse('30'), 30)
 })

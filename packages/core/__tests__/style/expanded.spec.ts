@@ -1,4 +1,5 @@
 // The `expanded` layer: a button while the popover or dialog it opens is open.
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage } from '../../src/compile/index.ts'
@@ -59,12 +60,20 @@ test('it follows the open layer from the page root, at the weight of its neighbo
   assert.ok(css.indexOf(`.s-scheme-dark) .${m[1]}`) > m.index)
 })
 
-test('two buttons of one look share a class where they open one layer, and take two where they open two', () => {
+test('buttons of one look share one class and one rule, each lit by the layer it opens itself', () => {
   const two = (opens: string) =>
     cssOf([go(), { ...go({ opens }), id: 'go2' }, pop(), pop('side')])
   assert.equal(two('pop').match(/:root:has\(/g)!.length, 1)
-  assert.equal(two('side').match(/:root:has\(/g)!.length, 2)
-  assert.match(two('side'), /#w-side:where/)
+  assert.doesNotMatch(two('pop'), /commandfor/)
+  const css = two('side')
+  const lit = (id: string) =>
+    `:where(:root:has(#w-${id}:where([open], :popover-open))) .c1:where([commandfor="w-${id}"])`
+  assert.ok(
+    css.includes(
+      `${lit('pop')},${lit('side')}{background-color:var(--s-muted)}`,
+    ),
+    css,
+  )
 })
 
 test('a part of a component follows the layer of its own use, whose id is escaped', () => {
@@ -126,9 +135,10 @@ test('the focus guard counts it as a later layer, and a surface, which has no la
     PROFILE,
   )
   assert.ok(
-    bad.some(p => p.message === NONE),
+    bad.some(p => p.rule === 'surface.overlay' && p.path === 'style.expanded'),
     JSON.stringify(bad),
   )
+  assert.ok(!bad.some(p => p.message === NONE))
 })
 
 test('in the editor, which draws a layer in place, nothing lights the button', () => {

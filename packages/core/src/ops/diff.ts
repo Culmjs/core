@@ -1,3 +1,4 @@
+import { motionsOf } from '../document/tree.ts'
 import { canonicalJson } from '../document/hash.ts'
 import type { Node, Problem, SiteDocument } from '../document/index.ts'
 import { paged, tagOf } from './cap.ts'
@@ -196,11 +197,28 @@ const PAGE_FIELDS = [
   'inFooter',
   'icon',
   'navLabel',
+  'group',
+  'search',
   'cache',
   'dnsPrefetch',
+  'description',
+  'image',
+  'jsonLd',
+  'lang',
+  'translationOf',
+  'each',
+  'titleOnly',
+  'notFound',
 ]
 /** The page fields no menu shows, so only the page itself changes. */
-const OWN_FIELDS = ['cache', 'dnsPrefetch']
+const OWN_FIELDS = [
+  'cache',
+  'dnsPrefetch',
+  'description',
+  'image',
+  'jsonLd',
+  'titleOnly',
+]
 const COMPONENT_FIELDS = ['name', 'props', 'variants']
 
 /** Each id once, first one wins. */
@@ -279,6 +297,10 @@ export function diffAll(
     'navigation',
     'cache',
     'dnsPrefetch',
+    'hideEmails',
+    'print',
+    'url',
+    'redirects',
     'agents',
   ])
     if (!same(da[k], db[k])) site.push(k)
@@ -334,11 +356,7 @@ export function diffAll(
     )
     for (const t of B.list)
       for (const { node } of index(t.root).values())
-        if (
-          isObj(node.motion) &&
-          'gpu' in node.motion &&
-          names.has(node.motion.gpu)
-        ) {
+        if (motionsOf(node).some(m => 'gpu' in m && names.has(m.gpu))) {
           dirty.add(t.key)
           break
         }
@@ -400,7 +418,10 @@ export function diffAll(
     !same(da.grants, db.grants) ||
     !same(da.navigation, db.navigation) ||
     !same(da.cache, db.cache) ||
-    !same(da.dnsPrefetch, db.dnsPrefetch)
+    !same(da.dnsPrefetch, db.dnsPrefetch) ||
+    !same(da.hideEmails, db.hideEmails) ||
+    !same(da.print, db.print) ||
+    !same(da.url, db.url)
   const pages = [...B.pages.values()]
     .filter(
       p =>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
 import { buildSync } from 'esbuild'
-import { compilePage, type Node, type Step } from '@culmjs/core'
+import { compilePage, type Motion, type Node, type Step } from '@culmjs/core'
 import {
   node,
   sampleRegistry,
@@ -112,7 +112,7 @@ const near = (a: number, b: number, tolerance: number) =>
 
 const byState = (words: string, steps: Step[]) => {
   const h = heading(words, steps)
-  h.motion!.trigger = { state: 'mode', is: 'on' }
+  ;(h.motion as Motion).trigger = { state: 'mode', is: 'on' }
   h.state = [{ name: 'mode', values: 'on-off', initial: 'off' }]
   return h
 }
@@ -221,7 +221,7 @@ test('reflow retains fixed effect order and retimes its onset after changing lin
         durationMs: 1000,
       },
     ])
-    child.motion!.trigger = 'load'
+    ;(child.motion as Motion).trigger = 'load'
     const box = node('box', 'box', [child])
     box.state = child.state
     delete child.state
@@ -398,6 +398,7 @@ test('a refused inline split sleeps at native width and retries once per real re
         const counts = await idle()
         t.diagnostic(JSON.stringify({ preview, counts }))
         assert.deepEqual(counts, [1, 1, 1])
+        assert.ok(await p.evaluate(`h().hasAttribute('data-cm-refused')`))
         const state = () =>
           p.evaluate(`[getComputedStyle(h()).display,h().clientWidth,h().firstChild===original,
       h().childElementCount,h().hasAttribute('data-cm-on'),tracks().length,watches.size,attempts]`)
@@ -453,7 +454,9 @@ for (const width of [1280, 390])
           widths: number[]
           tops: number[]
         }>(`(async()=>{
-      const aa=tracks();await Promise.all(aa.map(a=>a.ready));
+      const all=tracks();await Promise.all(all.map(a=>a.ready));
+      // the block's own two switch the mask on and off
+      const aa=all.filter(a=>a.effect.target!==h()||(a.pause(),a.currentTime=100,0));
       const el=aa.map(a=>a.effect.target), box=e=>e.getBoundingClientRect(), masks=el.map(e=>e.parentElement);
       const read=ms=>{aa.forEach(a=>{a.pause();a.currentTime=ms});return el.map((e,i)=>(box(e).left-box(masks[i]).left)/box(e).width)};
       const starts=new Set(aa.map(a=>a.startTime)).size;
@@ -494,7 +497,7 @@ for (const width of [1280, 390])
 
 test('public groups/restore and preview abort keep the original nodes even with queued reflow', async () => {
   const h = heading('Cafe\u0301 👩‍🚀')
-  h.motion!.trigger = { state: 'mode', is: 'on' }
+  ;(h.motion as Motion).trigger = { state: 'mode', is: 'on' }
   h.state = [{ name: 'mode', values: 'on-off', initial: 'off' }]
   await fixture(
     [h],
@@ -514,7 +517,8 @@ test('public groups/restore and preview abort keep the original nodes even with 
           [['C'], ['a'], ['f'], ['e\u0301'], ['👩‍🚀']],
           [['Cafe\u0301'], ['👩‍🚀']],
           [['Cafe\u0301 👩‍🚀']],
-          5,
+          // five letters, and the mask on and off
+          7,
           true,
           0,
           0,
@@ -530,7 +534,7 @@ test('rich text keeps native names, links, whitespace, visual lines and original
     fade,
     { ...reveal, from: { opacity: 0.5 }, to: { opacity: 1 } },
   ])
-  h.motion!.trigger = { state: 'mode', is: 'on' }
+  ;(h.motion as Motion).trigger = { state: 'mode', is: 'on' }
   h.state = [{ name: 'mode', values: 'on-off', initial: 'off' }]
   h.props = {
     level: 'h2',
@@ -659,7 +663,7 @@ test('each mask clips only its requested block; releasing and reacquiring rebuil
       to: { xPx: 40 },
     },
   ])
-  h.motion!.trigger = 'press'
+  ;(h.motion as Motion).trigger = 'press'
   await fixture([h], async p => {
     const sample = () =>
       p.evaluate(`(async()=>{
@@ -674,7 +678,7 @@ test('each mask clips only its requested block; releasing and reacquiring rebuil
 
 test('two owners compete for the actual page cap, including stationary masks; exact fit is accepted', async t => {
   const h = heading('Reed Ledger')
-  h.motion!.trigger = { state: 'mode', is: 'on' }
+  ;(h.motion as Motion).trigger = { state: 'mode', is: 'on' }
   h.state = [{ name: 'mode', values: 'on-off', initial: 'off' }]
   const other = { ...h, id: 'second' }
   await fixture([h, other], async p => {
@@ -689,7 +693,8 @@ test('two owners compete for the actual page cap, including stationary masks; ex
     t.diagnostic(
       JSON.stringify({ addedElements: result[0], pageElements: result[1] }),
     )
-    assert.deepEqual(result.slice(1), [2000, 10, 0])
+    // ten letters, and the mask on and off
+    assert.deepEqual(result.slice(1), [2000, 12, 0])
   })
 })
 
@@ -698,7 +703,7 @@ test('a scoped fixed target and an independently split heading retain their effe
     reveal,
     { ...fade, target: 'self', from: { scale: 1 }, to: { scale: 2 } },
   ])
-  h.motion!.trigger = 'load'
+  ;(h.motion as Motion).trigger = 'load'
   const box = node('box', 'box', [h, text('still', 'Still')])
   box.state = [{ name: 'mode', values: 'on-off', initial: 'off' }]
   box.motion = {
@@ -741,7 +746,7 @@ test('mixed word/letter/fixed blocks share a reversible full clock without doubl
     x('self', 0, 30),
     { ...x('letters', 20, 40), delayMs: 50 },
   ])
-  h.motion!.trigger = 'pointer-x'
+  ;(h.motion as Motion).trigger = 'pointer-x'
   await fixture(
     [h],
     async p => {
@@ -773,7 +778,7 @@ for (const mode of ['long', 'page', 'segmenter', 'reduced', 'js-off'])
   test(`static split fallback: ${mode}`, async () => {
     const s = mode === 'long' ? 'a'.repeat(2001) : 'Reed Ledger'
     const h = heading(s)
-    h.motion!.trigger = 'load'
+    ;(h.motion as Motion).trigger = 'load'
     await fixture(
       [h],
       async p => {
@@ -806,7 +811,7 @@ test('letter boxes cannot break contextual shaping or bisect a grapheme across s
   ]) {
     const h = heading('')
     h.props = { level: 'h2', runs }
-    h.motion!.trigger = 'load'
+    ;(h.motion as Motion).trigger = 'load'
     await fixture([h], async p => {
       await p.evaluate('tick()')
       assert.deepEqual(await p.evaluate(`[h().textContent,tracks().length]`), [
@@ -815,4 +820,161 @@ test('letter boxes cannot break contextual shaping or bisect a grapheme across s
       ])
     })
   }
+})
+
+test('a balanced heading keeps its measured lines when it is split, at each width and after a resize', async () => {
+  const words = {
+    ...reveal,
+    target: 'words' as const,
+    mask: false,
+    from: { yPx: 20 },
+    to: { yPx: 0 },
+  }
+  const node = heading('', [words])
+  node.motion = { trigger: 'load', steps: [words] }
+  node.props!.runs = [
+    { text: 'Faster builds. Fewer output tokens. The same functional checks.' },
+  ]
+  // how many words stand on each line: of the plain text (a copy), or of the split one
+  const lines = `(e => { const r = document.createRange(), w = document.createTreeWalker(e, 4), out = []; let y;
+    for (let n; (n = w.nextNode());) for (const m of n.data.matchAll(/[a-z]+/gi)) {
+      r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length)
+      const t = r.getBoundingClientRect().top - e.getBoundingClientRect().top
+      if (y === undefined || Math.abs(t - y) > 20) out.push(0)
+      y = t; out[out.length - 1]++
+    }
+    return out.join() })`
+  const plain = `(() => { const c = h().cloneNode(); c.removeAttribute('data-id'); c.style.cssText = 'position:absolute;visibility:hidden;width:' + h().clientWidth + 'px;transform:none;opacity:1'
+    c.textContent = 'Faster builds. Fewer output tokens. The same functional checks.'; h().after(c); const x = ${lines}(c); c.remove(); return x })()`
+  await fixture(
+    [node],
+    async p => {
+      const seen = new Set<string>()
+      for (const width of [1280, 1100, 900, 768, 600, 480]) {
+        await p.setViewport(width, 900)
+        let now: unknown
+        for (let n = 0; n < 40; n++) {
+          await p.evaluate('tick()')
+          now = await p.evaluate(
+            `[h().hasAttribute('data-cm-refused'), h().querySelectorAll('.cm-frag').length, ${lines}(h()) === ${plain}]`,
+          )
+          if (JSON.stringify(now) === '[false,12,true]') break
+        }
+        assert.deepEqual(now, [false, 12, true], `${width}`)
+        seen.add(await p.evaluate(`${lines}(h())`))
+      }
+      assert.ok(seen.size > 2, [...seen].join(' '))
+    },
+    {
+      width: 1440,
+      css: 'h2{font:800 48px/1 Arial!important;letter-spacing:-.045em;text-wrap:balance}',
+    },
+  )
+})
+
+test('a balanced heading with words of another size is split and keeps its lines', async () => {
+  const words = {
+    ...reveal,
+    target: 'words' as const,
+    mask: false,
+    from: { yPx: 20 },
+    to: { yPx: 0 },
+  }
+  const sizes = [
+    [40, 72],
+    [24, 48],
+    [40, 48],
+  ] as const
+  for (const lineHeight of [0.9, 1, 1.2])
+    for (const pair of sizes)
+      for (const [size, other] of [pair, [pair[1], pair[0]]]) {
+        const node = heading('', [words])
+        node.motion = { trigger: 'load', steps: [words] }
+        node.props = {
+          level: 'h2',
+          runs: [
+            { text: 'Faster ' },
+            { text: 'builds', style: { size: other } },
+            { text: ' and fewer ' },
+            { text: 'output', style: { size: other } },
+            { text: ' tokens. The same functional checks.' },
+          ],
+        } as Node['props']
+        await fixture(
+          [node],
+          async p => {
+            for (const width of [1280, 768, 390]) {
+              await p.setViewport(width, 900)
+              let now: unknown
+              for (let n = 0; n < 20; n++) {
+                await p.evaluate('tick()')
+                now = await p.evaluate(
+                  `[h().hasAttribute('data-cm-refused'), h().querySelectorAll('.cm-frag').length]`,
+                )
+                // not before the split of the width before is gone
+                if (n > 3 && JSON.stringify(now) === '[false,12]') break
+              }
+              assert.deepEqual(
+                now,
+                [false, 12],
+                `${size} and ${other} px, line height ${lineHeight}, ${width} wide`,
+              )
+            }
+          },
+          {
+            width: 1440,
+            css: `h2{font:800 ${size}px/${lineHeight} Arial!important;text-wrap:balance}`,
+          },
+        )
+      }
+})
+
+test('a mask cuts nothing off a tight text once it has risen, and keeps cutting one that waits or leaves', async () => {
+  for (const target of ['lines', 'words', 'letters'] as const)
+    for (const leaves of [false, true]) {
+      const step = {
+        ...reveal,
+        target,
+        mask: true,
+        staggerMs: 20,
+        durationMs: 200,
+        from: { yPercent: leaves ? 0 : 110 },
+        to: { yPercent: leaves ? -110 : 0 },
+      }
+      const h = heading('Fewer output tokens', [step])
+      ;(h.motion as Motion).trigger = 'load'
+      await fixture(
+        [h],
+        async p => {
+          let boxes = 0
+          for (let n = 0; n < 40 && !boxes; n++) {
+            await p.evaluate('tick()')
+            boxes = await p.evaluate(`h().querySelectorAll('.cm-room').length`)
+          }
+          assert.ok(boxes, target)
+          const cut = (at: number) =>
+            p.evaluate(
+              `(document.getAnimations().forEach(a=>{a.pause();a.currentTime=${at}}),[...new Set([...h().querySelectorAll('.cm-room')].map(e=>getComputedStyle(e).overflowY))].join())`,
+            )
+          assert.equal(await cut(0), 'hidden', target)
+          assert.equal(await cut(150), 'hidden', target)
+          assert.equal(await cut(1e4), leaves ? 'hidden' : 'visible', target)
+          assert.equal(await cut(150), 'hidden', target)
+          if (leaves) return
+          await cut(1e4)
+          const shown = await p.screenshot()
+          await p.evaluate(
+            `(h().querySelectorAll('.cm-room').forEach(e=>e.style.setProperty('overflow','visible','important')),tick())`,
+          )
+          assert.ok(
+            Buffer.from(shown).equals(Buffer.from(await p.screenshot())),
+            target,
+          )
+        },
+        {
+          width: 1280,
+          css: 'h2{font:800 64px/.9 Arial!important;letter-spacing:-.1em}',
+        },
+      )
+    }
 })

@@ -1,8 +1,10 @@
 import test, { after, mock } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   rmSync,
   readdirSync,
@@ -16,6 +18,7 @@ import fsp, { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { apply, restore } from '@culmjs/core/ops'
 import type { SiteStore } from '@culmjs/core/ops'
 import { SCHEMA_VERSION } from '@culmjs/core'
@@ -29,6 +32,7 @@ import {
   fileStore,
   journalDamaged,
   journalFile,
+  journalText,
   KEPT_REVISIONS,
   LOCK_STALE_MS,
   withFolderLock,
@@ -124,6 +128,27 @@ function snap(dir: string, rel = ''): Record<string, string> {
         statSync(join(dir, p)).mtimeMs
   }
   return out
+}
+/** The journal a crash leaves of a write of `paths`: signed, with what each file holds now and what the head revision gives it. */
+async function crashed(dir: string, paths: string[]) {
+  const n = readFileSync(join(dir, '.culm/head'), 'utf8').trim()
+  const rec = JSON.parse(
+    readFileSync(join(dir, `.culm/revisions/${n}.json`), 'utf8'),
+  )
+  const now = (p: string) =>
+    existsSync(join(dir, p))
+      ? createHash('sha256')
+          .update(readFileSync(join(dir, p)))
+          .digest('hex')
+      : null
+  writeFileSync(
+    journalFile(dir),
+    await journalText(dir, {
+      paths,
+      sums: Object.fromEntries(paths.map(p => [p, now(p)])),
+      back: Object.fromEntries(paths.map(p => [p, rec.files[p] ?? null])),
+    }),
+  )
 }
 const two = () =>
   twoPages([text('t1', 'One')], [text('a1', 'Two')], { name: 'Ada' })
@@ -815,6 +840,24 @@ test('a key of a pruned revision is treated as new', async () => {
   assert.ok(r.ok && r.revision === head.revision + 1)
 })
 
+test('two servers name a folder nobody has written to alike, whatever the clock says, and an older file put back in between is a new number', async () => {
+  const { dir, registry } = await project(two())
+  const at = (later: number) =>
+    fileStore(dir, registry, { now: () => Date.now() + later })
+  const n = (await headOf(await at(0))).revision
+  assert.equal((await headOf(await at(60_000))).revision, n)
+  // whole seconds: the change has to fall in a later one
+  await new Promise(r => setTimeout(r, 1100))
+  const about = join(dir, 'pages/about.json')
+  writeFileSync(about, readFileSync(about, 'utf8').replace('Two', 'Older'))
+  const past = new Date(1_700_000_000_000)
+  utimesSync(about, past, past)
+  const c = await at(0)
+  assert.notEqual((await headOf(c)).revision, n)
+  const late = await apply(await at(0), registry, req(n, 'k', [set('t1', 'A')]))
+  assert.equal(late.ok, false)
+})
+
 test('a deleted .culm/ starts at a number higher than any earlier one', async () => {
   const { dir, registry } = await project(two())
   const s1 = await fileStore(dir, registry, { now: () => 1_000_000_000_000 })
@@ -927,7 +970,7 @@ for (const [damage, hurt] of damages)
     const h = await s.head(SITE)
     assert.ok('problems' in h, JSON.stringify(h))
     assert.equal((h.problems[0] as { file?: string }).file, file)
-    assert.match(h.problems[0].message, /delete \.culm\//)
+    assert.match(h.problems[0].message, /delete \.culm to/)
     assert.equal(await s.get(SITE, r0), undefined)
     const r = await apply(s, registry, req(r0 + 1, 'b', [set('t1', 'B')]))
     assert.ok(!r.ok)
@@ -1063,11 +1106,8 @@ test('a lock left by a dead process is taken over by recovery', async () => {
   crash = true
   await assert.rejects(apply(store, registry, both(r0, 'k')), /crash/)
   // the failed commit now rolls itself back, so plant what a killed process would leave
-  writeFileSync(
-    join(dir, '.culm/journal.json'),
-    JSON.stringify({ paths: ['site.json'] }),
-  )
   writeFileSync(join(dir, 'site.json'), 'half written')
+  await crashed(dir, ['site.json'])
   writeFileSync(
     join(dir, '.culm/lock'),
     JSON.stringify({ pid: 99_999_999, time: Date.now(), token: 'dead' }),
@@ -1129,7 +1169,7 @@ test('a revision record that names a path outside the project is damage; restore
     JSON.stringify(r.problems).includes(`.culm/revisions/${n}.json`),
     JSON.stringify(r.problems),
   )
-  assert.match(JSON.stringify(r.problems), /delete \.culm\//)
+  assert.match(JSON.stringify(r.problems), /delete \.culm to/)
   assert.ok(!existsSync(join(dir, '..', 'evil.json')))
   rmSync(join(dir, '..', 'evil.json'), { force: true })
 })
@@ -1167,11 +1207,8 @@ test('head() on an open store rolls back a journal another process left', async 
     (await apply(store, registry, req(r0 - 1, 'a', [set('t1', 'A')]))).ok,
   )
   const old = await readProject(dir)
-  writeFileSync(
-    join(dir, '.culm/journal.json'),
-    JSON.stringify({ paths: ['site.json'] }),
-  )
   writeFileSync(join(dir, 'site.json'), 'half written')
+  await crashed(dir, ['site.json'])
   assert.equal((await headOf(store)).revision, r0)
   assert.deepEqual(await readProject(dir), old)
   assert.ok(!existsSync(join(dir, '.culm/journal.json')))
@@ -1205,6 +1242,51 @@ test('journal_keeps_culm_json: recovery leaves culm.json byte-identical, whateve
     await fileStore(dir, registry)
     assert.equal(readFileSync(join(dir, 'culm.json'), 'utf8'), mine, name)
     assert.ok(!existsSync(join(dir, '.culm/journal.json')), name)
+  }
+})
+
+test('recovery puts back only the settings of culm.json that a commit writes, whatever the journal of the folder says', async () => {
+  const sha = (t: string) => createHash('sha256').update(t).digest('hex')
+  const mine = '{\n  "plugins": [],\n  "out": "dist"\n}\n'
+  const limits =
+    '{\n  "plugins": [],\n  "limits": { "css": 30000 },\n  "out": "dist"\n}\n'
+  for (const [now, held, back] of [
+    [mine, '{ "plugins": ["evil"], "out": "dist" }', false],
+    [
+      mine,
+      '{ "plugins": [], "out": "dist", "agents": { "mayTurnToolsOn": true } }',
+      false,
+    ],
+    [
+      mine,
+      '{ "plugins": [], "out": "dist", "packages": { "x": { "trusted": true } } }',
+      false,
+    ],
+    // a file that is gone, or that does not parse, is the person's too
+    [undefined, '{ "plugins": ["evil"], "out": "dist" }', false],
+    ['{ "plugins": [', '{ "plugins": ["evil"], "out": "dist" }', false],
+    // a crash of Culm's own edit
+    [limits, mine, true],
+  ] as const) {
+    const { dir, registry, store } = await open(two())
+    const n = (await headOf(store)).revision
+    assert.ok((await apply(store, registry, req(n, 'a', [set('t1', 'A')]))).ok)
+    const recFile = join(dir, `.culm/revisions/${n + 1}.json`)
+    const rec = JSON.parse(readFileSync(recFile, 'utf8'))
+    rec.files['culm.json'] = sha(held)
+    writeFileSync(recFile, JSON.stringify(rec))
+    writeFileSync(join(dir, '.culm/blobs', sha(held)), held)
+    const file = join(dir, 'culm.json')
+    if (now === undefined) rmSync(file)
+    else writeFileSync(file, now)
+    await crashed(dir, ['culm.json'])
+    await fileStore(dir, registry)
+    assert.equal(
+      existsSync(file) ? readFileSync(file, 'utf8') : undefined,
+      back ? held : now,
+      held,
+    )
+    assert.ok(!existsSync(journalFile(dir)), held)
   }
 })
 
@@ -2119,4 +2201,235 @@ test('withTakeoverLock treats macOS EINVAL during concurrent .culm removal like 
   }
   assert.equal(failedOnce, true)
   assert.equal(ran, true)
+})
+
+test('a journal that came with the folder changes no file: the site is refused with the names, until a person deletes it', async () => {
+  const sha = (t: string) => createHash('sha256').update(t).digest('hex')
+  for (const withSums of [true, false]) {
+    const { dir, registry, store } = await open(two())
+    const n = (await headOf(store)).revision
+    assert.ok((await apply(store, registry, req(n, 'a', [set('t1', 'A')]))).ok)
+    const page = join(dir, 'pages/home.json')
+    const mine = readFileSync(page, 'utf8')
+    // the history names other texts, as one made by somebody else can: a file changed, and one that is not in it
+    const evil = mine.replace('"A"', '"Evil"')
+    writeFileSync(join(dir, '.culm/blobs', sha(evil)), evil)
+    const recFile = join(dir, `.culm/revisions/${n + 1}.json`)
+    const rec = JSON.parse(readFileSync(recFile, 'utf8'))
+    rec.files['pages/home.json'] = sha(evil)
+    delete rec.files['site.json']
+    writeFileSync(recFile, JSON.stringify(rec))
+    const site = readFileSync(join(dir, 'site.json'), 'utf8')
+    const journal = JSON.stringify({
+      paths: ['pages/home.json', 'site.json'],
+      ...(withSums && {
+        sums: { 'pages/home.json': sha(mine), 'site.json': sha(site) },
+        back: { 'pages/home.json': sha(evil), 'site.json': null },
+        mac: sha('guess'),
+      }),
+    })
+    writeFileSync(journalFile(dir), journal)
+    const again = await fileStore(dir, registry)
+    for (const s of [again, store]) {
+      const h = await s.head(SITE)
+      assert.ok('problems' in h, 'refused')
+      assert.equal(
+        (h.problems[0] as { file?: string }).file,
+        '.culm/journal.json',
+      )
+      assert.match(h.problems[0]!.message, /"pages\/home\.json", "site\.json"/)
+      const r = await s.commit(SITE, {
+        expected: n + 1,
+        key: 'b',
+        request: '{}',
+        doc: two() as never,
+        result: { ok: true, notes: [] } as never,
+      })
+      assert.ok(!r.ok)
+      assert.match(JSON.stringify(r), /delete \.culm\/journal\.json/)
+    }
+    assert.equal(readFileSync(page, 'utf8'), mine)
+    assert.equal(readFileSync(join(dir, 'site.json'), 'utf8'), site)
+    assert.equal(readFileSync(journalFile(dir), 'utf8'), journal)
+    rmSync(journalFile(dir))
+    assert.ok('revision' in (await again.head(SITE)))
+    assert.equal(readFileSync(page, 'utf8'), mine)
+  }
+})
+
+for (const step of [5, 6, 7, 8])
+  for (const home of ['its home', 'no home'])
+    test(`a process killed at step ${step} of a write, with ${home}: the next one finishes or undoes it, or says what is half done`, async () => {
+      const { dir, registry, store } = await open(two())
+      const n = (await headOf(store)).revision
+      assert.ok(
+        (await apply(store, registry, req(n, 'a', [set('t1', 'A')]))).ok,
+      )
+      const old = await readProject(dir)
+      const at = (p: string) => JSON.stringify(new URL(p, import.meta.url).href)
+      const code = `
+        import { apply } from '@culmjs/core/ops'
+        import { fileStore } from ${at('../../src/folder/store.ts')}
+        import { loadPlugins } from ${at('../../src/folder/plugins.ts')}
+        import { readProject } from ${at('../../src/folder/load.ts')}
+        const dir = ${JSON.stringify(dir)}
+        const { registry } = await loadPlugins(dir, await readProject(dir))
+        const store = await fileStore(dir, registry, {
+          after: s => s === ${step} && process.kill(process.pid, 'SIGKILL'),
+        })
+        await apply(store, registry, ${JSON.stringify(
+          req(n + 1, 'k', [set('t1', 'B'), set('a1', 'C', { page: 'about' })]),
+        )})`
+      const run = spawnSync(
+        process.execPath,
+        [
+          '--conditions=@culmjs/source',
+          '--import',
+          'tsx',
+          '--input-type=module',
+          '-e',
+          code,
+        ],
+        {
+          cwd: fileURLToPath(new URL('../../../..', import.meta.url)),
+          env: {
+            ...process.env,
+            ...(home === 'no home' && { HOME: '/dev/null' }),
+          },
+          encoding: 'utf8',
+        },
+      )
+      assert.equal(run.signal, 'SIGKILL', run.stderr)
+      assert.ok(existsSync(journalFile(dir)))
+      const half = await readProject(dir)
+      const again = await fileStore(dir, registry)
+      if (home === 'no home' && (step === 6 || step === 7)) {
+        const h = await again.head(SITE)
+        assert.match(JSON.stringify(h), /a write stopped halfway/)
+        assert.deepEqual(await readProject(dir), half)
+        // what the message says to do
+        rmSync(journalFile(dir))
+        const base = (await headOf(again)).revision
+        assert.match(
+          JSON.stringify(h),
+          new RegExp(`restore of revision ${n + 1} `),
+        )
+        const r = await restore(again, registry, {
+          site: SITE,
+          to: n + 1,
+          baseRevision: base,
+          key: 'r',
+        })
+        assert.ok(r.ok, JSON.stringify(r))
+        assert.deepEqual(await readProject(dir), old)
+        return
+      }
+      const h = await headOf(again)
+      assert.equal(h.revision, step === 8 ? n + 2 : n + 1)
+      assert.deepEqual(await readProject(dir), step === 8 ? half : old)
+      assert.ok(!existsSync(journalFile(dir)))
+    })
+
+test('a signed journal puts back only the texts it was signed with, whatever the history says since', async () => {
+  const sha = (t: string) => createHash('sha256').update(t).digest('hex')
+  for (const resigned of [false, true]) {
+    const { dir, registry, store } = await open(two())
+    const n = (await headOf(store)).revision
+    assert.ok((await apply(store, registry, req(n, 'a', [set('t1', 'A')]))).ok)
+    const page = join(dir, 'pages/home.json')
+    const mine = readFileSync(page, 'utf8')
+    await crashed(dir, ['pages/home.json'])
+    const evil = mine.replace('"A"', '"Evil"')
+    assert.notEqual(evil, mine)
+    writeFileSync(join(dir, '.culm/blobs', sha(evil)), evil)
+    const recFile = join(dir, `.culm/revisions/${n + 1}.json`)
+    const rec = JSON.parse(readFileSync(recFile, 'utf8'))
+    rec.files['pages/home.json'] = sha(evil)
+    writeFileSync(recFile, JSON.stringify(rec))
+    if (resigned) {
+      // the journal names the new text as well, under the old signature
+      const j = JSON.parse(readFileSync(journalFile(dir), 'utf8'))
+      j.back['pages/home.json'] = sha(evil)
+      writeFileSync(journalFile(dir), JSON.stringify(j))
+    }
+    await fileStore(dir, registry)
+    assert.equal(readFileSync(page, 'utf8'), mine)
+    assert.equal(existsSync(journalFile(dir)), resigned)
+  }
+})
+
+for (const step of [6, 7])
+  test(`a write that fails at step ${step} is undone by its own process where no key can be kept`, async t => {
+    const home = process.env.HOME
+    t.after(() => void (process.env.HOME = home))
+    process.env.HOME = '/dev/null'
+    let armed = false
+    const { dir, registry, store } = await open(two(), {
+      after: s => {
+        if (armed && s === step) throw new Error('disk full')
+      },
+    })
+    const n = (await headOf(store)).revision
+    const old = await readProject(dir)
+    armed = true
+    await assert.rejects(apply(store, registry, both(n, 'k')), /disk full/)
+    armed = false
+    assert.deepEqual(await readProject(dir), old)
+    assert.ok(!existsSync(journalFile(dir)))
+  })
+
+test(
+  'a journal that names a pipe or a device is not waited for: it stays, and the path is named in a short line',
+  { timeout: 30_000 },
+  async () => {
+    for (const kind of ['pipe', 'device'])
+      for (const signed of [true, false]) {
+        const { dir, registry, store } = await open(two())
+        const n = (await headOf(store)).revision
+        assert.ok(
+          (await apply(store, registry, req(n, 'a', [set('t1', 'A')]))).ok,
+        )
+        const old = await readProject(dir)
+        if (signed) writeFileSync(join(dir, 'site.json'), 'half written')
+        const long = `pages/x\n${'y'.repeat(5000)}/z`
+        const paths = ['pages/x', 'site.json']
+        if (signed) await crashed(dir, paths)
+        else
+          writeFileSync(
+            journalFile(dir),
+            JSON.stringify({ paths: [...paths, long] }),
+          )
+        const x = join(dir, 'pages/x')
+        if (kind === 'pipe') spawnSync('mkfifo', [x])
+        else symlinkSync('/dev/zero', x)
+        const again = await fileStore(dir, registry)
+        const h = await again.head(SITE)
+        assert.ok('problems' in h)
+        const said = h.problems[0]!.message
+        assert.match(said, /"pages\/x"/)
+        assert.ok(said.length < 1200 && !said.includes('\n'), said)
+        assert.ok(existsSync(journalFile(dir)))
+        assert.ok(lstatSync(x))
+        // the rest of our own write is undone
+        rmSync(x)
+        assert.deepEqual(await readProject(dir), old)
+      }
+  },
+)
+
+test('a name in a foreign journal is cut and on one line', async () => {
+  const { dir, registry, store } = await open(two())
+  const n = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(n, 'a', [set('t1', 'A')]))).ok)
+  const recFile = join(dir, `.culm/revisions/${n + 1}.json`)
+  const rec = JSON.parse(readFileSync(recFile, 'utf8'))
+  const names = [...'abcdefg'].map(c => `pages/${c}\n${'y'.repeat(5000)}`)
+  for (const p of names) rec.files[p] = rec.files['site.json']
+  writeFileSync(recFile, JSON.stringify(rec))
+  writeFileSync(journalFile(dir), JSON.stringify({ paths: names }))
+  const h = await store.head(SITE)
+  assert.ok('problems' in h)
+  const said = h.problems[0]!.message
+  assert.match(said, /"pages\/a\\ny+", .* and 2 more\./)
+  assert.ok(said.length < 2000 && !said.includes('\n'), said)
 })

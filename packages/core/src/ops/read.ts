@@ -12,7 +12,7 @@ import { STATES } from '../document/layers.ts'
 import { isRequired, requiredRefs } from '../document/required.ts'
 import { readSettings } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
-import { FOREIGN_CURSOR, READ_CAP, paged, tagOf } from './cap.ts'
+import { FOREIGN_CURSOR, READ_CAP, json, paged, tagOf } from './cap.ts'
 import { bad } from './nodes.ts'
 import { rootOf, trees } from './trees.ts'
 import { refuse } from './types.ts'
@@ -27,10 +27,13 @@ export type SiteOutline = {
   cut: boolean
   cursor?: string
   name: string
-  languages: { code: string; dir?: 'rtl' }[]
+  languages: { code: string; dir?: 'rtl'; name?: string }[]
   textRange?: { min: number; max: number; displayMax?: number }
   cache?: boolean | number
   dnsPrefetch?: boolean
+  url?: string
+  /** How many old addresses lead to a new one. */
+  redirects?: number
   required: number
   header: number
   footer: number
@@ -52,9 +55,18 @@ export type SiteOutline = {
         on: boolean
         cache?: boolean | number
         dnsPrefetch?: boolean
+        /** The page has a description of its own (`page` reads give the text). */
+        description?: true
+        lang?: string
+        translationOf?: string
+        each?: string
+        notFound?: true
         nodes: number
       }
     | { component: string; name: string; uses: number }
+    /** The words of a language, and one row for each block of the header or the footer it changes. */
+    | { language: string; labels: object }
+    | { language: string; override: string; change: object }
   )[]
 }
 /** Depth-first; `depth` rebuilds the tree. What is at its default (no name of its own, shown, not required, no children) is left out. */
@@ -95,7 +107,7 @@ export type SearchResult = {
   rows: { tree: TreeRef; id: string; kind: string; text?: string }[]
 } & Page
 
-// ---- limits. Every bound is a serialised length: `JSON.stringify(value).length`, never a count of characters.
+// ---- limits. Every bound is a serialised length: `json(value).length`, never a count of characters.
 /** A preview of a node's text in a row. */
 const PREVIEW = 60
 /** A name, title, slug or kind in a row. */
@@ -122,7 +134,7 @@ const SKELETON = 2000
 const CUT_LISTED = 50
 const CUT_PATH = 80
 
-export const len = (v: unknown) => JSON.stringify(v)?.length ?? 0
+export const len = (v: unknown) => json(v).length
 
 const LAYOUTS: readonly Layout[] = ['desktop', 'tablet', 'phone']
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -276,9 +288,28 @@ function safe<A extends unknown[], R>(f: (...a: A) => R) {
 // ---- siteOutline
 
 /** The delivery settings a site or a page holds; one that is not set is left out. */
-const delivery = ({ cache, dnsPrefetch }: Record<string, unknown>) => ({
+const delivery = ({
+  cache,
+  dnsPrefetch,
+  url,
+  redirects,
+  description,
+  lang,
+  translationOf,
+  each,
+  notFound,
+}: Record<string, unknown>) => ({
   ...(typeof cache === 'boolean' || typeof cache === 'number' ? { cache } : {}),
   ...(typeof dnsPrefetch === 'boolean' ? { dnsPrefetch } : {}),
+  ...(typeof url === 'string' ? { url: cut(url, NAME) } : {}),
+  ...(isObj(redirects) ? { redirects: Object.keys(redirects).length } : {}),
+  ...(typeof description === 'string' ? { description: true as const } : {}),
+  ...(typeof lang === 'string' ? { lang: cut(lang, NAME) } : {}),
+  ...(typeof translationOf === 'string'
+    ? { translationOf: cut(translationOf, NAME) }
+    : {}),
+  ...(typeof each === 'string' ? { each: cut(each, NAME) } : {}),
+  ...(notFound === true ? { notFound: true as const } : {}),
 })
 
 const names = (list: unknown) =>
@@ -323,6 +354,9 @@ export const siteOutline = safe(function siteOutline(
             {
               code: cut(l.code, NAME),
               ...(l.dir === 'rtl' ? { dir: 'rtl' as const } : {}),
+              ...(typeof l.name === 'string'
+                ? { name: cut(l.name, NAME) }
+                : {}),
             },
           ]
         : [],
@@ -370,7 +404,7 @@ export const siteOutline = safe(function siteOutline(
     }
     return {
       ...fixed,
-      languages: lists.languages as { code: string; dir?: 'rtl' }[],
+      languages: lists.languages as SiteOutline['languages'],
       ...(left('languages') ? { languagesMore: left('languages') } : {}),
       styles: {
         colors: lists.colors as string[],
@@ -416,6 +450,21 @@ export const siteOutline = safe(function siteOutline(
           ]
         : [],
     ),
+    ...arr(doc.languages).flatMap((l): SiteOutline['rows'] => {
+      if (!isObj(l) || typeof l.code !== 'string') return []
+      const language = cut(l.code, NAME)
+      const whole = (v: object) => (len(v) > SKELETON ? marker(v) : v)
+      return [
+        ...(isObj(l.labels) ? [{ language, labels: whole(l.labels) }] : []),
+        ...Object.entries(isObj(l.overrides) ? l.overrides : {}).map(
+          ([k, v]) => ({
+            language,
+            override: cut(k, ID),
+            change: whole(v as object),
+          }),
+        ),
+      ]
+    }),
   ]
   return capped(
     paged(

@@ -1,6 +1,6 @@
 {
   "name": "@culmjs/core",
-  "version": "0.0.1-beta.10",
+  "version": "0.0.1-beta.11",
   "description": "Culm core: the document model, validation, layout, style and compiler for sites made of JSON.",
   "keywords": [
     "culm",
@@ -79,6 +79,11 @@
       "@culmjs/source": "./src/ops/index.ts",
       "types": "./dist/ops/index.d.ts",
       "default": "./dist/ops/index.js"
+    },
+    "./internal/mustTicks": {
+      "@culmjs/source": "./src/measure/mustTicks.ts",
+      "types": "./dist/measure/mustTicks.d.ts",
+      "default": "./dist/measure/mustTicks.js"
     },
     "./internal/projection": {
       "@culmjs/source": "./src/ops/projection.ts",

@@ -8,11 +8,14 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
-import * as shipped from '@culmjs/core'
-import { candidateCompiler } from './gpu-flash/compiler.ts'
+import { compilePage, createRegistry } from '@culmjs/core'
 import { node, siteWith, text } from '../packages/core/__tests__/kit.ts'
-import { openBrowser } from '../packages/tools/src/measure/browser.ts'
-import { renderGpuWorker, RELEASE_CHECKED } from './gen-scripts.ts'
+import {
+  openBrowser,
+  type Page,
+} from '../packages/tools/src/measure/browser.ts'
+import { GPU_BROWSER } from '../packages/tools/__browser__/fixtures/gpu.ts'
+import { renderGpuWorker } from './gen-scripts.ts'
 
 const sha = (data: string | Uint8Array) =>
   createHash('sha256').update(data).digest('hex')
@@ -26,12 +29,17 @@ const fileHash = async (file: string) => {
   for await (const part of createReadStream(file)) h.update(part)
   return h.digest('hex')
 }
+// The page is held still between two pictures. On a busy computer a drawing can reach it late, so it is looked at until two looks are the same.
+const settled = async (p: Page) => {
+  for (let last = await p.screenshot(); ;) {
+    const now = await p.screenshot()
+    if (Buffer.compare(now, last) === 0) return now
+    last = now
+  }
+}
 const red = process.argv.includes('--red')
 const channel = 'float(int(u_time*30.0+0.5)/3%2)'
 const source = `vec4 shade(vec2 uv){return vec4(${red ? channel + ',0.0,0.0' : `vec3(${channel})`},1.0);}`
-const { compilePage, createRegistry } = RELEASE_CHECKED
-  ? shipped
-  : await candidateCompiler()
 const compiled = compilePage(
   siteWith(
     [
@@ -60,10 +68,10 @@ const payload = JSON.parse(
   compiled.html.match(/id="culm-gpu">([^<]+)<\/script>/)![1],
 )
 assert.equal(payload.definitions[0].source.trimEnd(), source)
-const worker = renderGpuWorker(true)
+const worker = renderGpuWorker()
 const clamp = 'u_O=K==2?'
 assert.equal(worker.split(clamp).length, 2)
-const b = await openBrowser()
+const b = await openBrowser({ addArgs: GPU_BROWSER.addArgs })
 assert.ok(b.ok, JSON.stringify(b))
 await mkdir(root, { recursive: true })
 const tmp = await mkdtemp(join(tmpdir(), 'culm-field-'))
@@ -91,6 +99,8 @@ try {
       const code =
         variant === 'control' ? worker.replace(clamp, 'u_O=true?') : worker
       const observer =
+        // the answer waits until the drawing task has ended and its picture is on the way to the page
+        'const post=postMessage.bind(self);postMessage=(m,o)=>{setTimeout(post,0,m,o)};' +
         "const get=OffscreenCanvas.prototype.getContext;OffscreenCanvas.prototype.getContext=function(...args){const g=get.apply(this,args),ext=g.getExtension('WEBGL_debug_renderer_info');postMessage({gl:g.getParameter(g.VERSION),renderer:ext&&g.getParameter(ext.UNMASKED_RENDERER_WEBGL)});return g};"
       await p.evaluate(`(()=>{
         const raf=requestAnimationFrame.bind(window);let tick,worker,template,resolve,reject;
@@ -102,8 +112,8 @@ try {
           }super(parts,opts)}};
         window.Worker=class extends Worker{constructor(...args){super(...args);worker=this;
           this.addEventListener('error',e=>reject(Error(e.message)));this.addEventListener('message',e=>{
-            if(typeof e.data==='object'){e.stopImmediatePropagation();window.driver=e.data}
-            else if(e.data===1)setTimeout(resolve,0);else reject(Error('bad frame '+e.data))})
+            if(e.data&&e.data.gl){e.stopImmediatePropagation();window.driver=e.data}
+            else if(e.data&&e.data.length===1&&e.data[0][1])setTimeout(resolve,0);else reject(Error('bad frame '+JSON.stringify(e.data)))})
           }postMessage(msg,...args){template=msg;super.postMessage(msg,...args)}};
         const wait=f=>new Promise((r,j)=>{resolve=r;reject=j;f()});
         window.prepare=async()=>{
@@ -111,14 +121,15 @@ try {
           // warm-up all run through the compiled host, at fixed simulation time 0.
           for(let n=0;n<123;n++)await wait(()=>tick(100));
           const owner=document.querySelector('[data-gpu-painted]');
-          if(!owner||template[0]!==1024||template[1]!==768||template[2].length!==1||
-            template[2][0].slice(0,4).join()!=='0,0,1024,768')throw Error('not one full-size presented owner');
-          for(const child of owner.children)child.style.visibility='hidden';
+          const box=owner&&owner.getBoundingClientRect(),plane=owner&&owner.querySelector('.culm-plane');
+          if(!owner||template[0].length!==1||[box.x,box.y,box.width,box.height,plane.width,plane.height].join()!=='0,0,1024,768,1024,768'||
+            template[0][0].slice(0,5).join()!=='0,1024,768,1,')throw Error('not one full-size presented owner');
+          for(const child of owner.children)if(child!==plane)child.style.visibility='hidden';
         };
         window.step=async n=>{const submitted=performance.now();
-          const msg=template.slice();msg[3]=n/30;
+          const msg=template.slice();msg[1]=n/30;
           await wait(()=>worker.postMessage(msg));
-          const ack=performance.now();await new Promise(r=>raf(()=>raf(r)));
+          const ack=performance.now();for(let k=0;k<2;k++){await new Promise(r=>raf(()=>raf(r)));if(!k)await new Promise(r=>setTimeout(r,50))}
           return {submitted,ack,paint:performance.now()}}})()`)
       await p.evaluate(compiled.assets![0].content)
       await p.evaluate('prepare()')
@@ -126,7 +137,7 @@ try {
       const start = performance.now()
       for (let n = 0; n < 180; n++) {
         const timing = await p.evaluate<object>(`step(${n})`)
-        const png = await p.screenshot()
+        const png = await settled(p)
         const filename = `${String(n).padStart(3, '0')}.png`
         await writeFile(join(dir, filename), png)
         frames.push({

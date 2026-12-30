@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { find, type Look, type Node } from '../../src/document/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import { compileSurface } from '../../src/compile/index.ts'
 import { rootOf } from '../../src/ops/trees.ts'
 import { setStyle } from '../../src/ops/nodes.ts'

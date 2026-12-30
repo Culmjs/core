@@ -11,12 +11,18 @@ import {
   CONTROL_FIELDS,
   changeFor,
   runChange,
+  settingEnd,
+  slotOf,
 } from '../document/components.ts'
 import { resolvePart } from '../document/tree.ts'
+import { canRepeat } from '../document/kinds.ts'
 import { type ControlField } from '../document/types.ts'
 import { isObj } from '../document/rules.ts'
+import { tabsOf } from '../document/tabs.ts'
+import { MAX_TRIGGERS } from './common.ts'
 import {
   bad,
+  choices,
   isInt,
   isNum,
   isStr,
@@ -84,8 +90,7 @@ export function controlApplies(c: Ctx, w: Node, field: unknown): boolean {
   const spec = specOf(c, w.kind)
   if (!spec) return false
   const path = CONTROL_FIELDS[field as ControlField].path
-  if (path[0] === 'repeat')
-    return !!w.repeat && (w.kind === 'list' || w.kind === 'table')
+  if (path[0] === 'repeat') return !!w.repeat && canRepeat(spec, w.kind)
   if (path[0] === 'props') return Object.hasOwn(spec.props, path[1])
   return (spec.styles as string[]).includes(path[2])
 }
@@ -105,12 +110,14 @@ const propsOf = (comp: Component): ComponentProp[] =>
   (comp.props as unknown[]).filter(isObj) as unknown as ComponentProp[]
 
 /** The container that takes an instance's children, as the component's slot property names it. */
-export function slotPart(c: Ctx, comp: Component): Node | undefined {
-  const parts = partsOf(c, comp)
-  for (const p of propsOf(comp)) {
-    const x = p.type === 'slot' && p.part ? parts.get(p.part) : undefined
-    if (x && specOf(c, x.kind)?.role === 'container') return x
-  }
+export function slotPart(
+  c: Ctx,
+  comp: Component,
+  child?: Node,
+): Node | undefined {
+  const p = slotOf(comp, child)
+  const x = p && settingEnd(c.comps, comp, p)?.part
+  return x && specOf(c, x.kind)?.role === 'container' ? x : undefined
 }
 
 /** A change to one part, as a look or an instance holds it. */
@@ -121,11 +128,23 @@ export function overrideBad(
   refs: Refs,
   /** The part the change is for: it is linked when it, or the change, carries a `link`, and then takes a focus style. */
   part?: Node,
+  /** The change is a use's own, which may also carry `on` and `tool`; a look's may not. */
+  ofUse = false,
 ): string | null {
   const spec = specOf(c, kind)
   if (!spec) return 'is for a part this site does not know.'
-  if (!isObj(o) || !only(o, ['style', 'props', 'hide']))
-    return 'has a change that is not a style, setting or hide.'
+  const keys = ['style', 'props', 'hide', ...(ofUse ? ['on', 'tool'] : [])]
+  if (!isObj(o) || !only(o, keys))
+    return `has a change that is not a ${ofUse ? 'style, setting, hide, on or tool' : 'style, setting or hide'}.`
+  if (o.on !== undefined) {
+    if (!Array.isArray(o.on) || o.on.length > MAX_TRIGGERS)
+      return `has an "on" that is not a list of at most ${MAX_TRIGGERS} triggers.`
+    if (part && tabsOf(part) === 'tab')
+      return 'has an "on", and a tab only switches its panel. Remove it.'
+  }
+  // what a tool says is judged on the composed tree, with what it runs
+  if (o.tool !== undefined && o.tool !== null && !isObj(o.tool))
+    return 'has a tool that is not { "name", "description" } or null.'
   if (o.props !== undefined) {
     if (!isObj(o.props)) return 'has settings that are not an object.'
     for (const [k, v] of Object.entries(o.props)) {
@@ -173,6 +192,7 @@ export function overrideProblem(
   },
   /** The part the change is for, as `overrideBad` takes it: without it, a change for a linked part that has a focus style is refused. */
   part?: Node,
+  ofUse = false,
 ): string | null {
   return overrideBad(
     {
@@ -184,6 +204,7 @@ export function overrideProblem(
     kind,
     r => (lookup(r, []) === 'shape' ? 'shape' : 'ok'),
     part,
+    ofUse,
   )
 }
 
@@ -273,7 +294,48 @@ export function layerBad(
   return found
 }
 
-export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
+/** Whether a use says itself what a button of its component opens. */
+const givesTarget = (use: Node, key: string, part: string) =>
+  use.set?.[key] !== undefined ||
+  use.overrides?.[part]?.props?.opens !== undefined
+
+/** The settings that name what a button of the component opens and have no default, by key: the button has a command and no target, so a use must give one. Each with the button's id as a use names it. */
+const needsOpens = (
+  c: Ctx,
+  comp: Component,
+  seen: readonly string[] = [],
+): Map<string, string> =>
+  new Map(
+    propsOf(comp).flatMap(p => {
+      const b = p.part ? partsOf(c, comp).get(p.part) : undefined
+      if (p.setting !== undefined) {
+        // the use inside needs it, says nothing itself, and is given nothing by default
+        const inner = c.comps.get(b?.component as string)
+        const asks =
+          inner && !seen.includes(comp.id) && p.default === undefined
+            ? needsOpens(c, inner, [...seen, comp.id]).get(p.setting)
+            : undefined
+        return asks !== undefined && !givesTarget(b!, p.setting, asks)
+          ? [[p.key, `${b!.id}.${asks}`] as const]
+          : []
+      }
+      return p.field === 'opens' &&
+        p.default === undefined &&
+        b?.kind === 'button' &&
+        b.props?.command !== undefined &&
+        b.props.opens === undefined
+        ? [[p.key, b.id] as const]
+        : []
+    }),
+  )
+
+export function instanceBad(
+  c: Ctx,
+  e: Entry,
+  refs: Refs,
+  /** The component the use is in. */
+  home?: Component,
+): Bad | null {
   const w = e.w
   const comp =
     typeof w.component === 'string' ? c.comps.get(w.component) : undefined
@@ -301,7 +363,7 @@ export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
       const p = propsOf(comp).find(x => x.key === k)
       if (!p)
         return bad(
-          `Its value "${k.slice(0, 40)}" is not a property of the component.`,
+          `Its value "${k.slice(0, 40)}" is not a property of the component. It has ${choices(propsOf(comp).map(x => x.key))}.`,
           undefined,
           `set.${k.slice(0, 40)}`,
         )
@@ -309,20 +371,19 @@ export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
         valueBad(c, p.type, v, refs) ??
         // a look the component lacks would be dropped for the default when the page renders
         (p.type === 'choice' && !(p.options ?? []).includes(v as string)
-          ? 'is not one of the looks.'
+          ? `is not one of the looks: ${choices(p.options ?? [])}.`
           : null)
       if (m) return bad(`Its ${k} ${m}`, undefined, `set.${k}`)
       // The part has limits of its own (a label's length, an alt's): refuse what render would drop.
-      const part =
-        p &&
-        p.type !== 'choice' &&
-        p.type !== 'slot' &&
-        p.part &&
-        typeof p.field === 'string' &&
-        Object.hasOwn(CONTROL_FIELDS, p.field)
-          ? parts.get(p.part)
+      const end =
+        p.type !== 'choice' && p.type !== 'slot'
+          ? settingEnd(c.comps, comp, p)
           : undefined
-      const over = p && part && onPart(c, p, part, v, refs)
+      const over =
+        end &&
+        typeof end.prop.field === 'string' &&
+        Object.hasOwn(CONTROL_FIELDS, end.prop.field) &&
+        onPart(c, end.prop, end.part, v, refs)
       if (over)
         return bad(`Its value for "${k}" ${over}`, undefined, `set.${k}`)
     }
@@ -334,8 +395,8 @@ export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
       // A part the master has lost is dropped when the page renders, so only the shape is checked.
       const part = resolvePart(c.comps, comp, id)
       const m = part
-        ? overrideBad(c, o, part.kind, refs, part)
-        : 'names a part the component does not have.'
+        ? overrideBad(c, o, part.kind, refs, part, true)
+        : `names a part the component does not have: ${choices(parts.keys())}.`
       if (m)
         return bad(
           `Its change to "${id.slice(0, 40)}" ${m}`,
@@ -344,6 +405,17 @@ export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
         )
     }
   }
+  for (const [key, part] of needsOpens(c, comp))
+    if (
+      !givesTarget(w, key, part) &&
+      // a use inside a component may leave it to a setting of that component
+      !(home && propsOf(home).some(p => p.part === w.id && p.setting === key))
+    )
+      return bad(
+        `"${key}" is not set, and the button "${part}" has a command that needs it. Give the id of the block it opens.`,
+        undefined,
+        `set.${key}`,
+      )
   let repeated = false
   for (let a = e.parent; a; a = a.parent)
     if (a.w.repeat !== undefined) repeated = true
@@ -358,13 +430,25 @@ export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
   return null
 }
 
+/** Every key `bind` may carry on this node. */
+export const bindable = (c: Ctx, w: Node, spec: KindSpec): string[] =>
+  (w.kind === 'instance'
+    ? propsOf(
+        c.comps.get(w.component as string) ?? ({ props: [] } as never),
+      ).flatMap(p => (typeof p.key === 'string' ? [p.key] : []))
+    : spec.bindable
+  ).filter(k => bindAllowed(c, w, spec, k))
+
 /** Whether `bind` may carry this key: a kind's own bindable fields, or for an instance a property of its component that writes to a bindable field. */
 /** Whether a component use's binding for `k` is its show-or-hide property, which the compiler turns into a show condition. */
 export function bindsShow(c: Ctx, w: Node, k: string): boolean {
   if (w.kind !== 'instance') return false
   const comp = c.comps.get(w.component as string)
   const p = comp && propsOf(comp).find(x => x.key === k)
-  return !!p && p.field === 'hidden' && p.type === 'toggle'
+  return (
+    p?.type === 'toggle' &&
+    settingEnd(c.comps, comp!, p)?.prop.field === 'hidden'
+  )
 }
 
 export function bindAllowed(
@@ -377,7 +461,9 @@ export function bindAllowed(
   if (w.kind !== 'instance')
     return spec.bindable.includes(k) && Object.hasOwn(spec.props, k)
   const comp = c.comps.get(w.component as string)
-  const p = comp && propsOf(comp).find(x => x.key === k)
+  const given = comp && propsOf(comp).find(x => x.key === k)
+  const end = given && settingEnd(c.comps, comp, given)
+  const p = end?.prop
   if (
     !comp ||
     !p ||
@@ -386,8 +472,7 @@ export function bindAllowed(
     p.type === 'slot'
   )
     return false
-  const part = p.part ? partsOf(c, comp).get(p.part) : undefined
-  const ps = part && specOf(c, part.kind)
+  const ps = specOf(c, end!.part.kind)
   if (!ps) return false
   // A text or link property of one run binds that run; a show-or-hide property binds the part's show condition.
   if (p.field === 'hidden') return p.type === 'toggle'
@@ -395,6 +480,62 @@ export function bindAllowed(
     return ps.bindable.includes('text')
   const key = BIND_KEY[p.field]
   return !!key && ps.bindable.includes(key)
+}
+
+/** Why a property does not fit its part, and which fields that part takes. */
+function unfit(c: Ctx, p: Obj, part: Node | undefined): string {
+  const types = Object.keys(PROP_TYPE_CONTROL)
+  if (!oneOf(p.type, types))
+    return `has a type that is not one of ${choices([...types, 'choice', 'slot'])}.`
+  if (!part)
+    return `points at ${typeof p.part === 'string' ? `the part ${choices([p.part])}, which the component does not have` : 'no part'}: write "part", the id of a node of the component.`
+  const control = PROP_TYPE_CONTROL[p.type as keyof typeof PROP_TYPE_CONTROL]
+  const fits = Object.keys(CONTROL_FIELDS).filter(
+    f =>
+      CONTROL_FIELDS[f as ControlField].type === control &&
+      controlApplies(c, part, f),
+  )
+  return `${p.field === undefined ? 'has no "field"' : `has the field ${choices([p.field])}, which does not fit`}: a ${p.type} property of the ${typeof part.kind === 'string' ? part.kind.slice(0, 40) : 'part'} "${part.id.slice(0, 41)}" sets ${fits.length ? choices(fits) : 'nothing, so give it another type or part'}.`
+}
+
+const oneOfType = (t: unknown) =>
+  `${/^[aeiou]/.test(String(t)) ? 'an' : 'a'} ${String(t).slice(0, 40)}`
+
+/** Why a property with `setting` does not hand its value to a use inside the component. */
+function handBad(
+  c: Ctx,
+  comp: Component,
+  p: ComponentProp,
+  part: Node | undefined,
+  refs: Refs,
+): string | null {
+  if (p.field !== undefined || p.run !== undefined)
+    return `has "${p.field !== undefined ? 'field' : 'run'}" and "setting". Keep one.`
+  if (part?.kind !== 'instance')
+    return `has "setting", which needs "part" to be a use of a piece; ${part ? `"${part.id.slice(0, 41)}" is ${oneOfType(part.kind)}. Write "field" instead.` : 'write the id of a use in the component.'}`
+  const inner = c.comps.get(part.component as string)
+  // the use has a sentence of its own for a component that is not there
+  if (!inner) return null
+  const name = `"${inner.name.slice(0, 40)}"`
+  const to = propsOf(inner).find(x => x.key === p.setting)
+  if (!to)
+    return `points at the setting ${choices([p.setting])} of ${name}, which it does not have. It has ${choices(propsOf(inner).map(x => x.key))}.`
+  if (to.type !== p.type)
+    return `is ${oneOfType(p.type)}, but the setting "${to.key}" of ${name} is ${oneOfType(to.type)}. Write "type": "${to.type}".`
+  if (p.type === 'choice') {
+    const lost = (Array.isArray(p.options) ? p.options : []).find(
+      o => !to.options?.includes(o),
+    )
+    return lost === undefined
+      ? null
+      : `has the option ${choices([lost])}, which is not one of the setting "${to.key}" of ${name}: ${choices(to.options ?? [])}.`
+  }
+  if (p.default === undefined || p.type === 'slot') return null
+  const end = settingEnd(c.comps, comp, p)
+  const m =
+    valueBad(c, p.type, p.default, refs) ??
+    (end && onPart(c, end.prop, end.part, p.default, refs))
+  return m ? `has a default that ${m}` : null
 }
 
 /** A component's own properties and looks, checked against its master tree. */
@@ -414,10 +555,9 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
   const push = (message: string, path: string) =>
     void out.push(bad(message, undefined, path))
   const props = comp.props as unknown[]
-  if (props.filter(p => isObj(p) && p.type === 'slot').length > 1)
-    push('A component can have only one slot.', 'props')
+  const taken = new Map<string, string>()
   const keys = new Set<string>()
-  for (const raw of props) {
+  for (const [i, raw] of props.entries()) {
     const p = raw as Obj
     const part =
       isObj(p) && typeof p.part === 'string' ? parts.get(p.part) : undefined
@@ -429,6 +569,7 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
         'type',
         'part',
         'field',
+        'setting',
         'run',
         'options',
         'default',
@@ -441,13 +582,13 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
     ) {
       push(
         'A property has a name or label that is not valid, or is used twice.',
-        'props',
+        `props.${i}`,
       )
       continue
     }
     keys.add(p.key)
     if (typeof p.part === 'string' && inRepeat.has(p.part)) {
-      push("A property can't point inside a repeating list.", 'props')
+      push("A property can't point inside a repeating list.", `props.${i}`)
       continue
     }
     const cp = p as unknown as ComponentProp
@@ -461,12 +602,28 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
         new Set(o).size !== o.length ||
         (p.default !== undefined && !o.includes(p.default))
       )
-        push(`The look choice "${p.key}" is not valid.`, 'props')
+        push(`The look choice "${p.key}" is not valid.`, `props.${i}`)
+    }
+    if (p.type === 'slot') {
+      const end = settingEnd(c.comps, comp, cp)?.id
+      const other = end === undefined ? undefined : taken.get(end)
+      if (other !== undefined)
+        push(
+          `The slots "${other}" and "${p.key}" point at the same part. Give each its own.`,
+          `props.${i}`,
+        )
+      else if (end !== undefined) taken.set(end, p.key)
+    }
+    if (p.setting !== undefined) {
+      const m = handBad(c, comp, cp, part, refs)
+      if (m) push(`The property "${p.key}" ${m}`, `props.${i}`)
+    } else if (p.type === 'choice') {
+      // judged above: a look's choice has no part
     } else if (p.type === 'slot') {
       if (!part || specOf(c, part.kind)?.role !== 'container')
         push(
           `The slot "${p.key}" must point at a container in the component.`,
-          'props',
+          `props.${i}`,
         )
     } else if (p.run !== undefined) {
       const targetRun: unknown =
@@ -484,13 +641,13 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
       ))
         push(
           `The property "${p.key}" does not fit the text run it points at.`,
-          'props',
+          `props.${i}`,
         )
       else if (p.default !== undefined) {
         const m =
           valueBad(c, p.type as string, p.default, refs) ??
           onPart(c, cp, part, p.default, refs)
-        if (m) push(`The default of "${p.key}" ${m}`, 'props')
+        if (m) push(`The default of "${p.key}" ${m}`, `props.${i}`)
       }
     } else if (
       !oneOf(p.type, Object.keys(PROP_TYPE_CONTROL)) ||
@@ -501,25 +658,22 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
         PROP_TYPE_CONTROL[p.type as keyof typeof PROP_TYPE_CONTROL] ||
       !controlApplies(c, part, p.field)
     )
-      push(
-        `The property "${p.key}" does not fit the part it points at.`,
-        'props',
-      )
+      push(`The property "${p.key}" ${unfit(c, p, part)}`, `props.${i}`)
     else if (p.default !== undefined) {
       const m =
         valueBad(c, p.type as string, p.default, refs) ??
         onPart(c, cp, part, p.default, refs)
-      if (m) push(`The default of "${p.key}" ${m}`, 'props')
+      if (m) push(`The default of "${p.key}" ${m}`, `props.${i}`)
     }
   }
-  for (const v of comp.variants as unknown[]) {
+  for (const [i, v] of (comp.variants as unknown[]).entries()) {
     if (
       !isObj(v) ||
       !only(v, ['when', 'patch']) ||
       !isObj(v.when) ||
       !isObj(v.patch)
     ) {
-      push('A look is not valid.', 'variants')
+      push('A look is not valid.', `variants.${i}`)
       continue
     }
     for (const [k, val] of Object.entries(v.when)) {
@@ -529,16 +683,25 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
         !(Array.isArray(p.options) && p.options.includes(val))
       )
         push(
-          `A look depends on "${k.slice(0, 40)}", which is not one of the choices.`,
-          'variants',
+          `A look depends on "${k.slice(0, 40)}" being ${choices([val])}, which is not a choice of the component. ${p?.type === 'choice' && Array.isArray(p.options) ? `It takes ${choices(p.options)}` : `Its choices are ${choices(props.flatMap(x => (isObj(x) && x.type === 'choice' ? [x.key] : [])))}`}.`,
+          `variants.${i}`,
         )
     }
     for (const [id, o] of Object.entries(v.patch)) {
       const part = parts.get(id)
+      const own = isObj(o) && ['on', 'tool'].find(k => k in o)
+      if (own) {
+        push(
+          `A look changes style, settings and hide. Put "${own}" on the part or in a use's "overrides".`,
+          `variants.${i}`,
+        )
+        continue
+      }
       const m = part
         ? overrideBad(c, o, part.kind, refs, part)
-        : 'is not a part of the component.'
-      if (m) push(`A look's change to "${id.slice(0, 40)}" ${m}`, 'variants')
+        : `is not a part of the component: ${choices(parts.keys())}.`
+      if (m)
+        push(`A look's change to "${id.slice(0, 40)}" ${m}`, `variants.${i}`)
     }
   }
   return out

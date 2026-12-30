@@ -6,7 +6,7 @@ Run this before each minor release.
 
 1. Run the report. It makes no paid call:
 
-   ```
+   ```sh
    node --conditions=@culmjs/source --import tsx scripts/standing-eval.ts
    ```
 

@@ -29,8 +29,6 @@ async function recording(run: (b: Browser) => Promise<void>) {
     await r.browser.close()
   }
 }
-/** How many animations each heading has been given so far, by its place among the page's headings. */
-const made = `JSON.stringify([...document.querySelectorAll('h2')].map((_,i)=>window.__made.filter(n=>n===i).length))`
 
 const url = 'https://site.culm.invalid/'
 // The page's policy runs no script of the test's own, so the wait is evaluated.
@@ -328,7 +326,7 @@ const placed = (original: string) => `(()=>{
     drift=Math.max(drift,Math.abs(a.left-b.left),Math.abs(a.top-b.top))
     lines.add(Math.round(b.top))
     for(let p=leaf.parentElement;p&&p!==h;p=p.parentElement){
-      if(getComputedStyle(p).overflow==='hidden'){clippers++;const o=p.getBoundingClientRect()
+      if(/cm-(clip|lines|words|letters)/.test(p.className)){clippers++;const o=p.getBoundingClientRect()
         clip=Math.max(clip,o.left-b.left,b.right-o.right,o.top-b.top,b.bottom-o.bottom)}}
   }
   const cloneTops=new Set()
@@ -358,7 +356,7 @@ for (const [name, target, count, mask] of [
       assert.ok(r.count >= count, `${r.count} leaves`)
       assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
       if (mask) {
-        assert.ok(r.clippers > 0, 'no clipping parent found')
+        assert.ok(r.clippers > 0, 'no box of a mask found')
         assert.ok(r.clip <= 0.5, `clip ${r.clip}`)
       }
     })
@@ -372,7 +370,6 @@ const centred = {
   balance: true,
 }
 
-// No comma: a comma becomes a unit of its own that `balance` can break away from its word.
 const KERNED =
   'Architecture After Permanence Toward a Year of Wavy AVA Type and Typography'
 
@@ -386,41 +383,22 @@ test('a centred, balanced heading splits into letters on the lines it had', asyn
   })
 })
 
-// Known limit: under `balance` a punctuation unit can take a break away from its word (it depends
-// on the width). The mend never recovers it, so the split is refused and the text stays static.
-test('a balanced, centred letter split that would part a comma from its word is refused and stays static', async () => {
-  // a heading of the same motion that splits, first, shows that the trigger ran
-  const control = {
-    ...split(KERNED, 'letters', { style: centred }),
-    id: 'control',
-    name: 'control',
-  }
-  await recording(rec =>
-    open(
-      [control, split(LONG, 'letters', { style: centred })],
-      async p => {
-        await p.evaluate(wait(600))
-        await p.evaluate(`document.querySelectorAll('h2')[1].scrollIntoView()`)
-        await p.evaluate(wait(900))
-        const [split1, refused] = JSON.parse(await p.evaluate<string>(made))
-        assert.ok(split1 >= 60, `${split1} animations on the control`)
-        assert.equal(refused, 0)
-        const h = `document.querySelectorAll('h2')[1]`
-        assert.equal(await p.evaluate<number>(`${h}.childElementCount`), 0)
-        assert.equal(await p.evaluate<string>(`${h}.textContent`), LONG)
-      },
-      false,
-      undefined,
-      rec,
-    ),
-  )
+// A comma is a unit of its own, and a line could break before it: the lines are held as they were measured.
+test('a balanced, centred letter split keeps each comma at its word', async () => {
+  await open([split(LONG, 'letters', { style: centred })], async p => {
+    await p.evaluate(wait(1500))
+    const r = await p.evaluate<Placed>(placed(LONG))
+    assert.ok(r.count >= 60, `${r.count} leaves`)
+    assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
+    assert.equal(r.lines, r.cloneLines)
+  })
 })
 
-// Without a width, `balance` refuses the split at 800 px and takes it at 600 px.
+// At 800 px the block is narrower than its words, which break inside, so the split is refused; at 600 px it is taken.
 for (const loop of [false, true])
   test(`a ${loop ? 'looping ' : ''}split refused at one width and taken at another animates every leaf`, async () => {
     await open(
-      [split(LONG, 'letters', { style: { balance: true }, loop })],
+      [split(LONG, 'letters', { loop })],
       async p => {
         const leaves = `[...document.querySelectorAll('h2 .cm-frag:not(:has(.cm-frag))')]`
         await p.evaluate(wait(600))
@@ -438,6 +416,13 @@ for (const loop of [false, true])
         )
         assert.equal(animated, n, `${animated} of ${n} leaves animate`)
       },
+      false,
+      html =>
+        html.replace(
+          '</head>',
+          () =>
+            '<style>@media(min-width:700px){h2{width:120px;overflow-wrap:anywhere}}</style></head>',
+        ),
     )
   })
 
@@ -472,7 +457,7 @@ for (const mask of [false, true])
       assert.ok(r.count >= 1, `${r.count} leaves`)
       assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
       assert.equal(r.lines, r.cloneLines)
-      if (mask) assert.ok(r.clippers > 0, 'no clipping parent found')
+      if (mask) assert.ok(r.clippers > 0, 'no box of a mask found')
       assert.ok(r.clip <= 0.5, `clip ${r.clip}`)
     })
   })

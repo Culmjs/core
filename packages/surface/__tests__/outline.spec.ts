@@ -697,6 +697,26 @@ test('bare text may start with $, on its own line and after a head', () => {
   )
 })
 
+test('unnamed nodes of two open streams, and of a stream and the host, never collide', () => {
+  const surface = make()
+  const [a, b] = [0, 1].map(() => surface.stream({ spelling: 'outline' }))
+  a!.write('One\n')
+  b!.write('box\n Two\n')
+  const lines = [...a!.close().lines, ...b!.close().lines]
+  const c = surface.stream({ spelling: 'outline' })
+  c.write('Three\n')
+  assert.ok(surface.apply([text('n5', 'host')]).ok)
+  lines.push(...c.write('Four\n').lines, ...c.close().lines)
+  assert.ok(
+    lines.every(x => x.ok),
+    JSON.stringify(lines),
+  )
+  assert.deepEqual(
+    surface.state().document.pages[0]!.root.children!.map(n => n.id),
+    ['n5', 'n1', 'n3', 'n6', 'n7'],
+  )
+})
+
 test('a second outline stream on the same surface goes on after the n<k> ids already on the page', () => {
   const ids = (lines: Lines) =>
     lines.map(x =>
@@ -1288,4 +1308,163 @@ test('a & line two listed blocks could both read is refused, naming both reading
 test('a listed name that is only a string prefix is not the block', () => {
   const bad = sent(dotted('card'), '&9x default\n')
   assert.deepEqual(sent(dotted('ui.c'), '&ui.card.c1 default\n'), bad)
+})
+
+test('settings, styles and actions written after the text are refused, not printed', () => {
+  for (const [src, word] of [
+    ['text.t Hello | color=brand', '| color='],
+    ['button.b Save current=true', 'current='],
+    ['button.b Save !save="Saves the entry"', '!save='],
+    ['# Title size=40', 'size='],
+    ['text.t Jul $slot={"grow":1}', '$slot='],
+    ['Hello | color=brand', '| color='],
+  ] as const) {
+    const s = outline()
+    const [r] = [...s.write(src + '\n').lines, ...s.close().lines]
+    assert.ok(r && !r.ok, src)
+    assert.match(r.problems[0]!.message, /come before the text/, src)
+    assert.ok(r.problems[0]!.message.includes(word), src)
+  }
+  // a heading has no quotes of its own: it is told the line that takes them, and that line works
+  const last = (src: string) => {
+    const s = outline()
+    return [...s.write(src + '\n').lines, ...s.close().lines][0]!
+  }
+  const h = last('# Solving x=2')
+  assert.ok(
+    !h.ok && h.problems[0]!.message.includes('write h1 "the whole text"'),
+  )
+  assert.ok(last('h1 "Solving x=2"').ok)
+  // words that only look a little like one stay words, and quotes keep any text
+  for (const src of [
+    'text.t Menu | Home',
+    'text.t E = mc2, and 5 > 3',
+    'text.t See https://example.com/?a=b',
+    'text.t "Write size=40 before the text"',
+    'Rate is 5% | see below',
+  ]) {
+    const s = outline()
+    const all = [...s.write(src + '\n').lines, ...s.close().lines]
+    assert.ok(all.length === 1 && all[0]!.ok, src)
+  }
+})
+
+test('close({ cut: true }) leaves out the line an answer stopped in, in both spellings', () => {
+  const s = outline()
+  s.write('column.c\n text.a Paid $12,400\n text.b Still owed $12,4')
+  const end = s.close({ cut: true })
+  assert.deepEqual(codes(end), [
+    [1, true],
+    [3, 'INVALID_OPERATION'],
+  ])
+  assert.deepEqual([end.applied, end.refused], [1, 1])
+  const text = JSON.stringify(end.lines)
+  assert.ok(text.includes('Paid $12,400') && !text.includes('Still owed'))
+  const core = make({ id: 's' }).stream()
+  core.write('{"op":"add","parent":"homeroot","index":0,"nod')
+  const cut = core.close({ cut: true })
+  assert.ok(!cut.lines[0]!.ok)
+  assert.match(cut.lines[0]!.problems[0]!.message, /stopped in the middle/)
+  // a whole last line is kept, with or without the option
+  const whole = outline()
+  whole.write('Hello\n')
+  assert.deepEqual(codes(whole.close({ cut: true })), [[1, true]])
+})
+
+test('a block line takes its settings, and each line equals its JSON form', () => {
+  const insert = (more: object) =>
+    JSON.stringify({
+      op: 'insertBlock',
+      block: 'note',
+      parent: 'homeroot',
+      ...more,
+    })
+  const lines = [
+    '&note.b1 default heading="Cash" ^homeroot:0',
+    '&note.b2 heading="A long one" default',
+    '&note.b3 ^homeroot:1 default heading=Bank',
+  ]
+  const r = both(
+    [
+      insert({
+        index: 0,
+        look: 'default',
+        settings: { heading: 'Cash' },
+        id: 'b1',
+      }),
+      insert({
+        index: 1,
+        look: 'default',
+        settings: { heading: 'A long one' },
+        id: 'b2',
+      }),
+      insert({
+        index: 1,
+        look: 'default',
+        settings: { heading: 'Bank' },
+        id: 'b3',
+      }),
+    ],
+    lines.join('\n') + '\n',
+  )
+  assert.deepEqual(r.outline.counts, [3, 0])
+  assert.deepEqual(r.outline.doc, r.core.doc)
+  assert.match(JSON.stringify(r.outline.doc), /"Cash".*"Bank".*"A long one"/)
+
+  assert.deepEqual(messages(run('&note.b1 default "Cash"\n')), [
+    'This is not an outline line: a block takes no text: write its words as a setting, for example heading="...".',
+  ])
+  assert.deepEqual(messages(run('&note.b1 default ^homeroot ^homeroot:1\n')), [
+    'This is not an outline line: a line has one place.',
+  ])
+  // a later bare word is a setting that is on; one the block does not have gets the sentence of insertBlock
+  const core = make()
+  const own = core.stream().write(
+    insert({
+      index: 0,
+      look: 'default',
+      settings: { wide: true },
+      id: 'b1',
+    }) + '\n',
+  ).lines[0]!
+  assert.ok(!own.ok)
+  assert.deepEqual(
+    messages(run('&note.b1 default wide\n')),
+    own.problems.map(p => p.message),
+  )
+})
+
+test('after the bar a style that is on or off may be a bare word, and any other word is still text without quotes', () => {
+  const add = (id: string, kind: string, style: object, index: number) =>
+    JSON.stringify({
+      op: 'add',
+      parent: 'homeroot',
+      index,
+      node: { id, kind, style: { base: style } },
+    })
+  const r = both(
+    [
+      add('r', 'row', { wrap: true, gap: 8 }, 0),
+      add('q', 'row', { gap: 8, wrap: true, padding: 4 }, 1),
+      add('t', 'text', { italic: true }, 2),
+    ],
+    'row.r | wrap gap=8\nrow.q | gap=8 wrap padding=4\ntext.t | italic\n',
+  )
+  assert.deepEqual(r.outline.counts, [3, 0], JSON.stringify(r.outline.did))
+  assert.deepEqual(r.outline.doc, r.core.doc)
+  for (const src of ['text.t | bold Hi\n', 'text.t | wrap up Hi\n']) {
+    const m = messages(run(src))
+    assert.equal(m.length, 1)
+    assert.ok(m[0]!.endsWith(QUOTES), m[0])
+  }
+})
+
+test('a line of nothing but spaces, longer than a text can be, is refused as any long one', () => {
+  const stream = make().stream({ spelling: 'outline' })
+  // a text of one engine holds at most about 536 million characters
+  const spaces = ' '.repeat(2 ** 28)
+  for (let i = 0; i < 3; i++) assert.deepEqual(stream.write(spaces).lines, [])
+  const { lines } = stream.write('\nHello\n')
+  assert.deepEqual(codes({ lines }), [[1, 'RESOURCE_LIMIT_EXCEEDED']])
+  assert.equal(!lines[0]!.ok && lines[0]!.problems[0]!.measured, 3 * 2 ** 28)
 })

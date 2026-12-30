@@ -1,7 +1,8 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import { validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument, SiteStyles, Style } from '../../src/index.ts'
 import { CHAIN, STATES, WRITE_ORDER } from '../../src/document/layers.ts'
@@ -178,6 +179,16 @@ const PLACES: [string, object][] = [
   ['field', { name: 'email', label: 'Email', input: 'switch' }],
   // only a message is a textarea, which takes a resize
   ['field', { name: 'message', label: 'Message' }],
+  // a legend is the question of a radio
+  [
+    'field',
+    {
+      name: 'email',
+      label: 'Email',
+      input: 'radio',
+      options: [{ value: 'a', label: 'A' }],
+    },
+  ],
   // an anchor sits on a popover layer that one button opens
   ['popover', {}],
 ]
@@ -289,7 +300,7 @@ test('a document that uses neither layer compiles as it did: the same tablet and
   ])
   assert.ok(
     css.endsWith(
-      '.c0{display:flex;flex-direction:column}.c1{display:flex}.c1{min-width:0;gap:6px}.c2{min-width:0;display:none;display:none}.c3{min-width:0;transform:rotate(3deg)}@media (max-width: 1024px){:where(.s-site--live) .c1{gap:8px}:where(.s-site--live) .c2{display:block}}@media (max-width: 600px){:where(.s-site--live) .c1{gap:4px;flex-direction:column}:where(.s-site--live) .c2{padding:3px;display:none;display:none}:where(.s-site--live) .c3{transform:rotate(3deg) scale(2)}}',
+      '.c0{display:flex;flex-direction:column}.c1{display:flex}.c1{min-width:0;gap:6px}.c2{min-width:0;display:none}.c3{min-width:0;transform:rotate(3deg)}@media (max-width: 1024px){:where(.s-site--live) .c1{gap:8px}:where(.s-site--live) .c2{display:block}}@media (max-width: 600px){:where(.s-site--live) .c1{gap:4px;flex-direction:column}:where(.s-site--live) .c2{padding:3px;display:none}:where(.s-site--live) .c3{transform:rotate(3deg) scale(2)}}',
     ),
     css,
   )

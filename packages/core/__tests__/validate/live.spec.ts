@@ -117,7 +117,7 @@ test('a field key and input are checked', () => {
     'a',
   )
   one(
-    site([form(undefined, [field('a', 'a', 'tel')])]),
+    site([form(undefined, [field('a', 'a', 'colour')])]),
     'INVALID_NODE',
     'props.input',
     'a',
@@ -429,6 +429,42 @@ test('a reply stores into, or clears, a declared value; show sets a state it can
     'RESOURCE_LIMIT_EXCEEDED',
     'live.then',
   )
+})
+
+test('a store map keeps a whole record, and is refused where it is unclear', () => {
+  const values = [
+    TOKEN,
+    ...['status', 'eta'].map((name): SiteValue => ({
+      name,
+      type: 'text',
+      initial: '',
+      keep: 'view',
+    })),
+  ]
+  const sends = (then: unknown[], key = 'then') =>
+    site([form({ ...SIGN_IN, then: [], [key]: then })], { values })
+  const map = { store: { status: 'status', eta: 'arrives' } }
+  assert.deepEqual(found(sends([map])), [])
+  assert.deepEqual(found(sends([map], 'else')), [])
+  const bad = (then: unknown[], path: string, words: RegExp, key?: string) => {
+    const ps = validateSite(sends(then, key), reg)
+    assert.deepEqual(
+      ps.map(p => [p.code, p.path]),
+      [['INVALID_NODE', path]],
+    )
+    assert.match(ps[0]!.message, words)
+  }
+  bad([{ ...map, field: 'x' }], 'live.then.0.field', /remove field/)
+  bad([{ store: {} }], 'live.then.0', /1 to 32/)
+  const many = (n: number) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`v${i}`, 'x']))
+  bad([{ store: many(33) }], 'live.then.0', /1 to 32/)
+  bad([{ store: { nope: 'x' } }], 'live.then.0.store.nope', /not declared/)
+  bad([{ store: { eta: '__proto__' } }], 'live.then.0.store.eta', /field/)
+  bad([map, { store: 'eta', field: 'b' }], 'live.then.1.store', /"eta" twice/)
+  bad([{ ...map, status: 401 }], 'live.else.0.status', /one value/, 'else')
+  // a value kept for the view is lost by a full load, in a map as in a single entry
+  bad([map, { goTo: 'home' }], 'live.then.0.store.status', /full/)
 })
 
 test('send takes a value, a field or a text; a field only on a form with that key', () => {
@@ -2537,4 +2573,101 @@ test('naming the look at fault takes bounded time, however many looks apply toge
       `${what}: ${Math.round(named)} ms to name, ${Math.round(base)} ms with nothing wrong`,
     )
   }
+})
+
+test('a reply in else may name one status; then takes none', () => {
+  const ok = {
+    ...SIGN_IN,
+    else: [
+      { status: 401, clear: 'token' },
+      { status: 0, clear: 'token' },
+      { status: 401, goTo: 'home' },
+      { status: 403, goTo: 'home' },
+    ],
+  }
+  assert.deepEqual(found(withLive(ok)), [])
+  for (const status of [200, 600, 401.5, '401', null])
+    one(
+      withLive({ ...SIGN_IN, else: [{ clear: 'token', status }] }),
+      'INVALID_NODE',
+      'live.else.0.status',
+      'f',
+    )
+  one(
+    withLive({ ...SIGN_IN, then: [{ clear: 'token', status: 401 }] }),
+    'INVALID_NODE',
+    'live.then.0.status',
+  )
+  // a goTo for every status and one for 401 would both run
+  for (const list of [
+    [{ goTo: 'home' }, { goTo: 'home', status: 401 }],
+    [{ goTo: 'home', status: 401 }, { goTo: 'home' }],
+    [
+      { goTo: 'home', status: 401 },
+      { goTo: 'home', status: 401 },
+    ],
+  ])
+    one(
+      withLive({ ...SIGN_IN, else: list }),
+      'INVALID_NODE',
+      'live.else.1.goTo',
+    )
+})
+
+test('a close reply needs a dialog or a popover around the node', () => {
+  const f = form({ ...SIGN_IN, then: [{ close: true }] })
+  one(site([f]), 'INVALID_NODE', 'live.then.0.close', 'f')
+  const box = (layer: string): Node => ({
+    ...node('box', 'column', [text('h', 'Sign in'), f]),
+    props: { layer, labelledBy: 'h' },
+  })
+  const about = (doc: SiteDocument) =>
+    found(doc).filter(p => String(p[2]).startsWith('live'))
+  assert.deepEqual(about(site([box('dialog')])), [])
+  assert.deepEqual(about(site([box('popover')])), [])
+  // in a piece only its use can tell
+  const uses = (layer?: string) => {
+    const u = { ...node('u', 'instance'), component: 'card' }
+    const doc = site([
+      layer ? { ...box(layer), children: [text('h', 'Sign in'), u] } : u,
+    ])
+    doc.components = [
+      {
+        id: 'card',
+        name: 'Card',
+        root: node('c', 'column', [f]),
+        props: [],
+        variants: [],
+      },
+    ]
+    return found(doc).filter(p => String(p[2]).includes('live'))
+  }
+  assert.deepEqual(uses('dialog'), [])
+  assert.deepEqual(uses(), [['INVALID_NODE', 'u', 'parts.f.live.then.0.close']])
+  one(
+    withLive({ ...SIGN_IN, then: [{ close: 'box' }] }),
+    'INVALID_NODE',
+    'live.then.0',
+  )
+})
+
+test('change goes on a field, and sets a value, clears one or loads a live node', () => {
+  const on = (kind: Node, d: unknown) =>
+    found(
+      site(
+        [form(SIGN_IN, [{ ...kind, on: [{ on: 'change', do: d }] as never }])],
+        {
+          values: [
+            TOKEN,
+            { name: 'n', type: 'number', initial: 0, keep: 'view' },
+          ],
+          liveSources: [LOGIN],
+        },
+      ),
+    ).filter(p => String(p[2]).startsWith('on'))
+  const range = field('n', 'n', 'range')
+  assert.deepEqual(on(range, { value: 'n', from: 'n' }), [])
+  assert.deepEqual(on(range, { load: 'f' }), [])
+  assert.equal(on(range, { scrollTo: 'f' }).length, 1)
+  assert.equal(on(text('t', 'x'), { value: 'n', from: 'n' }).length, 1)
 })

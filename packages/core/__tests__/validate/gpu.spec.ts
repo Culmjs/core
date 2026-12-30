@@ -63,7 +63,7 @@ test('GPU references are per site, gated by the registry, and preserve the stati
   )
   const plain = siteWith([owner()])
   const planeCss =
-    'main:has(>.culm-plane:not([hidden])){isolation:isolate}.culm-plane{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;image-rendering:pixelated}:where([data-gpu-painted],[data-gpu-p])>:where(:not([data-gpu-r],:has([data-gpu-r]))),:where([data-gpu-painted],[data-gpu-p]) :where(:has([data-gpu-r]))>:where(:not([data-gpu-r],:has([data-gpu-r]))){position:relative;z-index:1}'
+    ':where([data-culm-gpu]){position:relative}[data-culm-gpu]{isolation:isolate}.culm-plane{position:absolute!important;inset:0;width:100%;height:100%;z-index:-999;border-radius:inherit;pointer-events:none;image-rendering:pixelated}'
   for (const mode of ['edit', 'live', 'measure'] as const) {
     const opts = { mode, registry: reg }
     const result = compilePage(d, 'home', opts)
@@ -77,10 +77,9 @@ test('GPU references are per site, gated by the registry, and preserve the stati
       assert.equal(
         result.html
           .split('<body>')[1]
-          .split('<script')[0]
-          .replace(' data-culm-gpu="0" data-gpu-run="custom"', '')
-          .replace(' data-gpu-content="t"', ''),
-        fallback.html.split('<body>')[1].split('<script')[0],
+          .split(/<script|<\/body>/)[0]
+          .replace(' data-culm-gpu="0" data-gpu-run="custom"', ''),
+        fallback.html.split('<body>')[1].split(/<script|<\/body>/)[0],
       )
     }
   }
@@ -608,4 +607,36 @@ test('customEffects reads getter-backed settings once so a second read cannot sm
   const page = compilePage(d, 'home', { registry: reg })
   assert.equal(page.ok, true)
   assert.equal(reads, 1)
+})
+
+test('a refused shader names what exists, and a site with shaders off names what to ask a person', () => {
+  const said = (source: string) =>
+    validateSite(
+      siteWith([owner()], { customEffects: [{ ...mist(), source }] }),
+      enabled(),
+    )[0]?.message
+  assert.equal(
+    said('vec4 shade(vec2 uv){return vec4(noise(uv));}'),
+    'There is no function "noise" (line 1). A shader may call its own helpers and: abs, atan, clamp, cos, dot, floor, fract, length, max, min, mix, mod, pow, sin, smoothstep, sqrt, step, texture.',
+  )
+  assert.equal(
+    said('vec4 shade(vec2 uv){int v=1;v%=2;return vec4(1.0);}'),
+    'A shader has no %= (line 1). Write v = v % 2: only +=, -=, *= and /= exist.',
+  )
+  const off = createRegistry()
+  const ask =
+    'Shaders are off for this site. Only a person can turn them on: ask them to set "features": { "gpu": true } in culm.json and to start this session again.'
+  assert.ok(
+    validateSite(site(), off).some(
+      p => p.path === 'motion.gpu' && p.message === ask,
+    ),
+  )
+  const added = plan(siteWith([owner()]), off, {
+    site: 's',
+    key: 'k',
+    baseRevision: 0,
+    ops: [{ op: 'addCustomEffect', effect: mist() }],
+  })
+  assert.ok(!added.ok)
+  assert.equal(added.problems[0]!.message, ask)
 })

@@ -1,4 +1,14 @@
-import { walk, type Problem, type SiteDocument } from '../document/index.ts'
+import { slowPattern } from './slowPattern.ts'
+import { MAX_JSON_LD } from '../document/each.ts'
+import { fieldsNamed, imageBad, ROW_TEXTS } from '../document/each.ts'
+import { scalar } from './data.ts'
+import {
+  walk,
+  type Node,
+  type Problem,
+  type SiteDocument,
+} from '../document/index.ts'
+import { chromeRoots } from '../document/languages.ts'
 import {
   MAX_BACKENDS,
   MAX_GRANTS,
@@ -15,8 +25,19 @@ import {
   originOk,
 } from '../document/rules.ts'
 import type { Registry } from '../registry/index.ts'
+import { idOf } from './common.ts'
+import { redirectProblems } from './redirects.ts'
+import { eachNode } from './surface.ts'
 
-const VALUE_KEYS = new Set(['name', 'type', 'initial', 'keep', 'secret'])
+const VALUE_KEYS = new Set([
+  'name',
+  'type',
+  'initial',
+  'keep',
+  'secret',
+  'query',
+  'pattern',
+])
 const SOURCE_KEYS = new Set(['name', 'backend', 'path', 'method', 'cookies'])
 /** A path of a live source: plain segments under the backend, no query, fragment, `//`, `.` or `..`. */
 const PATH_RE = /^\/(?:[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*\/?)?$/
@@ -74,6 +95,151 @@ function checkDelivery(doc: Record<string, unknown>, out: Problem[]) {
   }
 }
 
+/** The site's `url`, and what each page says of itself: `description`, `image`, `jsonLd` and `notFound`. */
+function checkAbout(
+  doc: Record<string, unknown>,
+  out: Problem[],
+  registry?: Registry,
+) {
+  const add = (
+    message: string,
+    path: string,
+    code: Problem['code'] = 'INVALID_DOCUMENT',
+  ) => void out.push({ code, message, path })
+  const { url } = doc
+  if (url !== undefined) {
+    let origin: string | undefined
+    try {
+      const u = new URL(String(url))
+      if (u.protocol === 'https:') origin = u.origin
+    } catch {
+      // not an address: told below
+    }
+    if (typeof url !== 'string' || url !== origin)
+      add(
+        'url must be where the site is published, as "https://example.org": https, the host, and nothing after it.',
+        'url',
+      )
+  }
+  let missing = false
+  const pages = (Array.isArray(doc.pages) ? doc.pages : []).filter(isObj)
+  const codes = (Array.isArray(doc.languages) ? doc.languages : []).flatMap(
+    (l: unknown) => (isObj(l) ? [l.code] : []),
+  )
+  const spoken = (p: Record<string, unknown>) => p.lang ?? codes[0]
+  const taken = new Set<string>()
+  for (const [i, p] of (Array.isArray(doc.pages) ? doc.pages : []).entries()) {
+    if (!isObj(p)) continue
+    const at = `pages.${i}.`
+    const { description, image, jsonLd, titleOnly, notFound } = p
+    if (
+      description !== undefined &&
+      (typeof description !== 'string' ||
+        !description.trim() ||
+        description.length > 300)
+    )
+      add(
+        'description must be text of 1 to 300 characters.',
+        `${at}description`,
+      )
+    if (image !== undefined && imageBad(image))
+      add(
+        'image must name a file of the site, such as "share.png", or be an https address.',
+        `${at}image`,
+      )
+    if (jsonLd !== undefined) {
+      const list = Array.isArray(jsonLd) ? jsonLd : [jsonLd]
+      if (!list.length || list.length > 20 || !list.every(isObj))
+        add(
+          'jsonLd must be an object, or a list of 1 to 20 objects.',
+          `${at}jsonLd`,
+        )
+      else if (JSON.stringify(list).length > MAX_JSON_LD)
+        add(
+          `jsonLd holds at most ${MAX_JSON_LD.toLocaleString('en')} characters.`,
+          `${at}jsonLd`,
+        )
+    }
+    const { lang, translationOf, each } = p
+    if (each !== undefined) {
+      const fields =
+        typeof each === 'string' ? registry?.source(each)?.fields : undefined
+      if (typeof each !== 'string' || (registry && !fields))
+        add(
+          `each must name a source of data, such as the "articles" of data/articles.json, and ${JSON.stringify(each)?.slice(0, 60)} is none.`,
+          `${at}each`,
+          'UNKNOWN_SOURCE',
+        )
+      if (typeof p.slug === 'string' && !fieldsNamed(p.slug).length)
+        add(
+          'The slug of a page made from each row must name a field of the row, as in "/articles/{slug}", so that each page has an address of its own.',
+          `${at}slug`,
+        )
+      for (const k of ROW_TEXTS)
+        for (const f of fields ? fieldsNamed(p[k]) : [])
+          if (!Object.hasOwn(fields!, f) || !scalar(fields![f]))
+            add(
+              `Its ${k} names the field "${f.slice(0, 40)}", and a row of "${String(each)}" has no text or number of that name. It has ${
+                Object.keys(fields!)
+                  .filter(x => scalar(fields![x]))
+                  .join(', ') || 'none'
+              }.`,
+              `${at}${k}`,
+              'UNKNOWN_SOURCE',
+            )
+      if (notFound !== undefined)
+        add(
+          'The not-found page is one page: it cannot be made from each row.',
+          `${at}notFound`,
+        )
+      if (translationOf !== undefined)
+        add(
+          'A page made from each row cannot be a translation of another: the rows of two sources are not paired.',
+          `${at}translationOf`,
+        )
+    }
+    if (lang !== undefined && !codes.includes(lang))
+      add(
+        `lang must be the code of one of the site's languages${codes.length ? ` (${codes.join(', ')})` : ', and the site lists none: add it to languages in site.json'}.`,
+        `${at}lang`,
+      )
+    if (translationOf !== undefined) {
+      const first = pages.find(x => x.id === translationOf)
+      const key = `${String(translationOf)} ${String(spoken(p))}`
+      if (!first || first === p || first.each !== undefined)
+        add(
+          'translationOf must be the id of another page of the site, and not of one made from each row.',
+          `${at}translationOf`,
+        )
+      else if (first.translationOf !== undefined)
+        add(
+          `"${String(translationOf)}" is itself a translation: name the page it is a translation of, "${String(first.translationOf)}".`,
+          `${at}translationOf`,
+        )
+      else if (spoken(first) === spoken(p) || taken.has(key))
+        add(
+          `"${String(translationOf)}" has a page in this language already. Give this page the lang it is written in.`,
+          `${at}translationOf`,
+        )
+      taken.add(key)
+    }
+    if (titleOnly !== undefined && titleOnly !== true)
+      add('titleOnly is true, or left out.', `${at}titleOnly`)
+    if (notFound !== undefined && notFound !== true)
+      add('notFound is true, or left out.', `${at}notFound`)
+    if (notFound === true && p.on === true) {
+      if (p.slug === '/')
+        add('The home page cannot be the not-found page.', `${at}notFound`)
+      else if (missing)
+        add(
+          'A site has one not-found page, and another page is it.',
+          `${at}notFound`,
+        )
+      missing = true
+    }
+  }
+}
+
 /** The problems of the `backends` and `origins` keys. `out` is the checker's list. */
 export function checkApp(
   doc: Record<string, unknown>,
@@ -86,6 +252,8 @@ export function checkApp(
   checkValues(doc, out)
   checkGrants(doc, out, registry)
   checkDelivery(doc, out)
+  checkAbout(doc, out, registry)
+  out.push(...redirectProblems(doc as Parameters<typeof redirectProblems>[0]))
   if (doc.navigation !== undefined && doc.navigation !== 'swap')
     add('INVALID_DOCUMENT', 'navigation must be "swap".', 'navigation')
   if (backends !== undefined) {
@@ -126,7 +294,7 @@ export function checkApp(
         if (typeof b.url !== 'string' || !backendUrlOk(b.url))
           add(
             'POLICY_VIOLATION',
-            'A backend address is https://host[:port][/base], or http://localhost[:port], with no user name, query, fragment or wildcard.',
+            'A backend address is https://host[:port][/base], http://localhost[:port], or a path of this site such as /api, with no user name, query, fragment or wildcard.',
             `${at}.url`,
           )
         if (b.reports !== undefined && b.reports !== true)
@@ -246,6 +414,142 @@ const backendNames = (backends: unknown): Set<unknown> =>
     Array.isArray(backends) ? backends.filter(isObj).map(b => b.name) : [],
   )
 
+/** What `query` and `pattern` of a value may be. */
+function checkAddress(
+  v: Record<string, unknown>,
+  at: string,
+  queries: Set<unknown>,
+  add: (code: Problem['code'], message: string, path: string) => void,
+) {
+  const { query, pattern } = v
+  if (query !== undefined) {
+    if (typeof query !== 'string' || !/^[\w-]{1,32}$/.test(query))
+      add(
+        'INVALID_DOCUMENT',
+        'query is 1 to 32 letters, digits, dashes and underscores: the name before the = in the address.',
+        `${at}.query`,
+      )
+    else if (queries.has(query))
+      add(
+        'INVALID_DOCUMENT',
+        `Two values take "${query}" from the address: give each its own name.`,
+        `${at}.query`,
+      )
+    queries.add(query)
+    if (v.secret !== undefined)
+      add(
+        'POLICY_VIOLATION',
+        'A secret cannot come from the address.',
+        `${at}.query`,
+      )
+    else if (v.keep === 'view')
+      add(
+        'INVALID_DOCUMENT',
+        'A value from the address is kept: set keep to "tab" or "visits".',
+        `${at}.keep`,
+      )
+  }
+  if (pattern === undefined) return
+  const say = (message: string) =>
+    add('INVALID_DOCUMENT', message, `${at}.pattern`)
+  if (query === undefined)
+    say('A pattern checks a value from the address: add query.')
+  else if (v.type !== 'text')
+    say(
+      'A pattern checks a text: a number or a boolean from the address is checked already.',
+    )
+  else if (
+    typeof pattern !== 'string' ||
+    !pattern ||
+    pattern.length > 200 ||
+    !patternOk(pattern)
+  )
+    say(
+      `The pattern of ${String(v.name).slice(0, 32)} is not a regular expression.`,
+    )
+  else if (slowPattern(pattern))
+    say(
+      `The pattern of ${String(v.name).slice(0, 32)} can hold the page up for minutes on a text that does not match, and a link can bring that text: do not repeat a group that itself repeats, as in (a+)+, unless each round starts or ends with a character of its own, as in (-[a-z]+)*; write what a part may not hold, as in [^,]*, instead of .*; and read a group again, as in \\1, at most once and in no repeat.`,
+    )
+}
+/** As the page script builds it. */
+const patternOk = (p: string) => {
+  try {
+    return !!new RegExp(`^(?:${p})$`, 'u') && !!new RegExp(p, 'u')
+  } catch {
+    return false
+  }
+}
+
+/** One notice for each text that any link can write where the site shows it: a value with `query`, no `pattern`, and a binding that reads it. */
+export function linkTextNotices(doc: SiteDocument): string[] {
+  const shown = new Set<unknown>()
+  const visit = (x: unknown): void => {
+    if (Array.isArray(x)) x.forEach(visit)
+    else if (isObj(x)) {
+      if (x.from === 'value') shown.add(x.field)
+      Object.values(x).forEach(visit)
+    }
+  }
+  visit([
+    doc.header,
+    doc.footer,
+    doc.pages.map(p => p.root),
+    doc.components.map(c => [c.root, c.variants]),
+  ])
+  return (doc.values ?? [])
+    .filter(
+      v =>
+        v.type === 'text' &&
+        v.query !== undefined &&
+        v.pattern === undefined &&
+        shown.has(v.name),
+    )
+    .map(v => `Anyone can write this text in a link: give ${v.name} a pattern.`)
+}
+
+/** One notice for each field that sets a kept value a request sends, and does not show it: after a new load the field is empty and the old words are sent. */
+export function unshownValueNotices(doc: SiteDocument): string[] {
+  const kept = new Map(
+    (doc.values ?? []).flatMap(v =>
+      v.keep === 'view' || v.secret ? [] : [[v.name, v] as const],
+    ),
+  )
+  const sent = new Set<unknown>()
+  const fields: Node[] = []
+  const see = (w: Node) => {
+    if (w.kind === 'field') fields.push(w)
+    if (isObj(w.live?.send))
+      for (const s of Object.values(w.live.send))
+        if (isObj(s) && 'value' in s) sent.add(s.value)
+  }
+  if (kept.size)
+    for (const root of [
+      ...chromeRoots(doc),
+      ...doc.pages.map(p => p.root),
+      ...doc.components.map(c => c.root),
+    ])
+      walk(root, see)
+  const out = new Set<string>()
+  for (const w of fields)
+    for (const t of Array.isArray(w.on) ? w.on : []) {
+      const d = t?.do as { value?: string; from?: unknown } | undefined
+      const v = d?.from !== undefined && sent.has(d.value) && kept.get(d.value!)
+      if (!v) continue
+      const prop = v.type === 'boolean' ? 'checked' : 'value'
+      if (w.bind?.[prop]?.field === v.name) continue
+      out.add(
+        `The field "${w.id}" sets "${v.name}", which the browser keeps, and does not show it: after a new load the field is empty and the old answer is still sent. Give ${
+          // a box may mean consent, and only the visitor ticks one
+          prop === 'checked'
+            ? ''
+            : `the field "bind": { "value": { "from": "value", "field": "${v.name}" } }, or `
+        }the value "keep": "view".`,
+      )
+    }
+  return [...out]
+}
+
 /** The problems of the `values` and `liveSources` keys. Run after the backends are known to be a list. */
 function checkValues(doc: Record<string, unknown>, out: Problem[]) {
   const add = (code: Problem['code'], message: string, path: string) =>
@@ -263,6 +567,7 @@ function checkValues(doc: Record<string, unknown>, out: Problem[]) {
       )
     else {
       const names = new Set<unknown>()
+      const queries = new Set<unknown>()
       values.forEach((v: unknown, i) => {
         const at = `values.${i}`
         if (!isObj(v))
@@ -328,6 +633,7 @@ function checkValues(doc: Record<string, unknown>, out: Problem[]) {
               at,
             )
         }
+        checkAddress(v, at, queries, add)
       })
     }
   }
@@ -453,4 +759,23 @@ function checkGrants(
         `${at}.source`,
       )
   })
+}
+
+/** `action` belongs to runtime surfaces. */
+export function siteActionProblems(
+  doc: SiteDocument,
+  registry: Registry,
+): Problem[] {
+  const out: Problem[] = []
+  eachNode(doc, registry.limits.depth, w => {
+    if (w.action !== undefined)
+      out.push({
+        code: 'POLICY_VIOLATION',
+        message: 'Only a runtime surface can have an action.',
+        rule: 'surface.action',
+        nodeId: idOf(w),
+        path: 'action',
+      })
+  })
+  return out
 }

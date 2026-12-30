@@ -1,4 +1,6 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { compileSurface } from '../../src/compile/index.ts'
@@ -65,9 +67,11 @@ test('a bad from is refused at placement.from, placement.tablet.from or placemen
 })
 
 test('a key that is not part of a placement is still refused as a whole', () => {
-  assert.deepEqual(found(at({ mode: 'behind', side: 'end' })), [
-    ['s', 'placement', 'Its placement is not valid.'],
-  ])
+  const [[id, path, said]] = found(at({ mode: 'behind', side: 'end' })) as [
+    [string, string, string],
+  ]
+  assert.deepEqual([id, path], ['s', 'placement'])
+  assert.match(said, /"mode" \(one of "normal", "front", "behind".*"from"/)
 })
 
 test('from "end" needs a front or behind placement on every layout, and from "start" lifts it', () => {
@@ -194,7 +198,7 @@ test("a chevron in a button is placed at the button's end edge", () => {
 
 test('a document that uses none of the new forms compiles byte for byte as at cf12ed2f, but for the rules of one body Task 1.33 shares', () => {
   assert.equal(
-    compiled(),
+    withPattern(compiled()),
     readFileSync(
       new URL('./placementFrom-baseline.cf12ed2f.html.txt', import.meta.url),
       'utf8',

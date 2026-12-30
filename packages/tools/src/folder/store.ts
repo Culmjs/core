@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
 import {
   access,
   link,
@@ -24,15 +25,36 @@ import { loadFiles, loadFolder, readFolder } from './load.ts'
 import type { Loaded } from './load.ts'
 import { readLimits, type Located } from './plugins.ts'
 import { parseFile } from './jsonc.ts'
+import { isMarkdown } from './markdown.ts'
 import { fileEdits } from './write.ts'
 import { isObj } from '../shared.ts'
 import { shaderInput, shaderParentOk, shaderPath } from './shaders.ts'
 import { inside, resolveFile } from './files.ts'
+import {
+  linkedFolder,
+  linkedHistory,
+  NO_LINK,
+  refuseLinkedHistory,
+} from './links.ts'
+import { signingKey } from './signingKey.ts'
 
 // After a look change the loader re-derives the look-derived `fonts` and site `styles` from the new look (load.ts:731-735, siteStyles.ts:50-55) and the plan keeps the old ones, so only then are those two left out; an unchanged look compares everything.
-const sameDoc = (a: SiteDocument, b: SiteDocument, lookChanged: boolean) => {
+// The blocks of a Markdown page follow its file: a new title is its heading too, and a new address is in the links of other pages. `fileEdits` has refused every other change of them, so they are left out as well.
+const sameDoc = (
+  a: SiteDocument,
+  b: SiteDocument,
+  lookChanged: boolean,
+  fileOf: (page: string) => string | undefined,
+) => {
   const skip = lookChanged ? { styles: undefined, fonts: undefined } : {}
-  return isDeepStrictEqual({ ...a, ...skip }, { ...b, ...skip })
+  const part = (d: SiteDocument) => ({
+    ...d,
+    ...skip,
+    pages: d.pages.map(p =>
+      isMarkdown(fileOf(p.id)) ? { ...p, root: undefined } : p,
+    ),
+  })
+  return isDeepStrictEqual(part(a), part(b))
 }
 
 export const KEPT_REVISIONS = 200
@@ -52,13 +74,13 @@ export const commitMark = async (dir: string) =>
     () => false,
   ))
     ? undefined
-    : await readFile(join(dir, '.culm', 'head'), 'utf8').catch(() => '')
+    : await plainText(join(dir, '.culm', 'head')).catch(() => '')
 
 /** Whether `.culm/journal.json` is there and is not a journal: not JSON, or not an object that lists `paths`. A commit writes its journal whole, so this is damage, not a commit under way; recovery does not guess at it and a commit's next journal replaces it. */
 export const journalDamaged = async (dir: string) => {
   let text: string
   try {
-    text = await readFile(journalFile(dir), 'utf8')
+    text = await plainText(journalFile(dir))
   } catch (e) {
     return code(e) !== 'ENOENT' && code(e) !== 'ENOTDIR'
   }
@@ -69,6 +91,26 @@ export const journalDamaged = async (dir: string) => {
     return true
   }
 }
+
+/** What a commit is about to write: the hash of each file after it (`sums`) and before it (`back`), null for no file. */
+type Journal = {
+  paths: string[]
+  sums: Record<string, string | null>
+  back: Record<string, string | null>
+}
+/** The signature of a journal, made with a key outside the project: a `.culm/` may come with a folder from somebody else. Undefined when this account can keep no key. */
+const journalMac = async (dir: string, j: Record<keyof Journal, unknown>) => {
+  const key = await signingKey(dir)
+  return (
+    key &&
+    createHmac('sha256', key)
+      .update(`journal\n${JSON.stringify([j.paths, j.sums, j.back])}`)
+      .digest('hex')
+  )
+}
+/** The text of `.culm/journal.json`. */
+export const journalText = async (dir: string, j: Journal) =>
+  JSON.stringify({ ...j, mac: await journalMac(dir, j) })
 
 /** The format of a revision record. A record with no `v` was written before the number, and is 1. */
 const REC_VERSION = 1
@@ -103,11 +145,39 @@ const plain = (p: string) =>
   !p.includes('..') && !p.includes('\\') && !p.includes('\0') && !isAbsolute(p)
 const safe = (p: string) => covered(p) && plain(p)
 const sha = (t: string) => createHash('sha256').update(t).digest('hex')
-const stamp = (files: Loaded['files']) =>
+/** The files of a read, as one comparable text. */
+export const stamp = (files: Loaded['files']) =>
   sha(JSON.stringify(files.map(f => [f.path, f.sha256])))
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const code = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code
 const HEX = /^[0-9a-f]{64}$/
+const RECORD = /^(\d+)\.json$/
+/** What `putAtomic` calls a temporary file, and `culm add` its staging folder. */
+const TEMPORARY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+const STAGING = /^add-\w{6}$/
+const isPlain = (path: string) =>
+  lstat(path).then(
+    s => s.isFile(),
+    () => false,
+  )
+/** The text of a file Culm keeps in `.culm/`: never what a link there names. */
+async function plainText(path: string) {
+  if (!(await lstat(path)).isFile())
+    throw new Error(`${path} is not a plain file.`)
+  return readFile(path, { encoding: 'utf8', flag: NO_LINK })
+}
+
+/** What a culm.json text says beside `limits.css` and `favicon`, the two settings a commit may write; undefined when it does not parse. */
+const personsPart = (text: string) => {
+  const { value, errors } = parseFile(text)
+  if (errors.length || !isObj(value)) return undefined
+  const limits = isObj(value.limits) ? value.limits : {}
+  return {
+    ...value,
+    favicon: undefined,
+    limits: { ...limits, css: undefined },
+  }
+}
 
 /** A kept link's current bytes are no witness for the restored revision if a
  * rename or removal can change its resolution. Check the final physical write
@@ -177,12 +247,16 @@ const alive = (pid: unknown) => {
   }
 }
 
-async function putAtomic(culm: string, path: string, body: string) {
+async function putAtomic(
+  culm: string,
+  path: string,
+  body: string | Uint8Array,
+) {
   const tmp = join(culm, 'tmp', randomUUID())
   await mkdir(dirname(tmp), { recursive: true })
   await mkdir(dirname(path), { recursive: true })
   try {
-    await writeFile(tmp, body)
+    await writeFile(tmp, body, { flag: 'wx' })
     await rename(tmp, path)
   } catch (e) {
     await rm(tmp, { force: true }).catch(() => {})
@@ -418,6 +492,7 @@ export async function withFolderLock<T>(
   fn: () => Promise<T>,
 ): Promise<T> {
   const culm = join(dir, '.culm')
+  await refuseLinkedHistory(dir)
   // a `.culm` holding only another holder's lock and tmp is one that holder made, not the site's
   const hadCulm = (await readdir(culm).catch(() => [] as string[])).some(
     n => n !== 'lock' && n !== 'tmp' && !n.startsWith('lock.'),
@@ -437,12 +512,18 @@ export async function withFolderLock<T>(
   }
 }
 
-/** Atomically writes `relPath` under `dir` via `.culm/tmp` and rename. */
+/** Atomically writes `relPath` under `dir` via `.culm/tmp` and rename, through no folder that is a link. The caller holds the folder lock, which removes a `.culm/` made for this. */
 export async function writeAtomic(
   dir: string,
   relPath: string,
-  body: string,
+  body: string | Uint8Array,
 ): Promise<void> {
+  await refuseLinkedHistory(dir)
+  const linked = await linkedFolder(dir, dirname(relPath))
+  if (linked)
+    throw new Error(
+      `${relPath} was not written: ${linked} is a symbolic link or is not a folder. Make it a real folder.`,
+    )
   await putAtomic(join(dir, '.culm'), join(dir, relPath), body)
 }
 
@@ -467,6 +548,8 @@ type OwnCommit = Parameters<SiteStore['commit']>[1] & {
   receiptFor?: (revision: number) => string
 }
 export type FileStore = SiteStore & {
+  /** Why a revision the history holds cannot be read with the folder as it is now, such as a data file it needs that is gone; empty when it can, or is not held. */
+  problemsAt(revision: number): Promise<Located[]>
   commit(site: string, c: OwnCommit): ReturnType<SiteStore['commit']>
 }
 
@@ -511,12 +594,39 @@ export async function fileStore(
     ],
   }
   const seen = (n: number) => (last = Math.max(last, n))
-  const fresh = () => Math.max(Math.floor(now() / 1000), last + 1)
+  /** The journal this store wrote last: its own, also where no key can be kept. */
+  let wrote: string | undefined
+  /**
+   * The number of a folder with no history: when its files last changed, so two servers that read the same files name them alike.
+   * The change time, not the modified time: a copy or a restore can bring an old modified time. A folder's own tells of a file removed from it.
+   * shortcut: whole seconds, so two changes in one second share a number across servers, and a top folder removed whole is not seen; within one server `pending` tells both.
+   */
+  const fresh = async (loaded: Loaded) => {
+    const times = await Promise.all(
+      [
+        ...new Set(
+          loaded.files.flatMap(f =>
+            // not the site's own folder: a build and `.culm/` change that
+            dirname(f.path) === '.' ? [f.path] : [f.path, dirname(f.path)],
+          ),
+        ),
+      ].map(p =>
+        stat(join(dir, p)).then(
+          s => s.ctimeMs,
+          () => 0,
+        ),
+      ),
+    )
+    return Math.max(
+      Math.floor(Math.min(now(), Math.max(0, ...times)) / 1000),
+      last + 1,
+    )
+  }
 
   const bad = (
     file: string,
     what: string,
-    advice = 'delete .culm/ to start a new history',
+    advice = 'delete .culm to start a new history: every earlier revision and the copies of replaced files go with it',
   ): State => ({
     kind: 'bad',
     problem: {
@@ -533,20 +643,26 @@ export async function fileStore(
   /** Writes through a temporary name and a rename. */
   const put = (path: string, body: string) => putAtomic(culm, path, body)
   /** The loader skips a folder that is a symbolic link, so the store never writes or removes through one, wherever it points. A folder not there yet is made as a real one. */
-  async function realFolders(path: string) {
-    let at = dir
-    for (const part of dirname(path).split('/')) {
-      if (part === '.') continue
-      at = join(at, part)
-      const s = await lstat(at).catch(() => undefined)
-      if (!s) return true
-      if (!s.isDirectory()) return false
+  const realFolders = async (path: string) =>
+    !(await linkedFolder(dir, dirname(path)))
+  /** The text at `p` now, through a link too: null when nothing can be read there, undefined when it is no file. A pipe or a device is opened without waiting and never read. */
+  async function textAt(p: string) {
+    const f = await open(
+      join(dir, p),
+      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0),
+    ).catch(() => undefined)
+    if (!f) return null
+    try {
+      return (await f.stat()).isFile() ? await f.readFile('utf8') : undefined
+    } catch {
+      return null
+    } finally {
+      await f.close()
     }
-    return true
   }
-  /** A file's text as it is now: null when it is not there, undefined when it is a shader the loader would refuse. */
+  /** A file's text as it is now: null when it is not there, undefined when it is no file, or a shader the loader would refuse. */
   async function current(p: string) {
-    if (!shaderPath(p)) return readFile(join(dir, p), 'utf8').catch(() => null)
+    if (!shaderPath(p)) return textAt(p)
     const r = await shaderInput(dir, p)
     return r && 'why' in r ? undefined : (r?.text ?? null)
   }
@@ -566,18 +682,34 @@ export async function fileStore(
     else await put(join(dir, path), body)
   }
   const recPath = (n: number) => join(culm, 'revisions', `${n}.json`)
-  const names = async (sub: string) =>
-    readdir(join(culm, sub)).catch(() => [] as string[])
+  /** The names in a folder of `.culm/` that are of the form Culm gives there; any other file is a person's and is not touched. */
+  const names = async (sub: string, form: RegExp) =>
+    (await readdir(join(culm, sub)).catch(() => [] as string[])).filter(n =>
+      form.test(n),
+    )
+  /** Deletes a file of `.culm/`: a link or a folder that has its name stays. */
+  const drop = async (path: string) => {
+    if (await isPlain(path)) await rm(path, { force: true })
+  }
+  /** Deletes what writes that stopped left in `.culm/tmp/`, and the folder when nothing else is in it. */
+  const sweep = async () => {
+    for (const n of await names('tmp', TEMPORARY))
+      await drop(join(culm, 'tmp', n))
+    // `rm` removes a link itself, never what it names
+    for (const n of await names('tmp', STAGING))
+      await rm(join(culm, 'tmp', n), { recursive: true, force: true })
+    await rmdir(join(culm, 'tmp')).catch(() => {})
+  }
   const numbers = async () =>
-    (await names('revisions'))
-      .map(f => /^(\d+)\.json$/.exec(f)?.[1])
+    (await names('revisions', RECORD))
+      .map(f => RECORD.exec(f)?.[1])
       .filter((n): n is string => n !== undefined)
       .map(Number)
       .sort((a, b) => a - b)
 
   async function readRec(n: number): Promise<Rec | undefined> {
     try {
-      const r = JSON.parse(await readFile(recPath(n), 'utf8')) as Rec
+      const r = JSON.parse(await plainText(recPath(n))) as Rec
       const ok =
         typeof r === 'object' &&
         r !== null &&
@@ -598,7 +730,7 @@ export async function fileStore(
   /** Why a record `readRec` refused is refused. One a later Culm wrote (a higher `v`, a writer or a path this one does not know) is whole, so the advice is to upgrade, never to delete the history. */
   async function refused(n: number): Promise<State> {
     const file = `.culm/revisions/${n}.json`
-    const r = await readFile(recPath(n), 'utf8')
+    const r = await plainText(recPath(n))
       .then(t => JSON.parse(t) as Partial<Record<keyof Rec, unknown>> | null)
       .catch(() => null)
     const paths =
@@ -621,15 +753,33 @@ export async function fileStore(
       : bad(file, 'is missing or unreadable')
   }
 
+  /** Why the stored text `h` cannot be used; its content is looked at only with `read`. */
+  async function badBlob(h: string, read: boolean, advice?: string) {
+    const file = `.culm/blobs/${h}`
+    if (!(await isPlain(join(dir, file))))
+      return bad(
+        file,
+        (await lstat(join(dir, file)).catch(() => undefined))
+          ? 'is not a plain file'
+          : 'is missing',
+        advice,
+      )
+    if (read && (await blobText(h).catch(() => undefined)) === undefined)
+      return bad(file, 'is damaged', advice)
+    return undefined
+  }
+
   async function state(): Promise<State> {
+    const linked = await linkedHistory(dir)
+    if (linked) return { kind: 'bad', problem: linked }
     let text: string
     try {
-      text = await readFile(join(culm, 'head'), 'utf8')
+      text = await plainText(join(culm, 'head'))
     } catch (e) {
       if (code(e) !== 'ENOENT') return bad('.culm/head', 'cannot be read')
       // no history, or a history that lost its head: the second is damage, never a new start
-      const recs = await names('revisions')
-      const left = recs.length + (await names('blobs')).length
+      const recs = await names('revisions', RECORD)
+      const left = recs.length + (await names('blobs', HEX)).length
       if (!left) return { kind: 'fresh' }
       // An interrupted first commit (blobs, and at most the one first record, no journal) is not damage: the project files are
       // still wholly old, and recovery removes the leftovers. Anything more is a history that lost its head.
@@ -642,9 +792,12 @@ export async function fileStore(
     const revision = Number(text.trim())
     const rec = await readRec(revision)
     if (!rec) return refused(revision)
-    for (const h of Object.values(rec.files))
-      if (!(await exists(join(culm, 'blobs', h))))
-        return bad(`.culm/blobs/${h}`, 'is missing')
+    // a journal means these texts may go back into the site's files now, so they are read as well: all are whole, or none is used
+    const undoing = await exists(journalPath)
+    for (const h of Object.values(rec.files)) {
+      const wrong = await badBlob(h, undoing)
+      if (wrong) return wrong
+    }
     for (const n of await numbers())
       if (n < revision && !(await readRec(n))) return refused(n)
     return { kind: 'ok', revision, rec }
@@ -658,8 +811,16 @@ export async function fileStore(
     Object.fromEntries([...texts].map(([p, t]) => [p, sha(t)]))
   async function blobs(texts: Map<string, string>) {
     for (const t of texts.values()) {
-      const p = join(culm, 'blobs', sha(t))
-      if (!(await exists(p))) await put(p, t)
+      const h = sha(t)
+      // a file that has the name and holds another text is written again
+      const held = await blobText(h).catch(() => undefined)
+      if (held !== undefined) continue
+      const file = join(culm, 'blobs', h)
+      if ((await lstat(file).catch(() => undefined))?.isDirectory())
+        throw new Error(
+          `.culm/blobs/${h} is a folder, and Culm keeps a text under that name. Move it out of the site.`,
+        )
+      await put(file, t)
     }
   }
   async function record(n: number, texts: Map<string, string>, by: Rec['by']) {
@@ -676,32 +837,54 @@ export async function fileStore(
     const ka = Object.keys(a)
     return ka.length === Object.keys(b).length && ka.every(k => a[k] === b[k])
   }
-  const blobText = (h: string) => readFile(join(culm, 'blobs', h), 'utf8')
+  /** The text whose hash is `h`; throws when the file is not a plain one or holds another text. */
+  async function blobText(h: string) {
+    const text = await plainText(join(culm, 'blobs', h))
+    if (sha(text) !== h) throw new Error(`.culm/blobs/${h} is damaged.`)
+    return text
+  }
+  /** The site of a record, read with the packages and data files of now; undefined when a text of it is gone. */
+  async function loadedAt(rec: Rec): Promise<Loaded | undefined> {
+    try {
+      const files = new Map<string, string>()
+      for (const [p, h] of Object.entries(rec.files))
+        files.set(p, await blobText(h))
+      return await loadFiles(files, registry)
+    } catch {
+      return undefined
+    }
+  }
 
   async function prune(head: number) {
     const all = (await numbers()).filter(n => n <= head)
     // nothing is deleted while a record cannot be read: its blobs are unknown
     for (const n of all) if (!(await readRec(n))) return
     for (const n of all.slice(0, Math.max(0, all.length - KEPT_REVISIONS)))
-      await rm(recPath(n), { force: true })
+      await drop(recPath(n))
     const keep = new Set<string>()
     for (const n of all.slice(-KEPT_REVISIONS))
       for (const h of Object.values((await readRec(n))?.files ?? {}))
         keep.add(h)
-    for (const h of await names('blobs'))
-      if (!keep.has(h)) await rm(join(culm, 'blobs', h), { force: true })
+    for (const h of await names('blobs', HEX))
+      if (!keep.has(h)) await drop(join(culm, 'blobs', h))
   }
 
   // ---------------------------------------------------------------- recovery
   /**
    * On open, and when `head` or `commit` finds a journal: records numbered above `head` are deleted, and the files a journal names are put back from the head revision's blobs.
-   * This is the one place besides `commit` that writes to `.culm/`. A corrupt `.culm/` is left as it is.
+   * This is the one place besides `commit` that writes to `.culm/`. A corrupt `.culm/` is left as it is. Returns what `undo` leaves to a person.
    */
   const clear = async () => {
-    for (const d of ['revisions', 'blobs', 'tmp'])
-      await rm(join(culm, d), { recursive: true, force: true })
+    for (const [d, form] of [
+      ['revisions', RECORD],
+      ['blobs', HEX],
+    ] as const) {
+      for (const n of await names(d, form)) await drop(join(culm, d, n))
+      await rmdir(join(culm, d)).catch(() => {})
+    }
+    await sweep()
   }
-  async function recover() {
+  async function recover(): Promise<Located | undefined> {
     const st = await state()
     if (st.kind === 'fresh' && st.stale) {
       const release = await takeLock()
@@ -719,7 +902,7 @@ export async function fileStore(
     if (!(await pending())) return
     const release = await takeLock()
     try {
-      await undo()
+      return await undo()
     } finally {
       await release()
     }
@@ -733,21 +916,32 @@ export async function fileStore(
       fold(parent) === fold(await realpath(dir))
     )
   }
-  /** Rolls back a half-written commit. The caller holds the lock. `only`: the paths a commit refused during its renames had renamed already. */
-  async function undo(only?: Set<string>) {
+  /**
+   * Rolls back a half-written commit. The caller holds the lock. `only`: the paths a commit refused during its renames had renamed already.
+   * A journal this account did not sign writes nothing: when it would change a file it stays, and the problem returned names the files.
+   * So does one of ours that names what is no file now.
+   */
+  async function undo(only?: Set<string>): Promise<Located | undefined> {
     const now2 = await state()
     if (now2.kind !== 'ok') return
     for (const n of await numbers())
-      if (n > now2.revision) await rm(recPath(n), { force: true })
+      if (n > now2.revision) await drop(recPath(n))
     if (await exists(journalPath)) {
       let raw: unknown
+      let own: boolean
       try {
-        raw = JSON.parse(await readFile(journalPath, 'utf8'))
+        const text = await plainText(journalPath)
+        raw = JSON.parse(text)
+        own = text === wrote
       } catch {
         return // a journal that does not parse is not guessed at
       }
       if (!isObj(raw) || !Array.isArray(raw.paths)) return
-      const { paths, sums } = raw
+      const { paths, sums, back, mac } = raw
+      own ||=
+        typeof mac === 'string' &&
+        mac === (await journalMac(dir, { paths, sums, back }))
+      const left: string[] = []
       if (
         paths.some(p => typeof p === 'string' && shaderPath(p)) &&
         !(await shaderParentOk(dir))
@@ -762,20 +956,48 @@ export async function fileStore(
         const cfg = await isCulmJson(p)
         // culm.json is the person's (it says which plugins run): recovery never removes it, and a journal with no sums never puts it back
         if (cfg && (p !== 'culm.json' || !h)) continue
+        const held = await textAt(p)
+        if (held === undefined) {
+          if (await realFolders(p)) left.push(p)
+          continue
+        }
         // a file is put back only while it holds what the commit wrote (sums: its hash, or null for a removal), so a save since is kept
         if (
           typeof sums === 'object' && sums !== null
             ? (sums as Record<string, unknown>)[p] !==
-              (await readFile(join(dir, p), 'utf8').then(sha, () => null))
+              (held === null ? null : sha(held))
             : cfg
         )
           continue
         if (!(await realFolders(p))) continue
-        await projectFile(p, h ? await blobText(h) : undefined, cfg)
+        // the signature covers what each file held: a history changed since names another text, and one whose head moved on has nothing to put back
+        if (own && (h ?? null) !== (back as Journal['back'])[p]) continue
+        const text = h ? await blobText(h) : undefined
+        // .culm/ may come with the folder, from somebody else: it never says which plug-ins run, who is trusted or what an agent may do
+        if (cfg) {
+          const now = personsPart((await current(p)) ?? '')
+          if (!now || !isDeepStrictEqual(now, personsPart(text!))) continue
+        }
+        if (own) await projectFile(p, text, cfg)
+        else if ((await current(p)) !== (text ?? null)) left.push(p)
+      }
+      if (left.length) {
+        // the names are the folder's own text
+        const names = left.slice(0, 5).map(p => JSON.stringify(p.slice(0, 200)))
+        const more = left.length > 5 ? ` and ${left.length - 5} more` : ''
+        return {
+          code: 'INVALID_DOCUMENT',
+          file: '.culm/journal.json',
+          message: `${
+            own
+              ? `.culm/journal.json is of a write that stopped halfway, and not all of it could be undone: no plain file is at ${names.join(', ')}${more}.`
+              : `.culm/journal.json says that a write stopped halfway, and nothing shows that Culm wrote it for this account: it may have come with the folder, be of an older Culm, or be written where ~/.cache/culm cannot be. Nothing was changed. It would change ${names.join(', ')}${more}.`
+          } Check that these files are as you want them, then delete .culm/journal.json. If the write was yours, a restore of revision ${now2.revision} after that brings back what was there before it.`,
+        }
       }
       await rm(journalPath, { force: true })
     }
-    await rm(join(culm, 'tmp'), { recursive: true, force: true })
+    await sweep()
   }
 
   /**
@@ -838,7 +1060,10 @@ export async function fileStore(
   // ------------------------------------------------------------------- store
   const store: FileStore = {
     async head() {
-      if (await exists(journalPath)) await recover() // another process's half-written commit
+      if (await exists(journalPath)) {
+        const stuck = await recover() // another process's half-written commit
+        if (stuck) return { problems: [stuck] }
+      }
       const st = await state()
       if (st.kind === 'bad') return { problems: [st.problem] }
       const loaded = await loadFolder(dir, registry)
@@ -880,7 +1105,7 @@ export async function fileStore(
       const files = hashes(mineOf(loaded))
       if (!pending || !sameFiles(files, pending.files)) {
         if (pending) editedFresh = true
-        pending = { n: fresh(), files }
+        pending = { n: await fresh(loaded), files }
       }
       namedFor.set(pending.n, files)
       seen(pending.n)
@@ -905,15 +1130,27 @@ export async function fileStore(
       const rec = await readRec(revision)
       // another process committed other files under a number this store named: not the document its reader chose
       if (!rec || !heldAs(revision, rec.files)) return undefined
-      try {
-        const files = new Map<string, string>()
-        for (const [p, h] of Object.entries(rec.files))
-          files.set(p, await blobText(h))
-        const loaded = await loadFiles(files, registry)
-        return loaded.problems.length ? undefined : loaded.doc
-      } catch {
-        return undefined
+      const loaded = await loadedAt(rec)
+      return loaded?.problems.length ? undefined : loaded?.doc
+    },
+
+    async problemsAt(revision) {
+      const rec = await readRec(revision)
+      return (rec && (await loadedAt(rec))?.problems) ?? []
+    },
+
+    async damaged(_site, revision) {
+      const rec = await readRec(revision)
+      for (const h of Object.values(rec?.files ?? {})) {
+        // only what uses this text is lost, so never the advice to delete the history
+        const wrong = await badBlob(
+          h,
+          true,
+          `revision ${revision} cannot be read, and the revisions that do not use this file are not affected`,
+        )
+        if (wrong?.kind === 'bad') return wrong.problem
       }
+      return undefined
     },
 
     async limitsAt(_site, revision) {
@@ -969,12 +1206,21 @@ export async function fileStore(
     },
 
     async commit(_site, c: OwnCommit) {
+      const linked = await linkedHistory(dir)
+      if (linked)
+        return { ok: false, code: 'REVISION_CONFLICT', problems: [linked] }
       const release = await takeLock()
       hook(1)
       /** Step 9's hook for a commit that ends early, then the lock is released. */
       const end = <T>(r: T): T => (hook(9), r)
       try {
-        if (await exists(journalPath)) await undo()
+        const stuck = (await exists(journalPath)) && (await undo())
+        if (stuck)
+          return end<Refusal>({
+            ok: false,
+            code: 'REVISION_CONFLICT',
+            problems: [stuck],
+          })
         const st = await state()
         if (st.kind === 'bad')
           return end<Refusal>({
@@ -1011,7 +1257,7 @@ export async function fileStore(
           }
           // a caller that never read this edit must not write over it, as for a folder with history
           if (c.blind && editedFresh) return end<Refusal>(unreadEdit)
-          head = pending?.n ?? fresh()
+          head = pending?.n ?? (await fresh(loaded))
           // before the folder is recorded: a refused write must not turn an edit nobody here read into a revision of ours
           if (c.expected !== head)
             return end<Refusal>({ ok: false, code: 'REVISION_CONFLICT' })
@@ -1148,6 +1394,7 @@ export async function fileStore(
             verified.doc,
             planned,
             !isDeepStrictEqual(loaded.doc.look, planned.look),
+            verified.map.pageFile,
           )
         )
           return end<Refusal>({
@@ -1182,7 +1429,12 @@ export async function fileStore(
           const sums = Object.fromEntries(
             steps.map(([p, t]) => [p, t === undefined ? null : sha(t)]),
           )
-          await put(journalPath, JSON.stringify({ paths, sums }))
+          const before = hashes(mine)
+          const back = Object.fromEntries(
+            paths.map(p => [p, before[p] ?? null]),
+          )
+          wrote = await journalText(dir, { paths, sums, back })
+          await put(journalPath, wrote)
           hook(5)
           // 6. blobs, then each file through a temporary name and a rename
           await blobs(next)
@@ -1272,7 +1524,7 @@ export async function fileStore(
         // 9. journal, pruning, lock
         await rm(journalPath, { force: true })
         await prune(revision)
-        await rm(join(culm, 'tmp'), { recursive: true, force: true })
+        await sweep()
         seen(revision)
         return end({ ok: true as const, revision, result })
       } finally {

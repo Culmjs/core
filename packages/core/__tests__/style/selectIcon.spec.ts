@@ -1,3 +1,4 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage } from '../../src/compile/index.ts'
@@ -286,9 +287,13 @@ test("a select's paint and states reach the control, and the mark's layers reach
   assert.deepEqual(rulesFor(r.css, `.${holder}:where(:focus-within)`), [
     'color:#333333',
   ])
-  assert.deepEqual(rulesFor(r.css, `.${holder}:where(:has(:user-invalid))`), [
-    'color:#444444',
-  ])
+  assert.deepEqual(
+    rulesFor(
+      r.css,
+      `.${holder}:where(:has(:user-invalid,[aria-invalid=true]))`,
+    ),
+    ['color:#444444'],
+  )
   assert.deepEqual(
     rulesFor(r.css, `:where(.s-site.s-scheme-dark) .${holder}`),
     ['color:#555555'],
@@ -444,7 +449,7 @@ test('a document with no icon compiles a select exactly as before: no holder, no
 
 // ---- a surface
 
-test('a surface refuses a select with an icon under surface.control, as it refuses any select', () => {
+test('a surface takes a select with an icon', () => {
   const doc = surfaceDoc(
     n('fm', 'form', {
       children: [
@@ -455,7 +460,7 @@ test('a surface refuses a select with an icon under surface.control, as it refus
       ],
     }),
   )
-  assert.deepEqual(found(doc), [['POLICY_VIOLATION', 'surface.control', 'f']])
+  assert.deepEqual(found(doc), [])
 })
 
 // wave 4 seam 3: 1.29's option groups with 1.6's icon and 1.7's field paint

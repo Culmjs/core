@@ -1,10 +1,13 @@
+import type { Feed } from '@culmjs/core/compile'
 import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   API_VERSION,
   checkRows,
+  checkSiteStyles,
   createRegistry,
+  defaultSiteStyles,
   emptySite,
   HOST_LIMITS,
   validateSite,
@@ -23,7 +26,8 @@ import type {
 } from '@culmjs/core'
 import { ID_RE, PLAIN, SOURCES, isObj } from '../shared.ts'
 import { IMAGE_PROVIDERS, type ImageConfig } from '../image/providers.ts'
-import { loadIslands } from './islands.ts'
+import { loadIslands, surfacePage } from './islands.ts'
+import { loadPluginFolder, type PluginFolder } from './pluginFolder.ts'
 import { LOCK_FILE } from '../packages/lock.ts'
 import { nameOk } from '../packages/manifest.ts'
 import { short } from '../packages/facts.ts'
@@ -50,13 +54,38 @@ export const RESERVED = new RegExp(
   `^(${SOURCES.map(n => n.replaceAll('.', '\\.')).join('|')})([\\\\/]|$)`,
   'i',
 )
-const NAME_RE = /^(@[a-z0-9._~-]+\/)?[a-z0-9._~-]+$/
+export const NAME_RE = /^(@[a-z0-9._~-]+\/)?[a-z0-9._~-]+$/
+const FEED_TEXTS = ['source', 'title', 'link', 'description', 'date']
+/** What is wrong with `features.feed`, or undefined. */
+const feedWrong = (v: unknown): string | undefined =>
+  isObj(v) &&
+  Object.entries(v).every(
+    ([k, x]) =>
+      FEED_TEXTS.includes(k) && typeof x === 'string' && x && x.length <= 300,
+  ) &&
+  ['source', 'title', 'link'].every(k => v[k] !== undefined)
+    ? undefined
+    : 'features.feed must be { "source", "title", "link", "description"?, "date"? }: the name of a data source, and texts that name fields of its rows, as in { "source": "articles", "title": "{title}", "link": "/articles/{slug}", "date": "{date}" }.'
+
 /** One part of a plug-in's subpath: the characters of a package name, and no leading `.` (so no `.` or `..`). */
 const SUB_PART_RE = /^[a-z0-9_~-][a-z0-9._~-]*$/
 const SCALARS = ['text', 'number', 'boolean', 'list']
 const validType = (t: unknown): boolean =>
   SCALARS.includes(t as string) ||
   (isObj(t) && isObj(t.rows) && Object.values(t.rows).every(validType))
+
+/** The path of a node in a block's tree. */
+const partPath = (tree: Node, id: string): JsonPath | undefined => {
+  if (tree.id === id) return []
+  for (const [i, k] of (Array.isArray(tree.children)
+    ? tree.children
+    : []
+  ).entries()) {
+    const below = isObj(k) ? partPath(k, id) : undefined
+    if (below) return ['children', i, ...below]
+  }
+  return undefined
+}
 
 const SETTING_TYPES = [
   'number',
@@ -251,7 +280,17 @@ function entryOf(
   } catch {
     return { error: `package ${pkgName} is not installed in node_modules` }
   }
-  const p = isObj(pkg) ? pkg : {}
+  return entryIn(root, name, isObj(pkg) ? pkg : {}, pkgName, sub)
+}
+
+/** The file to import for the package in `root`, by its package.json `p`. */
+export function entryIn(
+  root: string,
+  name: string,
+  p: Record<string, unknown>,
+  pkgName = name,
+  sub: string[] = [],
+): { entry: string; root: string; version: unknown } | { error: string } {
   const ex = p.exports
   // a subpath is only what exports names for it: no main, no guessing at a file of the package
   // shortcut: an exact key only, so "./features/*" patterns are not followed; add them when a kit needs one
@@ -310,6 +349,14 @@ export type PackageConfig = {
   /** The package's own name for a live source -> the name of the site's source it is bound to. */
   sources?: Record<string, string>
 }
+/** Whether culm.json may name this as the site's icon: a picture under assets/, by a plain path. */
+export const isFavicon = (x: unknown): x is string =>
+  typeof x === 'string' &&
+  /^assets\/[^?#%\\\x00-\x1f\x7f]+\.(?:ico|svg|png)$/.test(x) &&
+  x.split('/').every(s => s !== '' && s !== '.' && s !== '..')
+export const FAVICON_SAYS =
+  '"favicon" must be a file under assets/ ending in .ico, .svg or .png, like "assets/favicon.ico".'
+
 export type ProjectConfig = {
   plugins: string[]
   out: string
@@ -318,14 +365,16 @@ export type ProjectConfig = {
   packages?: Record<string, PackageConfig>
   /** A person's word that an agent may turn the site's declared tools on. */
   agents?: { mayTurnToolsOn?: boolean }
-  /** `llms`: write llms.txt. (`gpu` is read into the registry, not kept here.) */
-  features?: { llms?: boolean }
+  /** `llms`: write llms.txt. `feed`: write feed.xml. (`gpu` is read into the registry, not kept here.) */
+  features?: { llms?: true; feed?: Feed }
   /** The CSS ceiling of a page, when the site moves it: a whole number from 1, or `false` for none. */
   limits?: Limits
   /** The depth and app-script ceilings of a page, when the site raises them: they go to the registry. */
   hostLimits?: HostLimits
   /** The favicon, as the file id under assets/ that compile options take: culm.json's `assets/favicon.ico` is `favicon.ico`. */
   favicon?: string
+  /** Where each static form posts to, by its `formId`; `passwords` where that address is a sign-in service. */
+  forms?: Map<string, { to: string; passwords?: true }>
 } & TrackerOptions // `head` and `analytics`, as read: every caller takes them through `trackerOptions`
 
 /**
@@ -354,6 +403,8 @@ export type PluginRecord = {
     root: string
     /** This one supplied the site's tool script: the registry holds it under the declared name, the commands print this one. */
     toolScript?: true
+    /** Loaded from a folder of the command line (`--plugin`): the hash of its code. */
+    hash?: string
   }[]
   refused: { name: string; reason: string }[]
 }
@@ -374,6 +425,8 @@ export async function loadPlugins(
   dir: string,
   files: ReadonlyMap<string, string>,
   packages?: Packages,
+  /** Folders of plug-ins being written, which a person's command line named: they stand in for a listed plug-in of the same name, and are added after the listed ones otherwise. */
+  folders: readonly string[] = [],
 ): Promise<{
   registry: Registry
   config: ProjectConfig
@@ -392,6 +445,34 @@ export async function loadPlugins(
   const notices: Located[] = []
   const record: PluginRecord = { loaded: [], refused: [] }
   let gpu = false
+  const local = new Map<string, PluginFolder>()
+  const failed = new Set<string>()
+  for (const folder of folders) {
+    const r = await loadPluginFolder(dir, folder)
+    if ('problem' in r) {
+      problems.push(r.problem)
+      failed.add(r.name)
+    } else local.set(r.name, r)
+  }
+  const use = (
+    name: string,
+    plugin: Plugin,
+    from: { root: string; version: unknown; hash?: string },
+  ) => {
+    const had = registry.toolScript()
+    registry.use(plugin)
+    const v = from.version
+    record.loaded.push({
+      name,
+      npmVersion:
+        typeof v === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(v)
+          ? v
+          : 'unknown',
+      root: from.root,
+      ...(!had && registry.toolScript() && { toolScript: true }),
+      ...(from.hash && { hash: from.hash }),
+    })
+  }
 
   // Reads one JSON file; every problem it reports carries the file and, where the path is known, the line.
   const read = (file: string) => {
@@ -448,6 +529,7 @@ export async function loadPlugins(
         agents,
         limits,
         favicon,
+        forms,
         analytics,
         head,
       } = value
@@ -481,7 +563,7 @@ export async function loadPlugins(
           bad('INVALID_DOCUMENT', 'features must be an object.', ['features'])
         else {
           for (const key of Object.keys(features))
-            if (key !== 'gpu' && key !== 'llms')
+            if (!['gpu', 'llms', 'feed'].includes(key))
               bad('INVALID_DOCUMENT', 'Unknown feature.', ['features', key])
           if (features.llms === true) config.features = { llms: true }
           else if (features.llms !== undefined && features.llms !== false)
@@ -489,6 +571,15 @@ export async function loadPlugins(
               'features',
               'llms',
             ])
+          if (features.feed !== undefined) {
+            const wrong = feedWrong(features.feed)
+            if (wrong) bad('INVALID_DOCUMENT', wrong, ['features', 'feed'])
+            else
+              config.features = {
+                ...config.features,
+                feed: features.feed as Feed,
+              }
+          }
           if (features.gpu === true) gpu = true
           else if (features.gpu !== undefined && features.gpu !== false)
             bad('INVALID_DOCUMENT', 'features.gpu must be a boolean.', [
@@ -541,18 +632,50 @@ export async function loadPlugins(
         }
       }
       if (favicon !== undefined) {
-        if (
-          typeof favicon === 'string' &&
-          /^assets\/[^?#%\\\x00-\x1f\x7f]+\.(?:ico|svg|png)$/.test(favicon) &&
-          favicon.split('/').every(s => s !== '' && s !== '.' && s !== '..')
-        )
-          config.favicon = favicon.slice('assets/'.length)
-        else
+        if (isFavicon(favicon)) config.favicon = favicon.slice('assets/'.length)
+        else bad('INVALID_DOCUMENT', FAVICON_SAYS, ['favicon'])
+      }
+      if (forms !== undefined) {
+        if (!isObj(forms))
           bad(
             'INVALID_DOCUMENT',
-            '"favicon" must be a file under assets/ ending in .ico, .svg or .png, like "assets/favicon.ico".',
-            ['favicon'],
+            '"forms" must be an object: the formId of a form, and the address it posts to.',
+            ['forms'],
           )
+        else
+          for (const [id, v] of Object.entries(forms)) {
+            const at: JsonPath = ['forms', id]
+            const own = isObj(v) ? v : { to: v }
+            const extra = Object.keys(own).find(
+              k => k !== 'to' && k !== 'passwords',
+            )
+            if (extra !== undefined)
+              bad(
+                'INVALID_DOCUMENT',
+                `A form's address has no "${extra.slice(0, 40)}" setting; it holds to and passwords.`,
+                [...at, extra],
+              )
+            else if (
+              own.passwords !== undefined &&
+              typeof own.passwords !== 'boolean'
+            )
+              bad(
+                'INVALID_DOCUMENT',
+                '"passwords" is true where the address is a sign-in service that expects a password.',
+                [...at, 'passwords'],
+              )
+            else if (typeof own.to !== 'string' || !postable(own.to))
+              bad(
+                'INVALID_DOCUMENT',
+                `The address of the form "${id.slice(0, 60)}" must be https://host/path, or a path of this site that starts with one "/" (http://localhost for a test).`,
+                isObj(v) ? [...at, 'to'] : at,
+              )
+            else
+              (config.forms ??= new Map()).set(id, {
+                to: own.to,
+                ...(own.passwords ? { passwords: true as const } : {}),
+              })
+          }
       }
       // every key of these two is judged, none is dropped; the compile step judges the head tags again
       if (analytics !== undefined) {
@@ -715,6 +838,21 @@ export async function loadPlugins(
             bad(code, reason, ['plugins', i])
             record.refused.push({ name, reason })
           }
+          // its folder has said why already
+          if (failed.has(name)) continue
+          const own = local.get(name)
+          if (own) {
+            local.delete(name)
+            try {
+              use(name, own.plugin, own)
+            } catch (e) {
+              refuse(
+                'INVALID_DOCUMENT',
+                `Plug-in "${name}" was refused: ${e instanceof Error ? e.message : String(e)}`,
+              )
+            }
+            continue
+          }
           const found = entryOf(dir, name)
           if ('error' in found) {
             refuse('INVALID_DOCUMENT', found.error)
@@ -727,7 +865,7 @@ export async function loadPlugins(
           if (within !== undefined) {
             refuse(
               'POLICY_VIOLATION',
-              `Plug-in "${name}" is inside the project (${within}). A code plug-in is loaded only from node_modules.`,
+              `Plug-in "${name}" is inside the project (${within}). A code plug-in is loaded only from node_modules. While you write it, run: culm dev --plugin ${relative(realOf(dir), found.root).replace(/^(?!\.\.?([\\/]|$))/, './')}`,
             )
             continue
           }
@@ -735,18 +873,7 @@ export async function loadPlugins(
             const mod = (await import(pathToFileURL(found.entry).href)) as {
               default?: Plugin
             }
-            const had = registry.toolScript()
-            registry.use(mod.default as Plugin)
-            const v = found.version
-            record.loaded.push({
-              name,
-              npmVersion:
-                typeof v === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(v)
-                  ? v
-                  : 'unknown',
-              root: found.root,
-              ...(!had && registry.toolScript() && { toolScript: true }),
-            })
+            use(name, mod.default as Plugin, found)
           } catch (e) {
             refuse(
               'INVALID_DOCUMENT',
@@ -754,6 +881,19 @@ export async function loadPlugins(
             )
           }
         }
+      for (const [name, own] of local) {
+        config.plugins.push(name)
+        try {
+          use(name, own.plugin, own)
+        } catch (e) {
+          const reason = short(e instanceof Error ? e.message : String(e), 5000)
+          problems.push({
+            code: 'INVALID_DOCUMENT',
+            message: `Plug-in "${name}" was refused: ${reason}`,
+          })
+          record.refused.push({ name, reason })
+        }
+      }
       if (out !== undefined) {
         const ok =
           typeof out === 'string' &&
@@ -795,10 +935,11 @@ export async function loadPlugins(
     }
     const types = Object.entries(value.fields).filter(([, t]) => !validType(t))
     for (const [k] of types)
-      bad('INVALID_DOCUMENT', `Field "${k}" has an unknown type.`, [
-        'fields',
-        k,
-      ])
+      bad(
+        'INVALID_DOCUMENT',
+        `Field "${k.slice(0, 40)}" has an unknown type: it is "text", "number", "boolean", "list" (of texts), or { "rows": { … } } with fields of its own. A picture or a link is "text".`,
+        ['fields', k],
+      )
     if (types.length) {
       lostSource = true
       continue
@@ -816,6 +957,17 @@ export async function loadPlugins(
     })
   }
   const blocks: BlockDef[] = []
+  const siteFile = files.has('site.json')
+    ? parseFile(files.get('site.json')!).value
+    : undefined
+  // styles that do not check are site.json's problem, told there
+  const siteStyles =
+    isObj(siteFile) && isObj(siteFile.styles)
+      ? checkSiteStyles(
+          { ...defaultSiteStyles(PLAIN), ...siteFile.styles },
+          new Set(registry.styles().colors.map(c => c.id)),
+        ).styles
+      : undefined
   const owner = new Map<string, string>()
   for (const file of names('blocks')) {
     const before = problems.length
@@ -880,8 +1032,11 @@ export async function loadPlugins(
         }
         const doc = emptySite('x', PLAIN)
         doc.pages[0]!.root = l.tree as Node
+        // the block goes on the site's pages, so it may use the site's styles
+        if (siteStyles) doc.styles = siteStyles
         for (const p of validateSite(doc, withSources(registry, sources))) {
           if (lostSource && p.code === 'UNKNOWN_SOURCE') continue
+          const part = p.nodeId && partPath(l.tree as Node, p.nodeId)
           const rest = (p.path ?? '')
             .replace(/^pages\.0\.root\.?/, '')
             .split('.')
@@ -889,9 +1044,19 @@ export async function loadPlugins(
           const path: JsonPath = [
             ...here,
             'tree',
+            ...(part || []),
             ...rest.map(x => (/^\d+$/.test(x) ? +x : x)),
           ]
-          bad(p.code, `${p.message}`, at(path) ? path : [...here, 'tree'])
+          let n = path.length
+          while (n > here.length + 1 && !at(path.slice(0, n))) n--
+          bad(
+            p.code,
+            `In block "${String(value.id).slice(0, 40)}": ${p.message.replace(
+              /^The top block of a page, header or footer cannot be `([^`]*)`\.$/,
+              'its top block cannot be `$1`, only a container such as a box or a column. Put it in one, or make it a component: a file in pieces/ may be a text alone.',
+            )}`,
+            path.slice(0, n),
+          )
         }
       }
     if (problems.length > before) continue
@@ -921,7 +1086,9 @@ export async function loadPlugins(
     })
   }
   // The islands of the folder are the person's own files: they run in the page, so they are a plug-in of their own, in-page.
-  const islands = loadIslands(files, read, problems)
+  const islands = loadIslands(files, read, problems, notices, name =>
+    surfacePage(dir, name),
+  )
   if (islands.length)
     try {
       registry.use({
@@ -976,6 +1143,15 @@ export async function loadPlugins(
   setPackages(registry, view)
   return { registry, config, problems, notices, plugins: record }
 }
+
+/** An address a form may post to: one the page's policy can also name, which `http://127.0.0.1` is not. */
+const postable = (to: string): boolean =>
+  /^\/(?![/\\])[^\\\x00-\x20\x7f]*$/.test(to) ||
+  (/^https?:\/\/[^\\\x00-\x20\x7f]+$/i.test(to) &&
+    endpointOk(to) &&
+    /^https:\/\/[a-z0-9.-]+(:\d+)?$|^http:\/\/localhost(:\d+)?$/.test(
+      new URL(to).origin,
+    ))
 
 const endpointOk = (raw: string): boolean => {
   try {

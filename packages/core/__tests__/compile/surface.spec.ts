@@ -18,6 +18,7 @@ import { countElements } from '../../src/compile/live.ts'
 import type { Data } from '../../src/data/index.ts'
 import { find, type Node, type SiteDocument } from '../../src/document/index.ts'
 import { API_VERSION } from '../../src/registry/index.ts'
+import { classNames } from '../../src/compile/stylesRules.ts'
 import { declarations } from '../../src/compile/surfaceCss.ts'
 import {
   n,
@@ -134,6 +135,20 @@ test('outside an action form a button is a button, and a plain form has no names
   assert.match(tag(html, 'read'), /^<a [^>]*href="https:\/\/example.com\/a"/)
   assert.match(tag(html, 'plain'), /method="dialog"/)
   assert.doesNotMatch(html, / name=|action=|type="submit"|s-trap/)
+})
+
+test('a click that steps a state says so on a surface', () => {
+  const html = draw(
+    surfaceDoc(
+      n('box', 'box', {
+        state: [{ name: 'pick', values: ['a', 'b'], initial: 'a' }],
+        children: [
+          button('next', click({ step: 'pick', by: 1, over: ['a', 'b'] })),
+        ],
+      }),
+    ),
+  )
+  assert.match(tag(html, 'next'), / data-s-on="click:step:pick:1\.a\.b"/)
 })
 
 test('the form address of the caller is never asked for', () => {
@@ -266,18 +281,18 @@ const noRaw = (tree: HtmlNode) =>
 const text = (id: string, words = id, more: object = {}) =>
   n(id, 'text', { props: { runs: [{ text: words }] }, ...more })
 
-test('a surface compiles to a wrapper around one main, and its CSS', () => {
+test('a surface compiles to a wrapper around one div, no main, and its CSS', () => {
   const doc = surfaceDoc(text('t'))
   const r = okay(compile(doc))
   assert.equal(r.tree.tag, 'div')
   assert.ok(String(r.tree.attrs?.class).split(' ').includes('s-site'))
   assert.deepEqual(
     r.tree.children?.map(c => typeof c !== 'string' && c.tag),
-    ['main'],
+    ['div'],
   )
   assert.ok(r.css.startsWith(':where(.s-site){all:initial'))
   assert.ok(r.css.includes('box-sizing:border-box'))
-  assert.ok(r.css.endsWith('.s-site{min-height:0}'))
+  assert.ok(/\.s-site\{--s-muted[^}]*;min-height:0;/.test(r.css))
   noRaw(r.tree)
   assert.equal(r.fonts, '')
 
@@ -286,6 +301,37 @@ test('a surface compiles to a wrapper around one main, and its CSS', () => {
   assert.ok(f.fonts.includes('@font-face') && f.fonts.includes('url(/x/'))
   assert.ok(!f.css.includes('@font-face'))
   assert.equal(okay(compile(doc)).fonts, '')
+})
+
+test('a surface has the base rules of what it draws, and none of a page', () => {
+  const css = (...nodes: Node[]) => okay(compile(surfaceDoc(...nodes))).css
+  const empty = css()
+  for (const none of [
+    /where\((html|body)/,
+    /s-header|s-sent|iframe|main|100d?vh/,
+    /:where\((a|button|input|h1)\b/,
+    /s-vh|aria-current|nav a|figure|anywhere/,
+  ])
+    assert.doesNotMatch(empty, none)
+  // the host may ask for dark later
+  assert.match(empty, /s-scheme-dark\{color-scheme:dark/)
+  assert.ok(empty.length < 1200, String(empty.length))
+  assert.match(css(text('t')), /figure\)\{margin:0.*anywhere/)
+  assert.match(css(button('b')), /:where\(button\)\{border:0/)
+  assert.match(css(button('b')), /:where\(button\):focus-visible/)
+  assert.match(css(text('h', 'h', { props: { level: 'h2' } })), /:where\(h1,/)
+  assert.match(
+    css(button('b', {}, { link: { url: 'https://example.com/' } })),
+    /:where\(a\)\{color/,
+  )
+  assert.match(
+    css(n('i', 'image', { props: { assetId: 'pic', alt: 'x' } })),
+    /:where\(img,video,iframe\)/,
+  )
+  assert.match(
+    css(actionForm(field('f'), button('send'))),
+    /:where\(input,select,textarea\)/,
+  )
 })
 
 // without the sources `prepare` would draw all of this as a site, with no error
@@ -541,7 +587,7 @@ test('the counts are of what was drawn, and a cut tree is a problem', () => {
 const atRules = (r: CompiledSurface & { ok: true }) =>
   elements(r.tree)
     .flatMap(e => String(e.attrs?.class ?? '').split(' '))
-    .filter(c => /^s-at\d+$/.test(c))
+    .filter(c => /^s-at/.test(c))
     .map(c => ({
       c,
       rules: [...r.css.matchAll(new RegExp(`\\.${c}\\{([^}]*)\\}`, 'g'))],
@@ -554,10 +600,7 @@ test('a surface writes no style attribute: each style is a class with one rule',
     [],
   )
   const used = atRules(r)
-  assert.deepEqual(
-    used.map(u => u.c),
-    ['s-at0', 's-at1', 's-at2', 's-at3', 's-at4'],
-  )
+  assert.equal(new Set(used.map(u => u.c)).size, 5)
   // the style attributes the tree held before, in tree order, each declaration with `!important`
   const was = [
     'margin-inline-end:0.5em;flex:none',
@@ -577,7 +620,7 @@ test('a surface writes no style attribute: each style is a class with one rule',
   })
   assert.ok(
     r.css.endsWith(
-      '.s-at4{stop-color:var(--s-accent,var(--s-brand))!important}.s-site{min-height:0}',
+      `.${used[4]!.c}{stop-color:var(--s-accent,var(--s-brand))!important}`,
     ),
   )
   // the reset still reads the fallbacks of the styles
@@ -590,13 +633,44 @@ test('two elements with the same style share one class, added to the class they 
     n(id, 'button', { props: { label: id, icon: 'arrow-right' } })
   const r = okay(compile(surfaceDoc(go('a'), go('b'))))
   const used = atRules(r)
+  const at = used[0]!.c
   assert.deepEqual(
     used.map(u => u.c),
-    ['s-at0', 's-at0'],
+    [at, at],
   )
-  assert.equal(r.css.split('.s-at0{').length, 2)
+  assert.equal(r.css.split(`.${at}{`).length, 2)
   const classes = elements(r.tree).map(e => String(e.attrs?.class))
-  assert.ok(classes.some(c => /\S s-at0$/.test(c)) || classes.includes('s-at0'))
+  assert.ok(classes.some(c => c.endsWith(` ${at}`)) || classes.includes(at))
+})
+
+test('a class of a surface is named by what it says, so a block put first renames none', () => {
+  const card = (id: string, color: string) =>
+    n(id, 'button', {
+      props: { label: id, icon: 'arrow-right' },
+      style: { base: { bg: color } },
+    })
+  const names = (...nodes: Node[]) => {
+    const r = okay(compile(surfaceDoc(...nodes)))
+    return new Map(
+      elements(r.tree).flatMap(e =>
+        e.attrs?.['data-id'] ? [[e.attrs['data-id'], e.attrs.class]] : [],
+      ),
+    )
+  }
+  const was = names(card('a', 'brand'), card('b', 'line'))
+  const now = names(card('z', 'ink'), card('a', 'brand'), card('b', 'line'))
+  assert.equal(now.get('a'), was.get('a'))
+  assert.equal(now.get('b'), was.get('b'))
+  assert.equal(new Set(now.values()).size, now.size)
+})
+
+test('two classes with one hash get two names, the same ones each time', () => {
+  const name = classNames(() => 'x')
+  assert.deepEqual(
+    [name('c', 'a'), name('c', 'b'), name('c', 'a'), name('c', 'd')],
+    ['cx', 'cx-1', 'cx', 'cx-2'],
+  )
+  assert.equal(name('k', 'a'), 'kx')
 })
 
 test('a style is split at the semicolons outside quotes and parentheses', () => {

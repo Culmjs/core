@@ -13,7 +13,14 @@ import {
 import { openProject } from '../../src/folder/project.ts'
 import { copyFixture } from '../fixtures.ts'
 import { edit as editJson } from '../cuj/kit.ts'
-import { approvedShop, bindShop, withShop, yes } from '../packages/shop.ts'
+import { fixtureFiles } from '../packages/kit.ts'
+import {
+  approvedShop,
+  bindShop,
+  useShop,
+  withShop,
+  yes,
+} from '../packages/shop.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
 import { connectClient } from './serve.ts'
 
@@ -119,8 +126,8 @@ const plain = (h: string | undefined) =>
   (h ?? '').replace(/ data-id="[^"]*"/g, '')
 const SENTENCE = 'The folder changed while it was read; run it again.'
 
-// site-basic's home page is 2,868 B of CSS counted against the limit (3,068 B with the skip link rule, which the limit does not count; 2,945 B before Task 1.33 shared rules of one body): 2867 puts it, and only it, over
-const LOW = 2867
+// site-basic's home page is 2,713 B of CSS counted against the limit (2,913 B with the skip link rule, which the limit does not count; 2,945 B before Task 1.33 shared rules of one body): 2712 puts it, and only it, over
+const LOW = 2712
 
 for (const jsonOps of [true, false]) {
   const profile = jsonOps ? 'culm mcp' : 'culm mcp --full'
@@ -635,6 +642,23 @@ test('measure names the same build as build for a site that uses an approved pac
   assert.equal(m.json.build, b.json.build)
 })
 
+test('measure warns, as culm check does, of an accept of a package that was left out', async () => {
+  const files = await fixtureFiles()
+  const piece = JSON.parse(files.get('price-table.json')!)
+  piece.root.accept = { contrast: 'The author likes it faint.' }
+  files.set('price-table.json', JSON.stringify(piece))
+  const dir = await withShop(files)
+  await bindShop(dir)
+  await useShop(dir)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const m = await (await open(true, dir)).call('measure', { pages: ['about'] })
+  assert.match(m.json.warning, /"shop" accepts findings of culm check/)
+  const plain = await (
+    await open(true, await approvedShop())
+  ).call('measure', { pages: ['about'] })
+  assert.equal(plain.json.warning, undefined)
+})
+
 test('a package the site uses that is changed and approved again after the session began is refused, with a next step that fits in a write reply', async () => {
   const dir = await approvedShop()
   const { call } = await open(true, dir)
@@ -832,7 +856,7 @@ test('a host with its own setLimits and no snapshot sees its ceiling move after 
     }),
   )
   const d = await call('describe')
-  assert.equal(d.json.ceilings.page.css, 16000)
+  assert.equal(d.json.ceilings.page.css, 40000)
   const w = await call('write', {
     baseRevision: d.json.revision,
     ops: [{ op: 'limits', css: 24000 }],

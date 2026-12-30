@@ -86,13 +86,13 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
       }),
     ),
     go = (e: Element, s: J) => {
-      if (s.on) return
-      s.on = 1
+      if (s.f) return
+      // what the element held, and the sign that the module was asked for
+      s.f = [...e.childNodes]
       import(s.m)
         .then((m: J) => {
           if (!all.has(e)) return
-          const kids = [...e.childNodes],
-            c = (w as J).__culm,
+          const c = (w as J).__culm,
             ctx = {
               get: (n: string) => c && c.get(n),
               set: (n: string, v: unknown) => c && c.set(n, v),
@@ -103,18 +103,16 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
               on: (t: string, f: J) => (t == 'size' ? s.r : s.v).push(f),
               size: Object.assign(s.z, box(e)),
             }
-          // a kept island (`u` false) mounts over its fallback, and a failure leaves the element as mount left it
-          const back = () => s.u && e.replaceChildren(...kids)
           if (s.u) e.replaceChildren()
-          try {
-            // an async mount: a rejection puts the fallback back (a kept island's is left as it is), and the function it resolves to is the cleanup
-            if ((s.c = m.default(e, s.k, ctx)) && s.c.then)
-              s.c.then((f: J) => (all.has(e) ? (s.c = f) : call(f)), back)
-          } catch {
-            back()
-          }
+          // an async mount: a rejection is a failure too, and the function it resolves to is the cleanup
+          if ((s.c = m.default(e, s.k, ctx)) && s.c.then)
+            return s.c.then((f: J) => (all.has(e) ? (s.c = f) : call(f)))
         })
-        .catch(() => 0)
+        .catch(() => {
+          // the fallback stands for good: put back whole, and the height kept for the module is let go. A kept island (`u` false) mounts over its fallback, and a failure leaves what it holds as mount left it
+          if (s.u) e.replaceChildren(...s.f)
+          ;(e as J).style.minHeight = 0
+        })
     },
     sweep = () => {
       const watch = (e: Element, s: J) => (

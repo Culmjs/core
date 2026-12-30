@@ -3,6 +3,9 @@ import { LAYER_NAMES } from '@culmjs/core'
 import { isObj } from '../shared.ts'
 import { parseFile } from '../folder/jsonc.ts'
 
+/** Said of an act whose tools nothing can list before the page is open. */
+export const CHANGES = 'its tools change while the page is open'
+
 /**
  * What a package is, worked out from its files and never from what its manifest says. A person approves the package having seen
  * these, so each one errs towards more: a count or a list that is too long is safer than one that is too short.
@@ -25,7 +28,14 @@ export type Facts = {
   /** The packages `package.json` depends on. A package inside a package is not supported. */
   dependencies: string[]
   /** The acts its islands declare. Left out when there are none, and by a lock written before acts. */
-  acts?: { island: string; name: string; class: string; description: string }[]
+  acts?: {
+    island: string
+    name: string
+    class: string
+    description: string
+    /** Its tools change while the page is open. */
+    changes?: true
+  }[]
 }
 
 /** A piece of author text as it may appear in a message: one line, short. */
@@ -166,6 +176,10 @@ export function computeFacts(files: Files): Facts {
       if (typeof o.kind === 'string' && fixedNode(o)) facts.fixedOverlays++
       if (typeof o.url === 'string' && WEB_ADDRESS.test(o.url.trim()))
         facts.outsideLinks++
+      // the short form of a link: a kind's own setting is one word, at the node or in `props`
+      for (const k of ['link', 'viewAll'])
+        if (typeof o[k] === 'string' && WEB_ADDRESS.test(o[k].trim()))
+          facts.outsideLinks++
       if (isObj(o.live) && typeof o.live.source === 'string')
         sources.add(o.live.source)
     }
@@ -195,6 +209,7 @@ export function computeFacts(files: Files): Facts {
               name: str(a.name),
               class: str(a.class),
               description: str(a.description),
+              ...(a.changes === true && { changes: true as const }),
             })
     }
   }
@@ -226,6 +241,7 @@ function agentActs(acts: NonNullable<Facts['acts']>) {
     name: short(a.name, 40),
     class: short(a.class, 10),
     description: labelled(a.description, 200),
+    ...(a.changes && { changes: a.changes }),
   }))
   const more = acts.length - shown.length
   return more

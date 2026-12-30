@@ -1,3 +1,11 @@
+import {
+  registry as trainsReg,
+  trains,
+  said,
+  sheet,
+  details,
+  item,
+} from '../../../core/__tests__/rowsKit.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -9,7 +17,7 @@ import {
   LOOK_FAMILIES,
   validateSite,
 } from '@culmjs/core'
-import type { Plugin, Registry } from '@culmjs/core'
+import type { Node, Plugin, Registry } from '@culmjs/core'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import type { ErrorObject } from 'ajv/dist/2020.js'
 import { copyFixture } from '../fixtures.ts'
@@ -25,6 +33,19 @@ import {
 import { SCHEMES } from '../../../core/src/document/listTools.ts'
 import { LOOK_VOCAB } from '../../../core/src/style/look.ts'
 import { MARKERS } from '../../../core/src/validate/data.ts'
+import {
+  geometryBad,
+  NODE_KEYS,
+  RUN_KEYS,
+  RUN_STYLE,
+} from '../../../core/src/validate/tree.ts'
+import {
+  LABEL_KEYS,
+  LANGUAGE_KEYS,
+  LOOK_KEYS,
+  PAGE_KEYS,
+  TOP_KEYS,
+} from '../../../core/src/validate/validate.ts'
 import { EVENTS } from '../../../core/src/validate/states.ts'
 import { sampleBlocks } from '../fixtures/sample-blocks.ts'
 import { LOOK } from '../../../core/__tests__/kit.ts'
@@ -382,7 +403,7 @@ test("the schema holds a tool name to core's grammar", () => {
     assert.equal(named(name), false, JSON.stringify(name))
 })
 
-test('culm.json with only limits, host, images, packages, favicon, analytics or head is validated as culm.json, not rejected or masked by site', () => {
+test('culm.json with only limits, host, images, packages, favicon, forms, analytics or head is validated as culm.json, not rejected or masked by site', () => {
   const ok = check(createRegistry())
   for (const valid of [
     { limits: { css: 32000 } },
@@ -393,6 +414,8 @@ test('culm.json with only limits, host, images, packages, favicon, analytics or 
     { packages: { shop: { trusted: true, sources: { items: 'catalog' } } } },
     { favicon: 'assets/favicon.ico' },
     { favicon: 'assets/brand/mark.svg' },
+    { forms: { Contact: 'https://forms.example/a' } },
+    { forms: { 'Sign in': { to: '/sign-in', passwords: true } } },
     { analytics: { plausible: { domain: 'example.com' } } },
     {
       analytics: {
@@ -426,6 +449,8 @@ test('culm.json with only limits, host, images, packages, favicon, analytics or 
     { favicon: 'assets/sub\\favicon.ico' },
     { favicon: 'assets/bad\n.ico' },
     { favicon: 5 },
+    { forms: { Contact: '//forms.example/a' } },
+    { forms: { Contact: { passwords: true } } },
     { analytics: { gtag: {} } },
     { analytics: { plausible: {} } },
     { analytics: { plausible: { domain: 'a.com', site: 'x' } } },
@@ -515,6 +540,52 @@ const page = (node: object) => ({
   root: node,
 })
 const node = (more: object) => page({ kind: 'column', ...more })
+
+test('a chart takes min, max, dir, format and a phone view in the authoring schema, and a wrong one fails', () => {
+  const ok = check(createRegistry())
+  const chart = (more: object) =>
+    ok(
+      page({
+        kind: 'shape',
+        props: {
+          label: 'Sales',
+          geometry: {
+            type: 'chart',
+            chart: 'line',
+            series: [{ values: [1, 2] }],
+            ...more,
+          },
+        },
+      }),
+    )
+  for (const good of [
+    { min: -1.5, max: 4 },
+    { dir: 'ltr' },
+    { dir: 'rtl' },
+    { format: { currency: 'GBP' } },
+    { format: { unit: ' °C' } },
+    { format: { currency: 'GBP', unit: '/kg' } },
+    { phone: { view: [360, 240] } },
+  ])
+    assert.ok(chart(good).ok, JSON.stringify(good))
+  for (const [wrong, path] of [
+    [{ min: '0' }, 'min'],
+    [{ max: null }, 'max'],
+    [{ dir: 'left' }, 'dir'],
+    [{ format: {} }, 'format'],
+    [{ format: { currency: 'gbp' } }, 'format'],
+    [{ format: { currency: 'EURO' } }, 'format'],
+    [{ format: { unit: '' } }, 'format'],
+    [{ format: { unit: 'thirteen chars' } }, 'format'],
+    [{ format: { decimals: 2 } }, 'format'],
+    [{ phone: { view: [360] } }, 'phone'],
+    [{ phone: { width: 360 } }, 'phone'],
+  ] as const) {
+    const r = chart(wrong)
+    assert.ok(!r.ok, JSON.stringify(wrong))
+    assert.match(JSON.stringify(r), new RegExp(path), JSON.stringify(wrong))
+  }
+})
 
 test('outline is a style of a button, an icon and a field, in its forms, in the focus layers', () => {
   const ok = check(createRegistry())
@@ -989,6 +1060,7 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
       'radio',
       'switch',
       'range',
+      'tel',
     ],
   })
   const decl = schema.$defs['decl.field']!.properties
@@ -1003,11 +1075,14 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
   }
   assert.ok('width' in input.properties && 'height' in input.properties)
   // whole pixels only, as validation says
-  for (const k of ['width', 'height'])
+  for (const [k, maximum] of [
+    ['width', 640],
+    ['height', 96],
+  ] as const)
     assert.deepEqual(input.properties[k], {
       type: 'integer',
       minimum: 4,
-      maximum: 96,
+      maximum,
     })
   const ok = check(createRegistry())
   const form = (style: object, props: object = {}) =>
@@ -1524,7 +1599,7 @@ test('a bad style value, look, repeat or trigger fails at its path', () => {
       '/root/style/base/size',
     ],
     [
-      node({ style: { base: { overflow: 'scroll' } } }),
+      node({ style: { base: { overflow: 'auto' } } }),
       '/root/style/base/overflow',
     ],
     [
@@ -1702,6 +1777,7 @@ test('the authoring schema types options and bound fields, and has an islands/*.
     persistent: true,
     keep: true,
     fetch: 'self',
+    creates: ['form'],
     guide: 'A chart.',
     acts: [{ name: 'read', description: 'Reads it.', class: 'read' }],
   }
@@ -1712,6 +1788,7 @@ test('the authoring schema types options and bound fields, and has an islands/*.
     [{ ...island, budget: 'big' }, '/budget'],
     [{ ...island, size: { h: 'tall' } }, '/size/h'],
     [{ ...island, load: 'soon' }, '/load'],
+    [{ ...island, creates: ['embed'] }, '/creates/0'],
     [{ ...island, acts: 'read' }, '/acts'],
     [{ ...island, settings: 5 }, '/settings'],
   ] as const) {
@@ -1988,4 +2065,383 @@ test('dnsPrefetch is true or false in the schema, on the site and on a page', ()
     assert.ok(ok({ name: 'x', dnsPrefetch: v }).ok, `${v}`)
   for (const v of ['on', 1, null])
     assert.ok(!ok({ name: 'x', dnsPrefetch: v }).ok, `${v}`)
+})
+
+test('a run, a link, a state, a slot, a placement, a hide, a geometry and a motion step have a shape, and the schema and the validator agree on each', () => {
+  const registry = createRegistry()
+  const ok = check(registry)
+  const text = (more: object, runs: unknown = [{ text: 'A' }]) => ({
+    id: 'a',
+    name: 'A',
+    slot: {},
+    kind: 'text',
+    props: { runs },
+    ...more,
+  })
+  const step = {
+    target: 'self',
+    from: { opacity: 0 },
+    to: { opacity: 1 },
+    durationMs: 200,
+  }
+  const moved = (more: object) =>
+    text({ motion: { trigger: 'load', steps: [{ ...step, ...more }] } })
+  const state = { name: 'menu', values: 'on-off', initial: 'off' }
+  const cases: [string, object, boolean][] = [
+    ['runs', text({}, [{ text: 'A' }, { br: true }, { text: 'B' }]), true],
+    ['runs', text({}, [{ text: 'A', br: true }]), false],
+    ['runs', text({}, [{ txt: 'A' }]), false],
+    ['runs', text({}, [{ text: 'A', style: { weight: 700 } }]), true],
+    ['runs', text({}, [{ text: 'A', style: { weight: 450 } }]), false],
+    ['runs', text({}, [{ text: 'A', style: { padding: 4 } }]), false],
+    ['link', text({}, [{ text: 'A', link: { page: '/' } }]), true],
+    [
+      'link',
+      text({}, [{ text: 'A', link: { page: '/', url: 'https://a.example' } }]),
+      false,
+    ],
+    ['style.weight', text({ style: { base: { weight: 450 } } }), false],
+    ['state', text({ state: [state] }), true],
+    ['state', text({ state: [{ ...state, values: ['one'] }] }), false],
+    ['state', text({ state: [{ ...state, initial: undefined }] }), false],
+    ['slot', text({ slot: { grow: 1, align: 'end' } }), true],
+    ['slot', text({ slot: { grow: 13 } }), false],
+    ['slot', text({ slot: { width: 1 } }), false],
+    ['placement', text({ placement: { mode: 'behind', x: 4 } }), true],
+    ['placement', text({ placement: { mode: 'over' } }), false],
+    ['hide', text({ hide: { phone: true } }), true],
+    ['hide', text({ hide: { phone: false } }), false],
+    ['motion', moved({ delayMs: 100, ease: 'ease-out' }), true],
+    ['motion', moved({ durationMs: 0 }), false],
+    [
+      'motion',
+      text({
+        motion: {
+          trigger: 'scroll',
+          startPercent: 10,
+          endPercent: 50,
+          steps: [step, { ...step, target: 'words', with: 'previous' }],
+        },
+      }),
+      true,
+    ],
+    ['motion', moved({ with: 'next' }), false],
+    ['motion', moved({ from: { x: 1 }, to: { x: 2 } }), false],
+    ['motion', moved({ target: 'parent' }), false],
+  ]
+  for (const [what, node, good] of cases) {
+    const label = `${what} ${JSON.stringify(node)}`
+    const doc = emptySite('T', LOOK)
+    doc.pages[0]!.root.children = [node as Node]
+    assert.equal(validateSite(doc, registry).length === 0, good, label)
+    const r = ok({
+      root: { kind: 'column', children: [JSON.parse(JSON.stringify(node))] },
+    })
+    assert.equal(r.ok, good, `${label} ${JSON.stringify(r.errors.at(-1))}`)
+  }
+  const { $defs } = authoringSchema(registry) as {
+    $defs: {
+      run: {
+        anyOf: { properties: Record<string, { properties?: object }> }[]
+      }
+      geometry: { properties: { type: { enum: string[] } } }
+    }
+  }
+  const run = $defs.run.anyOf[1]!.properties
+  assert.deepEqual(Object.keys(run).sort(), [...RUN_KEYS].sort())
+  assert.deepEqual(
+    Object.keys(run.style!.properties!).sort(),
+    [...RUN_STYLE].sort(),
+  )
+  for (const type of $defs.geometry.properties.type.enum)
+    assert.notEqual(
+      geometryBad({ type }),
+      'has a type that is not a shape geometry.',
+      type,
+    )
+  assert.equal(
+    geometryBad({ type: 'cube' }),
+    'has a type that is not a shape geometry.',
+  )
+})
+
+test('the settings and the looks of a piece have a shape, and the schema and the validator agree on each', () => {
+  const registry = createRegistry()
+  const ok = check(registry)
+  const line = {
+    key: 'note',
+    label: 'Note',
+    type: 'text',
+    part: 'line',
+    field: 'text',
+  }
+  const tone = {
+    key: 'tone',
+    label: 'Tone',
+    type: 'choice',
+    options: ['calm', 'loud'],
+  }
+  const root = {
+    id: 'card',
+    kind: 'column',
+    name: 'Card',
+    slot: {},
+    children: [
+      {
+        id: 'line',
+        kind: 'text',
+        name: 'Line',
+        slot: {},
+        props: { runs: [{ text: 'A' }] },
+      },
+      {
+        id: 'more',
+        kind: 'details',
+        name: 'More',
+        slot: {},
+        props: { summary: 'More' },
+        children: [],
+      },
+      {
+        id: 'go',
+        kind: 'button',
+        name: 'Go',
+        slot: {},
+        props: { label: 'Go' },
+      },
+    ],
+  }
+  const cases: [unknown[], unknown[], boolean][] = [
+    [[], [], true],
+    [[line], [], true],
+    [[{ ...line, default: 'Open today' }], [], true],
+    [[{ ...line, run: 0 }], [], true],
+    [[{ key: 'more', label: 'More', type: 'slot', part: 'card' }], [], true],
+    [
+      [{ ...tone, default: 'calm' }],
+      [
+        {
+          when: { tone: 'loud' },
+          patch: { card: { style: { base: { gap: 8 } } } },
+        },
+      ],
+      true,
+    ],
+    [[4], [], false],
+    [[{ ...line, type: 'switch' }], [], false],
+    [[{ ...line, field: 'heading' }], [], false],
+    [[{ ...line, part: 'more', field: 'summary' }], [], true],
+    [[{ ...line, part: 'go', field: 'icon' }], [], true],
+    [[{ ...line, part: 'go', field: 'opens' }], [], true],
+    [[{ ...line, run: -1 }], [], false],
+    [[{ ...line, label: undefined }], [], false],
+    [[{ ...line, hint: 'What to write' }], [], false],
+    [[tone], [{ x: 1 }], false],
+  ]
+  for (const [settings, variants, good] of cases) {
+    const file = JSON.parse(JSON.stringify({ settings, variants, root }))
+    const label = JSON.stringify([file.settings, file.variants])
+    const doc = emptySite('T', LOOK)
+    doc.components = [
+      {
+        id: 'visit',
+        name: 'Visit',
+        root: file.root,
+        props: file.settings,
+        variants: file.variants,
+      },
+    ]
+    assert.equal(validateSite(doc, registry).length === 0, good, label)
+    assert.equal(ok(file).ok, good, label)
+  }
+})
+
+test('slot, placement, state and runs are typed in the authoring schema: a wrong value fails at its path', () => {
+  const ok = check(createRegistry())
+  const page = (o: object) => ({
+    id: 'home',
+    title: 'H',
+    slug: '/',
+    root: {
+      id: 'r',
+      kind: 'column',
+      children: [{ id: 't', kind: 'text', props: { runs: [] }, ...o }],
+    },
+  })
+  const good = {
+    slot: { grow: 1, basis: { n: 180, unit: 'px' }, align: 'end' },
+    placement: { mode: 'front', x: 4, phone: { mode: 'normal' } },
+    state: [{ name: 'open', values: 'on-off', initial: 'off' }],
+    props: { runs: [{ text: 'a' }, { br: true }] },
+  }
+  assert.deepEqual(ok(page(good)).errors, [])
+  for (const [bad, path] of [
+    [{ slot: { basis: 180 } }, 'slot/basis'],
+    [{ slot: { cols: 40 } }, 'slot/cols'],
+    [{ placement: { mode: 'top' } }, 'placement/mode'],
+    [{ state: [{ name: 'open', values: ['a', 'b'] }] }, 'state/0'],
+    [{ props: { runs: ['a'] } }, 'props/runs/0'],
+  ] as const)
+    assert.ok(
+      ok(page(bad)).errors.some(e => e.instancePath.endsWith(path)),
+      path,
+    )
+})
+
+test('the schema says that a row stacks on a phone, and how to keep it', () => {
+  const defs = authoringSchema(createRegistry()).$defs as Record<
+    string,
+    { description: string }
+  >
+  assert.match(defs['kind.row']!.description, /600 px.*"phone"/)
+  assert.equal(defs['kind.column']!.description, 'Stack')
+})
+
+test('the forms of a list and its rows have a shape, and the schema and the validator agree on each', () => {
+  const ok = check(trainsReg)
+  const list = () => trains([said('t', 'code')])
+  const press = (d: object, more: object = {}) => ({
+    id: 'b',
+    name: 'B',
+    slot: {},
+    kind: 'button',
+    props: { label: 'B' },
+    on: [{ on: 'click', do: d }],
+    ...more,
+  })
+  const find = (d: object) => ({
+    id: 'f',
+    name: 'F',
+    slot: {},
+    kind: 'field',
+    props: { label: 'F', input: 'search' },
+    on: [{ on: 'change', do: d }],
+  })
+  const count = (bind: object) => ({
+    id: 'n',
+    name: 'N',
+    slot: {},
+    kind: 'text',
+    props: { level: 'p', runs: [{ text: '', bind }] },
+  })
+  const when = (is: unknown) =>
+    trains([said('t', 'code')], {
+      style: { when: [{ state: 'item.seats', is, decl: { opacity: 0.5 } }] },
+    } as never)
+  const cases: [string, object[], boolean][] = [
+    ['when a number', [when(4)], true],
+    ['when a list', [when([4])], false],
+    [
+      'filter',
+      [find({ filter: 'trains', field: ['code', 'to'] }), list()],
+      true,
+    ],
+    [
+      'filter by a number',
+      [find({ filter: 'trains', field: 4 }), list()],
+      false,
+    ],
+    [
+      'filter is',
+      [press({ filter: 'trains', field: 'seats', is: 4 }), list()],
+      true,
+    ],
+    [
+      'filter bound',
+      [press({ filter: 'trains', field: 'seats', bound: 'most' }), list()],
+      false,
+    ],
+    [
+      'sort',
+      [press({ sort: 'trains', field: 'code', dir: 'desc' }), list()],
+      true,
+    ],
+    [
+      'sort dir',
+      [press({ sort: 'trains', field: 'code', dir: 'down' }), list()],
+      false,
+    ],
+    [
+      'count',
+      [count({ from: 'list', list: 'trains', field: 'shown' }), list()],
+      true,
+    ],
+    [
+      'count of a field',
+      [count({ from: 'list', list: 'trains', field: 'code' }), list()],
+      false,
+    ],
+    [
+      'count of no list',
+      [count({ from: 'list', field: 'shown' }), list()],
+      false,
+    ],
+    [
+      'each',
+      [
+        trains([said('t', 'code'), details()]),
+        sheet([
+          {
+            ...said('h', 'to'),
+            props: { level: 'h2', runs: [{ text: '', bind: item('to') }] },
+          },
+        ]),
+      ],
+      true,
+    ],
+    [
+      'disabled by the row',
+      [
+        trains([
+          {
+            ...press({ value: 'train', to: item('code') }),
+            bind: { disabled: item('full') },
+          } as never,
+        ]),
+      ],
+      true,
+    ],
+  ]
+  for (const [what, children, good] of cases) {
+    const doc = emptySite('T', LOOK)
+    doc.values = [{ name: 'train', type: 'text', initial: '', keep: 'view' }]
+    doc.pages[0]!.root.children = children as Node[]
+    const said = validateSite(doc, trainsReg)
+    assert.equal(said.length === 0, good, `${what} ${JSON.stringify(said)}`)
+    const r = ok({
+      root: { kind: 'column', children: JSON.parse(JSON.stringify(children)) },
+    })
+    assert.equal(r.ok, good, `${what} ${JSON.stringify(r.errors.at(-1))}`)
+  }
+})
+
+test('every key the validator accepts on a site, a page, a node, a look and a language is in the schema', () => {
+  type Shape = { properties: Record<string, Shape>; items: Shape }
+  const { $defs } = authoringSchema(createRegistry()) as unknown as {
+    $defs: Record<string, Shape>
+  }
+  const site = $defs.site!.properties
+  const language = site.languages!.items.properties
+  // a folder holds its pieces in files of their own, the definition of each kind has its props and style, and only a surface takes `action`
+  const elsewhere = ['components', 'props', 'style', 'action']
+  for (const [name, keys, has] of [
+    ['site', TOP_KEYS, site],
+    ['page', PAGE_KEYS, $defs.page!.properties],
+    ['node', NODE_KEYS, $defs.plainNode!.properties],
+    ['look', LOOK_KEYS, site.look!.properties],
+    ['language', LANGUAGE_KEYS, language],
+    ['labels', LABEL_KEYS, language.labels!.properties],
+  ] as const)
+    assert.deepEqual(
+      [...keys].filter(k => !elsewhere.includes(k) && !Object.hasOwn(has, k)),
+      [],
+      name,
+    )
+  for (const [name, def] of Object.entries($defs))
+    if (
+      ['site', 'culm', 'page', 'piece', 'block', 'data', 'island'].includes(
+        name,
+      )
+    )
+      assert.ok(def.properties.$schema, name)
 })

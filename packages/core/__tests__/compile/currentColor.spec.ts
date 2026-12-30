@@ -1,4 +1,7 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
@@ -22,6 +25,7 @@ const html = (w: Node) =>
       doc: { pages: [] },
       links,
       mode: 'live',
+      parts: SITE_PARTS,
       classOf: new Map([[w.id, 'c0']]),
     } as ElementCtx)!,
   )
@@ -288,7 +292,7 @@ test('"currentColor" is kept out of the site colours the stylesheet writes', () 
 
 test('a document that uses none of the new forms compiles byte for byte as at 036d1bea', () => {
   assert.equal(
-    compiled(),
+    withPattern(compiled()),
     readFileSync(
       new URL('./currentColor-baseline.036d1bea.html.txt', import.meta.url),
       'utf8',

@@ -25,11 +25,25 @@ const ITEMS = [
   { title: 'Five', themes: ['ml'] },
 ]
 
-async function open(
-  nodes: Node[],
-  run: (p: Page, reload: (without?: string) => Promise<void>) => Promise<void>,
-  b: Browser = browser,
-) {
+type Run = (
+  p: Page,
+  reload: (without?: string) => Promise<void>,
+  /** The tools file of the page. */
+  file: string,
+) => Promise<void>
+
+/** Runs on the page as given, which loads page.js or list-tools.js, then with an action of the other half after it, which loads tools.js. */
+async function open(nodes: Node[], run: Run, b: Browser = browser) {
+  const file = await openOne(nodes, run, b)
+  if (file === '_culm/tools.js') return
+  const other: Node[] =
+    file === '_culm/page.js'
+      ? [rows(), btn('zzb', [click({ filter: 'rows' })])]
+      : [btn('zzb', [click({ copy: 'address' })])]
+  assert.equal(await openOne([...nodes, ...other], run, b), '_culm/tools.js')
+}
+
+async function openOne(nodes: Node[], run: Run, b: Browser) {
   const r = compilePage(siteWith(nodes), 'home', {
     registry: itemsRegistry(),
     mode: 'live',
@@ -37,7 +51,8 @@ async function open(
   })
   assert.ok(r.ok, JSON.stringify(r.problems))
   const files = new Map((r.assets ?? []).map(a => [url + a.path, a.content]))
-  assert.ok(files.has(url + '_culm/tools.js'))
+  assert.equal(files.size, 1)
+  const file = [...files.keys()][0]!.slice(url.length)
   const p = await b.newPage()
   // the page again, with one of its files not answered
   const reload = async (without?: string) => {
@@ -57,11 +72,12 @@ async function open(
     await p.setScheme('light')
     await p.setReducedMotion(false)
     await reload()
-    await run(p, reload)
+    await run(p, reload, file)
     assert.deepEqual(p.errors, [])
   } finally {
     await p.close()
   }
+  return file
 }
 
 const rows = (props: Node['props'] = {}): Node => ({
@@ -171,7 +187,7 @@ test('filter shows the rows whose tag has the button tag, and all for a button w
   )
 })
 
-test('a list that shows its first rows and has only filter buttons shows every row once tools.js runs, as in 0.0.1-beta.3', async () => {
+test('a list that shows its first rows and has only filter buttons shows every row once its script runs, as in 0.0.1-beta.3', async () => {
   await open(
     [
       rows({ chunk: 2, showFirst: true }),
@@ -424,24 +440,24 @@ const schemeState = (p: Page) =>
     `JSON.stringify([document.querySelector('.s-site').className, getComputedStyle(document.documentElement).colorScheme])`,
   ).then(s => JSON.parse(s) as [string, string])
 
-// the one failed tools.js request is expected; anything else in p.errors (an uncaught throw) fails
+// the one failed request for the tools file is expected; anything else in p.errors (an uncaught throw) fails
 const expectOnlyBlockedTools = (p: Page) => {
   assert.equal(p.errors.length, 1, JSON.stringify(p.errors))
-  assert.match(p.errors[0], /ERR_BLOCKED_BY_CLIENT.*_culm\/tools\.js/)
+  assert.match(p.errors[0], /ERR_BLOCKED_BY_CLIENT.*_culm\/(page|tools)\.js/)
   p.errors.length = 0
 }
 
-test('the chosen scheme is on the page before tools.js is there', async () => {
+test('the chosen scheme is on the page before the tools file is there', async () => {
   // (b) the inline restore script reads the choice; the tools file is not answered, so the one failed request is expected
   await open(
     [btn('flip', [click({ scheme: 'toggle' })])],
-    async (p, reload) => {
+    async (p, reload, file) => {
       await js(p, `localStorage.setItem('culm-scheme', 'dark')`)
-      await reload('_culm/tools.js')
+      await reload(file)
       const [cls, cs] = await schemeState(p)
       assert.match(cls, /s-scheme-dark/)
       assert.equal(cs, 'dark')
-      assert.equal(p.blocked.at(-1), url + '_culm/tools.js')
+      assert.equal(p.blocked.at(-1), url + file)
       expectOnlyBlockedTools(p)
       await js(p, 'localStorage.clear()')
     },
@@ -451,9 +467,9 @@ test('the chosen scheme is on the page before tools.js is there', async () => {
 test('a stored value that is no scheme, or storage that throws, leaves the compiled scheme', async () => {
   // (c)
   const nodes = [btn('flip', [click({ scheme: 'toggle' })])]
-  await open(nodes, async (p, reload) => {
+  await open(nodes, async (p, reload, file) => {
     await js(p, `localStorage.setItem('culm-scheme', 'sepia')`)
-    await reload('_culm/tools.js')
+    await reload(file)
     assert.match((await schemeState(p))[0], /s-scheme-auto/)
     expectOnlyBlockedTools(p)
     await js(p, 'localStorage.clear()')
@@ -465,8 +481,8 @@ test('a stored value that is no scheme, or storage that throws, leaves the compi
   try {
     await open(
       nodes,
-      async (p, reload) => {
-        await reload('_culm/tools.js')
+      async (p, reload, file) => {
+        await reload(file)
         assert.match((await schemeState(p))[0], /s-scheme-auto/)
         expectOnlyBlockedTools(p)
       },

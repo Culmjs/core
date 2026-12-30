@@ -1,3 +1,4 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ICONS } from '../../src/compile/icons.ts'
@@ -77,6 +78,7 @@ const ctx = (icons?: Record<string, string>): ElementCtx => ({
   doc: { pages: [] },
   links: { page: s => s, file: n => n, form: () => '/f' },
   mode: 'live',
+  parts: SITE_PARTS,
   classOf: new Map(),
   ...(icons ? { icons } : {}),
 })

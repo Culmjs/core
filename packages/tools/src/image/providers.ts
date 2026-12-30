@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { short } from '../packages/facts.ts'
 
 export const IMAGE_PROVIDERS = [
   'gemini',
@@ -93,8 +94,15 @@ function binaryOnPath(
 const runExec = (cmd: string, args: string[], opts: { timeout: number }) =>
   new Promise<{ stdout: string; stderr: string }>((ok, no) => {
     execFile(cmd, args, { timeout: opts.timeout }, (err, stdout, stderr) => {
-      if (err) no(new Error(stderr?.trim() || err.message))
-      else ok({ stdout: String(stdout), stderr: String(stderr) })
+      if (err) {
+        // what a program writes of its account and paths is for the person at this computer, never for an agent's reply
+        process.stderr.write(`${cmd}: ${short(stderr || err.message, 2000)}\n`)
+        no(
+          new Error(
+            `${cmd} failed${typeof err.code === 'number' ? ` with exit code ${err.code}` : ''}; what it wrote is in the error output of culm`,
+          ),
+        )
+      } else ok({ stdout: String(stdout), stderr: String(stderr) })
     })
   })
 
@@ -129,6 +137,12 @@ async function readStreamCapped(
   }
   return out
 }
+
+/** The JSON of an answer: a picture of `MAX_BYTES` in base64, and room for what is around it. */
+const readJson = async (res: Response): Promise<unknown> =>
+  JSON.parse(
+    Buffer.from(await readStreamCapped(res, MAX_BYTES * 1.5)).toString('utf8'),
+  )
 
 const decodeBase64 = (b64: string): Uint8Array =>
   new Uint8Array(Buffer.from(b64, 'base64'))
@@ -191,7 +205,7 @@ export function makeImageProvider(
           }),
         })
         if (!res.ok) throw new Error(`OpenAI images answered ${res.status}`)
-        const json = (await res.json()) as {
+        const json = (await readJson(res)) as {
           data?: { b64_json?: string; url?: string }[]
         }
         const b64 = json.data?.[0]?.b64_json
@@ -234,7 +248,7 @@ export function makeImageProvider(
           body: JSON.stringify(body),
         })
         if (!res.ok) throw new Error(`Gemini images answered ${res.status}`)
-        const json = (await res.json()) as {
+        const json = (await readJson(res)) as {
           predictions?: { bytesBase64Encoded?: string; mimeType?: string }[]
           candidates?: {
             content?: {
@@ -268,6 +282,11 @@ export function makeImageProvider(
       const exec = pe.execFn ?? runExec
       return async req => {
         const model = req.model ?? config?.model ?? 'gpt-image-2'
+        // a word that starts with a dash could be read as an option of the program
+        const prompt = stylePrompt(req).replace(/^[\s-]+/, '')
+        if (!prompt) throw new Error('the prompt has no words')
+        if (model.startsWith('-'))
+          throw new Error('a model name does not start with "-"')
         const work = await mkdtemp(join(tmpdir(), 'culm-hf-'))
         try {
           const outPath = join(work, 'out.png')
@@ -276,7 +295,7 @@ export function makeImageProvider(
             [
               'generate',
               '--prompt',
-              stylePrompt(req),
+              prompt,
               '--aspect',
               req.aspect,
               '--model',
@@ -293,6 +312,8 @@ export function makeImageProvider(
             files.find(n => n === 'out.png') ??
             files.find(n => /\.(png|webp|jpe?g)$/i.test(n))
           if (!picked) throw new Error('higgsfield produced no image file')
+          if ((await stat(join(work, picked))).size > MAX_BYTES)
+            throw new Error(`higgsfield wrote more than ${MAX_BYTES} bytes`)
           const bytes = new Uint8Array(await readFile(join(work, picked)))
           const ext = picked.toLowerCase().endsWith('.webp')
             ? 'webp'
@@ -325,7 +346,7 @@ export function makeImageProvider(
           const bytes = await readStreamCapped(res)
           return { bytes, ext: extFromMime(ct), provider: 'http', model }
         }
-        const json = (await res.json()) as {
+        const json = (await readJson(res)) as {
           b64_json?: string
           imageBase64?: string
           mimeType?: string

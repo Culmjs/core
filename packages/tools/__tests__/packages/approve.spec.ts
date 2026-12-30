@@ -453,6 +453,7 @@ test('the approval text lists the acts of each island, one line each, and the lo
   island.acts = [
     { name: 'highlight', description: 'One\nbar.\u001b[2K', class: 'page' },
     { name: 'order', description: 'Sends an order.', class: 'send' },
+    { name: 'now', description: 'Now.', class: 'page', changes: true },
   ]
   files.set('islands/stock.json', JSON.stringify(island))
   const dir = await withShop(files)
@@ -466,7 +467,13 @@ test('the approval text lists the acts of each island, one line each, and the lo
     text,
   )
   assert.ok(lines.includes('  stock order (send): Sends an order.'), text)
-  assert.equal((await lockOf(dir)).packages.shop!.facts.acts?.length, 2)
+  assert.ok(
+    lines.includes(
+      '  stock now (page, its tools change while the page is open): Now.',
+    ),
+    text,
+  )
+  assert.equal((await lockOf(dir)).packages.shop!.facts.acts?.length, 3)
 })
 
 test('approval diff classifies added and removed files named like Object.prototype keys accurately', async () => {

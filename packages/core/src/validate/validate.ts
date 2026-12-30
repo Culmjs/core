@@ -1,3 +1,4 @@
+import { fillFields } from '../document/each.ts'
 import {
   CODES,
   SCHEMA_VERSION,
@@ -9,16 +10,20 @@ import {
   type SiteDocument,
   type SiteStyles,
   type SurfaceProfile,
+  LOOK_FAMILIES,
 } from '../document/index.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { textBad } from '../document/tools.ts'
+import { LANG_RE } from '../document/languages.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
+import { onlyScheme } from '../document/scheme.ts'
 import { type Registry } from '../registry/index.ts'
 import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
 import { missingRefs } from '../style/decl.ts'
 import { lookStylesOk } from '../style/look.ts'
 import { isFontRef } from '../style/fonts.ts'
 import {
+  choices,
   diagnosticId,
   fieldsOf,
   isStr,
@@ -29,10 +34,11 @@ import { checkShown } from './required.ts'
 import { checkTrees } from './tree.ts'
 import {
   appKeyProblems,
-  siteActionProblems,
+  isMoot,
+  onSurface,
   surfaceProblems,
 } from './surface.ts'
-import { checkCustomEffects, checkedRegistrations } from './gpu.ts'
+import { checkCustomEffects, type CheckedEffect } from './gpu.ts'
 import { SITE } from './siteChecks.ts'
 
 export const TOP_KEYS = fieldsOf<SiteDocument>({
@@ -55,7 +61,11 @@ export const TOP_KEYS = fieldsOf<SiteDocument>({
   grants: true,
   navigation: true,
   cache: true,
+  redirects: true,
   dnsPrefetch: true,
+  hideEmails: true,
+  print: true,
+  url: true,
   agents: true,
 })
 export const PAGE_KEYS = fieldsOf<Page>({
@@ -64,8 +74,18 @@ export const PAGE_KEYS = fieldsOf<Page>({
   slug: true,
   icon: true,
   navLabel: true,
+  group: true,
+  search: true,
   cache: true,
   dnsPrefetch: true,
+  description: true,
+  image: true,
+  jsonLd: true,
+  titleOnly: true,
+  each: true,
+  lang: true,
+  translationOf: true,
+  notFound: true,
   on: true,
   inMenu: true,
   inFooter: true,
@@ -130,8 +150,10 @@ export const STYLE_ENTRY_KEYS = {
 
 export const LANGUAGE_KEYS = fieldsOf<Language>({
   code: true,
+  name: true,
   dir: true,
   labels: true,
+  overrides: true,
 })
 export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
   siteMenu: true,
@@ -139,8 +161,18 @@ export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
   menu: true,
   languages: true,
   breadcrumb: true,
+  pages: true,
+  onThisPage: true,
+  previous: true,
+  next: true,
+  searchCount: true,
+  searchNone: true,
+  searchFailed: true,
   skip: true,
   trap: true,
+  missing: true,
+  wrong: true,
+  wrongDay: true,
   consent: true,
   consentText: true,
   accept: true,
@@ -155,7 +187,6 @@ export const COMPONENT_KEYS = fieldsOf<Component>({
 })
 
 export const MAX_COMPONENTS = 100
-export const LANG_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/
 
 /** Checks a site document against the registry and returns every problem found. Never throws and never changes `doc`. With `surface`, the document is judged as a runtime surface. */
 export function validateSite(
@@ -173,6 +204,31 @@ export function checkedSite(
   surface?: SurfaceProfile,
 ) {
   return checkedCore(doc, registry, surface, SITE)
+}
+
+const judged = new WeakMap<
+  object,
+  {
+    registry: Registry
+    plugins: number
+    result: ReturnType<typeof checkedCore>
+  }
+>()
+/**
+ * `validateSite` for a caller that compiles this very object next, with this registry, and changes neither in between: the compile then
+ * takes this answer and does not check the site again.
+ */
+export function validateOnce(doc: SiteDocument, registry: Registry): Problem[] {
+  const result = checkedSite(doc, registry)
+  judged.set(doc, { registry, plugins: registry.plugins().length, result })
+  return result.problems
+}
+/** The answer `validateOnce` gave for this object and this registry. */
+export function judgedAlready(doc: unknown, registry: Registry) {
+  const was = isObj(doc) ? judged.get(doc) : undefined
+  return was?.registry === registry && was.plugins === registry.plugins().length
+    ? was.result
+    : undefined
 }
 
 /** `checkedSite` with the site's checks given: a surface's path passes none. */
@@ -204,7 +260,10 @@ export function checkDocument(
   surface: SurfaceProfile | undefined,
   site: SiteChecks | undefined,
 ) {
-  const effects = checkedRegistrations(registry, out)
+  // a surface plays no effect, and registration has checked each one
+  const effects =
+    site?.checkedRegistrations?.(registry, out) ??
+    new Map<string, CheckedEffect>()
   const beforeDocument = out.length
   const bad = (message: string, path?: string) =>
     void out.push({
@@ -244,16 +303,16 @@ export function checkDocument(
           )
       for (const k of ['title', 'icon'] as const)
         if (!isStr(p[k])) bad(`A page ${k} must be text.`, `${at}.${k}`)
-      if (
-        p.navLabel !== undefined &&
-        (!isStr(p.navLabel, 60) ||
-          !p.navLabel ||
-          p.navLabel !== p.navLabel.trim())
-      )
-        bad(
-          'A page navLabel is 1 to 60 characters of text, with no space at either end.',
-          `${at}.navLabel`,
-        )
+      for (const k of ['navLabel', 'group'] as const) {
+        const v = p[k]
+        if (v !== undefined && (!isStr(v, 60) || !v || v !== v.trim()))
+          bad(
+            `A page ${k} is 1 to 60 characters of text, with no space at either end.`,
+            `${at}.${k}`,
+          )
+      }
+      if (p.search !== undefined && typeof p.search !== 'boolean')
+        bad('A page search must be on or off.', `${at}.search`)
       for (const k of ['on', 'inMenu', 'inFooter'] as const)
         if (typeof p[k] !== 'boolean')
           bad(`A page ${k} must be on or off.`, `${at}.${k}`)
@@ -263,15 +322,26 @@ export function checkDocument(
           'A page id is 1 to 20 lowercase letters or digits, and not header or footer.',
           `${at}.id`,
         )
-      else if (ids.has(p.id)) bad('Two pages have the same id.', `${at}.id`)
+      else if (ids.has(p.id))
+        bad(`Two pages have the id "${p.id}".`, `${at}.id`)
       else ids.add(p.id)
-      if (!isStr(p.slug, 200) || !SLUG_RE.test(p.slug))
+      if (
+        !isStr(p.slug, 200) ||
+        !SLUG_RE.test(
+          p.each === undefined
+            ? p.slug
+            : fillFields(p.slug, () =>
+                // a field may hold the whole address
+                (p.slug as string).startsWith('{') ? '/x' : 'x',
+              ),
+        )
+      )
         bad(
           'A page slug is a path beginning with a slash, like / or /about/team, with no trailing slash.',
           `${at}.slug`,
         )
       else if (slugs.has(p.slug))
-        bad('Two pages have the same slug.', `${at}.slug`)
+        bad(`Two pages have the slug "${p.slug}".`, `${at}.slug`)
       else slugs.add(p.slug)
       if (!isObj(p.root)) bad('A page needs a top block.', `${at}.root`)
     })
@@ -320,7 +390,7 @@ export function checkDocument(
         (f.startsWith('cat:') && !Object.hasOwn(FONTS, f.slice(4)))
       )
         bad(
-          'A font must be a system, catalogue or held font (up:<name>); a folder site names a Google family as {google}.',
+          `The font ${typeof f === 'string' ? choices([f]) : 'here'} is not one of ${choices(['sys:sans', 'sys:serif', 'sys:mono'])}, a catalogue font (cat:<name>: ${Object.keys(FONTS).join(', ')}) or a held font (up:<name>); on a folder site, culm add font "<Family>" fetches a Google family, and so does setFonts with {google}; both then name it up:<name>.`,
           `fonts.${i}`,
         )
     })
@@ -362,11 +432,14 @@ export function checkDocument(
         (f.startsWith('up:') && !docFonts.has(f))
       )
         bad(
-          `The look ${fk} uses a font that is invalid or missing from fonts.`,
+          `The look ${fk} uses the font ${choices([f])}, which is invalid or missing from fonts. It takes ${choices(['sys:sans', 'sys:serif', 'sys:mono', ...[...docFonts].filter(x => typeof x === 'string' && !x.startsWith('sys:'))])}.`,
           `look.${fk}`,
         )
     }
-    for (const m of checkLook(look as Look)) bad(m, 'look')
+    for (const m of checkLook(look as Look, onlyScheme(doc) !== 'light')) {
+      bad(m, 'look')
+      if (m.startsWith('The family ')) out.at(-1)!.allowed = [...LOOK_FAMILIES]
+    }
     // the shape holds (checkLook said so): each id it sets must be one a plug-in of this site declares
     const set = (look as Look).styles
     if (set && lookStylesOk(set)) {
@@ -409,9 +482,13 @@ export function checkDocument(
   }
   if (
     doc.centreMaxWidth !== undefined &&
+    doc.centreMaxWidth !== 'all' &&
     typeof doc.centreMaxWidth !== 'boolean'
   )
-    bad('centreMaxWidth must be true or false.', 'centreMaxWidth')
+    bad('centreMaxWidth must be true, false or "all".', 'centreMaxWidth')
+  for (const k of ['hideEmails', 'print'] as const)
+    if (doc[k] !== undefined && typeof doc[k] !== 'boolean')
+      bad(`${k} must be true or false, or left out.`, k)
   const agents = doc.agents
   if (
     agents !== undefined &&
@@ -436,13 +513,23 @@ export function checkDocument(
           Object.keys(l).some(k => !LANGUAGE_KEYS.has(k)) ||
           typeof l.code !== 'string' ||
           !LANG_RE.test(l.code) ||
+          (l.name !== undefined &&
+            (textBad(l.name) || (l.name as string).length > 40)) ||
           (l.dir !== undefined && l.dir !== 'rtl')
         )
-          bad('A language is a code, and may read right to left.', at)
+          bad(
+            'A language is a code, and may have a name of 1 to 40 characters and read right to left.',
+            at,
+          )
         else if (codes.has(l.code)) bad('A language is listed twice.', at)
         else {
           codes.add(l.code)
           const { labels } = l
+          if (surface && l.overrides !== undefined)
+            bad(
+              'A surface has no header or footer for a language to change.',
+              `${at}.overrides`,
+            )
           if (
             labels !== undefined &&
             (!isObj(labels) ||
@@ -454,7 +541,7 @@ export function checkDocument(
               ))
           )
             bad(
-              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, skip, trap, consent, consentText, accept and decline are known.",
+              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, pages, onThisPage, previous, next, searchCount, searchNone, searchFailed, skip, trap, missing, wrong, consent, consentText, accept and decline are known.",
               `${at}.labels`,
             )
         }
@@ -472,18 +559,32 @@ export function checkDocument(
     registry,
     out,
     new Map([...effects].map(([name, d]) => [name, d.settings])),
-    site,
+    // a surface refuses a form in a form in its own words
+    surface && site ? { ...site, nestedForms: undefined } : site,
   )
   // Even when a definition was refused, the attachment reports on its authored owner.
   if (!definitionsOk) return
-  // On a surface, its refusals lead the tree's own problems.
-  if (surface)
-    out.splice(
-      firstTree,
-      0,
-      ...surfaceProblems(doc as unknown as SiteDocument, registry, surface),
+  // On a surface, its refusals lead the tree's own problems, which offer nothing the surface refuses.
+  if (surface) {
+    const own = surfaceProblems(
+      doc as unknown as SiteDocument,
+      registry,
+      surface,
     )
-  else out.push(...siteActionProblems(doc as unknown as SiteDocument, registry))
+    out.push(
+      ...own,
+      ...out
+        .splice(firstTree)
+        .filter(p => !isMoot(p, own))
+        .map(p => onSurface(p, registry, surface)),
+    )
+  } else
+    out.push(
+      ...(site?.siteActionProblems?.(
+        doc as unknown as SiteDocument,
+        registry,
+      ) ?? []),
+    )
   // The two checks below assume a well-formed tree.
   if (!out.length) {
     out.push(...checkShown(doc as unknown as SiteDocument, registry, !!surface))
@@ -492,6 +593,14 @@ export function checkDocument(
     )
   }
   runRules(doc as unknown as SiteDocument, registry, out)
+  // with the checks given here: naming `validateSite` would bring every site check into a surface's client
+  if (!out.length)
+    out.push(
+      ...(site?.languageProblems?.(
+        doc as unknown as SiteDocument,
+        d => checkedCore(d, registry, surface, site).problems,
+      ) ?? []),
+    )
   if (projected)
     return {
       doc:

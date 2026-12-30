@@ -1,4 +1,6 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import {
@@ -20,6 +22,11 @@ const btn = (id: string, d: object): Node => ({
   props: { label: id },
   on: [{ on: 'click', do: d }] as Node['on'],
 })
+// a tracked container: the pointer script wires it only as the page loads
+const tracked = (id: string): Node => ({
+  ...node(id, 'box', [text(`${id}t`, 'x')]),
+  props: { track: true },
+})
 const swap = (nodes: Node[]) => siteWith(nodes, { navigation: 'swap' })
 const page = (doc: SiteDocument) => {
   const r = compilePage(doc, 'home', { registry, mode: 'live' })
@@ -35,11 +42,16 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 // page's HTML is still e9809966ba783d6575adc1bcd7696070405dddb8a55b3ce39312e29b1d978607, the parent commit's
 // beta.9 audit hardening: navHost hardened (validates swap targets before mutating, uses location.replace after pushState/popstate, catches v.finished, targets Culm style, reloads on tracker data-* changes; 2,423 to 2,497 bytes), so its integrity changed; markup and CSS outside the nav integrity hash are unchanged; was a71eb6f66b827cf0960e6fb1f850b67d45672c28a53c4aae57978390344f81f2
 // beta.10 Task 2.7: nav.js finds Culm's own style in both pages (2,497 to 2,489 bytes), so its integrity changed and nothing else; was 78cb48f94ec957fa2a047abc1382b954b46c371711daf1518f951032022d4556
+// beta.11: nav.js may add the page tools' files and runs every inline script of a page (2,489 to 2,478 bytes); with the old integrity put back the page is still 1f30c493ca212ae78ecd17b9b0016252ebdbf38476888748790a71b3ff8d86d2
+// beta.11: nav.js may add the search's file (2,478 to 2,485 bytes); with the old integrity put back the page is still 616788016da433c057eca1c55d72bbe7fe271404d0ed059782ddca8264371b32
+// beta.11: nav.js may add the agents' tool scripts and asks again for a file that failed (2,485 to 2,497 bytes); with the old integrity put back the page is still 7b8379a78d48ed16c85bf8fdb1f99b3725d929a2dd7c8388aae89e129cc90d11
+// beta.11: nav.js keeps the state of the history entry (2,497 to 2,499 bytes); with the old integrity put back the page is still a7992f0c43d6a92498abcd9e97d207009f9b0bcac2ad0c1ebf7f9b3c6b6b56c6
+// beta.11: the two lines above meet in one nav.js (2,496 bytes); with the old integrity put back the page is still 018f0c8adea2291570bb6dcaf8b224720937dea03bb9409ebe9b97a5905adb45
 const PLAIN_SWAP_SHA =
-  '1f30c493ca212ae78ecd17b9b0016252ebdbf38476888748790a71b3ff8d86d2'
+  '98dffc38999544d9ab0659760cc01b76d17e29f46081cad9e78087019d9f010a'
 
-test('a page that loads in full (a scheme button) loads no nav.js', () => {
-  const r = page(swap([btn('b', { scheme: 'toggle' })]))
+test('a page that loads in full (a tracked container) loads no nav.js', () => {
+  const r = page(swap([tracked('b')]))
   assert.match(r.html, /<html[^>]* data-n="0"/)
   assert.ok(!r.html.includes('nav.js'))
   assert.ok(!r.assets?.some(a => a.path === '_culm/nav.js'))
@@ -51,12 +63,13 @@ test('a plain page of a swap site still loads nav.js, and its HTML is the parent
   const r = page(swap([text('a', 'Hello')]))
   assert.match(r.html, /<html[^>]* data-n="1"/)
   assert.ok(r.html.includes(NAV))
-  assert.equal(r.stats.scriptBytes.nav, 2489)
-  assert.equal(sha(r.html), PLAIN_SWAP_SHA)
+  // with the names of the agents' scripts and the second try of a file that failed
+  assert.equal(r.stats.scriptBytes.nav, 2496)
+  assert.equal(sha(withPattern(r.html)), PLAIN_SWAP_SHA)
 })
 
 test('one page can swap: nav.js, its hash and connect-src stay, on that page only', () => {
-  const doc = twoPages([text('a', 'Hello')], [btn('c', { copy: 'address' })], {
+  const doc = twoPages([text('a', 'Hello')], [tracked('c')], {
     navigation: 'swap',
   })
   const s = compileSite(doc, { registry })
@@ -71,8 +84,8 @@ test('one page can swap: nav.js, its hash and connect-src stay, on that page onl
 
 test('no page can swap: no nav.js, no nav hash, connect-src none', () => {
   const doc = twoPages(
-    [btn('b', { scheme: 'toggle' })],
-    [btn('c', { copy: 'address' })],
+    [tracked('b'), btn('s', { scheme: 'toggle' })],
+    [tracked('c')],
     { navigation: 'swap' },
   )
   const s = compileSite(doc, { registry })
@@ -83,18 +96,53 @@ test('no page can swap: no nav.js, no nav hash, connect-src none', () => {
   for (const f of s.files) assert.ok(!f.content.includes('nav.js'), f.path)
   // the nav hash is the one thing a swap site adds to script-src
   const swapping = compileSite(
-    twoPages([text('a', 'Hi')], [btn('c', { copy: 'address' })], {
+    twoPages([text('a', 'Hi')], [tracked('c')], {
       navigation: 'swap',
     }),
     { registry },
   )
   const hashes = (s: CompiledSite) =>
     new Set(file(s, '_headers').match(/'sha256-[^']+'/g))
-  // the scheme page's restore script adds its own hash where the swap site adds nav's, so the two sets are as large
   assert.ok(hashes(swapping).has(`'${NAV_INTEGRITY}'`))
   assert.ok(!hashes(s).has(`'${NAV_INTEGRITY}'`))
   assert.ok(hashes(s).has(`'${SCHEME_INTEGRITY}'`))
-  assert.equal(hashes(swapping).size, hashes(s).size)
+  // and a scheme button adds two: the restore script and page.js
+  assert.equal(hashes(swapping).size + 1, hashes(s).size)
+})
+
+test('a page of a swap site that loads in full says every reason, and a site counts its pages', () => {
+  const why = (doc: SiteDocument, more: object = {}) => {
+    const r = compilePage(doc, 'home', { registry, mode: 'live', ...more })
+    assert.ok(r.ok, JSON.stringify(r.problems))
+    return r.fullLoad
+  }
+  assert.equal(why(swap([text('a', 'Hello')])), undefined)
+  assert.deepEqual(why(swap([tracked('b')]), { hostScripts: ['window.x=1'] }), [
+    'pointer tracking',
+    'a script of a plug-in',
+  ])
+  // a site that does not swap has nothing to say
+  assert.equal(why(siteWith([tracked('b')])), undefined)
+  assert.equal(
+    compileSite(siteWith([tracked('b')]), { registry }).swap,
+    undefined,
+  )
+  const small = {
+    ...registry,
+    limits: { ...registry.limits, appScripts: 2000 },
+  }
+  assert.deepEqual(why(swap([text('a', 'Hello')]), { registry: small }), [
+    'its scripts and nav.js pass limits.appScripts',
+  ])
+  const doc = twoPages([text('a', 'Hello')], [tracked('c')], {
+    navigation: 'swap',
+  })
+  const s = compileSite(doc, { registry })
+  assert.deepEqual(s.swap, {
+    pages: 2,
+    full: [{ title: doc.pages[1]!.title, why: ['pointer tracking'] }],
+  })
+  assert.ok(!('swap' in s.manifest))
 })
 
 test('a sticky header sets scroll-padding-top', () => {

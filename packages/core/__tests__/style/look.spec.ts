@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Look, SiteStyles } from '../../src/document/index.ts'
+import {
+  LOOK_FAMILIES,
+  type Look,
+  type LookFamily,
+  type SiteStyles,
+} from '../../src/document/index.ts'
 import {
   checkLook,
   checkSiteStyles,
   defaultSiteStyles,
-  LOOK_FAMILIES,
 } from '../../src/style/index.ts'
 import {
   badTokens,
@@ -411,7 +415,7 @@ test('LOOK_FAMILIES holds 51 distinct families', () => {
 test('checkLook passes a good look and names each problem', () => {
   assert.deepEqual(checkLook(plain), [])
   assert.deepEqual(checkLook({ ...plain, accent: '#ffcc00' }), [])
-  const family = checkLook({ ...plain, family: 'Nope' })
+  const family = checkLook({ ...plain, family: 'Nope' as LookFamily })
   assert.equal(family.length, 1)
   assert.match(family[0], /family/)
   assert.match(
@@ -439,7 +443,7 @@ test('checkLook reports a dark-palette failure that light does not have', () => 
     bg: '#ffffff',
   }
   assert.deepEqual(checkLook(boldMono), [
-    'In dark, the brand colour is too faint on the background.',
+    'In dark, the brand colour is too faint on the background: #7c7c7c on #16151b is 4.34 to 1, and it needs 4.5.',
   ])
 })
 
@@ -658,7 +662,7 @@ test('checkLook refuses falsy and non-string accent/hex values and never throws 
   }
   const symFamily = checkLook({
     ...plain,
-    family: Symbol('f') as unknown as string,
+    family: Symbol('f') as unknown as LookFamily,
   })
   assert.ok(symFamily.some(p => /family/.test(p)))
 })

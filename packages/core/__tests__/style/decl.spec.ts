@@ -457,7 +457,15 @@ test('new properties: each is accepted at its edge and refused just past it', ()
         { top: 'fit' },
       ],
       ['box', 'inset', { bottom: px(2000) }, { bottom: px(2001) }],
-      ['box', 'inset', { left: px(1) }, { start: px(1) }],
+      ['box', 'inset', { left: px(1) }, { left: px(1), start: px(1) }],
+      ['box', 'inset', { start: px(1), end: px(2) }, { inline: px(1) }],
+      ['box', 'fade', 'start', 'inline-start'],
+      [
+        'box',
+        'move',
+        { x: px(1), y: px(0), physical: true },
+        { x: px(1), y: px(0), physical: false },
+      ],
       ['box', 'rotate', 360, 361],
       ['box', 'rotate', -360, -361],
       ['box', 'rotate', 0, Infinity],
@@ -513,9 +521,9 @@ test('new properties: each is accepted at its edge and refused just past it', ()
       ['box', 'clip', 'arch', 'star'],
       ['box', 'fade', 'left', 'middle'],
       ['text', 'fluidSize', { min: 16, max: 24 }, { min: 24, max: 16 }],
-      ['text', 'fluidSize', { min: 8, max: 240 }, { min: 7, max: 240 }],
-      ['text', 'fluidSize', { min: 240, max: 240 }, { min: 8, max: 241 }],
-      ['text', 'size', 240, 241],
+      ['text', 'fluidSize', { min: 8, max: 600 }, { min: 7, max: 600 }],
+      ['text', 'fluidSize', { min: 600, max: 600 }, { min: 8, max: 601 }],
+      ['text', 'size', 600, 601],
       ['text', 'size', 8, 7],
       ['text', 'lineHeight', 4, 4.1],
       ['text', 'lineHeight', 0.8, 0.79],
@@ -830,7 +838,7 @@ test('checkStyle takes when layers for the kind and refuses a name outside the g
     ],
   })
   assert.deepEqual(ok.problems, [])
-  assert.equal(ok.style?.when?.[0].decl.color, 'brand')
+  assert.equal(ok.style?.when?.[0].decl?.color, 'brand')
   assert.ok(
     checkStyle('text', { when: [{ state: 'a"b', is: 'a', decl: {} }] }).problems
       .length > 0,
@@ -1050,7 +1058,7 @@ test('a table row takes a transition and refuses a bad one at its own path', () 
   const [p] = checkStyle('table-row', {
     hover: { transition: { ...t, ms: 9000 } },
   }).problems
-  assert.match(p, /^style\.hover\.transition /)
+  assert.match(p, /^style\.hover\.transition\.ms .*0 to 2000$/)
 })
 
 test('a refused colour names the colours it can take', () => {
@@ -1163,4 +1171,58 @@ test('colorCss and shadowText guard prototype lookups, and shadow arrays reject 
     checkStyle('box', { base: { shadow: sparse } }).problems.length,
     1,
   )
+})
+
+test('the plain type keys write their CSS, and a later count keeps the gap and the rule', () => {
+  assert.equal(
+    declCss(
+      {
+        figures: 'tabular',
+        indent: 1.5,
+        hyphens: 'auto',
+        balance: true,
+        keepWhole: true,
+        spanColumns: true,
+      },
+      ctx,
+    ),
+    'font-variant-numeric:tabular-nums;break-inside:avoid;column-span:all;text-indent:1.5em;-webkit-hyphens:auto;hyphens:auto;text-wrap:pretty;text-wrap:balance',
+  )
+  assert.equal(
+    declCss(
+      {
+        textColumns: {
+          count: 3,
+          gap: { step: 'l' },
+          rule: { width: 1, color: 'line' },
+        },
+      },
+      ctx,
+    ),
+    'column-count:3;column-gap:var(--s-space-l);column-rule:1px solid var(--s-line)',
+  )
+  assert.equal(declCss({ textColumns: 1 }, ctx, true), 'column-count:1')
+})
+
+test('a wrong part of textColumns is named, and the keys are refused where a kind has no text', () => {
+  const said = (base: unknown, kind = 'box') =>
+    checkStyle(kind as 'box', { base }).problems.join(' ')
+  assert.match(
+    said({ textColumns: { count: 2, space: 4 } }),
+    /textColumns has a key it does not take: "space"; it takes "count", "gap", "rule"/,
+  )
+  assert.match(said({ textColumns: { gap: 4 } }), /textColumns needs "count"/)
+  assert.match(said({ textColumns: { count: 5 } }), /textColumns\.count/)
+  assert.match(
+    said({ textColumns: { count: 2, rule: { width: 1 } } }),
+    /textColumns\.rule/,
+  )
+  assert.match(said({ keepWhole: false }), /keepWhole/)
+  assert.match(said({ side: { width: 240 } }), /side needs "foldOn"/)
+  assert.match(
+    said({ side: { width: 240, foldOn: 'never' } }),
+    /side\.foldOn has a value that is not allowed; it takes "phone"\|"sm"\|"md"\|"tablet"/,
+  )
+  assert.match(said({ indent: 9 }), /indent/)
+  assert.match(said({ hyphens: 'auto' }, 'image'), /hyphens does not apply/)
 })

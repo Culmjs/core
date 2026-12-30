@@ -21,6 +21,7 @@ import {
   surfaceDoc,
 } from '../../core/__tests__/surfaceKit.ts'
 import { createSurface } from '../src/index.ts'
+import { editCss } from '../src/mountHost.ts'
 import { changed, entries } from '../src/patch.ts'
 import type {
   Content,
@@ -84,6 +85,46 @@ export function registry(): Registry {
   return r
 }
 
+/** A map the page draws, and `P` with it. */
+export const TRIP: Plugin = {
+  name: 'trip',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  islands: [
+    {
+      name: 'map',
+      drawn: 'host',
+      size: { h: 320 },
+      settings: [
+        { key: 'places', label: 'Place ids, with commas', type: 'text' },
+        { key: 'zoom', label: 'Zoom', type: 'number', min: 1, max: 18 },
+        { key: 'more', label: 'More', type: 'link' },
+        { key: 'pin', label: 'Pin', type: 'asset' },
+        { key: 'line', label: 'Line', type: 'color' },
+      ],
+    },
+  ],
+}
+export const trip = (more: Partial<SurfaceOptions> = {}) => {
+  const r = registry()
+  r.use(TRIP)
+  return make({ registry: r, profile: { ...P, islands: ['map'] }, ...more })
+}
+export const mapNode = (settings: object = { places: 'louvre', zoom: 13 }) => ({
+  id: 'm',
+  kind: 'island',
+  props: { island: 'map', settings },
+  children: [
+    {
+      id: 'mf',
+      kind: 'text',
+      props: { runs: [{ text: 'They are 15 minutes apart on foot.' }] },
+    },
+  ],
+})
+
 export const text = (id: string, words: string, more: object = {}) =>
   ({
     op: 'add',
@@ -137,32 +178,58 @@ export function make(more: Partial<SurfaceOptions> = {}): Surface {
 /** The full state a mount holds after `patch`: `css`/`fonts` replaced when present, entries replaced, ids no entry reaches from '' dropped; `v` from the patch. */
 export function merge(state: Patch, patch: Patch): Patch {
   const all = { ...state.nodes, ...patch.nodes }
+  const full = {
+    ...state.nodes,
+    ...state.newer,
+    ...patch.nodes,
+    ...patch.newer,
+  }
   const nodes: Patch['nodes'] = {}
   const walk = (c: Content | PatchElement) => {
     if (typeof c === 'string') return
     if ('tag' in c) c.content.forEach(walk)
     else keep(c.id)
   }
+  const newer: Patch['nodes'] = {}
   const keep = (id: string) => {
     nodes[id] = all[id]!
+    if (full[id] !== all[id]) newer[id] = full[id]!
     walk(all[id]!)
   }
   keep('')
+  const rest = { ...state }
+  delete rest.newer
+  const actions = patch.actions ?? state.actions
+  delete rest.actions
+  delete rest.reset
+  const reset = Object.fromEntries(
+    Object.entries({ ...state.reset, ...patch.reset }).filter(([id]) =>
+      Object.hasOwn(nodes, id),
+    ),
+  )
   return {
-    ...state,
+    ...rest,
     v: patch.v,
-    css: patch.css ?? state.css,
+    revision: patch.revision,
+    css:
+      typeof patch.css === 'object'
+        ? editCss(state.css as string, patch.css)
+        : (patch.css ?? state.css),
     fonts: patch.fonts ?? state.fonts,
     nodes,
+    ...(Object.keys(newer).length && { newer }),
+    ...(actions?.length && { actions }),
+    ...(Object.keys(reset).length && { reset }),
   }
 }
 
 const ICON_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g><path d="M1 1h2"/></g></svg>'
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g transform="rotate(5)" opacity=".9"><path d="M1 1h2" fill-rule="evenodd" clip-rule="evenodd" fill-opacity=".5"/></g><polyline points="1 1 2 2" stroke-miterlimit="4" stroke-dasharray="1 2" stroke-opacity=".5"/></svg>'
 const WEB = 'https://example.com/'
 const EVERY_PROFILE: SurfaceProfile = {
   ...P,
   kinds: [...PROFILE.kinds, 'icon'],
+  islands: ['map'],
   elements: 100000,
   depth: 100,
 }
@@ -277,6 +344,7 @@ function byHand(): Node[] {
       children: [
         btn('btoggle', {}, click({ toggle: 'flipped' })),
         btn('bset', {}, click({ set: 'mode', to: 'b' })),
+        btn('bseta', {}, click({ set: 'mode', to: 'a' })),
         word('tgt', [{ text: 'target' }]),
         btn('bscroll', {}, click({ scrollTo: 'tgt' })),
         btn('bgo', {}, click({ goTo: { url: WEB } })),
@@ -334,12 +402,40 @@ function byHand(): Node[] {
     n('af', 'form', {
       action: { name: 'send', description: 'Send it' },
       children: [
-        field('f1', { name: 'name', key: 'one', value: 'Pedro' }),
-        field('f2', { name: 'email', input: 'email', key: 'two' }),
+        field('f1', {
+          name: 'name',
+          key: 'one',
+          value: 'Pedro',
+          hint: 'As on your card',
+          error: 'Too short',
+        }),
+        field('f2', { name: 'email', input: 'email', key: 'two', dir: 'ltr' }),
         field('f3', { name: 'subject', input: 'search', key: 'three' }),
         field('f4', { name: 'subject', input: 'number', key: 'four' }),
         field('f5', { name: 'message', key: 'five' }),
         field('f6', { name: 'name', required: true, key: 'six' }),
+        field('f7', {
+          input: 'select',
+          key: 'seven',
+          options: [
+            { value: 'a', label: 'A', group: 'G' },
+            { value: 'b', label: 'B' },
+          ],
+          value: 'b',
+        }),
+        field('f8', {
+          input: 'radio',
+          key: 'eight',
+          options: [
+            { value: 'a', label: 'A' },
+            { value: 'b', label: 'B' },
+          ],
+          value: 'a',
+        }),
+        field('f9', { input: 'checkbox', key: 'nine', checked: true }),
+        field('f10', { input: 'switch', key: 'ten' }),
+        field('f11', { input: 'range', key: 'el', min: 0, max: 24, step: 4 }),
+        field('f12', { input: 'date', key: 'tw', min: '2026-01-01' }),
         btn('fgo'),
       ],
     }),
@@ -354,10 +450,12 @@ function byHand(): Node[] {
       children: [word('gw', [{ text: 'g' }])],
     }),
     n('tb', 'table', {
-      props: { header: true },
+      props: { header: true, rowHeader: true, caption: 'Plans' },
       children: [
         n('tr1', 'table-row', {
-          children: [n('tc1', 'table-cell', { children: [] })],
+          children: [
+            n('tc1', 'table-cell', { props: { sorted: 'asc' }, children: [] }),
+          ],
         }),
         n('tr2', 'table-row', {
           children: [n('tc2', 'table-cell', { props: { span: 2 } })],
@@ -368,6 +466,9 @@ function byHand(): Node[] {
       repeat: { source: 'tasks' },
       children: [
         n('trow', 'box', {
+          style: {
+            when: [{ state: 'item.title', is: 'A', decl: { opacity: 0.5 } }],
+          },
           children: [
             word('ttitle', [
               { text: '', bind: { from: 'item', field: 'title' } },
@@ -378,13 +479,23 @@ function byHand(): Node[] {
                 btn(
                   'tact',
                   {},
-                  { action: { name: 'done', description: 'Done' } },
+                  {
+                    action: {
+                      name: 'done',
+                      description: 'Done',
+                      moves: 'row',
+                    },
+                  },
                 ),
               ],
             }),
           ],
         }),
       ],
+    }),
+    n('map', 'island', {
+      props: mapNode().props,
+      children: [word('mfall', [{ text: 'Map' }])],
     }),
     shape('s1', { type: 'rect', radius: [1, 2, 3, 4] }),
     shape('s2', { type: 'ellipse' }),
@@ -396,7 +507,12 @@ function byHand(): Node[] {
     shape(
       's8',
       { type: 'scene' },
-      { marks: [{ rect: [0, 0, 10, 10] }, { label: 'hi', at: [5, 5] }] },
+      {
+        marks: [
+          { rect: [0, 0, 10, 10], rotate: 20 },
+          { label: 'hi', at: [5, 5] },
+        ],
+      },
     ),
     shape('s9', {
       type: 'curve',
@@ -487,6 +603,7 @@ export function everything(): {
   options: SurfaceCompileOptions
 } {
   const reg = registry()
+  reg.use(TRIP)
   const doc = surfaceDoc(...generated(reg), ...byHand(), ...blocks(reg))
   return {
     doc,
@@ -505,14 +622,16 @@ export function everything(): {
 export function fullState(
   c: Extract<CompiledSurface, { ok: true }>,
   surface = 'all',
-): Patch {
+): Patch & { css: string } {
   return {
     surface,
     from: 0,
     v: 1,
+    revision: 0,
     css: c.css,
     fonts: c.fonts,
     nodes: changed(new Map(), entries(c.tree)),
+    ...(c.actions.length && { actions: c.actions }),
   }
 }
 
@@ -538,6 +657,27 @@ export const HOSTILE_PATCHES: {
   patch: unknown
   reason: RegExp
 }[] = [
+  {
+    name: "a slot of the page's own",
+    patch: holding({ a: el('slot', { name: 'title' }) }),
+    reason: /an attribute that is not allowed: name/,
+  },
+  ...[null, [], { a: 'x' }, { a: 1.5 }].map(reset => ({
+    name: `reset ${JSON.stringify(reset)}`,
+    patch: holding({ a: el('p') }, { reset }),
+    reason: /malformed/,
+  })),
+  ...[
+    {},
+    [null],
+    [{ node: 'a', name: 'b' }],
+    [{ node: 1, name: 'b', description: 'c' }],
+    [{ node: 'a', name: 'b', description: 'c', input: 'x' }],
+  ].map(actions => ({
+    name: `actions ${JSON.stringify(actions)}`,
+    patch: holding({ a: el('p') }, { actions }),
+    reason: /malformed/,
+  })),
   ...[
     'script',
     'iframe',
@@ -562,6 +702,7 @@ export const HOSTILE_PATCHES: {
     'action',
     'xlink:href',
     'srcset',
+    'style',
   ].map(name => ({
     name: `attribute ${name}`,
     patch: withAttr(name, 'x'),
@@ -598,6 +739,45 @@ export const HOSTILE_PATCHES: {
     patch: withAttr('id', 'cookie'),
     reason: /value that is not allowed: id/,
   },
+  // a radio group's name is the compiler's own: never one a form or the document has, nor one on another input
+  ...['querySelectorAll', 'submit', 'cookie', 'r-', '_x', ''].map(name => ({
+    name: `radio name ${name}`,
+    patch: holding({ a: el('input', { type: 'radio', name }) }),
+    reason: /value that is not allowed: name/,
+  })),
+  ...['text', 'checkbox'].map(type => ({
+    name: `name on a ${type} input`,
+    patch: holding({ a: el('input', { type, name: 'r-a' }) }),
+    reason: /attribute that is not allowed: name/,
+  })),
+  ...['password', 'file', 'hidden', 'image', 'submit', 'reset', 'TEXT', ''].map(
+    type => ({
+      name: `input type ${type}`,
+      patch: holding({ a: el('input', { type }) }),
+      reason: /value that is not allowed: type/,
+    }),
+  ),
+  {
+    name: 'name on a select',
+    patch: holding({ a: el('select', { name: 'r-a' }) }),
+    reason: /attribute that is not allowed: name/,
+  },
+  ...(
+    [
+      ['checked', 'false'],
+      ['selected', 'x'],
+      ['min', 'x'],
+      ['max', '1;2'],
+      ['step', 'javascript:1'],
+      ['aria-pressed', 'mixed'],
+      ['dir', 'auto'],
+      ['aria-sort', 'other'],
+    ] as const
+  ).map(([name, v]) => ({
+    name: `${name} ${v}`,
+    patch: holding({ a: el('input', { [name]: v }) }),
+    reason: new RegExp(`value that is not allowed: ${name}`),
+  })),
   // only what Culm writes: a patch cannot say that something is not disabled, nor put words in the mark
   ...(
     [
@@ -616,7 +796,7 @@ export const HOSTILE_PATCHES: {
   ...[
     el('div', { 'aria-disabled': 'true' }),
     el('div', { role: 'tabpanel', 'aria-disabled': 'true' }),
-    ...['a', 'button', 'input', 'textarea'].flatMap(tag => [
+    ...['a', 'button', 'input', 'select', 'textarea'].flatMap(tag => [
       el(tag, { 'data-off': '' }),
       el(tag, { 'aria-disabled': 'true' }),
       el(tag, { role: 'group', 'aria-disabled': 'true' }),
@@ -764,3 +944,37 @@ export function readStream(name: string): string[] {
     .split('\n')
     .filter(l => l.trim())
 }
+
+/** A form held back by a required box that its state hides at first; `show` turns the state. */
+export const heldForm = (labels?: object, box?: object): SiteDocument => ({
+  ...surfaceDoc(
+    n('fm', 'form', {
+      state: [{ name: 'more', values: 'on-off', initial: 'on' }],
+      action: { name: 'save', description: 'Save it' },
+      children: [
+        n('q', 'field', { props: { label: 'Name', key: 'q' } }),
+        n('agree', 'field', {
+          props: {
+            name: 'message',
+            label: 'I agree',
+            key: 'agree',
+            input: 'checkbox',
+            required: true,
+            ...box,
+          },
+          style: {
+            when: [{ state: 'more', is: 'on', decl: { hidden: true } }],
+          },
+        }),
+        n('show', 'button', {
+          props: { label: 'Show' },
+          on: [{ on: 'click', do: { toggle: 'more' } }],
+        }),
+        n('b', 'button', { props: { label: 'Send' } }),
+      ],
+    }),
+  ),
+  ...(labels && {
+    languages: [{ code: 'ar', name: 'Arabic', dir: 'rtl', labels } as never],
+  }),
+})

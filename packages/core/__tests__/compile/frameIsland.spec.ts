@@ -129,7 +129,7 @@ test('a framed island is one iframe: sandbox allow-scripts only, a title, lazy, 
   assert.ok(!/data-i|islands\/counter/.test(r.html))
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['base', 'live', 'islands', 'frames/counter'],
+    ['live', 'islands', 'frames/counter'],
   )
   assert.ok(!r.assets?.some(a => a.path.startsWith('_culm/islands/')))
 })
@@ -264,7 +264,7 @@ test('a local island asked to run framed is a frame; a package island asked to r
   assert.equal(iframes(local.html).length, 1)
   assert.deepEqual(
     local.scripts.map(s => s.name),
-    ['base', 'islands', 'frames/counter'],
+    ['islands', 'frames/counter'],
   )
   // untrusted: the compiler fails closed to the fallback; validation says why
   // untrusted: the page is refused, and says why

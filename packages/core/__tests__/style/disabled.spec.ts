@@ -153,7 +153,15 @@ test('value is the text a text input starts with: accepted on text, email, searc
   assert.deepEqual(said({ input: 'date', value: '2026-12-17' }), [])
   assert.deepEqual(said({ value: 'x'.repeat(500) }), [])
   assert.deepEqual(said({ value: 'x'.repeat(501) }), [
-    ['props.value', 'Its value is not text or a number, or is too long.'],
+    [
+      'props.value',
+      'Its value is longer than 500 characters: only a message field starts with more, up to 5,000.',
+    ],
+  ])
+  // a message shows a long answer back
+  assert.deepEqual(said({ name: 'message', value: 'x'.repeat(5000) }), [])
+  assert.deepEqual(said({ name: 'message', value: 'x'.repeat(5001) }), [
+    ['props.value', 'Its value has 5001 characters; it takes 5000 at most.'],
   ])
   assert.deepEqual(said({ value: '' }), [])
 })
@@ -176,7 +184,6 @@ test('a text input takes value as text, a number input as the text of a number a
     )
   for (const value of [
     'abc',
-    '',
     ' ',
     '1e999',
     '0x10',
@@ -192,9 +199,11 @@ test('a text input takes value as text, a number input as the text of a number a
         'Its value is not a number: a number field starts with a number written as text, for example "3.5".',
       ],
     ])
-  for (const value of ['3.5', '-2', '0', '1e3', '.5', '-0', '1E-2'])
+  // an empty text is an empty field
+  assert.deepEqual(said({ input: 'date', value: '' }), [])
+  for (const value of ['', '3.5', '-2', '0', '1e3', '.5', '-0', '1E-2'])
     assert.deepEqual(said({ input: 'number', value }), [])
-  for (const value of ['today', '2026-13-01', '2026-2-3', ''])
+  for (const value of ['today', '2026-13-01', '2026-2-3'])
     assert.deepEqual(said({ input: 'date', value }), [
       [
         'props.value',
@@ -746,17 +755,13 @@ test('a surface takes disabled on a text field and a textarea, and writes it on 
   }
 })
 
-test('a surface refuses a checkbox, a radio and a select with their checked and value under surface.control', () => {
+test('a surface takes a checkbox, a radio and a select with their checked and value', () => {
   for (const props of [
     { input: 'checkbox', checked: true },
     { input: 'radio', options: OPTS, value: 'a' },
     { input: 'select', options: OPTS, value: 'b b' },
   ])
-    assert.deepEqual(
-      found(surfaceOf(props)),
-      [['POLICY_VIOLATION', 'surface.control', 'f']],
-      JSON.stringify(props),
-    )
+    assert.deepEqual(found(surfaceOf(props)), [], JSON.stringify(props))
 })
 
 // ---- where a component sets it
@@ -812,7 +817,7 @@ test("an override and a variant patch with a key that is not paint, in darkHover
           [
             [
               'root',
-              'variants',
+              'variants.0',
               `A look's change to "go" has a style that is not allowed: Its ${NOT(layer, key)}.`,
             ],
           ],

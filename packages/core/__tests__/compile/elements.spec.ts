@@ -1,3 +1,4 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { count } from '../../src/document/index.ts'
@@ -25,7 +26,13 @@ const doc = { pages: [] } as ElementCtx['doc']
 const base = (
   classOf: [string, string][] = [['t', 'c0']],
   mode: 'edit' | 'live' = 'live',
-): ElementCtx => ({ doc, links, mode, classOf: new Map(classOf) })
+): ElementCtx => ({
+  doc,
+  links,
+  mode,
+  parts: SITE_PARTS,
+  classOf: new Map(classOf),
+})
 const html = (
   w: Node,
   mode: 'edit' | 'live' = 'live',
@@ -79,7 +86,10 @@ test('a header table puts th in its first row', () => {
       ],
     },
   )
-  assert.equal(html(table), '<table><tbody><tr><th></th></tr></tbody></table>')
+  assert.equal(
+    html(table),
+    '<table><thead><tr><th scope="col"></th></tr></thead></table>',
+  )
   // a live header table with only its header row left never wraps <th> inside <template>
   const lone = html(
     n(
@@ -95,7 +105,7 @@ test('a header table puts th in its first row', () => {
       },
     ),
   )
-  assert.match(lone, /<tbody><tr><th><\/th><\/tr><\/tbody>/)
+  assert.match(lone, /<thead><tr><th scope="col"><\/th><\/tr><\/thead>/)
   assert.doesNotMatch(lone, /<template>/)
 })
 
@@ -559,7 +569,7 @@ test('a code text writes pre and code, each coloured run with its page class', (
   assert.equal(
     html(w, 'live', {}, [
       ['t', 'c0'],
-      ['code:#112233|#aabbcc', 'k0'],
+      ['code:{"color":"#112233"}|#aabbcc', 'k0'],
     ]),
     '<pre class="c0"><code><span class="k0">let</span> x</code></pre>',
   )
@@ -1087,6 +1097,21 @@ test("a menu's icons come only from the table", () => {
   assert.match(out, /<a href="\/cv">CV &lt;b&gt;<\/a>/)
 })
 
+test("a menu draws a page's icon from the site's own files", () => {
+  const page = { ...(pages as unknown as object[])[1], icon: 'lucide:zap' }
+  const out = menu(
+    { which: 'menu', icons: 'on' },
+    {
+      doc: { pages: [page] } as never,
+      icons: {
+        'lucide:zap':
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 2h3"/></svg>',
+      },
+    },
+  )
+  assert.match(out, /<svg[^>]*><path d="M1 2h3"\/><\/svg>Talks/)
+})
+
 test('a dropdown menu is a native disclosure', () => {
   assert.equal(
     menu({ which: 'footer', as: 'dropdown', drop: 'up' }),
@@ -1612,4 +1637,19 @@ test('rendersButton says what the compiler writes: a <button> or an <a>, link or
     go(top, null, false)
     assert.equal(said, written, name)
   }
+})
+
+test("a row's picture named by its file is drawn, as assetId is; an address that is not allowed is not", () => {
+  const img = (src: string) => html(n('t', 'image', { src, alt: 'A' }))
+  assert.match(img('bannai.svg'), /<img[^>]*src="\/f\/bannai\.svg"/)
+  assert.match(img('rooms/bannai 2.svg'), /src="\/f\/rooms\/bannai 2\.svg"/)
+  assert.match(img('عکس.png'), /src="\/f\/عکس\.png"/)
+  assert.match(img('Café (1)@2x.jpg'), /src="\/f\/Café \(1\)@2x\.jpg"/)
+  for (const bad of [
+    'javascript:alert(1).js',
+    '//evil.example/a.png',
+    '../a.png',
+    'data:image/png',
+  ])
+    assert.ok(!img(bad).includes('<img'), bad)
 })

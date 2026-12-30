@@ -124,17 +124,17 @@ test('two rendered copies share one checked definition and fixed lazy asset; JSO
   )
   assert.deepEqual(
     p.scripts.map(s => s.name),
-    ['base', 'gpuLoader'],
+    ['gpuLoader'],
   )
   assert.equal(p.assets?.length, 1)
   const [host] = p.assets!
   assert.equal(host.path, '_culm/gpu.js')
-  assert.ok(p.scripts[1].code!.includes(hash(host.content)))
+  assert.ok(p.scripts[0].code!.includes(hash(host.content)))
   assert.deepEqual(p.gpu, { usesWasm: false })
   assert.equal(p.stats.scriptBytes.gpuHost, Buffer.byteLength(host.content))
   assert.equal(
     p.stats.scriptBytes.gpuLoader,
-    Buffer.byteLength(p.scripts[1].code!) + 1,
+    Buffer.byteLength(p.scripts[0].code!),
   )
   assert.equal(
     Object.values(p.stats.scriptBytes).reduce((a, b) => a + b, 0),
@@ -168,7 +168,7 @@ test('plain, zero rows, dropped samples, edit, subtree and unpublished pages kee
   ]) {
     assert.deepEqual(
       p.scripts.map(s => s.name),
-      ['base'],
+      [],
     )
     assert.equal(p.assets?.length ?? 0, 0)
     assert.equal(p.stats.gpuData, undefined)
@@ -255,7 +255,11 @@ test('one host manifest entry across using pages; site policy is the union of ac
     new Set(csp.match(/sha256-[A-Za-z0-9+/=]+/g)),
     new Set([
       hash(host.content),
-      ...pages.map(f => hash(f.content.match(/<script>(.*?)<\/script>/s)![1])),
+      ...pages.flatMap(f =>
+        [...f.content.matchAll(/<script>(.*?)<\/script>/gs)].map(m =>
+          hash(m[1]),
+        ),
+      ),
     ]),
   )
   for (const f of pages) assert.equal(policy(f.content), csp)
@@ -270,7 +274,8 @@ test('one host manifest entry across using pages; site policy is the union of ac
   )
   assert.equal(site.manifest.wasmModules?.length, 1)
   assert.deepEqual(site.manifest.wasmModules?.[0].pages, ['home'])
-  assert.notEqual(policy(p.html), csp)
+  // the site's one inline script is the GPU loader, so this page alone allows what the site allows
+  assert.equal(policy(p.html), csp)
 })
 
 test('a rendered owner can lose its last visible descendant during data/sample and file resolution', () => {
@@ -377,7 +382,7 @@ test('exact 1,999 and 2,000 body-element boundaries include the live canvas rese
   assert.equal(full.assets, undefined)
   assert.equal(full.stats.elements, count(full.html))
   delete kids[0].motion
-  kids.push(node('plainonly', 'box'))
+  kids.push(node('plainonly', 'box'), node('plainonly2', 'box'))
   const plain = page(doc)
   assert.equal(count(plain.html), 2000)
   assert.equal(plain.stats.elements, 2000)
@@ -518,7 +523,12 @@ test('an optional file address is not proof of bytes; a rendered labelled icon l
   const icon = page(doc, { links })
   assert.match(icon.html, /aria-label="Home"><svg/)
   assert.ok(icon.gpu)
+  // with no drawing the link shows its words, which are content; an icon with no link draws nothing
   optional.props.name = 'missing:home'
+  const words = page(doc, { links })
+  assert.match(words.html, />Home<\/a>/)
+  assert.ok(words.gpu)
+  delete optional.props.link
   assert.equal(page(doc, { links }).gpu, undefined)
 })
 
@@ -619,7 +629,7 @@ test('a GPU owner outside main ships no GPU delivery', () => {
   const p = page(doc)
   assert.deepEqual(
     p.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.equal((p.assets ?? []).length, 0)
   assert.equal(p.stats.scriptBytes.gpuHost, undefined)
@@ -719,4 +729,137 @@ test('the static content of a GPU region is read in every width layer: a band th
     // the whole region is hidden there, so nothing is missing
     assert.ok(page(doc(style, style)).gpu, JSON.stringify(style))
   }
+})
+
+test('the build names a blend that can reach a shader, and passes one that a layer keeps from it', () => {
+  const blend = { style: { base: { blend: 'screen' as const } } }
+  const notices = (blocks: Node[], footer?: Node) => {
+    const doc = siteWith([owner('hero'), ...blocks], { customEffects: [def] })
+    if (footer) doc.footer.children = [footer]
+    return (page(doc).notices ?? []).map(n => [n.nodeId, n.message, n.path])
+  }
+  const light = { ...node('light', 'box'), ...blend }
+  const [[id, message, path], ...more] = notices([light])
+  assert.equal(id, 'light')
+  assert.equal(more.length, 0)
+  assert.equal(path, 'style.base.blend')
+  assert.match(message!, /the shader of "hero"/)
+  assert.match(
+    message!,
+    /a layer of its own .*"free" or with "grain"\. In Chrome and Edge .* in Safari and Firefox /,
+  )
+  // those that reach a shader in every browser; one that a layer holds is told in other words
+  const names = (...a: Parameters<typeof notices>) =>
+    notices(...a).flatMap(([id, said]) =>
+      /can reach the shader/.test(said!) ? [id] : [],
+    )
+  const grainy = {
+    ...node('row', 'row', [light]),
+    style: { base: { grain: 0.2 } },
+  }
+  const [[heldId, heldSaid], ...rest] = notices([grainy]) as string[][] &
+    [string[]]
+  assert.deepEqual([heldId, rest], ['light', []])
+  // once for a page, not for each block
+  const second = {
+    ...grainy,
+    id: 'row2',
+    children: [{ ...light, id: 'light2' }],
+  }
+  assert.deepEqual(
+    notices([grainy, second]).map(([id]) => id),
+    ['light'],
+  )
+  assert.match(
+    heldSaid!,
+    /^Its blend is in a block that is a layer .* the shader of "hero"\. In Chrome and Edge that keeps both; in Safari and Firefox /,
+  )
+  // an open popover or dialog lies above every layer around it; a layer in it still holds
+  const over = (more: Partial<Node>, kids: Node[] = []): Node => ({
+    ...node('row', 'row', [
+      {
+        ...node('over', 'box', [text('title', 'More'), ...kids]),
+        props: { layer: 'popover-manual' },
+        ...more,
+      },
+    ]),
+    style: { base: { grain: 0.2 } },
+  })
+  const [[topId, topSaid]] = notices([over(blend)]) as [string[]]
+  assert.equal(topId, 'over')
+  assert.match(
+    topSaid!,
+    /can reach the shader of "hero".* Take the blend off: an open popover or dialog /,
+  )
+  assert.deepEqual(names([over({}, [light])]), ['light'])
+  assert.deepEqual(
+    names([over({}, [grainy])].map(o => ({ ...o, id: 'out' }))),
+    [],
+  )
+  assert.deepEqual(names([node('row', 'row', [light])]), ['light'])
+  assert.deepEqual(names([], light), ['light'])
+  assert.deepEqual(names([{ ...light, style: { hover: blend.style.base } }]), [
+    'light',
+  ])
+  // a layer of its own that does not hold the shader
+  assert.deepEqual(
+    names([
+      { ...node('row', 'row', [light]), style: { base: { grain: 0.2 } } },
+    ]),
+    [],
+  )
+  assert.deepEqual(
+    names([{ ...light, style: { print: blend.style.base } }]),
+    [],
+  )
+  // each other block that is a layer of its own keeps the blend in, until the shader is in it too
+  const placed = { ...light, placement: { mode: 'front' as const, x: 0, y: 0 } }
+  const slot = { x: 0, y: 0, w: 12, h: 8, z: 0 }
+  for (const [name, layer, child] of [
+    ['free', node('row', 'free'), { ...light, slot }],
+    [
+      'pattern',
+      {
+        ...node('row', 'row'),
+        props: { pattern: { tile: 'dots', color: 'brand', strength: 20 } },
+      },
+      light,
+    ],
+    ['a floating child', node('row', 'row'), placed],
+    [
+      'spotlight',
+      {
+        ...node('row', 'row'),
+        style: {
+          base: {
+            spotlight: { size: 200, color: 'brand', strength: 0.2 },
+          },
+        },
+      },
+      light,
+    ],
+  ] as [string, Node, Node][]) {
+    assert.deepEqual(names([{ ...layer, children: [child] }]), [], name)
+    const both = {
+      ...layer,
+      children: [
+        { ...owner('hero'), ...(layer.kind === 'free' && { slot }) },
+        child,
+      ],
+    }
+    assert.deepEqual(
+      (page(siteWith([both], { customEffects: [def] })).notices ?? []).map(
+        n => n.nodeId,
+      ),
+      ['light'],
+      `${name}, with the shader in it`,
+    )
+  }
+  assert.deepEqual(names([node('plain', 'box')]), [])
+  // a region is a layer too: a blend in it reaches its own shader, and not the one before it
+  const inner = owner('inner')
+  inner.children!.push(light)
+  assert.match(notices([inner])[0]![1]!, /the shader of "inner"/)
+  // no shader on the page
+  assert.equal(page(siteWith([light])).notices, undefined)
 })

@@ -109,6 +109,30 @@ export function ruleList(css: string): { head: string; body: string }[] {
   return out
 }
 
+/** The css with every dark rule kept to the screen, so that a page prints light: those of the visitor's own setting and those of a scheme button. */
+export function darkOnScreen(css: string): string {
+  let out = ''
+  let held = ''
+  const flush = () => {
+    if (held) out += `@media screen{${held}}`
+    held = ''
+  }
+  for (const { head, body } of ruleList(css)) {
+    if (!head.startsWith('@') && head.includes('.s-scheme-dark')) {
+      held += `${head}{${body}}`
+      continue
+    }
+    flush()
+    out += /^@media.*prefers-color-scheme: ?dark/.test(head)
+      ? `${head.replace('@media', '@media screen and')}{${body}}`
+      : /^@(media|supports|container|starting-style)\b/.test(head)
+        ? `${head}{${darkOnScreen(body)}}`
+        : `${head}{${body}}`
+  }
+  flush()
+  return out
+}
+
 /** One rule on its way out. */
 type Rule = {
   /** The at-rules round it, outermost first, a line each. */
@@ -165,41 +189,28 @@ function read(
       return [{ ...asIs(at, ''), tmpl: text, share: true }]
     if (head.startsWith('@') || /[{}\0]/.test(body)) return [asIs(at, text)]
     const isOwn = !head.includes(':has(') && owns(head)
-    const rule = (b: string): Rule => ({
-      at,
-      tmpl: head,
-      body: b,
-      classes: new Set(),
-      own: isOwn,
-      share: isOwn,
-      fam: touches(b),
-    })
-    // the name of a layer's anchor is the one part of its placement that is its own
-    const anchor = isOwn && /^(position-anchor:[^;]+);(.+)$/.exec(body)
-    return anchor ? [rule(anchor[1]!), rule(anchor[2]!)] : [rule(body)]
+    return [
+      {
+        at,
+        tmpl: head,
+        body,
+        classes: new Set<string>(),
+        own: isOwn,
+        share: isOwn,
+        fam: touches(body),
+      },
+    ]
   })
 }
 
-const NAME_ONLY = /^position-anchor:[^;]+$/
-
-/** The rules as css: neighbours under the same at-rules are in one block, and an anchor's name is in one rule with the rest of its placement where no other class shares that. */
+/** The rules as css: neighbours under the same at-rules are in one block. */
 function write(rules: (Rule | undefined)[]): string {
   const css: string[] = []
   let at = ''
   let open: string[] = []
-  // the selector of the rule before, whose `}` is not written yet, and whether that rule is an anchor's name
-  let last = ''
-  let name = false
   for (const r of rules) {
     if (!r) continue
     const each = [...r.classes].map(c => named(r.tmpl, c))
-    const sel = r.body === undefined ? '' : each.join(',')
-    if (name && sel === last && r.at === at) {
-      css.push(';', r.body!)
-      name = false
-      continue
-    }
-    if (last) css.push('}')
     if (r.at !== at) {
       const now = r.at ? r.at.split('\n') : []
       let same = 0
@@ -209,12 +220,9 @@ function write(rules: (Rule | undefined)[]): string {
       at = r.at
       open = now
     }
-    if (sel) css.push(sel, '{', r.body!)
-    else css.push(...new Set(each))
-    last = sel
-    name = !!r.body && NAME_ONLY.test(r.body)
+    if (r.body === undefined) css.push(...new Set(each))
+    else css.push(each.join(','), '{', r.body, '}')
   }
-  if (last) css.push('}')
   css.push('}'.repeat(open.length))
   return css.join('')
 }

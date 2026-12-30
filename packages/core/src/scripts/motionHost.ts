@@ -16,7 +16,9 @@ export type PackedTrack = [
   instances: [token: number, startMs: number][],
   frames: Keyframe[],
   options: KeyframeAnimationOptions & { duration: number },
-  revealFrames?: Keyframe[],
+  revealFrames?: Keyframe[] | null,
+  /** The token of the line these two frames follow, from `along` to `along`. */
+  line?: number,
 ]
 export type Scene = {
   trigger:
@@ -44,12 +46,16 @@ export type Scene = {
     unit?: 'words' | 'lines' | 'letters'
     tracks: PackedTrack[]
     delay: number
+    /** Counted from the start of the part before it, not from the end of all. */
+    with?: true
     duration: number
     stagger?: number
     mask?: true
     clip?: PackedTrack[]
   }[]
   text?: TextPlan
+  /** The part of its way through the view a scroll program runs in, 0 to 1. */
+  range?: [number, number]
   /** Run the whole program again from the start each time its last animation ends. */
   loop?: true
 }
@@ -63,9 +69,11 @@ export function hostMotion(
   signal?: AbortSignal,
 ): void {
   // gen-scripts specializes this literal for stationary load/entrance pages.
+  // `scenes`: a pin, or a block that goes along a line.
   // Direct imports, including the editor's abortable host, always get full support.
   const interactive = true,
-    abortable = true
+    abortable = true,
+    scenes = true
   type Realm = Window & typeof globalThis
   const RO = (w as Realm).ResizeObserver,
     IO = (w as Realm).IntersectionObserver,
@@ -102,12 +110,19 @@ export function hostMotion(
   const schedule = (r: () => void) => (pending.add(r), drive())
   const cancel = (r: () => void) => pending.delete(r) && drive()
 
-  doc.querySelectorAll('[' + attr + ']').forEach(owner => {
-    const s: Scene = JSON.parse(owner.getAttribute(attr)!)
+  doc
+    .querySelectorAll('[' + attr + ']')
+    .forEach(owner =>
+      ([] as Scene[])
+        .concat(JSON.parse(owner.getAttribute(attr)!))
+        .forEach(s => scene(owner, s)),
+    )
+  // `_on` counts the programs of the owner that run: `data-cm-on` stays until the last one stops.
+  function scene(owner: Element & { _on?: number }, s: Scene) {
     if (interactive && s.native && clock('view')) return
     const tr = s.trigger,
       parts = s.parts,
-      pin = s.pin,
+      pin = scenes ? s.pin : 0,
       layout = s.layout,
       fonts = parts && doc.fonts
     const state = interactive && Array.isArray(tr),
@@ -147,7 +162,13 @@ export function hostMotion(
         owned.set(k || a, a),
         animations.push(a)
       )
-      const marked = (v: boolean) => owner.toggleAttribute('data-cm-on', v)
+      let held = false
+      const marked = (v: boolean) => {
+        if (v != held) owner._on = (owner._on || 0) + (v ? 1 : -1)
+        held = v
+        owner.toggleAttribute('data-cm-on', !!owner._on)
+        return v
+      }
       const watchSize = (r: () => void, els: Element[] = [owner]) => {
         sizes = new RO(r)
         els.forEach(e => sizes!.observe(e))
@@ -169,6 +190,37 @@ export function hostMotion(
       const start = () => {
         marked(true)
         const origin = doc.timeline.currentTime
+        // Read before anything moves: 65 places of the line, each from where the target rests.
+        const routes = new Map<unknown, Keyframe[]>()
+        if (scenes)
+          s.tracks
+            .concat(...(parts || []).map(p => p.tracks))
+            .forEach(([refs, frames, , , line]) => {
+              const e = line && (locate(line) as SVGPathElement | null),
+                // a line drawn in several strokes is a group, the whole line first in it
+                g = e && (e.matches('path') ? e : e.querySelector('path')),
+                m = g && g.getScreenCTM()
+              if (m)
+                refs.forEach(ref => {
+                  const el = locate(ref[0])
+                  if (!el) return
+                  const b = rect(el),
+                    [p0, p1] = frames.map(f => +(f.along as number))
+                  routes.set(
+                    ref,
+                    Array.from({ length: 65 }, (_, i) => {
+                      const p = g
+                        .getPointAtLength(
+                          g.getTotalLength() * (p0 + ((p1 - p0) * i) / 64),
+                        )
+                        .matrixTransform(m)
+                      return {
+                        translate: `${p.x - b.x - b.width / 2}px ${p.y - b.y - b.height / 2}px`,
+                      }
+                    }),
+                  )
+                })
+            })
         const apply = (
           tracks: PackedTrack[] | undefined,
           off: number,
@@ -176,8 +228,10 @@ export function hostMotion(
         ) =>
           tracks &&
           tracks.forEach(([refs, frames, timing, reveal]) => {
-            const keys = reveal && clock('scroll') ? reveal : frames
             refs.forEach(ref => {
+              const keys =
+                (scenes && routes.get(ref)) ||
+                (reveal && clock('scroll') ? reveal : frames)
               const id = ref[0],
                 el = (member || locate(id)) as
                   (Element & Partial<SVGGeometryElement>) | null
@@ -199,8 +253,9 @@ export function hostMotion(
                 fx.updateTiming(timing)
               }
               if (interactive && !id && timing.id) shifts.push(fx)
-              if (origin != null) a.startTime = origin
+              // a paused part gets its start in `syncView`: one set here would count the time until the pause is settled
               if (scrub || !visible) a.pause()
+              else if (origin != null) a.startTime = origin
               keep(a, parts && !member && ref)
             })
           })
@@ -209,6 +264,8 @@ export function hostMotion(
           ;[groups, restore] = measureLayers(owner as HTMLElement, s.text!)
           const words = groups('words'),
             ok = marked(!!words.size)
+          // for the author, and `culm check`: this text stays whole at this width
+          owner.toggleAttribute('data-cm-refused', !ok)
           let w0 = owner.clientWidth
           watchSize(() => {
             if (w0 !== owner.clientWidth) re()
@@ -216,19 +273,29 @@ export function hostMotion(
           }, [owner, owner.parentElement!, ...words.keys()])
           if (!ok) return
           duration = 0
+          let o = 0
           parts.forEach(p => {
-            const o = (duration += p.delay)
+            let end = (o = (p.with ? o : duration) + p.delay)
             apply(p.clip, o)
             if (p.unit)
               groups(p.unit).forEach((i, e) =>
-                apply(p.tracks, (duration = o + i * p.stagger!), e),
+                apply(p.tracks, (end = o + i * p.stagger!), e),
               )
             else apply(p.tracks, o)
-            duration += p.duration
+            duration = max(duration, end + p.duration)
           })
           s.tracks.forEach(t => (t[2].duration = duration))
         }
         apply(s.tracks, 0)
+        // a pinned scene is built again by the window's resize
+        if (scenes && routes.size && !pin && !sizes) {
+          restore = restore || (() => {})
+          let w0 = owner.clientWidth
+          watchSize(() => {
+            if (w0 !== owner.clientWidth) re()
+            w0 = -1
+          })
+        }
         if (resume >= 0) seek(resume)
         // A newer run ignores this one's wait. A cancelled clock rejects it, but a
         // clock a rebuild keeps (a fixed block of a split) can still resolve it.
@@ -252,7 +319,7 @@ export function hostMotion(
           return
         }
         sizes = disc(sizes)
-        if (interactive && pin) {
+        if (scenes && pin) {
           const bal: [HTMLElement, number][] = [],
             hold = (e: Element, f: Keyframe) =>
               keep(e.animate([f, f], { fill: 'both' })),
@@ -316,7 +383,23 @@ export function hostMotion(
         return (parts && on(doc, 'visibilitychange', drive), void play())
       let intersecting: boolean | undefined,
         active = tr === 'enter-view' || tr === 'load',
-        wake: ((e: Event) => boolean) | undefined
+        wake: ((e: Event) => boolean) | undefined,
+        // where a pinned block's top was when the page was last drawn, and how wide the window
+        seen = 1,
+        wide = 0
+      // Find in page, an address or the focus scrolls the block around a wide moving row, and the scene moves the row too: only the scene does. A list of cards is left as the visitor put it.
+      let home: () => void
+      if (scenes)
+        home = () =>
+          animations.forEach(a => {
+            const t = (a.effect as KeyframeEffect).target
+            if (owner.contains(t))
+              for (let n = t!; n !== owner;) {
+                n = n.parentElement!
+                if (n.scrollLeft && t!.scrollWidth > n.clientWidth)
+                  n.scrollLeft = 0
+              }
+          })
       function syncView(ev?: IntersectionObserverEntry[] | Event) {
         if (scope.aborted) return
         if (ev)
@@ -332,8 +415,11 @@ export function hostMotion(
           const r = rect(owner),
             h = w.innerHeight
           setT(owner)
+          seen = r.top
+          wide = w.innerWidth
           const pass = (dy: number) => unit((h - r.top + dy) / (h + r.height)),
-            prog = pass(0)
+            prog = pass(0),
+            [from, to] = s.range || [0, 1]
           if (layout) {
             const sy = w.scrollY,
               sx = w.scrollX
@@ -374,6 +460,7 @@ export function hostMotion(
             if (!area(r) || (pin && hidden(child!))) stop()
             else if (!pointer || x != null) {
               play()
+              if (scenes && pin) home()
               seek(
                 duration *
                   unit(
@@ -381,7 +468,7 @@ export function hostMotion(
                       ? (x! - r.left) / r.width
                       : pin
                         ? -r.top / pin
-                        : prog,
+                        : (prog - from) / (to - from),
                   ),
               )
             }
@@ -394,13 +481,21 @@ export function hostMotion(
           if (tr === 'enter-view' && animations.length && !s.loop)
             entered = true
         }
-        animations.forEach(
-          a =>
-            a.playState === (visible ? 'paused' : 'running') &&
-            a[visible ? 'play' : 'pause'](),
-        )
+        const turn = animations.filter(
+            a => a.playState === (visible ? 'paused' : 'running'),
+          ),
+          // The browser settles each pause and each start when it can, on a slow page not all in one frame. So all go on from the one that is least far, on one start.
+          from = doc.timeline.currentTime,
+          at = min(...turn.map(a => +(a.currentTime as number)))
+        turn.forEach(a => {
+          a[visible ? 'play' : 'pause']()
+          if (visible && from != null) a.startTime = +from - at
+        })
       }
-      on(doc, 'visibilitychange', syncView)
+      // Shown again, the page's timeline has the time it was left at until the next picture: a start set before that would jump ahead by all the time away.
+      on(doc, 'visibilitychange', () =>
+        doc.hidden ? syncView() : schedule(syncView),
+      )
       const io = new IO(syncView)
       io.observe(owner)
       abort(scope, () => {
@@ -437,7 +532,26 @@ export function hostMotion(
             'scroll resize',
             e => {
               const rs = e.type[0] === 'r'
-              if (pin && rs) stop()
+              if (scenes && pin && rs && animations.length) {
+                // The room a pin holds is measured without it, taking it away scrolls the page, and at another width a text above wraps again: put the visitor back where they were. At the same width that is where they are now: they may have scrolled since the page was drawn.
+                // shortcut: a scroll in the very frame in which the width changes is lost
+                const inside =
+                    wide !== w.innerWidth && seen <= 0 && seen >= -pin,
+                  // chosen once: the page can move by the pin before the second look
+                  side = !inside && rect(owner).top < -pin ? 'bottom' : 'top',
+                  edge = () => rect(owner)[side],
+                  was = inside ? seen : edge()
+                // the browser's own scroll anchoring would follow a block that a pin moves
+                const anchor = (v: string) =>
+                  ((owner as HTMLElement).style.overflowAnchor = v)
+                anchor('none')
+                stop()
+                play()
+                const by = edge() - was
+                // even a scroll by nothing stops one that is under way
+                if (by) w.scrollBy({ top: by, behavior: 'instant' })
+                anchor('')
+              }
               if (
                 visible ||
                 intersecting ||
@@ -448,6 +562,56 @@ export function hostMotion(
             },
             true,
           )
+        if (scenes && pin) {
+          // the page goes to the part of the scene that shows this block
+          const show = (q: string) =>
+            w.requestAnimationFrame(() => {
+              const el = owner.querySelector(q)
+              play()
+              if (!animations.length || !el) return
+              home()
+              const now = unit(-rect(owner).top / pin),
+                // how much of it is past the window's sides, then how far its middle is from the window's
+                miss = (t: number) => {
+                  seek(duration * t)
+                  const { left, right } = rect(el),
+                    W = w.innerWidth
+                  return el.checkVisibility &&
+                    !el.checkVisibility({ opacityProperty: true })
+                    ? Infinity
+                    : (max(0, -left) + max(0, right - W)) * 1e4 +
+                        abs(left + right - W)
+                }
+              let at = now,
+                best = miss(now)
+              if (best >= 1e4)
+                for (let t = 0; t <= 60; t++) {
+                  const m = miss(t / 60)
+                  if (m < best) {
+                    best = m
+                    at = t / 60
+                  }
+                }
+              seek(duration * now)
+              if (at !== now)
+                w.scrollBy({
+                  top: rect(owner).top + at * pin,
+                  behavior: 'instant',
+                })
+            })
+          on(owner, 'focusin', () => show(':focus-visible'))
+          on(w, 'hashchange', () => show(':target'))
+          // a page that is loaded again, or gone back to, is where the visitor left it
+          const nav = w.performance.getEntriesByType(
+            'navigation',
+          )[0] as PerformanceNavigationTiming
+          if (nav && nav.type === 'navigate') show(':target')
+        }
+        const watch = (el: Element, at: string, f: () => void) => {
+          const mo = new MO(f)
+          mo.observe(el, { attributeFilter: [at] })
+          abort(scope, () => disc(mo))
+        }
         if (scrub) {
           if (pointer)
             on(
@@ -461,8 +625,12 @@ export function hostMotion(
           syncView()
         } else if (tr === 'hover') {
           const sync = () =>
-            owner.matches(':hover,:focus-visible') ? play() : stop()
+            owner.matches(':is(:hover,:focus-visible):not(:disabled)')
+              ? play()
+              : stop()
           on(owner, 'mouseenter mouseleave focus blur', sync)
+          // a button may be switched under a pointer that rests on it
+          if (MO) watch(owner, 'disabled', sync)
           sync()
         } else if (tr === 'press') {
           type Input = KeyboardEvent & PointerEvent
@@ -484,6 +652,7 @@ export function hostMotion(
           on(owner, 'pointerdown keydown', ((k: Input) => {
             if (
               (k.key ? !k.repeat && /^(Enter| )$/.test(k.key) : !k.button) &&
+              !(owner as HTMLButtonElement).disabled &&
               held.add(id(k))
             )
               play()
@@ -495,10 +664,8 @@ export function hostMotion(
             h = locate(id, true)
           if (!h) return
           const sync = () =>
-              (active = h.getAttribute(at) === val) ? play() : stop(),
-            mo = new MO(sync)
-          mo.observe(h, { attributeFilter: [at] })
-          abort(scope, () => disc(mo))
+            (active = h.getAttribute(at) === val) ? play() : stop()
+          watch(h, at, sync)
           sync()
         }
       }
@@ -521,6 +688,6 @@ export function hostMotion(
     media.addEventListener('change', cfg, abortable ? { signal } : undefined)
     if (abortable) abort(signal, clear)
     cfg()
-  })
+  }
   if (abortable) abort(signal, () => delete doc._cm)
 }

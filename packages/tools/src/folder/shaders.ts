@@ -15,22 +15,20 @@ const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT'
 const MAX_REFS = 32
 // File transport ceiling (including JSONC comments). Normal shader refusals use core's much smaller byte/work limits.
 const MAX_FILE = 64 * 1024
-/** A deeply nested invalid descriptor may exceed the JSONC parser's call stack.
- * Only the first syntax problem is needed by the loader. */
+/** Only the first syntax problem is needed by the loader. */
 export function parseDescriptor(text: string): ReturnType<typeof parseFile> {
-  let message = `Descriptor exceeds ${MAX_FILE} bytes`
-  if (Buffer.byteLength(text) <= MAX_FILE) {
-    try {
-      return parseFile(text, 1)
-    } catch (e) {
-      if (!(e instanceof RangeError)) throw e
-      message = 'Descriptor is nested too deeply'
-    }
-  }
+  if (Buffer.byteLength(text) <= MAX_FILE) return parseFile(text, 1)
   return {
     value: undefined,
     at: () => undefined,
-    errors: [{ offset: 0, line: 1, column: 1, message }],
+    errors: [
+      {
+        offset: 0,
+        line: 1,
+        column: 1,
+        message: `Descriptor exceeds ${MAX_FILE} bytes`,
+      },
+    ],
   }
 }
 export async function shaderParentOk(dir: string) {

@@ -196,10 +196,7 @@ test('a fixed-dark site with a scheme toggle is measured light too, and one with
     'dark:s-scheme-dark',
     'light:s-scheme-light',
   ])
-  assert.deepEqual(await seen(false), [
-    'dark:s-scheme-dark',
-    'light:s-scheme-dark',
-  ])
+  assert.deepEqual(await seen(false), ['dark:s-scheme-dark'])
 })
 
 test('a fixed-dark site measured light presses its Light button, as the tools script would', async () => {
@@ -816,7 +813,7 @@ const contrastIn = async (body: string) => {
     }))
     await page.setViewport(800, 600)
     await page.goto('https://site.culm.invalid/', 5000)
-    const raw = await contrastOf(page, 'light', 800)
+    const { contrast: raw } = await contrastOf(page, 'light', 800)
     return Object.fromEntries(
       raw.map(r => [r.id, Math.round(r.ratio * 10) / 10]),
     )
@@ -1163,4 +1160,57 @@ test('a textFill is judged by its stops: a dark one passes, a pale one raises co
   assert.equal(pale.length, 1, JSON.stringify(pale))
   assert.equal(pale[0]!.observed, 1.3) // #ddd on white is 1.36:1, cut to one decimal
   assert.doesNotMatch(pale[0]!.message, /sampled/)
+})
+
+test('a page that says its language is measured in its own direction only', async () => {
+  const two = clone()
+  two.languages = [{ code: 'en' }, { code: 'fa', dir: 'rtl' }]
+  const seen = async (d: SiteDocument, over: Partial<MeasureInput> = {}) => {
+    const r = await runMeasure(
+      input({
+        doc: d,
+        pages: ['home', 'about'],
+        widths: [1280],
+        themes: ['light'],
+        ...over,
+      }),
+    )
+    assert.deepEqual(r.incomplete, [])
+    return r.measured.map(m => `${m.page} ${m.dir}`).sort()
+  }
+  assert.equal((await seen(two)).length, 4)
+  two.pages.find(p => p.id === 'about')!.lang = 'fa'
+  assert.deepEqual(await seen(two), ['about rtl', 'home ltr'])
+  assert.deepEqual(await seen(two, { directions: ['rtl'] }), ['about rtl'])
+})
+
+test('a page made from each row is measured on its first row, and one with no rows is not measured', async () => {
+  const made = clone()
+  const page = made.pages.find(p => p.id === 'about')!
+  Object.assign(page, {
+    each: 'menu',
+    slug: '/bread/{name}',
+    title: '{name}',
+    on: true,
+  })
+  const seen = async (rows: Data['rows'][string], pages?: string[]) => {
+    const r = await runMeasure(
+      input({
+        ...(pages && { pages }),
+        doc: made,
+        data: { rows: { menu: rows } },
+        widths: [1280],
+        themes: ['light'],
+      }),
+    )
+    assert.deepEqual(r.incomplete, [])
+    return r.measured.filter(m => m.page === 'about').length
+  }
+  assert.equal(await seen([{ name: 'rye' }, { name: 'oat' }]), 1)
+  assert.equal(await seen([]), 0)
+  // the ids a build answers with name the page they come from
+  assert.equal(
+    await seen([{ name: 'rye' }, { name: 'oat' }], ['about~0', 'about~1']),
+    1,
+  )
 })

@@ -32,15 +32,16 @@ export const STATE_LAYERS: string[] = LAYER_NAMES.filter(
 export const STYLE_LISTS = ['when', 'atWidth', 'has']
 /** The declarations of a `when` entry. */
 export const WHEN_PARTS = ['decl', 'hover', 'dark', 'darkHover'] as const
-/** The lists no operation can change on a block that is on the page, and what a write that would change one is told. */
-export const FIXED_LISTS = ['atWidth', 'has'] as const
-export const listSaid = (k: string) =>
-  `${k} cannot be changed on a block that is on the page: remove the block and add it again with the ${k} you want.`
+/** The lists an operation writes whole, and what a page write that leaves one out is told: a person's width rules are not lost by saying nothing. */
+export const WHOLE_LISTS = ['atWidth', 'has'] as const
+export const listSaid = (k: string, id: string) =>
+  `"${id}" has ${k} and this write leaves it out. Write the list again to keep it, or ${k}: [] to remove it.`
 const EXTRAS = [
   'slot',
   'placement',
   'hide',
   'repeat',
+  'each',
   'bind',
   'showIf',
   'showIfAny',
@@ -77,6 +78,22 @@ export const nameOf = (kind: string) =>
     .split('-')
     .map(s => s[0]!.toUpperCase() + s.slice(1))
     .join('')
+const kindWord = (name: string) =>
+  name.replace(/(?!^)[A-Z]/g, c => `-${c}`).toLowerCase()
+/** A message about elements and attributes, in the words of an author who wrote JSON nodes. */
+export const inJson = (message: string) =>
+  message
+    .replace(/(\w+)=\{(\{.*?\}|\[.*?\]|\d+)\}/g, '$1:$2')
+    .replace(/\{\{(.*?)\}\}/g, '{$1}')
+    .replace(/\b(type|input|name)="/g, '$1:"')
+    .replace(
+      /<([A-Z]\w*) ([^<>]*)>/g,
+      (_, name: string, rest: string) => `{kind:"${kindWord(name)}",${rest}}`,
+    )
+    .replace(/<([A-Z]\w*)>/g, (_, name: string) => `"${kindWord(name)}"`)
+/** `accept` lets `culm check` pass a finding, so no write takes it. As a text it is the attribute of an HTML input, which no field has. */
+export const NO_ACCEPT =
+  'accept is what only a person writes, in the file of the page, about a finding they looked at: ask them, or change the block so that the finding goes.'
 export const ELEMENTS = Object.keys(KINDS)
   .filter(k => k !== 'instance')
   .map(nameOf)
@@ -144,8 +161,9 @@ export function want(
   const kind = kindOf(el.name, registry) ?? alias?.[0]
   const path =
     el.sourcePath ?? `${parent ? `${parent} > ` : ''}${el.name}[${index}]`
-  const say = (message: string, at: Loc = el.at) =>
+  const say = (message: string, at: Loc = el.at, lost?: true) =>
     warns.push({
+      ...(lost && { lost }),
       message: `${path}: ${message}`,
       jsx: { path, line: at.line, column: at.col },
     })
@@ -154,7 +172,9 @@ export function want(
   if (!kind) {
     errs.push(
       new JsxError(
-        `Unknown element <${el.name}>. Elements: ${ELEMENTS.join(', ')}, and <Site> first.`,
+        el.sourcePath
+          ? `Unknown kind "${kindWord(el.name)}". Kinds: ${ELEMENTS.map(kindWord).join(', ')}.`
+          : `Unknown element <${el.name}>. Elements: ${ELEMENTS.join(', ')}, and <Site> first.`,
         el.at,
         path,
       ),
@@ -204,7 +224,7 @@ function words(w: Want, el: El, kind: string) {
     throw new JsxError(`<${el.name}> holds no text; put it in a <Text>.`, el.at)
   if (key in w.props)
     throw new JsxError(
-      `<${el.name}> has ${key} and text between the tags; give one.`,
+      `<${el.name}> has ${key} and text${el.sourcePath ? '' : ' between the tags'}; give one.`,
       el.at,
     )
   if (key === 'label' && el.parts)
@@ -218,10 +238,42 @@ function attribute(
   spec: KindSpec,
   name: string,
   a: { value: unknown; at: Loc },
-  say: (message: string, at?: Loc) => void,
+  say: (message: string, at?: Loc, lost?: true) => void,
   convert = false,
 ) {
   const v = a.value
+  const notSetting = (k: string, more = '') =>
+    say(
+      `"${k}" is not a setting of <${el.name}> (its settings: ${Object.keys(spec.props).join(', ') || 'none'})${more}`,
+      a.at,
+      true,
+    )
+  const noAccept = (x: unknown) =>
+    typeof x !== 'string'
+      ? say(NO_ACCEPT, a.at, true)
+      : notSetting(
+          'accept',
+          w.kind === 'field'
+            ? '. No field takes a file: link to a service that does'
+            : '',
+        )
+  /** A layer may come in parts (`style` and a style written as an attribute, `states` and `open`): they add up, and nothing is given twice. */
+  const put = (layer: string, x: unknown) => {
+    const had = w.layers[layer]
+    if (had === undefined) w.layers[layer] = x
+    else {
+      const twice =
+        isObj(had) && isObj(x)
+          ? Object.keys(x).find(k => Object.hasOwn(had, k))
+          : ''
+      if (twice !== undefined)
+        throw new JsxError(
+          `<${el.name}> has ${layer === 'base' ? 'style' : layer}${twice && `.${twice}`} twice; give one.`,
+          a.at,
+        )
+      w.layers[layer] = { ...(had as Obj), ...(x as Obj) }
+    }
+  }
   if (name === 'id') {
     need(a, 'id', typeof v === 'string', 'a text')
     w.id = v as string
@@ -233,7 +285,7 @@ function attribute(
     w.keep = v as boolean
   } else if (Object.hasOwn(LAYERS, name)) {
     need(a, name, isObj(v), 'an object: {{ ... }}')
-    w.layers[LAYERS[name]!] = v
+    put(LAYERS[name]!, v)
   } else if (name === 'states') {
     need(a, name, isObj(v), 'an object: {{ pressed: {...} }}')
     for (const [k, x] of Object.entries(v as Obj)) {
@@ -251,11 +303,23 @@ function attribute(
           `states has no "${k}". It has: ${STATE_LAYERS.join(', ')}, ${STYLE_LISTS.join(', ')}.`,
           a.at,
         )
-      w.layers[k] = x
+      put(k, x)
     }
+  } else if (STATE_LAYERS.includes(name) && isObj(v)) {
+    // written beside `style`, as `hover` and `dark` are; a name that is a setting too (`disabled`, `current`) is the layer only as an object
+    put(name, v)
+  } else if (STYLE_LISTS.includes(name)) {
+    need(a, name, Array.isArray(v) && v.every(isObj), 'a list of objects')
+    put(name, v)
   } else if (name === 'props') {
     need(a, name, isObj(v), 'an object')
-    Object.assign(w.props, v)
+    const { accept, ...props } = v as Obj
+    if (accept === undefined || Object.hasOwn(spec.props, 'accept'))
+      Object.assign(w.props, v)
+    else {
+      Object.assign(w.props, props)
+      noAccept(accept)
+    }
   } else if (
     convert &&
     name === 'origin' &&
@@ -287,6 +351,7 @@ function attribute(
   )
     w.props[name] = v
   else if (Object.hasOwn(spec.props, name)) w.props[name] = v
+  else if (name === 'accept') noAccept(v)
   else if (name === 'name' && typeof v === 'string') {
     w.name = v
     say("name is the node's name; written nodeName", a.at)
@@ -301,14 +366,26 @@ function attribute(
       text: 'name',
     }
     const n = Object.hasOwn(types, v) ? types[v] : undefined
-    if (n && w.props.name === undefined) w.props.name = n
+    // a field with a name of its own keeps it, and takes the type as its input
+    const named = el.attrs.has('name')
+    const input = (named && v === 'email') || v === 'tel'
+    if (input) w.props.input ??= v
+    else if (n && !named) w.props.name = n
+    const done = input
+      ? `set input="${v}"`
+      : named && v === 'text'
+        ? 'a field is one already'
+        : n && !named
+          ? `set name="${n}"`
+          : undefined
     say(
-      `type="${v}" is not a setting of <Field>; ${n ? `set name="${n}"` : 'dropped'}`,
+      `type="${v}" is not a setting of <Field>; ${done ?? 'write input="..." or name="..."'}`,
       a.at,
+      done ? undefined : true,
     )
   } else if (/^on[A-Z]|^dangerouslySetInnerHTML$/.test(name))
     throw new JsxError(
-      `"${name}" would run code, and a Culm page has none. Use on={{...}} for actions, or a Button link.`,
+      `"${name}" would run code, and a Culm page has none. Use on={[...]} for actions, or link on a <Button>.`,
       a.at,
     )
   else if (
@@ -317,13 +394,9 @@ function attribute(
     ) ||
     Object.hasOwn(STYLE_ALIASES, name)
   ) {
-    w.layers.base = { ...(w.layers.base as Obj | undefined), [name]: v }
+    put('base', { [name]: v })
     say(`${name} is a style; written in style={{...}}`, a.at)
-  } else
-    say(
-      `"${name}" is not a setting of <${el.name}> (its settings: ${Object.keys(spec.props).join(', ') || 'none'}); dropped`,
-      a.at,
-    )
+  } else notSetting(name)
 }
 
 /** The node an `add` operation takes; `deep` false leaves the children to later operations (when some of them are existing nodes to move in). */
@@ -333,7 +406,11 @@ export function toNew(w: Want, deep = true): Obj {
   if (w.name !== undefined) n.name = w.name
   if (w.keep !== undefined) n.required = w.keep
   if (Object.keys(w.props).length) n.props = w.props
-  if (Object.keys(w.layers).length) n.style = w.layers
+  // an empty list is how a write says a block has none
+  const style = Object.entries(w.layers).filter(
+    ([k, v]) => !(STYLE_LISTS.includes(k) && (v as unknown[]).length === 0),
+  )
+  if (style.length) n.style = Object.fromEntries(style)
   Object.assign(n, w.extras)
   if (deep && w.children.length) n.children = w.children.map(c => toNew(c))
   return n
@@ -419,7 +496,11 @@ const marksOf = (runs: unknown[]): string | undefined => {
       continue
     }
     if (typeof r.text !== 'string' || r.text === '') return undefined
-    if (Object.keys(r).some(k => !['text', 'style', 'link'].includes(k)))
+    if (
+      Object.keys(r).some(
+        k => !['text', 'style', 'link', 'code', 'lang'].includes(k),
+      )
+    )
       return undefined
     const style =
       isObj(r.style) && Object.keys(r.style).length ? r.style : undefined
@@ -434,19 +515,35 @@ const marksOf = (runs: unknown[]): string | undefined => {
       !(r.text.startsWith(' ') && (i === 0 || prev?.br === true)) &&
       !(r.text.endsWith(' ') && (i === last || next?.br === true)) &&
       // a plain word right after a plain word would read back as one
-      !(!style && !href && prev && !prev.style && !prev.link && 'text' in prev)
+      !(
+        !style &&
+        !href &&
+        !r.code &&
+        !r.lang &&
+        prev &&
+        !prev.style &&
+        !prev.link &&
+        !prev.code &&
+        !prev.lang &&
+        'text' in prev
+      )
     const word = plain ? r.text : `{${JSON.stringify(r.text)}}`
-    if (!style && !href) {
+    if (r.code !== undefined && r.code !== true) return undefined
+    if (r.lang !== undefined && typeof r.lang !== 'string') return undefined
+    const inner = r.code && href ? `<code>${word}</code>` : word
+    if (!style && !href && !r.code && !r.lang) {
       out.push(word)
       continue
     }
-    const short = !href && SHORT.find(([s]) => canon(s) === canon(style))
-    const tag = href ? 'a' : short ? short[1] : 'span'
+    const short =
+      !href && !r.code && SHORT.find(([s]) => canon(s) === canon(style))
+    const tag = href ? 'a' : r.code ? 'code' : short ? short[1] : 'span'
     const at = [
       href ? `href=${JSON.stringify(href)}` : '',
+      r.lang ? `lang=${JSON.stringify(r.lang)}` : '',
       style && !short ? attr('style', style) : '',
     ].filter(Boolean)
-    out.push(`<${tag}${at.map(x => ` ${x}`).join('')}>${word}</${tag}>`)
+    out.push(`<${tag}${at.map(x => ` ${x}`).join('')}>${inner}</${tag}>`)
   }
   return out.length ? out.join('') : undefined
 }
@@ -511,7 +608,7 @@ export type Entry = {
   editIndex?: number
   editPath?: string
 }
-const canon = (v: unknown): string =>
+export const canon = (v: unknown): string =>
   JSON.stringify(v, (_k, x: unknown) =>
     isObj(x)
       ? Object.fromEntries(
@@ -538,7 +635,7 @@ const some = (o: Obj) => Object.keys(o).length > 0
 function updateWhen(
   from: Obj[],
   to: Obj[],
-  set: (when: Obj, decl: Obj) => void,
+  set: (when: Obj, change: Obj) => void,
   say: (message: string) => void,
 ) {
   if (canon(from) === canon(to)) return
@@ -548,7 +645,8 @@ function updateWhen(
     return say(
       `when names the state "${twice.state as string}" being "${twice.is as string}" twice: write one entry for each state and value.`,
     )
-  const parts = (e: Obj) => WHEN_PARTS.filter(p => some((e[p] as Obj) ?? {}))
+  const all = [...WHEN_PARTS, 'props'] as const
+  const parts = (e: Obj) => all.filter(p => some((e[p] as Obj) ?? {}))
   // an entry that sets nothing draws nothing, and no operation can store one
   const kept = to.filter(e => parts(e).length)
   const among = (list: Obj[], e: Obj) => list.find(x => key(x) === key(e))
@@ -565,24 +663,26 @@ function updateWhen(
   const at = (e: Obj, part: string) => ({
     state: e.state,
     is: e.is,
-    ...(part !== 'decl' && { layer: part }),
+    ...(part !== 'decl' && part !== 'props' && { layer: part }),
   })
+  const field = (part: string) => (part === 'props' ? 'props' : 'decl')
   for (const e of gone) {
     const held = parts(e)
     for (const part of held.length ? held : ['decl'])
-      set(
-        at(e, part),
-        Object.fromEntries(
+      set(at(e, part), {
+        [field(part)]: Object.fromEntries(
           Object.keys((e[part] as Obj) ?? {}).map(k => [k, null]),
         ),
-      )
+      })
   }
   for (const e of kept) {
     const was = gone.includes(among(from, e)!) ? undefined : among(from, e)
-    const changes = WHEN_PARTS.map(part => ({
-      part,
-      decl: delta((was?.[part] as Obj) ?? {}, (e[part] as Obj) ?? {}),
-    })).filter(x => some(x.decl))
+    const changes = all
+      .map(part => ({
+        part,
+        decl: delta((was?.[part] as Obj) ?? {}, (e[part] as Obj) ?? {}),
+      }))
+      .filter(x => some(x.decl))
     // what sets something goes before what only clears, so the entry never passes through empty and keeps its place
     const sets = (x: { decl: Obj }) =>
       Object.values(x.decl).some(v => v !== null)
@@ -590,8 +690,15 @@ function updateWhen(
       ...changes.filter(sets),
       ...changes.filter(x => !sets(x)),
     ])
-      set(at(e, part), decl)
+      set(at(e, part), { [field(part)]: decl })
   }
+}
+
+/** Refuses a want that says nothing of a list the block has. */
+const keepLists = (o: Node, w: Want, errs: JsxError[]) => {
+  for (const k of WHOLE_LISTS)
+    if (o.style?.[k]?.length && !w.layers[k])
+      errs.push(new JsxError(listSaid(k, o.id), w.at, w.path))
 }
 
 function update(
@@ -600,6 +707,8 @@ function update(
   w: Want,
   out: Entry[],
   errs: JsxError[],
+  /** It has a new parent or its parent changes kind, so the slot is written again whatever it was. */
+  reslot = false,
 ) {
   const at = { tree, id: o.id }
   const push = (op: Obj) => out.push({ op: { ...op, ...at }, want: w })
@@ -615,18 +724,19 @@ function update(
     const decl = delta((s[L] as Obj) ?? {}, (w.layers[L] as Obj) ?? {})
     if (some(decl)) push({ op: 'setStyle', layer: L, decl })
   }
-  // `setStyle` has no layer form for these two lists, so a different list would be answered and stored nowhere
-  for (const k of FIXED_LISTS)
-    if (canon(s[k] ?? []) !== canon(w.layers[k] ?? []))
-      errs.push(new JsxError(listSaid(k), w.at, w.path))
+  keepLists(o, w, errs)
+  for (const k of WHOLE_LISTS)
+    if (w.layers[k] && canon(s[k] ?? []) !== canon(w.layers[k]))
+      push({ op: 'setStyle', layer: k, list: w.layers[k] })
   updateWhen(
     (s.when as Obj[] | undefined) ?? [],
     (w.layers.when as Obj[] | undefined) ?? [],
-    (when, decl) => push({ op: 'setStyle', layer: { when }, decl }),
+    (when, change) => push({ op: 'setStyle', layer: { when }, ...change }),
     said => errs.push(new JsxError(said, w.at, w.path)),
   )
   const x = o as unknown as Obj
   const slot =
+    (reslot && w.extras.slot) ||
     canon(o.slot ?? {}) !== canon(w.extras.slot ?? {})
       ? { slot: w.extras.slot ?? {} }
       : {}
@@ -642,7 +752,7 @@ function update(
     if (was !== now) push({ op: 'setHidden', layout: l, hidden: now })
   }
   for (const [opName, keys] of [
-    ['bindData', ['repeat', 'bind', 'showIf', 'showIfAny']],
+    ['bindData', ['repeat', 'each', 'bind', 'showIf', 'showIfAny']],
     ['setStates', ['state', 'on']],
     ['setMotion', ['motion']],
     ['setLive', ['live']],
@@ -655,6 +765,24 @@ function update(
   }
   if (w.keep !== undefined && w.keep !== o.required)
     push({ op: 'setRequired', required: w.keep })
+}
+
+/** The operations that put a want of another kind in the place of `o`, which keeps its id. What it holds is written by the operations after them. */
+function swap(tree: unknown, o: Node, w: Want, out: Entry[], errs: JsxError[]) {
+  const at = { tree, id: o.id }
+  keepLists(o, w, errs)
+  // released first: a block that must stay cannot change its kind
+  if (w.keep === false && o.required !== false)
+    out.push({ op: { op: 'setRequired', required: false, ...at }, want: w })
+  const node = toNew(w, false)
+  delete node.id
+  delete node.required
+  node.slot ??= {}
+  // a page names a block of another kind by this id: nobody said it is the one that accepts a finding
+  if (o.accept) node.accept = null
+  out.push({ op: { op: 'replace', ...at, node }, want: w })
+  if (w.keep || (w.keep === false && ['form', 'field'].includes(w.kind)))
+    out.push({ op: { op: 'setRequired', required: w.keep, ...at }, want: w })
 }
 
 /** The first words of a want's own text, or of the first text below it: what its readable id is made of. */
@@ -690,11 +818,13 @@ export type Plan = {
   byId: Map<string, Want>
   kinds: Map<string, string>
 }
+/** The wants whose id could not be kept, with the id they gave. */
+type Renamed = { from: string; want: Want }[]
 
 /**
  * The operations that make the children of `root` into `wants`.
- * A want that names an existing node of the tree by `id` (same kind) keeps that node, wherever it was: it is moved under its new
- * parent when that differs, and only what differs in it is changed. Every other want is added, with a fresh id when it names none
+ * A want that names an existing node of the tree by `id` keeps that node, wherever it was: it is moved under its new
+ * parent when that differs, and only what differs in it is changed, or the block is replaced when its kind differs. Every other want is added, with a fresh id when it names none
  * or one it cannot have, except a dotted id `partSaid` refuses (an optional part of a block), which is an error at the want. Nodes nothing names are removed, last; so a required node can be re-parented into a new layout.
  */
 export function reconcile(
@@ -705,7 +835,7 @@ export function reconcile(
   errs: JsxError[] = [],
   /** The refusal for a given dotted id that would be stored under a new id, or undefined when it may be. */
   partSaid?: (id: string) => string | undefined,
-): Plan {
+): Plan & { renamed: Renamed; kept: Set<string> } {
   const old = new Map<string, Node>()
   const oldParent = new Map<string, string>()
   const index = (n: Node) => {
@@ -719,10 +849,23 @@ export function reconcile(
   // who keeps which node, and under which new parent
   const claimed = new Map<Want, Node>()
   const taken = new Set<string>()
+  const twins = (id: string, kind: string, ws: Want[] = wants): number =>
+    ws.reduce(
+      (n, w) =>
+        n + +(w.id === id && w.kind === kind) + twins(id, kind, w.children),
+      0,
+    )
   const walkW = (ws: Want[]) => {
     for (const w of ws) {
       const m = w.id === undefined ? undefined : old.get(w.id)
-      if (m && m.kind === w.kind && m.id !== root.id && !taken.has(m.id)) {
+      if (
+        m &&
+        m.kind === w.kind &&
+        m.id !== root.id &&
+        !taken.has(m.id) &&
+        // JSX cannot write `accept`: of two blocks written as one that accepts a finding, neither is sure to be it
+        !(m.accept && twins(m.id, m.kind) > 1)
+      ) {
         claimed.set(w, m)
         taken.add(m.id)
       }
@@ -733,6 +876,20 @@ export function reconcile(
     }
   }
   walkW(wants)
+  // a want of another kind takes the place of the block with its id, once every block of the same kind has its own
+  const swapped = new Set<Want>()
+  const swaps = (ws: Want[]) => {
+    for (const w of ws) {
+      const m = w.id === undefined ? undefined : old.get(w.id)
+      if (m && !claimed.has(w) && m.id !== root.id && !taken.has(m.id)) {
+        claimed.set(w, m)
+        taken.add(m.id)
+        swapped.add(w)
+      }
+      swaps(w.children)
+    }
+  }
+  swaps(wants)
   const hasClaimed = (w: Want): boolean =>
     w.children.some(c => claimed.has(c) || hasClaimed(c))
   const kept = new Set(taken)
@@ -742,13 +899,19 @@ export function reconcile(
   const entries: Entry[] = []
   const tail: Entry[] = []
   // 1. removals that lose nothing kept; 3. (at the end) the containers whose kept nodes were moved out
-  const sweep = (n: Node) => {
+  // a leaf cannot hold, even for a moment, what the write moves out of the block it replaces: that waits at the end of the tree
+  const emptied: Node[] = []
+  for (const w of swapped)
+    if (KINDS[w.kind as 'text']?.role === 'leaf' && below(claimed.get(w)!))
+      emptied.push(claimed.get(w)!)
+  const sweep = (n: Node, whole = emptied.includes(n)) => {
     for (const c of n.children ?? []) {
       if (kept.has(c.id)) sweep(c)
       else if (!below(c)) entries.push({ op: { op: 'remove', tree, id: c.id } })
       else {
-        sweep(c)
-        tail.push({ op: { op: 'remove', tree, id: c.id } })
+        sweep(c, whole)
+        // what is left in a leaf-to-be goes before it changes, with all that is in it
+        if (!whole) tail.push({ op: { op: 'remove', tree, id: c.id } })
       }
     }
   }
@@ -761,7 +924,17 @@ export function reconcile(
     n.children?.forEach(freed)
   }
   for (const e of entries) freed(old.get(e.op.id as string)!)
-  const free = (id: string) => !used.has(id) || reusable.has(id)
+  // an id a block further on gives is not free for one that gives none
+  const given = new Set<string>()
+  const gives = (ws: Want[]) => {
+    for (const w of ws) {
+      if (w.id !== undefined) given.add(w.id)
+      gives(w.children)
+    }
+  }
+  gives(wants)
+  const free = (id: string) =>
+    !given.has(id) && (!used.has(id) || reusable.has(id))
   const byId = new Map<string, Want>()
   const seen = new Set<string>()
   // the number to try next for a base: every lower one is taken and stays taken, so a thousand nodes with the same words are not a million tries
@@ -780,6 +953,7 @@ export function reconcile(
     nextK.set(base, k)
     return id
   }
+  const renamed: Renamed = []
   const idsOf = (ws: Want[]) => {
     for (const w of ws) {
       const m = claimed.get(w)
@@ -787,12 +961,15 @@ export function reconcile(
       else if (
         w.id === undefined ||
         !ID_RE.test(w.id) ||
-        old.has(w.id) ||
+        // the id of a block this write removes first is free: a block written as another kind keeps it
+        (old.has(w.id) && !reusable.has(w.id)) ||
         seen.has(w.id)
       ) {
         // a block's part is known to its setting by its dotted id only: a copy under a new id would be a stranger to it
         const said = w.id?.includes('.') ? partSaid?.(w.id) : undefined
         if (said) errs.push(new JsxError(said, w.at, w.path))
+        const from = w.id
+        if (from !== undefined && !said) renamed.push({ from, want: w })
         w.id = readable(w)
       }
       seen.add(w.id!)
@@ -816,6 +993,30 @@ export function reconcile(
     }
     return l
   }
+  // the blocks whose kind changes, and those a move brings to another parent: their children, and they, are given another slot
+  const reslotted = new Set<string>()
+  const moved = new Set<string>()
+  for (const n of emptied) {
+    const wait = listOf(root.id)
+    const out = (c: Node): void => {
+      if (!kept.has(c.id)) return c.children?.forEach(out)
+      const from = at.get(c.id)!
+      if (from === root.id) return
+      const list = listOf(from)
+      list.splice(list.indexOf(c.id), 1)
+      const op = { op: 'move', tree, id: c.id, parent: root.id }
+      entries.push({ op: { ...op, index: wait.length } })
+      wait.push(c.id)
+      moved.add(c.id)
+      at.set(c.id, root.id)
+    }
+    for (const c of n.children ?? []) {
+      out(c)
+      if (kept.has(c.id) || gone.has(c.id)) continue
+      entries.push({ op: { op: 'remove', tree, id: c.id } })
+      gone.add(c.id)
+    }
+  }
   const place = (parent: string, ws: Want[]) => {
     const list = listOf(parent)
     const stay = new Set(ws.flatMap(w => (claimed.has(w) ? [w.id!] : [])))
@@ -827,9 +1028,12 @@ export function reconcile(
         const to = after()
         list.splice(to, 0, w.id!)
         at.set(w.id!, parent)
+        // a new block starts empty, also under an id a removed one had
+        real.set(w.id!, [])
         const deep = !hasClaimed(w)
+        const node = toNew(w, deep)
         entries.push({
-          op: { op: 'add', tree, parent, index: to, node: toNew(w, deep) },
+          op: { op: 'add', tree, parent, index: to, node },
           want: w,
         })
         if (!deep) place(w.id!, w.children)
@@ -843,13 +1047,24 @@ export function reconcile(
           src.splice(src.indexOf(m.id), 1)
           const to = after()
           list.splice(to, 0, m.id)
+          if (at.get(m.id) !== parent) moved.add(m.id)
           at.set(m.id, parent)
           entries.push({
             op: { op: 'move', tree, id: m.id, parent, index: to },
             want: w,
           })
         }
-        update(tree, m, w, entries, errs)
+        if (swapped.has(w)) swap(tree, m, w, entries, errs)
+        else
+          update(
+            tree,
+            m,
+            w,
+            entries,
+            errs,
+            reslotted.has(parent) || moved.has(m.id),
+          )
+        if (swapped.has(w)) reslotted.add(m.id)
         place(m.id, w.children)
       }
       prev = w.id
@@ -858,5 +1073,5 @@ export function reconcile(
   place(root.id, wants)
   entries.push(...tail)
   const kinds = new Map([...old].map(([id, n]) => [id, n.kind]))
-  return { entries, byId, kinds }
+  return { entries, byId, kinds, renamed, kept }
 }

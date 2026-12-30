@@ -1,4 +1,6 @@
+import '../../../core/__tests__/asWritten.ts'
 import test from 'node:test'
+import { withPattern } from '../../../core/__tests__/withPattern.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -28,13 +30,15 @@ test('the fixture site with chrome blocks has the same HTML as at f9090f2 except
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   const home = await readFile(join(r.out, 'index.html'), 'utf8')
   assert.equal(
-    createHash('sha256').update(home.replace(META, '')).digest('hex'),
+    createHash('sha256')
+      .update(withPattern(home).replace(META, ''))
+      .digest('hex'),
     HOME_DIGEST,
   )
-  // the same scripts as before, and no file under _culm/
+  // no script, and no file under _culm/
   assert.deepEqual(
     r.manifest.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.ok(!r.files.some(f => f.startsWith('_culm/')))
 })
@@ -63,7 +67,7 @@ test('every page of the fixture site carries site.policy first, _headers carries
       f,
     )
   }
-  assert.match(policy, /^default-src 'none'; script-src 'sha256-/)
+  assert.match(policy, /^default-src 'none'; script-src 'none'; /)
   assert.match(
     policy,
     /connect-src 'none'; form-action 'self'; worker-src 'none'/,

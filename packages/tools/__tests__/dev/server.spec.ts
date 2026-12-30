@@ -153,6 +153,62 @@ test('dev serves exact built host bytes as JavaScript, keeps _headers private an
   }, attachedGpuFolder)
 })
 
+test('dev serves the index of a search, as the build writes it, and the page may fetch it', async () => {
+  await withDev(
+    async ({ dev, dir }) => {
+      const built = await buildSite(await openProject(dir))
+      assert.ok(built.ok, JSON.stringify(built))
+      const { path, bytes } = built.search![0]!
+      const r = await fetch(`${dev.url}/${path}`)
+      assert.match(r.headers.get('content-type')!, /^application\/json/)
+      const text = await r.text()
+      assert.equal(text, await readFile(join(built.out, path), 'utf8'))
+      assert.equal(Buffer.byteLength(text), bytes)
+      assert.match(
+        await readFile(join(built.out, '_headers'), 'utf8'),
+        /connect-src 'self'/,
+      )
+    },
+    dir =>
+      edit(
+        dir,
+        'pages/about.json',
+        ['root', 'children'],
+        [
+          {
+            id: 'sq',
+            kind: 'field',
+            props: { input: 'search', label: 'Find' },
+          },
+          {
+            kind: 'list',
+            props: { search: { field: 'sq' } },
+            children: [
+              {
+                kind: 'column',
+                children: [
+                  {
+                    kind: 'text',
+                    props: {
+                      level: 'p',
+                      runs: [
+                        {
+                          text: '',
+                          bind: { from: 'item', field: 'title' },
+                          bindHref: { from: 'item', field: 'url' },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      ),
+  )
+})
+
 test('serves each page at its slug with the client script before </body>', async () => {
   await withDev(async ({ dev }) => {
     for (const [path, title] of [
@@ -326,6 +382,9 @@ test('a path that resolves outside assets/ and fonts/ is 404', async () => {
         '/assets/',
         '/assets',
         '/fonts/x.woff2',
+        '/assets/.env',
+        '/assets/%2eenv',
+        '/assets/gen/kiln.json',
       ]) {
         const r = await raw(dev.port, p)
         assert.equal(r.status, 404, p)
@@ -337,6 +396,9 @@ test('a path that resolves outside assets/ and fonts/ is 404', async () => {
     async dir => {
       await mkdir(join(dir, 'assets'))
       await mkdir(join(dir, 'fonts'))
+      await mkdir(join(dir, 'assets/gen'))
+      await writeFile(join(dir, 'assets/.env'), 'E')
+      await writeFile(join(dir, 'assets/gen/kiln.json'), '{}')
       await writeFile(join(dir, 'assets/a.txt'), 'A')
       await writeFile(join(dir, 'fonts/x.woff2'), 'F')
     },
@@ -463,6 +525,77 @@ test('"/menu", "/menu/", "/menu?x=1" serve the menu page; a nested slug "/a/b" i
   })
 })
 
+test('an unknown address gets the not-found page with 404, and sitemap.xml is served', async () => {
+  await withDev(
+    async ({ dir, dev }) => {
+      const lost = await fetch(`${dev.url}/nope`)
+      assert.equal(lost.status, 404)
+      assert.match(lost.headers.get('content-type')!, /^text\/html/)
+      const html = await lost.text()
+      assert.match(html, /name="robots" content="noindex"/)
+      assert.ok(html.includes(CLIENT_MARKER))
+      // its own slug is an address like any other that is not there
+      assert.equal((await fetch(`${dev.url}/menu`)).status, 404)
+      const map = await fetch(`${dev.url}/sitemap.xml`)
+      assert.equal(map.status, 200)
+      assert.match(map.headers.get('content-type')!, /^application\/xml/)
+      assert.match(await map.text(), /<loc>https:\/\/example\.org\/<\/loc>/)
+      const built = await buildSite(await openProject(dir))
+      assert.ok(built.ok)
+      assert.ok(built.files.includes('404.html'))
+      assert.ok(!built.files.includes('menu/index.html'))
+    },
+    async dir => {
+      await edit(dir, 'pages/menu.json', ['notFound'], true)
+      await edit(dir, 'site.json', ['url'], 'https://example.org')
+    },
+  )
+})
+
+test('feed.xml is built and served, every page names it, and a wrong one is refused in culm.json', async () => {
+  const feed = {
+    source: 'menu',
+    title: '{name}',
+    link: '/about',
+    description: '{text}',
+  }
+  await withDev(
+    async ({ dir, dev }) => {
+      const got = await fetch(`${dev.url}/feed.xml`)
+      assert.equal(got.status, 200)
+      assert.match(got.headers.get('content-type')!, /^application\/xml/)
+      assert.match(await got.text(), /<item><title>Sourdough<\/title>/)
+      const link =
+        '<link rel="alternate" type="application/rss+xml" href="/feed.xml">'
+      assert.ok((await get(dev, '/')).body.includes(link))
+      const built = await buildSite(await openProject(dir))
+      assert.ok(built.ok)
+      assert.ok(built.files.includes('feed.xml'))
+      assert.ok(
+        (await readFile(join(built.out, 'about/index.html'), 'utf8')).includes(
+          link,
+        ),
+      )
+      const said = async (value: unknown) => {
+        await edit(dir, 'culm.json', ['features', 'feed'], value)
+        const r = await buildSite(await openProject(dir))
+        return r.ok ? [] : r.problems.map(p => [p.file, p.message.slice(0, 40)])
+      }
+      assert.deepEqual(await said({ ...feed, title: '{nam}' }), [
+        ['culm.json', 'The feed names the field "nam", and "men'],
+      ])
+      for (const wrong of [true, { source: 'menu' }, { ...feed, max: '3' }])
+        assert.deepEqual(await said(wrong), [
+          ['culm.json', 'features.feed must be { "source", "title'],
+        ])
+    },
+    async dir => {
+      await edit(dir, 'culm.json', ['features'], { feed })
+      await edit(dir, 'site.json', ['url'], 'https://example.org')
+    },
+  )
+})
+
 test('a symbolic link in assets/ that leaves the project is 404', async () => {
   const outside = await mkdtemp(join(tmpdir(), 'culm-outside-'))
   await writeFile(join(outside, 'secret.txt'), 'SECRET')
@@ -500,6 +633,58 @@ test('a link inside assets/ to a file inside the project is served as that file,
         join(dir, 'assets/inside.txt'),
         join(dir, 'assets/same.txt'),
       )
+    },
+  )
+})
+
+test('dotfiles and picture prompts are 404 however the address is written, and through a link with another name', async () => {
+  await withDev(
+    async ({ dev }) => {
+      for (const p of [
+        '/assets/gen/kiln.json',
+        '/assets/gen//kiln.json',
+        '/assets//gen/kiln.json',
+        '/assets/gen/kiln.json/',
+        '/assets/./gen/kiln.json',
+        '/assets/%2e/gen/kiln.json',
+        '/assets/x/%2e%2e/gen/kiln.json',
+        '/assets/%67en/kiln%2ejson',
+        '/assets/GEN/kiln.json',
+        '/assets/gen/KILN.JSON',
+        '/assets//.env',
+        '/assets/%2Eenv',
+        '/assets/.ENV',
+        '/assets/env.txt',
+        '/assets/kiln.txt',
+        '/assets/twice.txt',
+        '/assets/aws.svg',
+        '/_fonts/lock.woff2',
+      ]) {
+        const r = await raw(dev.port, p)
+        assert.equal(r.status, 404, p)
+        assert.ok(!r.body.includes('SECRET'), p)
+      }
+      assert.equal((await get(dev, '/assets/gen/same.txt')).body, 'in')
+      // a picture of a dot folder, by the name a link gives it
+      assert.equal((await get(dev, '/assets/logo.svg')).body, 'in')
+      assert.equal((await get(dev, '/assets/.src/logo.SVG')).status, 404)
+    },
+    async dir => {
+      await mkdir(join(dir, 'assets/gen'), { recursive: true })
+      await mkdir(join(dir, 'fonts'))
+      for (const f of ['assets/.env', 'assets/gen/kiln.json', 'fonts/.lock-x'])
+        await writeFile(join(dir, f), 'SECRET')
+      await writeFile(join(dir, 'assets/inside.txt'), 'in')
+      await symlink('.env', join(dir, 'assets/env.txt'))
+      await symlink('gen/kiln.json', join(dir, 'assets/kiln.txt'))
+      await symlink('env.txt', join(dir, 'assets/twice.txt'))
+      await symlink('.lock-x', join(dir, 'fonts/lock.woff2'))
+      await symlink('../inside.txt', join(dir, 'assets/gen/same.txt'))
+      await mkdir(join(dir, 'assets/.src'))
+      await writeFile(join(dir, 'assets/.src/logo.SVG'), 'in')
+      await symlink('.src/logo.SVG', join(dir, 'assets/logo.svg'))
+      await writeFile(join(dir, 'assets/.src/credentials'), 'SECRET')
+      await symlink('.src/credentials', join(dir, 'assets/aws.svg'))
     },
   )
 })
@@ -753,6 +938,9 @@ test('dev strips report-uri from assetPolicy, keeps frame-ancestors on .svg, set
       assert.equal(llms.status, 200)
       assert.equal(llms.headers.get('x-content-type-options'), 'nosniff')
       assert.match(await llms.text(), /index\.html\.md/)
+      const full = await fetch(dev.url + '/llms-full.txt')
+      assert.equal(full.status, 200)
+      assert.match(await full.text(), /<!-- \/index\.html\.md -->/)
       const md = await fetch(dev.url + '/index.html.md')
       assert.equal(md.status, 200)
       assert.equal(md.headers.get('x-content-type-options'), 'nosniff')
@@ -777,5 +965,27 @@ test('dev strips report-uri from assetPolicy, keeps frame-ancestors on .svg, set
       })
       await edit(dir, 'culm.json', ['features'], { llms: true })
     },
+  )
+})
+
+test('the problems dev sends hold no character that is not shown, and Persian as written', async () => {
+  const persian = '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645'
+  await withDev(
+    async ({ events }) => {
+      const sent = JSON.stringify(events.log[await events.wait('problems')])
+      assert.ok(sent.includes('\\\\u{202e}\\\\u{2066}\\\\u{9b}'), sent)
+      assert.ok(sent.includes(persian), sent)
+      assert.doesNotMatch(
+        sent.replaceAll(persian, ''),
+        /[\p{Cc}\p{Cf}]|\\u001b/u,
+      )
+    },
+    dir =>
+      edit(
+        dir,
+        'pages/about.json',
+        ['root', 'style', 'base', `x\u001b\u202e\u2066\u009b${persian}`],
+        1,
+      ),
   )
 })

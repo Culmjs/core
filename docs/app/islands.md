@@ -8,15 +8,19 @@ There are three kinds, by where the code can run:
 2. **In-page island.** Your own module, running in the page. It is fully trusted, the same as the rest of the site's code.
 3. **Framed island.** A module in a sandboxed frame with scripts allowed and nothing else. It is the default for an island that comes from a package.
 
+A runtime surface has one more, which no page of a site can hold: an island the product that mounts the surface draws itself (`drawn: "host"`), see [surfaces.md](surfaces.md#what-the-page-draws-itself).
+
 ## Making an island
 
-An island is two files in the project's `islands/` folder, `islands/<name>.js` and `islands/<name>.json`. The name is 1 to 32 lower-case letters, digits and dashes, starting with a letter. The `.js` is read as text, never run by Culm and never judged for syntax. When the folder is loaded, in `build`, `dev`, `check` and the MCP server alike, Culm minifies it with esbuild (comments go, a licence comment stays, `export default` stays). The minified text is the module: its budget, the page's `appScripts` count, its hash, its integrity and the file served are all of it, and the build identity is of the file as written. A module that does not parse is kept as it is. The descriptor holds:
+An island is two files in the project's `islands/` folder, `islands/<name>.js` and `islands/<name>.json`. The name is 1 to 32 lower-case letters, digits and dashes, starting with a letter. The `.js` is read as text, never run by Culm and never judged for syntax. One thing in it is refused: an import by a bare name (`import x from 'lit'`, `node:fs`), which a browser cannot find, unless the module catches its failure (`try { await import('lit') } catch {}`), so bundle the module into the one file (`esbuild --bundle --format=esm`). A `require('lit')` that the module runs first thing is refused too; one that may never run (behind `typeof require`, as in a UMD library, or in a function) is let by, and `check` and `build` print a warning. When the folder is loaded, in `build`, `dev`, `check` and the MCP server alike, Culm minifies it with esbuild (comments go, a licence comment stays, `export default` stays). The minified text is the module: its budget, the page's `appScripts` count, its hash, its integrity and the file served are all of it, and the build identity is of the file as written. A module that does not parse is kept as it is. The descriptor holds:
 
 - `budget`: the most bytes the module may be once minified, at most 20,000.
+- `module`: in place of the `.js` and of `budget`, only `"@culmjs/surface/page"`: a runtime surface in the page, see [surface-in-a-page.md](surface-in-a-page.md).
 - `size`: `{ h, w?, maxH? }`. `h` is the height in pixels reserved before it mounts, so the page does not jump.
 - `load`: `now`, `idle`, `visible` or `interact`.
 - `acts`: optional. Things the module can be asked to do, each `{ name, description, class, input? }`: see [Acts](#acts).
 - `$schema`: optional, as in every other file of the folder (`"../culm.schema.json"`). It is for the editor; the loader reads nothing from it.
+- `creates`: optional. A list of `layer` (dialogs and popovers), `form`, `table` (`th` and `caption`) and `quote`. The page carries Culm's base rules for the elements the module's text shows it makes, such as `<dialog` or `createElement("form")`. When the module takes its markup from a server or builds a tag name while it runs, name them here. A framed island ignores it.
 - `settings`, `sources`, `persistent`, `keep`, `fetch`, `guide`: optional. `sources` are the live sources of the site its module may load. `keep: true` mounts the module over its fallback, and `fetch: "self"` lets it read files of its own site: see [Keeping the fallback](#keeping-the-fallback) and [Reading the site](#reading-the-site).
 
 A page draws one with a node `{ "kind": "island", "props": { "island": "<name>", "settings": { … } } }`. Its children are the fallback, shown with scripts off, until the module mounts, and in place of the module if it throws. The page empties the element before `mount`, so the module draws into an empty element, unless the island has `keep`. See `islands/chart.js` in the sample application for the shortest working one.
@@ -28,7 +32,7 @@ The module's default export is `mount(el, settings, ctx)`. A function it returns
 `ctx` is `{ get, set, load, on, size }`:
 
 - `ctx.get(name)` and `ctx.set(name, value)` read and write site values. **They do nothing on a page that has no live script**, that is, a page with no live node, no live island source and no value it reads.
-- `ctx.load(source, send?)` loads a source the island declared in `sources`, with the visitor's key, and returns its rows. A source it did not declare is refused without a request. **This is advisory for in-page code**: see "In-page islands" below.
+- `ctx.load(source, send?)` loads a source the island declared in `sources`, with the visitor's key, and returns a promise of its rows. `send` is a plain object of names and values, `ctx.load('items', { q: 'rye', page: 2 })`: a `GET` source gets them in the address, any other as a JSON body. The promise rejects when the network fails or the answer holds no list. When the service refuses, an in-page island gets `{ s, j }`: the status, and the body where it is JSON. A source it did not declare is refused without a request. **This is advisory for in-page code**: see "In-page islands" below.
 - `ctx.on('size' | 'visible', fn)` and `ctx.size` (`{ w, h, x, y, visible }`, one live object).
 - Timing: `now` mounts at once; `idle` in an idle callback; `visible` when the element is within 200 pixels of the screen; `interact` on the first pointer-over, press, key or focus inside it (a hover counts). **`visible` and `interact` defer only the mount.** The module's file is loaded, and its top-level code runs, when the page loads.
 
@@ -50,11 +54,13 @@ In a kept island, every element of the fallback whose node id is plain (lowercas
 
 `fetch: "self"` says the module reads files of its own site, with `fetch('/…')`. A page that draws such an island in the page puts `'self'` in `connect-src` ([policy.md](policy.md)). The policy is one text for the whole site, so every page of a site that draws one anywhere has it. It opens only the site's own origin: other origins stay closed unless the site declares them as backends. A framed island ignores `fetch`: its frame has an opaque origin, so the site is not its own, and the policy does not open for it.
 
+Culm does not see what such a `fetch` brings, so it alone does not make a page [check itself on Back](live-data.md#a-page-that-comes-back): for personal data, declare the address as a live source with `cookies: true`, name it in the island's `sources` and load it with `ctx.load`, or let the module call `location.reload()` on a `pageshow` event whose `persisted` is true.
+
 ### Acts
 
-An in-page island can declare **acts**, which a page offers as tools with `acts: ["name"]` on the island node ([actions.md](actions.md)). A framed island offers none.
+An in-page island can declare **acts**, which a page offers as tools with `acts: ["name"]` on the island node, each always or [while a state or a site value holds](actions.md). A framed island offers none.
 
-```json
+```json fragment
 "acts": [
   {
     "name": "highlight",
@@ -65,7 +71,7 @@ An in-page island can declare **acts**, which a page offers as tools with `acts:
 ]
 ```
 
-`name` follows the [tool name grammar](actions.md), `description` is plain text with no `<` or `>`, and not empty (a blank one is refused), names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`, each with a `label` of the same kind of text. An act has these four keys and no other, so there is no key that asks the visitor to confirm: an island that needs the visitor's confirmation asks for it itself.
+`name` follows the [tool name grammar](actions.md), `description` is plain text with no `<` or `>`, and not empty (a blank one is refused), names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`, each with a `label` of the same kind of text. An act has these four keys, or `changes`, and no other, so there is no key that asks the visitor to confirm: an island that needs the visitor's confirmation asks for it itself.
 
 **The event an island answers.** The contract is below. The tool script of [`@culmjs/webmcp`](../../packages/webmcp/README.md) sends it when an offered act is called; a page's own code or a test can send it too.
 
@@ -73,7 +79,41 @@ An in-page island can declare **acts**, which a page offers as tools with `acts:
 - The island acknowledges by calling `preventDefault()` during the dispatch. The tool script returns `not-ready` for an act nobody acknowledged: the island has not mounted (its `load` timing has not come, or its mount failed), or does not listen for it.
 - The first `reply` call wins.
 - The reply is JSON data. The tool script copies it through JSON, and returns `null` for one that cannot be copied.
+- The call of an act of the moment (below) also has `detail.item`, that act's name.
 - An island adds its listener only once it can act, so a mount that fails acknowledges nothing. The sample `chart` adds it after the bars are drawn.
+
+**Acts that change while the page is open.** One act of an island can stand for others, for a game, a quiz or a panel whose choices come with time:
+
+```json fragment
+"acts": [{ "name": "practice", "description": "What the practice panel can do now.", "class": "send", "changes": true }]
+```
+
+The page offers it as any act, `"acts": ["practice"]` or `{ "act": "practice", "name": "quiz" }`. While it runs, the module writes the list of the moment on its element:
+
+```js fragment
+el.setAttribute(
+  'data-acts',
+  JSON.stringify([
+    { name: 'pick_vega', description: 'Answer: Vega' },
+    {
+      name: 'set_angle',
+      description: 'Set the angle',
+      input: {
+        properties: { n: { type: 'number', minimum: 0, maximum: 90 } },
+        required: ['n'],
+      },
+    },
+    { name: 'read', description: 'What it shows now', class: 'read' },
+  ]),
+)
+```
+
+- Each is a tool named `<offered name>.<name>`, such as `quiz.pick_vega`, so no other tool or act of the page can have a name that starts with `quiz.`.
+- `input` is a JSON Schema object, as `toolsOf` writes one. Absent: no parameters. `class` is `"read"`, `"page"` or `"send"`, as for a declared act; absent, it is that of the declared act. So one that sends is never marked as reading only.
+- A call has `detail: { name: "practice", item: "pick_vega", input, reply }`.
+- An entry with no description, with a name outside `A-Z`, `a-z`, `0-9`, `_`, `-` and the full stop or over 99 characters, with a name already used in the list, with another `class`, or with an `input` that is no such schema (a type is `string`, `number` or `boolean`) is left out; the rest stay. With no attribute, an empty list or text that is no list, the island offers none.
+- An island has one act with `changes`, and that act has no `input` of its own.
+- `culm agents`, `culm check` and `culm approve` print it with `its tools change while the page is open`: the tools of the moment cannot be listed there.
 
 ## In-page islands
 
@@ -122,7 +162,7 @@ These are limits, stated plainly.
 
 ### Bytes
 
-The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 952 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
+The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 902 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
 
 ## What is not measured
 

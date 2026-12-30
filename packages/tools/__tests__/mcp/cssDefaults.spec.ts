@@ -195,7 +195,7 @@ test('menu links inherit their colour, fields stay accessible and a folded row s
     ops: b.ops as never,
   })
   assert.ok(!r.ok)
-  assert.match(JSON.stringify(r.problems), /inside a form/)
+  assert.match(JSON.stringify(r.problems), /put it in a form/)
 })
 
 test('inline text marks become runs and compile to links and styled spans', () => {
@@ -244,7 +244,7 @@ test('unsupported or misplaced text marks are refused with a source location', (
   }
   bad('<Text>a <div>b</div></Text>', /not a mark/)
   bad('<Text>a <a>b</a></Text>', /href/)
-  bad('<Text>a <b onclick="x">b</b></Text>', /takes style/)
+  bad('<Text>a <b onclick="x">b</b></Text>', /takes lang="..." and style/)
   bad('<Text>a <b><Row /></b></Text>', /holds words/)
   bad('<Text>a <b>b</Text>', /Expected <\/b>/)
   const b = buildWrite(site(), registry, {

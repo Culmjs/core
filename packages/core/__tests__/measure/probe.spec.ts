@@ -223,8 +223,13 @@ test('direct text gives the rendered lines and the longest one, read through the
     broken: false,
     x0: 0,
     x1: 50,
+    rects: [
+      [0, 100, 50, 20],
+      [10, 120, 30, 20],
+    ],
     size: 16,
     weight: 400,
+    said: 'abcde fgh',
   })
 })
 
@@ -258,8 +263,13 @@ test('direct text "Bikes fixed while you" over "wait" gives lines 2, longest 21,
     broken: false,
     x0: 0,
     x1: 210,
+    rects: [
+      [0, 0, 210, 20],
+      [0, 20, 40, 20],
+    ],
     size: 16,
     weight: 400,
+    said: 'Bikes fixed while you wait',
   })
 })
 

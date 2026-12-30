@@ -9,5 +9,5 @@
     "customConditions": []
   },
   "include": ["src"],
-  "exclude": ["src/agentHost.ts"]
+  "exclude": ["src/agentHost.ts", "src/agentTools.ts"]
 }

@@ -1,0 +1,32 @@
+[03:56:00] [117448229] [trace]: Created results dir at Results/
+[03:56:00] [117448229] [warning]: This output report is for informational purposes only and should not be used as certification or validation of compliance with any legal, regulatory or other requirements
+[03:56:00] [117448229] [debug]: r_frame_rate: 30/1
+[03:56:00] [117448229] [debug]: avg_frame_rate: 30/1
+[03:56:00] [117448229] [info]: Video: clip.avi opened successful
+[03:56:00] [117448229] [info]: Video FPS: 30
+[03:56:00] [117448229] [info]: Total frames: 180
+[03:56:00] [117448229] [info]: Video resolution: 1024x768
+[03:56:00] [117448229] [info]: Duration: 6s
+[03:56:00] [117448229] [info]: Flash Area in pixels: 196608
+[03:56:00] [117448229] [info]: Number of pixels in frame: 786432
+[03:56:00] [117448229] [info]: Flash Area in pixels: 196608
+[03:56:00] [117448229] [info]: Number of pixels in frame: 786432
+[03:56:00] [117448229] [info]: Pattern Detection: false
+[03:56:00] [117448229] [info]: Frame Resize: false
+[03:56:00] [117448229] [info]: Safe Area Proportion: 0.25
+[03:56:00] [117448229] [info]: Write json file: false
+[03:56:00] [117448229] [info]: Number of threads used: 6
+[03:56:00] [117448229] [info]: Video analysis started
+[03:56:00] [117448229] [debug]: Analysed 10%
+[03:56:00] [117448229] [debug]: Analysed 20%
+[03:56:00] [117448229] [debug]: Analysed 30%
+[03:56:00] [117448229] [debug]: Analysed 40%
+[03:56:00] [117448229] [debug]: Analysed 50%
+[03:56:00] [117448229] [debug]: Analysed 60%
+[03:56:00] [117448229] [debug]: Analysed 70%
+[03:56:00] [117448229] [debug]: Analysed 80%
+[03:56:00] [117448229] [debug]: Analysed 90%
+[03:56:00] [117448229] [info]: Video analysis ended
+[03:56:00] [117448229] [info]: Elapsed time: 405 ms
+[03:56:00] [117448229] [critical]: Luminance Flash Failure
+[03:56:00] [117448229] [critical]: Video Overall Result: FAIL

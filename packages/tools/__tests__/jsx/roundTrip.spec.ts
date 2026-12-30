@@ -59,6 +59,7 @@ const FORMS: [string, string, Obj, Obj?][] = [
   ),
   ['disabled text', 'text', { disabled: true }],
   ['disabled button', 'button', { label: 'B', disabled: true }],
+  ['pressed button', 'button', { label: 'B', pressed: true }],
   ['linked icon', 'icon', { name: 'star', link: url, label: 'L' }],
   ['details', 'details', { summary: 'S', marker: 'plus' }],
   ...['checkbox', 'switch', 'radio', 'range', 'select'].flatMap(
@@ -81,6 +82,7 @@ const SETTINGS: [string, Obj][] = [
   ['list', { keys: 'arrows' }],
   ['text', { runs: [{ text: 'a' }], disabled: true, dir: 'rtl' }],
   ['button', { label: 'B', current: true, link: { page: '/' } }],
+  ['button', { label: 'B', pressed: true }],
   ['button', { label: 'B', type: 'submit' }],
   ['button', { label: 'X', opens: 'd', command: 'close' }],
   ['column', { layer: 'dialog', labelledBy: 't', closedBy: 'none' }],
@@ -276,4 +278,48 @@ test('a null outline in an update clears the outline of a linked block', () => {
     true,
   )
   assert.deepEqual(tree[0]!.style, { focus: { outline: null } })
+})
+
+test('words in another language are written from JSX and from HTML, and read back as the same marks', () => {
+  const runs = [
+    { text: 'He said ' },
+    { text: 'سلام', lang: 'fa' },
+    { text: ', ' },
+    { text: 'bold', style: { weight: 700 }, lang: 'de' },
+    { text: ' and ' },
+    { text: 'a link', lang: 'en-GB', link: url },
+  ]
+  const jsx =
+    'He said <span lang="fa">سلام</span>, <b lang="de">bold</b> and <a href="https://a.example/" lang="en-GB">a link</a>'
+  for (const source of [
+    { jsx: `<Text id="t" lang="en">${jsx}</Text>` },
+    { html: `<p id="t" lang="en">${jsx}</p>` },
+  ]) {
+    const [t] = written([], { parent: 'root', ...source }, false)
+    const n = t as unknown as Node
+    assert.deepEqual((n.props as Obj).runs, runs, JSON.stringify(source))
+    assert.equal((n.props as Obj).lang, 'en')
+    assert.ok(emit(n).includes(jsx), emit(n))
+  }
+})
+
+test('code among words is written from JSX and from HTML, and read back as the same marks', () => {
+  const runs = [
+    { text: 'Call ' },
+    { text: 'doc.merge()', code: true },
+    { text: ' or ' },
+    { text: 'npm i', code: true, link: url },
+    { text: ' now' },
+  ]
+  const words =
+    'Call <code>doc.merge()</code> or <a href="https://a.example/"><code>npm i</code></a> now'
+  for (const source of [
+    { jsx: `<Text id="t">${words}</Text>` },
+    { html: `<p id="t">${words}</p>` },
+  ]) {
+    const [t] = written([], { parent: 'root', ...source }, false)
+    const n = t as unknown as Node
+    assert.deepEqual((n.props as Obj).runs, runs, JSON.stringify(source))
+    assert.ok(emit(n).includes(words), emit(n))
+  }
 })

@@ -1,4 +1,6 @@
 export { emptySite } from './empty.ts'
+export { CHECK_IDS, NEVER_ACCEPTED } from './checkIds.ts'
+export { asDrawn, chromeRoots, languageTarget } from './languages.ts'
 export type { CheckId } from './checkIds.ts'
 export {
   EMBEDS,
@@ -58,7 +60,9 @@ export type {
   Step,
   StepMotion,
 } from './motion.ts'
+export { CODE_NAMES, CODE_PARTS, type CodePart } from './codeLanguages.ts'
 export { isRequired, textRangeFor } from './required.ts'
+export { onlyScheme } from './scheme.ts'
 export { checkShader } from './shader/check.ts'
 export { SHADER_LIMITS } from './shader/types.ts'
 export type { ShaderCheck, ShaderCost, ShaderSettings } from './shader/types.ts'
@@ -74,6 +78,8 @@ export {
   replace,
   TARGET_KEYS,
   targetOf,
+  motionsOf,
+  stepRefs,
   walk,
 } from './tree.ts'
 export type {
@@ -108,9 +114,10 @@ export type {
   Layout,
   Link,
   Look,
-  LookFamily,
   Node,
   Override,
+  UseOverride,
+  LanguageChange,
   Page,
   Pattern,
   Placement,
@@ -134,12 +141,14 @@ export type {
   Slot,
   Space,
   SpaceBox,
+  Offered,
   StateDecl,
   Style,
   StyleLayer,
   SurfaceAction,
   SurfaceProfile,
   Tool,
+  ToolField,
   Track,
   Trigger,
   TriggerDo,
@@ -148,3 +157,4 @@ export type {
   AtWidth,
   Has,
 } from './types.ts'
+export { LOOK_FAMILIES, type LookFamily } from './lookFamilies.ts'

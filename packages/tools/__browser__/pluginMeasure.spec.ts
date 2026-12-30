@@ -112,6 +112,63 @@ test('a site with no measure plug-in has the report it had before plug-in probes
   assert.equal('plugins' in plain, false)
 })
 
+test('a run of class 3 takes no picture, opens no second page and leaves out a plug-in with no rule of class 3', async () => {
+  // words over a gradient are read from a picture
+  const doc = structuredClone(project.loaded.doc!)
+  const { root } = doc.pages.find(p => p.id === 'home')!
+  root.style = {
+    ...root.style,
+    base: {
+      ...root.style?.base,
+      gradient: {
+        angle: 90,
+        stops: [
+          { color: '#ffffff', at: 0 },
+          { color: '#eeeeee', at: 100 },
+        ],
+      },
+    },
+  }
+  let shots = 0
+  let pages = 0
+  const counting: Browser = {
+    ...browser,
+    newPage: async () => {
+      pages++
+      const p = await browser.newPage()
+      const { screenshot } = p
+      p.screenshot = async (...a) => {
+        shots++
+        return screenshot.apply(p, a)
+      }
+      return p
+    },
+  }
+  const run = async (classes: (1 | 2 | 3)[]) => {
+    shots = pages = 0
+    const r = await measureWith(
+      toy(`() => { throw new Error('probe broke') }`),
+      { doc, classes, browser: counting, states: true },
+    )
+    return { r, shots, pages }
+  }
+  const two = await run([2])
+  assert.ok(two.shots > 0)
+  assert.equal(two.r.incomplete.length, 3)
+  const three = await run([3])
+  assert.equal(three.shots, 0)
+  assert.equal(three.pages, 1)
+  assert.deepEqual(three.r.incomplete, [])
+  assert.deepEqual(three.r.measured, home.measured)
+  const all = await runMeasure(
+    input({ doc, pages: ['home'], classes: [1, 2, 3] }),
+  )
+  assert.deepEqual(
+    core(three.r),
+    all.findings.filter(f => f.class === 3),
+  )
+})
+
 test("a plug-in's probe output reaches its checks, and its findings are in the report beside core's", async () => {
   const r = await measureWith(toy(SIZES))
   assert.deepEqual(r.plugins, [{ name: 'toy', version: 1 }])

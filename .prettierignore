@@ -8,12 +8,16 @@ dist
 .pack
 docs/stage-2*-exit.md
 packages/core/src/measure/probeMin.ts
+packages/core/src/measure/gpuRefusalMin.ts
 packages/webmcp/src/agentSource.ts
 .ruff_cache
 __pycache__
 .git
 packages/tools/__browser__/fixtures/
 packages/surface/src/mount.js
+packages/surface/src/page.js
+packages/surface/src/pageTools.js
 packages/surface/src/frameSource.ts
 docs/evaluation/*.md
 packages/tools/__tests__/fixtures/amiri-css2.css
+packages/surface/__browser__/fixtures/mount-beta10.js

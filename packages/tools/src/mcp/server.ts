@@ -12,19 +12,23 @@ import {
 import {
   API_VERSION,
   BUDGETS,
+  compileSite,
   type Limits,
   FRAMEWORK_VERSION,
   MAX_NODES,
   MEASURE_PROFILE,
   SCHEMA_VERSION,
   find as findNode,
+  languageTarget,
   migrate,
   type Data,
   type Look,
   type Manifest,
+  type Node,
   type Problem,
   type Registry,
   type SiteDocument,
+  walk,
 } from '@culmjs/core'
 import {
   READ_CAP,
@@ -45,22 +49,31 @@ import {
   type SiteStore,
 } from '@culmjs/core/ops'
 import type { Browser } from '../measure/browser.ts'
-import type { Finding } from '@culmjs/core/measure'
+import { rowPages } from '@culmjs/core/data'
+import { drawsData, lostTicks } from '@culmjs/core/internal/mustTicks'
+import { silentLosses, type Finding } from '@culmjs/core/measure'
 import { locateFinding } from '../folder/locateFinding.ts'
+import { FILE_CHARS, type FileWritten } from '../folder/writeFile.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
-import { measureReply } from './measureReply.ts'
+import { measureReply, said } from './measureReply.ts'
 import { createHash } from 'node:crypto'
-import { canonicalJson } from '@culmjs/core/internal/projection'
+import { canonicalJson, choices, json } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
+import { lostLists, writeLosses } from './replaced.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { buildFiles, unheldFonts } from '../build/bundle.ts'
+import { checkNotices } from '../folder/load.ts'
+import { lookUp } from './lookup.ts'
+import { nameHint } from '../cli/blank.ts'
 import type { FolderSnapshot } from './snapshot.ts'
 import { writeDrafts } from './drafts.ts'
 import {
+  clip,
   findNodes,
   indexOf,
   pathIndex,
+  textOf,
   treesOf,
   type Hit,
 } from '../jsx/find.ts'
@@ -70,6 +83,7 @@ import {
   JSON_GUIDE,
   MCP_POINTER,
   jsonEditSchema,
+  oneOpSchema,
 } from './json-authoring.ts'
 import { isObj } from '../shared.ts'
 import type { fetchFor } from '../folder/fetch.ts'
@@ -80,10 +94,27 @@ import {
   type TrackerOptions,
 } from '../folder/trackers.ts'
 import { checkSpec, forAgent, type Added } from '../packages/add.ts'
-import { agentFacts } from '../packages/facts.ts'
+import { agentFacts, short } from '../packages/facts.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { renderImage, SIZE_PRESETS } from '../render/render.ts'
 
+/** An op that writes one key of culm.json. */
+type OwnEdit<T> = (
+  next: T,
+  head: {
+    revision: number
+    doc: SiteDocument
+    readStamp?: string
+    /** The files this session last read at this revision (`readStamp` of its read). */
+    saw?: string
+  },
+  /** The session has not read `head.revision`: refused when that revision is a hand edit. */
+  blind?: true,
+  /** Caller-supplied idempotency metadata when the write has a `key`. */
+  idempotency?: { key: string; request: string; identity: string },
+) => Promise<
+  { ok: true; revision: number } | { ok: false; problems: Problem[] }
+>
 export type McpOptions = {
   store: SiteStore
   registry: Registry
@@ -105,6 +136,8 @@ export type McpOptions = {
   locate?<P extends Problem>(p: P): P
   /** Folder sites: the file of a page, for a finding whose node cannot be placed. */
   pageFile?(page: string): string | undefined
+  /** Folder sites: the file of a component. */
+  pieceFile?(component: string): string | undefined
   /** Folder sites: fetches what a batch names (a Google family) into the folder and returns the batch with it written as `up:<name>`. Absent: nothing is fetched. */
   fetch?(
     ops: unknown[],
@@ -123,22 +156,17 @@ export type McpOptions = {
   /** The ceilings culm.json moves, for a host with no `snapshot`. */
   limits?: Limits
   /** Folder sites: writes `limits.css` into culm.json (comments kept) and answers ok. Absent: the `limits` op is refused with UNSUPPORTED_CAPABILITY. */
-  setLimits?(
-    next: { css: number },
-    head: {
-      revision: number
-      doc: SiteDocument
-      readStamp?: string
-      /** The files this session last read at this revision (`readStamp` of its read). */
-      saw?: string
-    },
-    /** The session has not read `head.revision`: refused when that revision is a hand edit. */
-    blind?: true,
-    /** Caller-supplied idempotency metadata when `key` was passed on a compact `limits` write. */
-    idempotency?: { key: string; request: string; identity: string },
-  ): Promise<
-    { ok: true; revision: number } | { ok: false; problems: Problem[] }
-  >
+  setLimits?: OwnEdit<{ css: number }>
+  /** Folder sites: writes `favicon` into culm.json (null takes it away). Absent: as `setLimits`. */
+  setFavicon?: OwnEdit<string | null>
+  /** Folder sites: writes `data/<name>.json` or `assets/<name>.svg`. Absent: as `setLimits`. */
+  writeFile?(op: {
+    path: string
+    text: string | null
+    replaces?: string
+  }): Promise<FileWritten>
+  /** Folder sites: why a revision the history holds cannot be read with the folder as it is now; undefined when it can, or is not held. */
+  whyNotRead?(revision: number): Promise<string | undefined>
   /** Folder sites: the favicon culm.json names, as a file id under assets/. */
   favicon?: string
   /** Folder sites: the `head` and `analytics` of culm.json, made by `trackerOptions`. */
@@ -174,7 +202,11 @@ type Obj = Record<string, unknown>
 type Result = { content: { type: 'text'; text: string }[]; isError?: true }
 type OrderedWrite = {
   identity: string
-  response(doc: SiteDocument | undefined, revision: number): Result
+  response(
+    doc: SiteDocument | undefined,
+    revision: number,
+    over: Problem[],
+  ): Result
 }
 class AssetRefusal extends Error {
   constructor(readonly problems: Problem[]) {
@@ -216,10 +248,43 @@ const compactHit = (doc: SiteDocument, h: Hit, full: boolean) => {
     ...(root ? { node: findNode(root, id) } : {}),
   }
 }
-/** `pages`, `widths` and `classes` of a measure (or of a write's `measure`) are lists of the right kind. */
+/** What the languages of the site change at a block of the header or the footer, as `overrides` holds it. */
+const inLanguages = (doc: SiteDocument, { tree, id }: Hit) => {
+  if (tree !== 'header' && tree !== 'footer') return {}
+  const all = (doc.languages ?? []).flatMap(l => {
+    const own = Object.entries(l.overrides ?? {}).filter(
+      ([k]) => languageTarget(doc, k) === id,
+    )
+    return own.length ? [[l.code, Object.fromEntries(own)]] : []
+  })
+  return all.length ? { languages: Object.fromEntries(all) as Obj } : {}
+}
+/** Longer than this, what a language changes is a count. */
+const LINE = 300
+/** The languages of the site, each with one short line of what it changes in the header and the footer: the ids of the blocks and the keys. */
+const languageLines = (doc: Pick<SiteDocument, 'languages'>) =>
+  (doc.languages ?? []).map(l => {
+    const all = Object.entries(l.overrides ?? {})
+    const line = all
+      .map(([id, o]) => `${id} (${Object.keys(o).join(', ')})`)
+      .join(', ')
+    return {
+      code: l.code,
+      ...(l.name ? { name: l.name } : {}),
+      ...(all.length && {
+        changes:
+          line.length > LINE
+            ? `${all.length} blocks: describe {languages:"${l.code}"} shows them`
+            : line,
+      }),
+    }
+  })
+/** `pages`, `widths` and `classes` of a measure (or of a write's `measure`) are lists of the right kind, and `states` is a boolean. */
 const badLists = (a: Obj, path?: string): Problem | undefined => {
   const lists = (k: string, ok: (v: unknown) => boolean) =>
     a[k] === undefined || (Array.isArray(a[k]) && (a[k] as unknown[]).every(ok))
+  if (a.states !== undefined && typeof a.states !== 'boolean')
+    return bad('states must be true or false.', path ?? 'states')
   return lists('pages', v => typeof v === 'string') &&
     lists('widths', v => typeof v === 'number') &&
     lists('classes', v => v === 1 || v === 2 || v === 3)
@@ -246,7 +311,10 @@ const usesLive = (ops: unknown): boolean => {
         op.op === 'setLiveSources' ||
         ((name === 'update' || name === 'set' || name === undefined) &&
           'live' in op) ||
-        ((name === 'insert' || name === 'add' || name === undefined) &&
+        ((name === 'insert' ||
+          name === 'replace' ||
+          name === 'add' ||
+          name === undefined) &&
           live(op.node))
       )
     })
@@ -285,8 +353,14 @@ const READ_ONLY = ['describe', 'read', 'find', 'catalogue', 'measure', 'diff']
 const TOOLS = [
   [
     'describe',
-    'Versions, site name and revision, the pages, ceilings, the read cap, the required node count and text range, folder or host-supplied.',
-    schema({ example: { enum: Object.keys(examples) }, look: str }),
+    'Versions, site name, revision, pages, ceilings, read cap, required node count, text range, folder or host. kind, style, example, look, or languages looks one up.',
+    schema({
+      kind: str,
+      style: str,
+      example: { enum: Object.keys(examples) },
+      look: str,
+      languages: { type: ['boolean', 'string'] },
+    }),
   ],
   [
     'read',
@@ -390,11 +464,12 @@ const TOOLS = [
   ],
   [
     'measure',
-    'Render the pages and report layout findings. pages, widths (1280, 834, 390), classes (1, 2, 3), since (a revision to compare with), cursor.',
+    'Render the pages and report layout findings. pages, widths (1280, 834, 390), classes (1, 2, 3), states (false: only as a page opens), since (a revision to compare with), cursor.',
     schema({
       pages: { type: 'array', items: str },
       widths: { type: 'array', items: num },
       classes: { type: 'array', items: num },
+      states: bool,
       since: num,
       cursor: str,
     }),
@@ -453,17 +528,23 @@ const TOOLS = [
     : { readOnlyHint: false },
 }))
 
-/** Whole replies only: one text item of JSON, `cut` set, never over READ_CAP. A refusal is `{ problems }` with `isError`. */
-/** The first two warnings of a write, within 220 characters; `warningCount` carries the rest. */
-const warningText = (ws: { message: string }[]) =>
-  ws
-    .slice(0, 2)
-    .map(w => w.message)
-    .join(' ')
-    .slice(0, 220)
+/** How long a measure goes on looking at other states: a client gives a call 60 s by default, and the server reports no progress. */
+const STATES_MS = 40_000
 
+/** The warnings of a write, each whole, up to about 2,000 characters; then how many more there are. */
+export const warningText = (ws: { message: string }[]) => {
+  let out = ''
+  for (const [i, w] of ws.entries()) {
+    if (i && out.length + w.message.length > 2000)
+      return `${out} And ${ws.length - i} more.`
+    out += (i ? ' ' : '') + w.message
+  }
+  return out
+}
+
+/** Whole replies only: one text item of JSON, `cut` set, never over READ_CAP. A refusal is `{ problems }` with `isError`. */
 function reply(body: Obj): Result {
-  const text = JSON.stringify({ cut: false, ...body })
+  const text = json({ cut: false, ...body })
   if (text.length <= READ_CAP) return { content: [{ type: 'text', text }] }
   return refuse([
     {
@@ -474,18 +555,22 @@ function reply(body: Obj): Result {
 }
 function refuse(problems: Problem[], locate?: McpOptions['locate']): Result {
   const ps = problems.slice(0, 20).map(p => (locate ? locate(p) : p))
-  return refuseMany(ps)
+  return refuseMany(ps, {}, problems.length)
 }
 
 /** A refusal with every problem that fits the cap, in the order given (by place in the JSX); `more` counts the ones left out. */
-function refuseMany(problems: Problem[], extra: Obj = {}): Result {
+function refuseMany(
+  problems: Problem[],
+  extra: Obj = {},
+  total = problems.length,
+): Result {
   for (let n = problems.length; ; n = Math.floor(n * 0.8)) {
     const body = {
       ...extra,
       problems: problems.slice(0, n),
-      ...(n < problems.length ? { more: problems.length - n } : {}),
+      ...(n < total ? { more: total - n } : {}),
     }
-    let text = JSON.stringify(body)
+    let text = json(body)
     if (n <= 1 && text.length > READ_CAP) {
       // One oversized diagnostic (e.g. an invalid setting name) or oversized extra metadata.
       // Shorten fields, never slice the serialized JSON in the middle of a string, and always terminate.
@@ -496,13 +581,13 @@ function refuseMany(problems: Problem[], extra: Obj = {}): Result {
           if (typeof v === 'string') summary[key] = v.slice(0, 160)
           else if (typeof v === 'number') summary[key] = v
         }
-      text = JSON.stringify({
+      text = json({
         ...body,
         problems: first ? [summary] : [],
         cut: true,
       })
       if (text.length > READ_CAP)
-        text = JSON.stringify({
+        text = json({
           problems: first
             ? [
                 {
@@ -511,7 +596,7 @@ function refuseMany(problems: Problem[], extra: Obj = {}): Result {
                 },
               ]
             : [],
-          ...(problems.length > 1 ? { more: problems.length - 1 } : {}),
+          ...(total > 1 ? { more: total - 1 } : {}),
           cut: true,
         })
       return { content: [{ type: 'text', text }], isError: true }
@@ -530,7 +615,7 @@ function fit(body: Obj, lists: string[], inOrder = false): Obj {
   let cut = false
   const n = (k: string) =>
     Array.isArray(o[k]) ? (o[k] as unknown[]).length : 0
-  while (JSON.stringify({ cut, ...o }).length > READ_CAP) {
+  while (json({ cut, ...o }).length > READ_CAP) {
     const k = inOrder
       ? (lists.find(n) ?? lists[0]!)
       : lists.reduce((a, b) => (n(b) > n(a) ? b : a))
@@ -573,7 +658,7 @@ function pageOf<R>(
       ...(cut ? { cursor: `${revision}:${from + k}:${tag}` } : {}),
     }
   }
-  const fits = (k: number) => JSON.stringify(one(k)).length <= READ_CAP
+  const fits = (k: number) => json(one(k)).length <= READ_CAP
   let hi = rows.length - from
   if (fits(hi)) return one(hi)
   let lo = 1
@@ -627,7 +712,7 @@ const JSX_INSTRUCTIONS = [
   'Culm builds a site from HTML/CSS, literal JSX or JSON nodes. Write {baseRevision,page,html,css?}, {baseRevision,page,json:{kind:"text",text:"Hello"}}, or JSX as below. No registered block is needed. An empty site starts with NO pages; culm init writes a one-page blank site: header > hrow > brand, hnav; footer > frow > fnote, fnav (brand, fnote are Text, "My site" and "My site."; hnav, fnav are Menu); fonts sys:sans, text sizes 11 to 96 (displayMax 240). Call describe once for pages and the revision, then write.',
   'One-shot: ONE write {jsx, baseRevision} holding the whole site: <Site fonts colors look /> <Header>...</Header> <Footer>...</Footer> <Page path="/" title="Home">...</Page> (one <Page> per page; no page argument). It is applied in one batch, all or nothing. The reply is all you need to go on: the new revision, findings (each with node id and JSX path), warnings, and an index of every tree (top-level sections with id, kind, first words). Fix the findings with write {target: "<node id>", jsx, baseRevision: <revision of the reply>}: only that part is replaced, the rest is not resent. Give id="..." to the parts you may change later (hero, pricing); a node without one gets a readable id (h1freshbread). An optional part of a block (an id with a dot, such as b1.note) comes back only through the block\'s setting, not written by hand.',
   'Edit: find {text | kind | id | selector such as "Row > Text[level=1]" or "Button[text*=Order]", tree?} returns each match as small JSX with its id, tree, path and the revision; then write {target: id, jsx: the ONE element that replaces it, baseRevision}. No read, no resend of the other parts. page + jsx writes one whole tree (page id, "header" or "footer"), as before.',
-  'CSS-style values are converted, not refused: width "100%" (fill) or "50%", "24px", "1.5rem", padding "8px 16px", rgba(...) and named colours, a CSS box-shadow string, letterSpacing in px, a font-family name (the Google font is fetched), a text size outside the site range (clamped). A setting that does not apply is moved or dropped (bg on a Shape is its fill, color on a Divider its line, justify on a Box makes it a Column). Each is listed in warnings with its path, line and column; write Culm forms to avoid the warnings.',
+  'CSS-style values are converted, not refused: width "100%" (fill) or "50%", "24px", "1.5rem", padding "8px 16px", rgba(...) and named colours, a CSS box-shadow string, letterSpacing in px, a font-family name (the Google font is fetched), a text size outside the site range (clamped). A setting that does not apply is moved to where it does (bg on a Shape is its fill, color on a Divider its line, justify on a Box makes it a Column); anything else is refused, all named (pasted html: warned). Conversions are listed in warnings with its path, line and column; write Culm forms to avoid the warnings.',
   'Elements are the kinds: Box Row Column Grid Free List Table TableRow TableCell Text Image Icon Button Divider Video Menu Form Field Details Embed Shape. Values are literals only: "text", {12}, {true}, {{object}}, {[array]}; no variables, calls or spread.',
   'Words go between the tags: <Text level="h1">Hello</Text>, <Button label="Go" link={{url:"https://x.com"}} /> (or link={{page:"/about"}}). Settings are attributes by their names: Text level (h1-h6, p, span), Image src alt fit, Icon name="lucide:github" (or a built-in like star), Row/Column as, Grid cols, Shape geometry={{type:"rect",radius:24}} fill="brand" (or {{from:"brand",to:"ink",angle:135}}), Menu which, Button label link.',
   'Style: style={{...}} with Culm names: bg color (brand ink bg muted line or #hex), size weight lineHeight letterSpacing textAlign, padding margin (number or [top,right,bottom,left]), gap, width height (fill, fit or {n:1100,unit:"px"}), maxWidth, align justify wrap, radius, border {width,color}, overflow ("clip"), balance, rotate (degrees; rotate 45 for diamond frames, on a Shape, Box or Icon). A block with a maxWidth is centred in its parent unless you give its slot an align. Layers: tablet={{...}} phone={{...}} hover={{...}} dark={{...}}; md and sm (below 768 and 640 px) and focusWithin (a container, paint only, while anything in it has focus) go in states={{ md: {...}, sm: {...}, focusWithin: {...} }}. Placement: slot={{grow:1,align:"center"}} in a row or column, placement={{mode:"behind"}} for a decorative Shape. Node name: nodeName.',
@@ -677,6 +762,7 @@ export function createMcpServer(o: McpOptions): Server {
   const store: SiteStore = {
     head: s => o.store.head(s),
     get: (s, n) => o.store.get(s, n),
+    ...(o.store.damaged ? { damaged: (s, n) => o.store.damaged!(s, n) } : {}),
     ...(o.store.limitsAt
       ? { limitsAt: (s, n) => o.store.limitsAt!(s, n) }
       : {}),
@@ -706,6 +792,12 @@ export function createMcpServer(o: McpOptions): Server {
       ? sectionTools
       : undefined
   const compact = o.jsonOps && !o.sections
+  /** The ops that write a file of the project rather than the site; each is the only op of its write. */
+  const projectOps = [
+    ...(o.setLimits ? ['limits'] : []),
+    ...(o.setFavicon ? ['favicon'] : []),
+    ...(o.writeFile ? ['file'] : []),
+  ]
   const gpu = registry.gpu?.enabled === true
   const blocks = registry.blocks().some(dataOnly)
   /** Whether the site the server started with declares backends, values or live sources: only then are the live operations listed and accepted. Read once. */
@@ -715,20 +807,22 @@ export function createMcpServer(o: McpOptions): Server {
     [h.doc.backends, h.doc.values, h.doc.liveSources].some(x => x?.length)
   const withLive = () =>
     (started ??= store.head(site).then(hasLive, () => true))
+  const projectText = o.writeFile
+    ? ' file writes data/<name>.json or assets/<name>.svg (text null deletes; replaces: the sha256 of the file it writes over); favicon names a picture under assets/; each is written alone.'
+    : ''
   const listed = (live: boolean) =>
     o.sections
       ? TOOLS.filter(t => sectionsTools.includes(String(t.name))).map(t =>
           t.name === 'write'
             ? {
                 ...t,
-                description: `${t.description} Replies with a short receipt: revision, roots, at most 3 issues (moreIssues when there are more), and measurement: complete, partial or incomplete. Use find and measure for the rest.`,
+                description: `${t.description} Replies with a short receipt: revision, roots, at most 3 issues (moreIssues when there are more), and measurement: complete, partial or incomplete. Use find and measure for the rest. ops holds one op: site${projectOps.map(x => `, ${x}`).join('')}.${projectText}`,
                 inputSchema: {
                   ...(t.inputSchema as { properties: Obj }),
-                  properties: Object.fromEntries(
-                    Object.entries(
-                      (t.inputSchema as { properties: Obj }).properties,
-                    ).filter(([k]) => k !== 'ops'),
-                  ),
+                  properties: {
+                    ...(t.inputSchema as { properties: Obj }).properties,
+                    ops: oneOpSchema(projectOps),
+                  },
                 },
               }
             : t,
@@ -738,13 +832,13 @@ export function createMcpServer(o: McpOptions): Server {
             t.name === 'write'
               ? {
                   ...t,
-                  description: `Commit 1–32 ordered insert/update/move/remove/theme/site/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, labelFont ("google:Family"; a bare name too on a folder site), corners (px number or "square"), dark. Each insert.node is one JSON section;${blocks ? ' insert takes {use,look?,id?,set?} for a registered block;' : ''} update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, md, sm, hover, dark, focusWithin, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
+                  description: `Commit 1–32 ordered insert/update/replace/move/remove/theme/site/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, labelFont ("google:Family"; a bare name too on a folder site), corners (px number or "square"), dark. Each insert.node is one JSON section;${blocks ? ' insert takes {use,look?,id?,set?} for a registered block;' : ''} update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, md, sm, hover, dark, focusWithin, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it. site takes name, or languages:[{code,overrides}]: all that a language of the site changes in the header or footer (describe {languages:true} gives it).${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''}${projectText} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes,states}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
                   inputSchema: schema(
                     {
                       baseRevision: num,
                       page: str,
                       key: str,
-                      ops: editSchema(live, gpu, true, !!o.setLimits, blocks),
+                      ops: editSchema(live, gpu, true, projectOps, blocks),
                       measure: { anyOf: [bool, { type: 'object' }] },
                       read: bool,
                     },
@@ -755,7 +849,7 @@ export function createMcpServer(o: McpOptions): Server {
                 ? {
                     ...t,
                     description:
-                      'Authoring guide, revision, pages, display range and the section outline (as find with no filters). Optional example: figure, group, phone-row, display, motion, chart, diagram or poster.',
+                      'Authoring guide, revision, pages, display range and section outline (as find with no filters). Optional, one of: kind or style (looks one up), look, languages (true or a code), example (state, figure, group, phone-row, display, motion, tabs, dialog, chart, diagram or poster).',
                   }
                 : t.name === 'find'
                   ? {
@@ -765,7 +859,7 @@ export function createMcpServer(o: McpOptions): Server {
                     }
                   : t,
           )
-        : gpu
+        : gpu && !projectOps.length
           ? TOOLS
           : TOOLS.map(t => {
               if (t.name !== 'write') return t
@@ -774,7 +868,10 @@ export function createMcpServer(o: McpOptions): Server {
                 ...t,
                 inputSchema: {
                   ...s,
-                  properties: { ...s.properties, ops: editSchema(true, false) },
+                  properties: {
+                    ...s.properties,
+                    ops: editSchema(true, gpu, false, projectOps),
+                  },
                 },
               }
             })
@@ -796,11 +893,144 @@ export function createMcpServer(o: McpOptions): Server {
     tools: exposed(!compact || (await withLive())),
   }))
 
-  const fail = (problems: Problem[]) => refuse(problems, locate)
+  /** `ops`: what was sent, when the problems are about that; `page`: they came from a page write, which cannot carry setSite. */
+  const fail = (problems: Problem[], ops?: unknown, page?: boolean) =>
+    refuse(
+      problems.map(p => byHand(p, ops, page)),
+      locate,
+    )
+  /** Core says how to release what must stay; here that is a person's to do, in the file. */
+  const byHand = (p: Problem, ops?: unknown, page?: boolean): Problem => {
+    // the block was changed, and what a language changes in it was not
+    const sent =
+      Array.isArray(ops) &&
+      ops.some(op => isObj(op) && op.languages !== undefined)
+    if (/^languages\.\d+\.overrides\b/.test(p.path ?? '') && !sent)
+      return {
+        ...p,
+        message: `${p.message} ${
+          compact
+            ? 'Send op site first, in the same write, with languages:[{code,overrides}]: the overrides describe {languages:true} gives and that change taken out.'
+            : o.sections
+              ? 'First a person takes that change out of site.json, or culm mcp --full does with setSite.'
+              : `Send setSite first, in ${page ? 'an apply of its own' : 'the same apply'}, with the languages describe {languages:true} gives and that change taken out${page ? '; then send this write again from the new revision' : ''}.`
+        }`,
+      }
+    const m = /^(.*?) (?:To allow that, (.*)|Release it first: .*)$/s.exec(
+      p.message,
+    )
+    if (!m) return p
+    const c = /\bin (?:the )?component "([^"]+)"/.exec(p.message)?.[1]
+    const { file } = (locate?.(p) ?? p) as { file?: string }
+    return {
+      ...p,
+      message: `${m[1]} Do not release it yourself: a person can allow that by editing ${(c && o.pieceFile?.(c)) ?? file ?? 'the site'}: ${m[2] ?? 'remove "required": true from it, or write "required": false on a form or a field.'}`,
+    }
+  }
   const drafts = writeDrafts()
   /** The limits a revision was judged with, when the store keeps them per revision; else the ones this server was given. */
   const limitsOf = async (revision: number) =>
     (await store.limitsAt?.(site, revision)) ?? o.limits
+  /**
+   * The pages of a written document that pass a ceiling, which `culm build` refuses: a write is kept, so its reply says it. Judged by the
+   * limits of revision `n`, without the project's files: the fonts and icons a write fetches are held by then. The pages `ops` write come
+   * first; three are said whole and the rest named, so a site with many does not fill every reply.
+   */
+  const overLimits = async (
+    doc: SiteDocument | undefined,
+    n: number,
+    ops: unknown = [],
+  ): Promise<Problem[]> => {
+    if (!doc) return []
+    const limits = await limitsOf(n)
+    const held = o.held ? await o.held() : undefined
+    const pages = new Map<string, Problem[]>()
+    for (const p of compileSite(doc, {
+      registry,
+      data: o.data,
+      ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
+      ...(limits ? { limits } : {}),
+    }).problems) {
+      const page = /^pages\.([^.]+)\./.exec(p.path ?? '')?.[1]
+      if (p.code !== 'RESOURCE_LIMIT_EXCEEDED' || !page) continue
+      pages.set(page, [
+        ...(pages.get(page) ?? []),
+        {
+          ...p,
+          message: `The page "${page}" is over a limit and does not build: ${p.message}${compact && o.setLimits && p.path!.endsWith('.css') ? ' The limits op changes it too.' : ''}`,
+        },
+      ])
+    }
+    const wrote = new Set(
+      (Array.isArray(ops) ? ops : []).map(op =>
+        isObj(op) ? (isObj(op.tree) ? op.tree.page : op.page) : undefined,
+      ),
+    )
+    const all = [...pages].sort(
+      ([x], [y]) => Number(wrote.has(y)) - Number(wrote.has(x)),
+    )
+    const rest = all.slice(3)
+    return [
+      ...all.slice(0, 3).flatMap(([, ps]) => ps),
+      ...(rest.length
+        ? [
+            {
+              code: 'RESOURCE_LIMIT_EXCEEDED' as const,
+              message: `${rest.length} more ${rest.length === 1 ? 'page is' : 'pages are'} over a limit: ${choices(rest.map(([id]) => id))}.`,
+            },
+          ]
+        : []),
+    ]
+  }
+  /** What `written` read and found over a limit, for the tool that called it: a site is read and compiled once for one write. */
+  const wrote = new WeakMap<Result, { doc?: SiteDocument; over: Problem[] }>()
+  /**
+   * The reply of `apply` and `restore`. `head` is what this request read before it wrote, which `from` names; `quiet` leaves the warnings to the
+   * caller. `o.data` is of that same read: a folder's head brings its rows with it.
+   */
+  const written = async (
+    r: Extract<ApplyResult, { ok: true }>,
+    from: unknown,
+    ops?: unknown,
+    head?: Head,
+    quiet?: boolean,
+  ): Promise<Result> => {
+    const doc = await store.get(site, r.revision)
+    const over = await overLimits(doc, r.revision, ops)
+    const sent = Array.isArray(ops) ? (ops as Obj[]) : []
+    const before =
+      quiet || !doc
+        ? undefined
+        : head?.revision === from
+          ? head!.doc
+          : await store.get(site, from as number)
+    const data = before && drawsData(before, doc) ? o.data : undefined
+    const warns = [
+      // first: a long list is cut from its end
+      ...(before && doc
+        ? lostTicks({ doc: before, data }, { doc, data }, registry)
+        : []),
+      ...over,
+      ...(before && doc
+        ? writeLosses(
+            sent.map(op => ({ op })),
+            before,
+            doc,
+            registry,
+          )
+        : []),
+    ]
+    const out = reply(
+      summary(r, doc, {
+        revision: r.revision,
+        from,
+        hint: HINT,
+        ...(warns.length ? { warning: warningText(warns) } : {}),
+      }),
+    )
+    wrote.set(out, { doc, over })
+    return out
+  }
   /** The one read of the folder a request works from: a refusal, the snapshot, or nothing for a host without a folder (its options are read as they are). */
   const snapshotOf = async (h: {
     revision: number
@@ -852,6 +1082,8 @@ export function createMcpServer(o: McpOptions): Server {
     key: a.key as string,
     ops: ops as never,
   })
+  const entriesOf = (a: Obj) =>
+    Array.isArray(a.ops) ? a.ops.map((op: unknown) => ({ op })) : []
   /** baseRevision is required and a non-negative integer; anything else is refused before any fetch. */
   const badBase = (a: Obj): Result | undefined =>
     Number.isInteger(a.baseRevision) && (a.baseRevision as number) >= 0
@@ -873,7 +1105,7 @@ export function createMcpServer(o: McpOptions): Server {
   const replayReceipt = (
     receipt: { identity: string; text: string },
     identity: string,
-    shape: 'sections' | 'limits' = 'sections',
+    shape: 'sections' | 'limits' | 'favicon' = 'sections',
   ): Result => {
     if (receipt.identity !== identity)
       return fail([
@@ -892,9 +1124,11 @@ export function createMcpServer(o: McpOptions): Server {
           Number.isSafeInteger(body.revision) &&
           (shape === 'limits'
             ? isObj(body.limits) && Number.isInteger(body.limits.css)
-            : Array.isArray(body.sections))
+            : shape === 'favicon'
+              ? 'favicon' in body
+              : Array.isArray(body.sections))
         )
-          return { content: [{ type: 'text', text: receipt.text }] }
+          return { content: [{ type: 'text', text: json(body) }] }
       }
     } catch {
       /* A damaged store receipt is not an MCP response. */
@@ -909,11 +1143,34 @@ export function createMcpServer(o: McpOptions): Server {
 
   const tools: Record<
     string,
-    (a: Obj, snapshot?: Head, ordered?: OrderedWrite) => Promise<Result>
+    (
+      a: Obj,
+      snapshot?: Head,
+      ordered?: OrderedWrite,
+      /** The operations come from a write that has checked them itself. */
+      checked?: boolean,
+    ) => Promise<Result>
   > = {
     async describe(a) {
       const h = await headOf(true)
       if ('content' in h) return h
+      const asked = (
+        ['kind', 'style', 'example', 'look', 'languages'] as const
+      ).filter(k => a[k] !== undefined)
+      if (asked.length > 1)
+        return fail([
+          bad('Give one of kind, style, example, look or languages.', asked[1]),
+        ])
+      const what = asked[0]
+      if (what === 'kind' || what === 'style') {
+        const r =
+          typeof a[what] === 'string'
+            ? lookUp(registry, what, a[what])
+            : { ok: false as const, message: `${what} must be a name.` }
+        return r.ok
+          ? reply({ revision: h.revision, ...r.found })
+          : fail([bad(r.message, what)])
+      }
       if (a.example !== undefined) {
         if (
           typeof a.example !== 'string' ||
@@ -928,16 +1185,46 @@ export function createMcpServer(o: McpOptions): Server {
           node: examples[a.example as keyof typeof examples],
         })
       }
+      if (a.languages !== undefined) {
+        const { doc } = readable(h)
+        const all = doc.languages ?? []
+        const asked = all.filter(
+          l => a.languages === true || l.code === a.languages,
+        )
+        if (!asked.length)
+          return fail([
+            bad(
+              all.length
+                ? `Give true, or one of ${all.map(l => l.code).join(', ')}.`
+                : 'The site names no languages.',
+              'languages',
+            ),
+          ])
+        const whole = { revision: h.revision, languages: asked }
+        // never a list with a language or a change left out: sent back, it would remove them
+        return json(whole).length < READ_CAP - 100
+          ? reply(whole)
+          : reply({
+              revision: h.revision,
+              languages: languageLines({ ...doc, languages: asked }),
+              hint:
+                asked.length > 1
+                  ? 'Too large for one reply: describe {languages:"<code>"} gives one whole.'
+                  : 'Too large for one reply: find {tree:"header", id:"<id>"} gives what it changes at one block.',
+            })
+      }
       if (a.look !== undefined) {
         const l = registry.looks().find(x => x.id === a.look)
         return l
           ? reply({ revision: h.revision, look: l })
           : fail([
               bad(
-                `Choose ${registry
-                  .looks()
-                  .map(x => x.id)
-                  .join(', ')}.`,
+                registry.looks().length
+                  ? `Choose ${registry
+                      .looks()
+                      .map(x => x.id)
+                      .join(', ')}.`
+                  : 'No plug-in of this site gives a look; look names one of those.',
                 'look',
               ),
             ])
@@ -964,10 +1251,15 @@ export function createMcpServer(o: McpOptions): Server {
             },
           }
         : {}
+      const hint = nameHint(h.doc.name)
+      const unnamed = hint ? { nameHint: hint } : {}
       /** The limits an agent plans for; both profiles report this object. */
       const ceilings = () => ({
         page: {
           ...BUDGETS,
+          // Culm's own module and script, which no write changes: JSON leaves them out
+          surface: undefined,
+          surfaceTools: undefined,
           depth: registry.limits.depth,
           appScripts: registry.limits.appScripts,
           // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
@@ -986,6 +1278,7 @@ export function createMcpServer(o: McpOptions): Server {
             {
               revision: h.revision,
               name: doc.name,
+              ...unnamed,
               ...(gpu ? { features: { gpu: true } } : {}),
               ...(doc.styles?.textRange
                 ? { textRange: doc.styles.textRange }
@@ -1002,6 +1295,11 @@ export function createMcpServer(o: McpOptions): Server {
                   }
                 : {}),
               pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
+              ...(doc.languages?.length
+                ? {
+                    languages: languageLines(doc),
+                  }
+                : {}),
               outline: indexOf(doc),
               guide: JSON_GUIDE,
               ...(blocks
@@ -1020,7 +1318,7 @@ export function createMcpServer(o: McpOptions): Server {
                   }
                 : {}),
             },
-            ['outline', 'pages', 'blocks', 'looks'],
+            ['outline', 'pages', 'blocks', 'looks', 'languages'],
             true,
           ),
         )
@@ -1037,6 +1335,7 @@ export function createMcpServer(o: McpOptions): Server {
             measureProfile: MEASURE_PROFILE,
             site,
             name: s.name,
+            ...unnamed,
             revision: h.revision,
             ceilings: ceilings(),
             readCap: READ_CAP,
@@ -1048,8 +1347,11 @@ export function createMcpServer(o: McpOptions): Server {
             ...(looks.length ? { looks } : {}),
             ...(o.out ? { out: o.out } : {}),
             pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),
+            ...(h.doc.languages?.length
+              ? { languages: languageLines(h.doc) }
+              : {}),
           },
-          ['pages', 'looks'],
+          ['pages', 'looks', 'languages'],
         ),
       )
     },
@@ -1154,6 +1456,8 @@ export function createMcpServer(o: McpOptions): Server {
         if (!m.ok) return fail([m.problem])
         head = m.doc
       }
+      const lists = lostLists(entriesOf(a), head)
+      if (lists.length) return fail(lists)
       const f = await fetched(a, head)
       if (f.refusal) return f.refusal
       const r = plan(
@@ -1165,14 +1469,14 @@ export function createMcpServer(o: McpOptions): Server {
         },
         allow,
       )
-      if (!r.ok) return fail(r.problems)
+      if (!r.ok) return fail(r.problems, a.ops)
       const problems = await f.publish?.(true)
       return problems?.length
         ? fail(problems)
         : reply(summary(r, r.doc, { revision: h.revision }))
     },
 
-    async apply(a, snapshot, ordered) {
+    async apply(a, snapshot, ordered, checked) {
       const badRev = badBase(a)
       if (badRev) return badRev
       const h = snapshot ?? (await headOf())
@@ -1205,12 +1509,15 @@ export function createMcpServer(o: McpOptions): Server {
             path: 'baseRevision',
           },
         ])
+      const lists = seen || checked ? [] : lostLists(entriesOf(a), h.doc)
+      if (lists.length) return fail(lists)
       const f = offline && !offline.refusal ? offline : await fetched(a, h.doc)
       if (f.refusal) return f.refusal
       // Keep the same optimistic source read through fetch, compact projection
       // and core's plan. Even another head read on this server cannot replace it.
       // once the commit has been tried the snapshot has served: a refused commit reads the head as it is now
       let tried = false
+      let over: Problem[] | undefined
       const transaction: SiteStore =
         h.readStamp === undefined && !f.publish && !ordered
           ? store
@@ -1225,14 +1532,17 @@ export function createMcpServer(o: McpOptions): Server {
                 tried = true
                 const problems = await f.publish?.()
                 if (problems?.length) throw new AssetRefusal(problems)
+                const passed = ordered
+                  ? (over = await overLimits(c.doc, c.expected, f.ops))
+                  : []
                 const receipt = ordered && {
                   identity: ordered.identity,
-                  text: ordered.response(c.doc, c.expected + 1).content[0]!
-                    .text,
+                  text: ordered.response(c.doc, c.expected + 1, passed)
+                    .content[0]!.text,
                 }
                 const receiptFor = ordered
                   ? (revision: number) =>
-                      ordered.response(c.doc, revision).content[0]!.text
+                      ordered.response(c.doc, revision, passed).content[0]!.text
                   : undefined
                 return store.commit(
                   s,
@@ -1260,17 +1570,16 @@ export function createMcpServer(o: McpOptions): Server {
         const saved = await store.replay(site, a.key as string)
         if (saved?.receipt)
           return replayReceipt(saved.receipt, ordered.identity)
-        return ordered.response(await store.get(site, r.revision), r.revision)
+        const doc = await store.get(site, r.revision)
+        return ordered.response(
+          doc,
+          r.revision,
+          over ?? (await overLimits(doc, r.revision, f.ops)),
+        )
       }
       return r.ok
-        ? reply(
-            summary(r, await store.get(site, r.revision), {
-              revision: r.revision,
-              from: a.baseRevision,
-              hint: HINT,
-            }),
-          )
-        : fail(r.problems)
+        ? written(r, a.baseRevision, f.ops, seen ? undefined : h, checked)
+        : fail(r.problems, a.ops, checked)
     },
 
     async write(a) {
@@ -1300,13 +1609,28 @@ export function createMcpServer(o: McpOptions): Server {
             ),
           ])
       }
-      if (o.sections && a.ops !== undefined)
-        return fail([bad('ops is not part of the sections profile.', 'ops')])
       if (a.draft !== undefined || a.edits !== undefined) {
         const amended = drafts.amend(a)
         if ('error' in amended) return fail([bad(amended.error, 'draft')])
         a = amended.input
+        if (writesProject(a.ops)) return writeProject(a)
       }
+      if (
+        o.sections &&
+        a.ops !== undefined &&
+        !(
+          Array.isArray(a.ops) &&
+          a.ops.length === 1 &&
+          isObj(a.ops[0]) &&
+          a.ops[0].op === 'site'
+        )
+      )
+        return fail([
+          bad(
+            'In --sections, ops takes one of site, limits, favicon or file. Write content as json, html or jsx.',
+            'ops',
+          ),
+        ])
       if (a.append !== undefined && typeof a.append !== 'boolean')
         return fail([bad('append must be true or false.', 'append')])
       for (const k of ['page', 'key', 'title', 'path', 'target'])
@@ -1382,9 +1706,11 @@ export function createMcpServer(o: McpOptions): Server {
         ])
       const doc = original ?? h.doc
       const b = buildRequest(doc, registry, a as never, {
-        convert: compact,
+        // the one op of a sections write is read as the compact write reads it
+        convert: compact || (o.sections && a.ops !== undefined),
         live: !compact || (await withLive()),
         gpu,
+        project: projectOps,
         fetchFonts: !!o.fetch,
       })
       const at = { revision: h.revision, baseRevision: h.revision }
@@ -1397,9 +1723,11 @@ export function createMcpServer(o: McpOptions): Server {
         )?.look ?? doc.look
       const rejected = (problems: Problem[]) =>
         refuseMany(
-          compact
-            ? problems.map(p => contrastHint(p, lookWritten()))
-            : problems,
+          problems.map(p => {
+            const q = byHand(p, a.ops, true)
+            if (!compact) return q
+            return contrastHint(q, lookWritten())
+          }),
           {
             ...at,
             ...(!compact ? drafts.remember(a) : {}),
@@ -1410,12 +1738,56 @@ export function createMcpServer(o: McpOptions): Server {
         b.ops.some(op => op.op === 'addPage')
           ? (committed?.pages ?? [])
               .filter(p => !doc.pages.some(q => q.id === p.id))
-              .map(p => ({ id: p.id, slug: p.slug }))
+              .map(p => ({ id: p.id, slug: p.slug, root: p.root.id }))
           : []
+      /** What was converted, then what this write asks for and the page leaves out: what was so before is not said again. */
+      // shortcut: a live list cut short is known only once a page is compiled, so `culm build` says that one
+      // a page made from each row is judged by its rows: the folder is read for them only when the site has such a page
+      const made =
+        doc.pages.some(p => p.each !== undefined) ||
+        b.ops.some(op => 'each' in op && typeof op.each === 'string')
+      const read = made
+        ? await o.snapshot?.({ revision: h.revision, doc })
+        : undefined
+      const rows = !made
+        ? undefined
+        : read
+          ? 'problems' in read
+            ? undefined
+            : read.data.rows
+          : o.data.rows
+      // the head above brought the rows of the same read with it
+      const data = drawsData(doc, b.ops) ? o.data : undefined
+      const lost = (site: SiteDocument) => [
+        // a site value nobody supplies is for the build to say
+        ...silentLosses(site, rows && { rows, values: null }),
+        ...(rows ? rowPages(site, rows).problems : []),
+      ]
+      const warned = (committed?: SiteDocument, over: Problem[] = []) => {
+        const key = (p: Problem) => `${p.nodeId} ${p.path} ${p.message}`
+        const before = new Set(lost(doc).map(key))
+        return [
+          ...(committed
+            ? lostTicks({ doc, data }, { doc: committed, data }, registry)
+            : []),
+          ...over,
+          ...(committed
+            ? writeLosses(b.plan.entries, doc, committed, registry)
+            : []),
+          ...b.warnings,
+          ...(committed ? lost(committed) : [])
+            .filter(p => !before.has(key(p)))
+            .map(p => ({
+              ...p,
+              message: `"${p.nodeId ?? p.path}": ${p.message}`,
+            })),
+        ]
+      }
       const ordered: OrderedWrite | undefined = identity
         ? {
             identity,
-            response: (committed, revision) => {
+            response: (committed, revision, over) => {
+              const warnings = warned(committed, over)
               const addedPage = b.ops.find(op => op.op === 'addPage') as
                 { page?: string; slug?: string } | undefined
               const homeTouched = b.ops.some(
@@ -1427,6 +1799,8 @@ export function createMcpServer(o: McpOptions): Server {
                 addedPage?.page ??
                 (addedPage?.slug &&
                   committed?.pages.find(p => p.slug === addedPage.slug)?.id) ??
+                (b.ops.find(op => op.op === 'setPage')?.page as
+                  string | undefined) ??
                 'home'
               const treeRoot =
                 pageId === 'header'
@@ -1443,10 +1817,10 @@ export function createMcpServer(o: McpOptions): Server {
                     ...(added(committed).length
                       ? { pages: added(committed) }
                       : {}),
-                    ...(b.warnings.length
+                    ...(warnings.length
                       ? {
-                          warningCount: b.warnings.length,
-                          warning: warningText(b.warnings),
+                          warningCount: warnings.length,
+                          warning: warningText(warnings),
                         }
                       : {}),
                   },
@@ -1458,12 +1832,24 @@ export function createMcpServer(o: McpOptions): Server {
         : undefined
       // every problem in the JSX at once, before anything is saved or fetched
       if (!seen) {
-        const found = diagnose(b, doc, registry, allow)
+        // a page write has said it already, at the element
+        const lists = lostLists(b.plan.entries, doc).filter(
+          p => !b.errors.some(e => e.message === p.message),
+        )
+        const found = [
+          ...lists.map(p => locateJsx(b, p)),
+          ...diagnose(b, doc, registry, allow),
+        ]
         if (found.length) return rejected(found)
       }
       let sum: Obj
+      let done: { doc?: SiteDocument; over: Problem[] } | undefined
       if (!b.ops.length && !seen && ordered)
-        return ordered.response(h.doc, h.revision)
+        return ordered.response(
+          h.doc,
+          h.revision,
+          await overLimits(h.doc, h.revision),
+        )
       if (!b.ops.length && !seen)
         sum = { revision: h.revision, from: base, ops: 0, noop: true }
       else {
@@ -1471,6 +1857,7 @@ export function createMcpServer(o: McpOptions): Server {
           { baseRevision: base, key, ops: b.ops },
           h.readStamp === undefined ? undefined : h,
           ordered,
+          true,
         )
         const j = JSON.parse(res.content[0]!.text) as Obj
         if (res.isError) {
@@ -1494,6 +1881,7 @@ export function createMcpServer(o: McpOptions): Server {
           )
         }
         if (ordered) return res
+        done = wrote.get(res)
         sum = {
           revision: j.revision,
           from: base,
@@ -1506,8 +1894,13 @@ export function createMcpServer(o: McpOptions): Server {
       }
       // the report of the page just written; the write is kept whatever it says
       const committed =
+        done?.doc ??
         (await store.get(site, sum.revision as number)) ??
         ((await store.head(site)) as { doc?: SiteDocument }).doc
+      const over =
+        done?.over ??
+        (await overLimits(committed, sum.revision as number, b.ops))
+      const warnings = warned(committed, over)
       if (o.sections) {
         const first = committed?.pages[0]?.id
         const written = b.trees.flatMap(t =>
@@ -1517,10 +1910,26 @@ export function createMcpServer(o: McpOptions): Server {
         const mr = await tools.measure({
           ...(pages.length ? { pages } : {}),
           classes: [1, 2],
+          states: false,
         })
         const m = JSON.parse(mr.content[0]!.text) as Obj
-        // a finding a plug-in allows is not an issue to repair: the receipt counts it apart
-        const findings = ((m.findings ?? []) as Obj[]).filter(f => !f.allowedBy)
+        // a finding a plug-in allows or a node accepts is not an issue to repair: the receipt counts it apart
+        // and a page over a limit is said in `warning`
+        const findings = ((m.findings ?? []) as Obj[]).filter(
+          f =>
+            !f.allowedBy &&
+            f.accepted === undefined &&
+            !(
+              f.check === 'invalid' &&
+              over!.some(
+                p =>
+                  p.path?.startsWith(`pages.${f.page as string}.`) &&
+                  p.message.includes(f.message as string),
+              )
+            ),
+        )
+        // advice waits behind what is broken: three rows are all the receipt shows
+        findings.sort((a, b) => +!!a.advice - +!!b.advice)
         const issues: Obj[] = []
         for (const f of findings) {
           if (issues.some(i => i.check === f.check)) continue
@@ -1530,6 +1939,7 @@ export function createMcpServer(o: McpOptions): Server {
             node: (f.nodes as string[])?.[0],
             at: (f.at as string[])?.[0],
             fix: String(f.fix ?? f.message).slice(0, 220),
+            ...(f.advice ? { advice: true } : {}),
           })
           if (issues.length === 3) break
         }
@@ -1542,6 +1952,7 @@ export function createMcpServer(o: McpOptions): Server {
           roots: sum.roots ?? [],
           issues,
           ...(m.allowed ? { allowed: m.allowed } : {}),
+          ...(m.accepted ? { accepted: m.accepted } : {}),
           ...(findings.length > issues.length || m.cut
             ? { moreIssues: true }
             : {}),
@@ -1556,15 +1967,15 @@ export function createMcpServer(o: McpOptions): Server {
           ...(mr.isError
             ? { problem: (m.problems as Problem[])[0]?.message.slice(0, 220) }
             : {}),
-          ...(b.warnings.length
+          ...(warnings.length
             ? {
-                warningCount: b.warnings.length,
-                warning: warningText(b.warnings),
+                warningCount: warnings.length,
+                warning: warningText(warnings),
               }
             : {}),
         })
       }
-      if (b.warnings.length) sum.warnings = b.warnings
+      if (warnings.length) sum.warnings = warnings
       if (seen) sum.replayed = true
       const docAtRevision =
         committed ?? ((await store.head(site)) as { doc?: SiteDocument }).doc
@@ -1576,6 +1987,7 @@ export function createMcpServer(o: McpOptions): Server {
       const mr = await tools.measure({
         ...(pages.length ? { pages } : {}),
         classes: [1, 2],
+        states: false,
       })
       const m = JSON.parse(mr.content[0]!.text) as Obj
       const paths = docAtRevision
@@ -1583,13 +1995,14 @@ export function createMcpServer(o: McpOptions): Server {
         : new Map<string, string>()
       if (docAtRevision) sum.index = indexOf(docAtRevision)
       sum.hint =
-        'Nothing needs a read: index lists what exists, findings name the node id and JSX path. Fix with write {target: id, jsx}; to find another part use find.'
+        'Nothing needs a read: index lists what exists, findings name the node id and its path. Fix with write {target: id, jsx or json}; to find another part use find.'
       const body: Obj = mr.isError
         ? { ...sum, measure: 'failed', problems: m.problems, complete: false }
         : {
             ...sum,
             measured: m.measured,
-            skipped: m.skipped,
+            // a write answers quickly: only `measure` looks at the other states
+            skipped: [...(m.skipped as string[]), 'states'],
             complete:
               (m.incomplete as unknown[]).length === 0 &&
               (m.blocked as unknown[]).length === 0,
@@ -1600,6 +2013,7 @@ export function createMcpServer(o: McpOptions): Server {
               return jsx.length ? { ...f, jsx } : f
             }),
             ...(m.allowed ? { allowed: m.allowed } : {}),
+            ...(m.accepted ? { accepted: m.accepted } : {}),
             incomplete: m.incomplete,
             blocked: m.blocked,
             ...(m.cursor ? { cursor: m.cursor } : {}),
@@ -1680,9 +2094,10 @@ export function createMcpServer(o: McpOptions): Server {
         )
       let large = ''
       let body = page(
-        compact
-          ? r.hits.map(x => compactHit(h.doc, x, !!a.full && !bare))
-          : r.hits,
+        r.hits.map(x => ({
+          ...(compact ? compactHit(h.doc, x, !!a.full && !bare) : x),
+          ...inLanguages(h.doc, x),
+        })),
       )
       // one subtree larger than a reply: the match without it, not an empty list
       if (r.hits[0] && !(body.matches as unknown[]).length) {
@@ -1702,8 +2117,16 @@ export function createMcpServer(o: McpOptions): Server {
     },
 
     async restore(a) {
+      let head: Head | undefined
       const r = await restore(
-        store,
+        {
+          ...store,
+          head: async s => {
+            const h = await store.head(s)
+            if ('doc' in h) head = h
+            return h
+          },
+        },
         registry,
         {
           site,
@@ -1713,15 +2136,13 @@ export function createMcpServer(o: McpOptions): Server {
         },
         allow,
       )
-      return r.ok
-        ? reply(
-            summary(r, await store.get(site, r.revision), {
-              revision: r.revision,
-              from: a.baseRevision,
-              hint: HINT,
-            }),
-          )
-        : fail(r.problems)
+      if (r.ok) return written(r, a.baseRevision, undefined, head)
+      const [p] = r.problems
+      const why =
+        p?.code === 'UNSUPPORTED_CAPABILITY' && p.path === 'to'
+          ? await o.whyNotRead?.(a.to as number)
+          : undefined
+      return fail(why ? [{ ...p!, message: why }] : r.problems)
     },
 
     async diff(a) {
@@ -1749,9 +2170,11 @@ export function createMcpServer(o: McpOptions): Server {
       const [from, now] = [await doc(a.from), await doc(to)]
       if (!from || !now)
         return fail([
-          {
+          (await store.damaged?.(site, (from ? to : a.from) as number)) ?? {
             code: 'UNSUPPORTED_CAPABILITY',
-            message: `The store does not hold revision ${from ? to : a.from} of "${site}".`,
+            message:
+              (await o.whyNotRead?.((from ? to : a.from) as number)) ??
+              `The store does not hold revision ${from ? to : a.from} of "${site}".`,
             path: from ? 'to' : 'from',
           },
         ])
@@ -1765,6 +2188,7 @@ export function createMcpServer(o: McpOptions): Server {
     },
 
     async measure(a) {
+      const until = performance.now() + STATES_MS
       const c = badCursor(a)
       if (c) return c
       const lists = badLists(a)
@@ -1773,7 +2197,13 @@ export function createMcpServer(o: McpOptions): Server {
         return fail([bad('since must be a revision number.', 'since')])
       const h = await headOf()
       if ('content' in h) return h
-      const tag = JSON.stringify([a.pages, a.widths, a.classes, a.since])
+      const tag = JSON.stringify([
+        a.pages,
+        a.widths,
+        a.classes,
+        a.states !== false,
+        a.since,
+      ])
       const key = `${h.revision}|${tag}`
       if (a.cursor !== undefined && last?.key !== key)
         return fail([
@@ -1799,6 +2229,8 @@ export function createMcpServer(o: McpOptions): Server {
           ...(a.pages ? { pages: a.pages as string[] } : {}),
           ...(a.widths ? { widths: a.widths as number[] } : {}),
           ...(a.classes ? { classes: a.classes as (1 | 2 | 3)[] } : {}),
+          states: a.states !== false,
+          until,
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
           // the fonts just read, so the identity is of the fonts measured even when a fetch writes meanwhile
@@ -1852,11 +2284,14 @@ export function createMcpServer(o: McpOptions): Server {
         ) as Obj & {
           findings: Obj[]
           allowed?: number
+          accepted?: number
           fixed?: Obj[]
           notCompared?: 'limits'
           incomplete: Obj[]
           blocked: unknown[]
         }
+        // what `culm check` says beside its findings
+        const left = s ? checkNotices(s.project.loaded) : []
         last = {
           key,
           meta: {
@@ -1864,10 +2299,14 @@ export function createMcpServer(o: McpOptions): Server {
             // the build this measure was of: what `build` names when it builds the same folder
             ...(r.build ? { build: r.build } : {}),
             measured: x.measured,
+            ...(x.states ? { states: x.states } : {}),
             skipped: x.skipped,
             ...(x.unchecked !== undefined ? { unchecked: x.unchecked } : {}),
             ...(x.allowed ? { allowed: x.allowed } : {}),
+            ...(x.accepted ? { accepted: x.accepted } : {}),
             ...(x.notCompared ? { notCompared: x.notCompared } : {}),
+            ...(x.surface ? { surface: x.surface } : {}),
+            ...(left.length ? { warning: warningText(left) } : {}),
           },
           rows: [
             ...x.findings.map(finding => ({ finding })),
@@ -2043,6 +2482,7 @@ export function createMcpServer(o: McpOptions): Server {
             width: res.width,
             height: res.height,
             scale: res.scale,
+            ...(res.layout ? { layout: res.layout } : {}),
             bytes: res.bytes,
             sha256: res.sha256,
             ...(res.svg && !res.out ? { svg: res.svg } : {}),
@@ -2052,14 +2492,25 @@ export function createMcpServer(o: McpOptions): Server {
               return {
                 check: g.check,
                 nodes: g.nodes,
-                message: g.message,
+                message: said(g),
                 ...(g.fix ? { fix: g.fix } : {}),
                 ...(g.allowedBy ? { allowedBy: g.allowedBy } : {}),
+                ...(g.advice ? { advice: g.advice } : {}),
+                ...(g.accepted !== undefined
+                  ? { accepted: short(g.accepted, 200) }
+                  : {}),
               }
             }),
-            // counted apart, and only when a plug-in allows some, as `measure` does
+            // counted apart, and only when there are some, as `measure` does
             ...(res.findings.some(f => f.allowedBy)
               ? { allowed: res.findings.filter(f => f.allowedBy).length }
+              : {}),
+            ...(res.findings.some(f => !f.allowedBy && f.accepted !== undefined)
+              ? {
+                  accepted: res.findings.filter(
+                    f => !f.allowedBy && f.accepted !== undefined,
+                  ).length,
+                }
               : {}),
           },
           ['findings'],
@@ -2163,6 +2614,7 @@ export function createMcpServer(o: McpOptions): Server {
             pages,
             ...(ask.widths ? { widths: ask.widths } : {}),
             ...(ask.classes ? { classes: ask.classes } : {}),
+            states: ask.states === true,
             since: base,
           })
           const j = JSON.parse(mr.content[0]!.text) as Obj
@@ -2176,6 +2628,8 @@ export function createMcpServer(o: McpOptions): Server {
               j.fixed = j.fixed.filter((f: { page: string }) =>
                 before!.pages.some(p => p.id === f.page),
               )
+            if (ask.states !== true)
+              j.skipped = [...((j.skipped as string[]) ?? []), 'states']
             if (left.length) {
               j.skipped = [
                 ...((j.skipped as string[]) ?? []),
@@ -2186,7 +2640,9 @@ export function createMcpServer(o: McpOptions): Server {
             const inc = j.incomplete as { problem: Problem }[] | undefined
             // a measurement of nothing is never a clean report
             measure =
-              j.measured === 0
+              // class 1 alone needs no browser and measures nothing
+              j.measured === 0 &&
+              !(ask.classes as number[])?.every(c => c === 1)
                 ? {
                     error: (
                       inc?.[0]?.problem.message ?? 'No page was measured.'
@@ -2223,13 +2679,7 @@ export function createMcpServer(o: McpOptions): Server {
           view && findNodes(view, registry, { id: w.id, tree: w.tree })
         const h = hit && 'hits' in hit ? hit.hits[0] : undefined
         if (!h) continue
-        const one = compactHit(view!, h, w.full)
-        // a subtree too large to share the reply is left to find
-        nodes.push(
-          JSON.stringify(one).length > 2500
-            ? { ...compactHit(view!, h, false), cut: true }
-            : one,
-        )
+        nodes.push(compactHit(view!, h, w.full))
       }
     }
     // The reply as it will be sent is what is sized: the lists that can be cut are `read`, the measurement's lists and the section ids.
@@ -2269,8 +2719,40 @@ export function createMcpServer(o: McpOptions): Server {
         ...(r && gone ? { read: { error: gone } } : {}),
       }
     }
+    // What does not fit whole is listed: the largest block first, each as its ids, then with fewer rows.
+    const over = () => json(shape()).length > READ_CAP
+    while (nodes && over()) {
+      const size = (n: Obj) => ('node' in n ? json(n).length : 0)
+      const at = nodes.reduce<number>(
+        (big, n, i) => (size(n) > size(nodes[big]!) ? i : big),
+        0,
+      )
+      if (!nodes[at] || !size(nodes[at])) break
+      const { node, ...hit } = nodes[at]
+      const list: unknown[] = []
+      walk(node as Node, n => {
+        const words = textOf(n).trim()
+        list.push([n.id, n.kind, ...(words ? [clip(words, 24)] : [])])
+      })
+      nodes[at] = {
+        ...hit,
+        cut: true,
+        nodes: list,
+        more: `find {id: "${hit.id as string}", full: true}`,
+      }
+    }
+    while (over()) {
+      const n = (nodes ?? [])
+        .filter(x => (x.nodes as unknown[] | undefined)?.length)
+        .sort((x, y) => json(y.nodes).length - json(x.nodes).length)[0]
+      if (!n) break
+      const list = n.nodes as unknown[]
+      const keep = Math.floor(list.length * 0.8)
+      n.left = ((n.left as number | undefined) ?? 0) + list.length - keep
+      n.nodes = list.slice(0, keep)
+    }
     for (;;) {
-      if (JSON.stringify(shape()).length <= READ_CAP) break
+      if (json(shape()).length <= READ_CAP) break
       const left = Object.keys(kept).filter(k => kept[k]!.length)
       const k = left.includes('read')
         ? 'read'
@@ -2280,7 +2762,7 @@ export function createMcpServer(o: McpOptions): Server {
       if (!k) break
       kept[k] = kept[k]!.slice(0, Math.floor(kept[k]!.length * 0.8))
     }
-    const text = JSON.stringify(shape())
+    const text = json(shape())
     // never an error for a write that is committed
     return text.length <= READ_CAP
       ? { content: [{ type: 'text', text }] }
@@ -2299,7 +2781,7 @@ export function createMcpServer(o: McpOptions): Server {
         })
   }
 
-  /** Refuses unknown extra arguments on a compact `write` (for both normal ops and the `limits` op). */
+  /** Refuses unknown extra arguments on a compact `write` (for both normal ops and the ones that write a project file). */
   const badCompactExtra = (a: Obj): Result | undefined => {
     const extra = Object.keys(a).filter(
       k => !['baseRevision', 'page', 'key', 'ops'].includes(k),
@@ -2318,8 +2800,53 @@ export function createMcpServer(o: McpOptions): Server {
     ])
   }
 
-  /** The compact `limits` op: it changes culm.json, so it is the only op of its write, and only `css` may be raised. */
-  const writeLimits = async (a: Obj): Promise<Result> => {
+  /** What an op that writes a project file asks for, or why it is refused. */
+  const projectOp = (op: Obj): { value: unknown } | { problem: Problem } => {
+    const no = (message: string) => ({ problem: bad(message, 'ops') })
+    const only = (...keys: string[]) =>
+      Object.keys(op).every(k => k === 'op' || keys.includes(k))
+    if (op.op === 'limits') {
+      if (!only('css') || op.css === false)
+        return {
+          problem: {
+            code: 'POLICY_VIOLATION',
+            rule: 'limits',
+            message:
+              "Removing the CSS ceiling, and the depth and app-script ceilings, are a person's change to culm.json.",
+            path: 'ops',
+          } as Problem,
+        }
+      const css = op.css
+      if (typeof css !== 'number' || !Number.isInteger(css) || css < 1)
+        return no('limits.css must be a whole number of 1 or more.')
+      return { value: { css } }
+    }
+    if (op.op === 'favicon')
+      return only('file') && (op.file === null || typeof op.file === 'string')
+        ? { value: op.file }
+        : no(
+            'favicon takes file: a picture under assets/, or null to have none.',
+          )
+    if (
+      !only('path', 'text', 'replaces') ||
+      typeof op.path !== 'string' ||
+      (op.text !== null && typeof op.text !== 'string') ||
+      (op.replaces !== undefined && typeof op.replaces !== 'string')
+    )
+      return no(
+        'file takes path, text (null deletes the file) and replaces, the sha256 of the file it writes over.',
+      )
+    if (typeof op.text === 'string' && op.text.length > FILE_CHARS)
+      return no(
+        `file takes at most ${FILE_CHARS} characters of text; this has ${op.text.length}. Put a larger file in the folder by hand.`,
+      )
+    return {
+      value: { path: op.path, text: op.text, replaces: op.replaces },
+    }
+  }
+
+  /** The ops `limits`, `favicon` and `file`: each writes a file of the project, so it is the only op of its write. */
+  const writeProject = async (a: Obj): Promise<Result> => {
     const badRev = badBase(a)
     if (badRev) return badRev
     if (
@@ -2330,54 +2857,42 @@ export function createMcpServer(o: McpOptions): Server {
     if (a.page !== undefined && typeof a.page !== 'string')
       return fail([bad('page must be a text.', 'page')])
     const ops = a.ops as unknown[]
-    if (ops.length !== 1)
+    const op = ops.find(isProjectOp)!
+    const name = op.op as 'limits' | 'favicon' | 'file'
+    const other = Object.keys(a).find(
+      k => !['baseRevision', 'page', 'key', 'ops'].includes(k),
+    )
+    if (ops.length !== 1 || other)
       return fail([
         bad(
-          'limits is written alone: it changes culm.json, not the site.',
-          'ops',
+          `${name} is written alone: it changes ${name === 'file' ? 'a file of the folder' : 'culm.json'}, not the site.`,
+          other ?? 'ops',
         ),
       ])
-    const op = ops[0] as Obj
-    if (
-      Object.keys(op).some(k => k !== 'op' && k !== 'css') ||
-      op.css === false
-    )
-      return fail([
-        {
-          code: 'POLICY_VIOLATION',
-          rule: 'limits',
-          message:
-            "Removing the CSS ceiling, and the depth and app-script ceilings, are a person's change to culm.json.",
-          path: 'ops',
-        } as Problem,
-      ])
-    const css = op.css
-    if (typeof css !== 'number' || !Number.isInteger(css) || css < 1)
-      return fail([
-        bad('limits.css must be a whole number of 1 or more.', 'ops'),
-      ])
-    if (!o.setLimits)
+    const asked = projectOp(op)
+    if ('problem' in asked) return fail([asked.problem])
+    if (!projectOps.includes(name))
       return fail([
         {
           code: 'UNSUPPORTED_CAPABILITY',
-          message: 'This server cannot change culm.json.',
+          message: `This server cannot change ${name === 'file' ? 'the files of the site' : 'culm.json'}.`,
           path: 'ops',
         },
       ])
     const h = await headOf()
     if ('content' in h) return h
-    const key = typeof a.key === 'string' ? a.key : undefined
+    const key = name !== 'file' && typeof a.key === 'string' ? a.key : undefined
     const identity =
       key !== undefined
         ? createHash('sha256')
             .update(canonicalJson({ ...a, key: undefined }))
             .digest('hex')
         : undefined
-    if (key !== undefined && identity !== undefined) {
+    if (key !== undefined && identity !== undefined && name !== 'file') {
       const seen = await store.replay(site, key)
       if (seen)
         return seen.receipt
-          ? replayReceipt(seen.receipt, identity, 'limits')
+          ? replayReceipt(seen.receipt, identity, name)
           : fail([
               {
                 code: 'KEY_CONFLICT',
@@ -2396,41 +2911,82 @@ export function createMcpServer(o: McpOptions): Server {
           revision: h.revision,
         } as Problem,
       ])
+    if (name === 'file') {
+      const w = await o.writeFile!(
+        asked.value as Parameters<NonNullable<typeof o.writeFile>>[0],
+      )
+      if (!w.ok) return fail(w.problems)
+      // the file this session wrote is one it has read; a save of a person's it has not read stays unread
+      if (lastRead?.stamp !== undefined && lastRead.stamp === w.stamps.before)
+        lastRead = { ...lastRead, stamp: w.stamps.after }
+      last = undefined
+      const ticks = w.data
+        ? lostTicks(
+            { doc: h.doc, data: w.data.before },
+            { doc: h.doc, data: w.data.after },
+            registry,
+          )
+        : []
+      const lost = [...ticks, ...w.said]
+      return reply({
+        revision: h.revision,
+        file: w.file,
+        ...(lost.length ? { warning: warningText(lost) } : {}),
+        ...(w.replaced ? { replaced: w.replaced } : {}),
+      })
+    }
+    const said = { [name]: asked.value }
     const saw = sawOf(h.revision)
     const idempotency =
       key !== undefined && identity !== undefined
         ? {
             key,
-            request: canonicalJson({
-              baseRevision: a.baseRevision,
-              limits: { css },
-            }),
+            request: canonicalJson({ baseRevision: a.baseRevision, ...said }),
             identity,
           }
         : undefined
-    const done = await o.setLimits(
-      { css },
-      saw === undefined ? h : { ...h, saw },
-      blindAt(h.revision) ? true : undefined,
-      idempotency,
-    )
+    const at = saw === undefined ? h : { ...h, saw }
+    const blind = blindAt(h.revision) ? true : undefined
+    if (name === 'favicon') {
+      const file = asked.value as string | null
+      const done = await o.setFavicon!(file, at, blind, idempotency)
+      if (!done.ok) return fail(done.problems)
+      if (!o.snapshot) o.favicon = file?.slice('assets/'.length)
+      return reply({ revision: done.revision, ...said })
+    }
+    const limits = asked.value as { css: number }
+    const done = await o.setLimits!(limits, at, blind, idempotency)
     if (!done.ok) return fail(done.problems)
     // culm.json holds the ceiling now: the next snapshot reads it from there; a host with no snapshot has only these options to say it
-    if (!o.snapshot) o.limits = { ...o.limits, css }
-    return reply({ revision: done.revision, limits: { css } })
+    if (!o.snapshot) o.limits = { ...o.limits, ...limits }
+    const over = await overLimits(h.doc, done.revision)
+    return reply({
+      revision: done.revision,
+      ...said,
+      ...(over.length ? { warning: warningText(over) } : {}),
+    })
   }
+  const isProjectOp = (op: unknown): op is Obj =>
+    isObj(op) && ['limits', 'favicon', 'file'].includes(String(op.op))
+  const writesProject = (ops: unknown) =>
+    Array.isArray(ops) && ops.some(isProjectOp)
 
   // The compact write also takes `measure` and `read`; they are not part of what a write is (its key and replay), so they are taken off first.
   const writeOps = tools.write!
   tools.write = async a => {
-    if (!compact) return writeOps(a)
+    if (!compact) return writesProject(a.ops) ? writeProject(a) : writeOps(a)
     const { measure: m, read: r, ...rest } = a
     const refused =
       (m !== undefined &&
         typeof m !== 'boolean' &&
         (!isObj(m) ||
-        Object.keys(m).some(k => !['pages', 'widths', 'classes'].includes(k))
-          ? bad('measure must be true or {pages, widths, classes}.', 'measure')
+        Object.keys(m).some(
+          k => !['pages', 'widths', 'classes', 'states'].includes(k),
+        )
+          ? bad(
+              'measure must be true or {pages, widths, classes, states}.',
+              'measure',
+            )
           : badLists(m, 'measure'))) ||
       (r !== undefined && typeof r !== 'boolean'
         ? bad('read must be true or false.', 'read')
@@ -2438,10 +2994,8 @@ export function createMcpServer(o: McpOptions): Server {
     if (refused) return fail([refused])
     const badExtra = badCompactExtra(rest)
     if (badExtra) return badExtra
-    const limits =
-      Array.isArray(rest.ops) &&
-      rest.ops.some(op => isObj(op) && op.op === 'limits')
-    if (!limits && usesLive(rest.ops) && !(await withLive())) {
+    const project = writesProject(rest.ops)
+    if (!project && usesLive(rest.ops) && !(await withLive())) {
       // a person may have declared a backend since the session started
       const now = await store.head(site).catch(() => undefined)
       if (now && 'doc' in now && hasLive(now)) started = Promise.resolve(true)
@@ -2453,8 +3007,8 @@ export function createMcpServer(o: McpOptions): Server {
           ),
         ])
     }
-    // a limits write changes no node, so a measure it asks for reaches every page
-    const res = await (limits ? writeLimits(rest) : writeOps(rest))
+    // a project write changes no node, so a measure it asks for reaches every page
+    const res = await (project ? writeProject(rest) : writeOps(rest))
     return res.isError || !(m || r) ? res : withExtras(res, rest, m, r)
   }
 
@@ -2464,7 +3018,13 @@ export function createMcpServer(o: McpOptions): Server {
       const { name, arguments: args } = req.params
       const run = Object.hasOwn(tools, name) ? tools[name] : undefined
       if (!run || (profile && !profile.includes(name)))
-        return fail([bad(`There is no tool "${name}".`)])
+        return fail([
+          bad(
+            run && name !== 'add_package'
+              ? `The tool "${name}" is not in this profile; ${sectionTools.includes(name) ? 'culm mcp without --sections' : 'culm mcp --full'} serves it.`
+              : `There is no tool "${name}".`,
+          ),
+        ])
       try {
         // a reading tool counts as a read once its reply is not a refusal, and not over a read of a newer head that finished meanwhile. Two reads of one revision keep the first finisher's stamp; a stale stamp only makes a later write ask for a read
         const call: { before: typeof lastRead; head?: Head } = {

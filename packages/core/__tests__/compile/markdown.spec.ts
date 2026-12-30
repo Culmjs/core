@@ -1,10 +1,6 @@
-// No Markdown parser checked this. micromark and micromark-extension-gfm are not installed in this repository and the npm
-// registry is unreachable, so this is the brief's fallback: every ASCII punctuation character of the input must come out
-// backslash-escaped or as a character reference, the output must be one line with no leading space, and undoing the escapes
-// must give back the input with its whitespace collapsed. Replace it with a parse of the output (one <p>, no <a, <img, <h, <ul,
-// <ol, <blockquote, <pre, <code, <table or raw tag) when the parser is allowed in.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { parsers } from 'prettier/plugins/markdown'
 import type { HtmlNode } from '../../src/compile/html.ts'
 import { compileSite } from '../../src/compile/index.ts'
 import { escapeMarkdown, writeMarkdown } from '../../src/compile/markdown.ts'
@@ -31,59 +27,177 @@ const INPUTS = [
   '+ x\n= y\n---',
 ]
 
-/** The text a parser reads from the escaped source, for a source made only of backslash escapes and numeric references. */
-const read = (s: string) =>
-  s.replace(/\\([!-/:-@[-`{-~])|&#(\d+);/g, (_, c, n) =>
-    c !== undefined ? c : String.fromCharCode(Number(n)),
-  )
+// The parser prettier carries (remark, with tables, strikethrough and bare addresses): what a reader of the twin sees.
+type Md = {
+  type: string
+  value?: string
+  children?: Md[]
+  [k: string]: unknown
+}
+const parse = (md: string) =>
+  parsers.markdown.parse(md, {} as never) as unknown as Md
+const typesOf = (n: Md): string[] => [
+  n.type,
+  ...(n.children ?? []).flatMap(typesOf),
+]
+const wordsOf = (n: Md): string =>
+  n.value ?? (n.children ?? []).map(wordsOf).join('')
+/** The one paragraph a source is read as. */
+const read = (md: string) => {
+  const t = parse(md)
+  assert.deepEqual([...new Set(typesOf(t))], ['root', 'paragraph', 'text'], md)
+  return wordsOf(t)
+}
 
 for (const input of INPUTS)
   test(`escapeMarkdown reads back as the same text: ${JSON.stringify(input)}`, () => {
     const out = escapeMarkdown(input)
     assert.ok(!/[\r\n]/.test(out) && !out.startsWith(' ') && !/ {2}/.test(out))
-    // what is left once escapes and references are removed holds no punctuation a parser could act on
-    const bare = out.replace(/\\[!-/:-@[-`{-~]|&#\d+;/g, '')
-    assert.ok(!/[!-/:-@[-`{-~]/.test(bare), bare)
     assert.equal(read(out), input.replace(/\s+/g, ' ').trim())
-    // a literal autolink needs these in the source as they are
-    assert.ok(!/:\/\/|@/.test(out) && !/www\./i.test(out))
   })
+
+test('a backslash is written only where the character would act', () => {
+  for (const same of [
+    'Photograph: acediscovery, CC BY 4.0.',
+    'snake_case (and more) - it’s 5 > 3, "yes"! A | B',
+    'Q&A, AT&T, -5 to +5 #1 of 10',
+    'v1.2 = 3',
+    '@culmjs/core',
+  ])
+    assert.equal(escapeMarkdown(same), same)
+  for (const [text, want] of [
+    ['1. Not a list', '1\\. Not a list'],
+    ['12) x', '12\\) x'],
+    ['# x', '\\# x'],
+    ['> x', '\\> x'],
+    ['- x', '\\- x'],
+    ['---', '\\---'],
+    ['===', '\\==='],
+    ['_x_', '\\_x\\_'],
+    ['https://x.y', 'https\\://x.y'],
+    ['www.x.y', 'www\\.x.y'],
+    ['a@b.co', 'a\\@b.co'],
+    ['&amp;', '\\&amp;'],
+  ])
+    assert.equal(escapeMarkdown(text!), want)
+})
+
+test('any text, in any pieces, is read back as itself', () => {
+  const parts = [
+    ...'\\`*[]<>~_&#|!-+=.:@/();1 aé'.split(''),
+    'www',
+    'https:',
+    '//',
+    'amp;',
+    '[a](b)',
+    '![',
+    '`x`',
+    '<b>',
+    'x.y',
+    '1.',
+    '\n',
+  ]
+  // a fixed seed: the same texts each run
+  let seed = 7
+  const next = (n: number) =>
+    (seed = (seed * 1103515245 + 12345) % 2147483648) % n
+  for (let k = 0; k < 4000; k++) {
+    const runs = Array.from({ length: 1 + next(4) }, () =>
+      Array.from({ length: 1 + next(5) }, () => parts[next(parts.length)]).join(
+        '',
+      ),
+    )
+    const want = runs.join('').replace(/\s+/g, ' ').trim()
+    if (!want) continue
+    const at = JSON.stringify(runs)
+    const spans = runs.map(r => el('span', null, r))
+    const body = (t: HtmlNode) => write(t).slice('# T\n\n'.length)
+    assert.equal(read(body(el('p', null, ...spans))), want, at)
+    const inside = (t: Md, ...types: string[]) => {
+      let n = t
+      for (const type of types) {
+        assert.equal(n.children?.length, 1, at)
+        n = n.children![0]!
+        assert.equal(n.type, type, at)
+      }
+      assert.deepEqual([...new Set(n.children!.map(c => c.type))], ['text'], at)
+      assert.equal(wordsOf(n), want, at)
+    }
+    inside(parse(body(el('h2', null, ...spans))), 'heading')
+    inside(
+      parse(body(el('ul', null, el('li', null, el('p', null, ...spans))))),
+      'list',
+      'listItem',
+      'paragraph',
+    )
+    inside(
+      parse(body(el('p', null, el('a', { href: '/x' }, ...spans)))),
+      'paragraph',
+      'link',
+    )
+    const table = parse(
+      body(el('table', null, el('tr', null, el('td', null, ...spans)))),
+    )
+    assert.equal(wordsOf(table), want, at)
+    assert.equal(typesOf(table).filter(t => t === 'tableCell').length, 1, at)
+  }
+})
+
+test('an image, an address or a reference does not start in one piece and end in the next', () => {
+  const p = (...c: (HtmlNode | string)[]) =>
+    write(el('p', null, ...c)).slice('# T\n\n'.length, -1)
+  const s = (t: string) => el('span', null, t)
+  assert.equal(p('Look!', el('a', { href: '/x' }, 'A')), 'Look\\![A](</x>)')
+  assert.equal(p(s('https:'), s('//x.y')), 'https:\\//x.y')
+  assert.equal(p(s('www'), s('.x.y')), 'www\\.x.y')
+  assert.equal(p(s('a'), s('@b.co')), 'a\\@b.co')
+  assert.equal(p(s('a@'), s('b.co')), 'a\\@b.co')
+  assert.equal(p(s('&am'), s('p;')), '\\&amp;')
+})
+
+test('a twin holds the page and not the way round the site: no header, footer, menu, layer or button that is no link', () => {
+  const out = write(
+    el(
+      'div',
+      { class: 's-site' },
+      el('header', { class: 's-header' }, el('p', null, 'Brand')),
+      el(
+        'main',
+        null,
+        el('nav', null, el('a', { href: '/a' }, 'Crumb')),
+        el('header', { class: 'c1' }, el('p', null, 'Kept')),
+        el('button', { type: 'button' }, 'Copy'),
+        el('a', { href: '/buy' }, 'Buy'),
+        el('div', { popover: 'auto' }, el('p', null, 'Layer')),
+        el('dialog', { open: '' }, el('p', null, 'Dialog')),
+      ),
+      el('footer', { class: 's-footer' }, el('p', null, 'Imprint')),
+    ),
+  )
+  assert.equal(out, '# T\n\nKept\n\n[Buy](</buy>)\n')
+})
+
+test('the title is written once when the first h1 says the same', () => {
+  const of = (...c: HtmlNode[]) => write(el('main', null, ...c))
+  const h = (tag: string, t: string) => el(tag, null, t)
+  assert.equal(of(h('p', 'Eyebrow'), h('h1', 'T')), '# T\n\nEyebrow\n')
+  assert.equal(of(h('h1', 'Other'), h('h1', 'T')), '# T\n\n# Other\n\n# T\n')
+  assert.equal(
+    writeMarkdown(el('h2', null, 'In C #'), { title: 'C #' }),
+    '# C \\#\n\n## In C \\#\n',
+  )
+})
 
 test('escapeMarkdown of nothing but space is empty', () => {
   assert.equal(escapeMarkdown(' \n\t '), '')
 })
 
-// Tree position. Same fallback as above: the text written for an input in a p, li, cell or link text must be that input's
-// escape, and no output line may begin with a block marker.
 const el = (
   tag: string,
   attrs: HtmlNode['attrs'] | null,
   ...children: (HtmlNode | string)[]
 ): HtmlNode => ({ tag, attrs: attrs ?? undefined, children })
 const write = (t: HtmlNode) => writeMarkdown(t, { title: 'T' })
-const BLOCK_START = /^(#|[-+*>]|\d+[.)]|`|~|\||<|\s{4})/
-
-for (const input of INPUTS) {
-  const esc = escapeMarkdown(input)
-  const where: [string, HtmlNode, string][] = [
-    ['p', el('p', null, input), esc],
-    ['li', el('ul', null, el('li', null, input)), `- ${esc}`],
-    [
-      'cell',
-      el('table', null, el('tr', null, el('th', null, input))),
-      `| ${esc} |\n| --- |`,
-    ],
-    ['link', el('p', null, el('a', { href: '/x' }, input)), `[${esc}](</x>)`],
-  ]
-  for (const [name, tree, want] of where)
-    test(`writeMarkdown keeps ${JSON.stringify(input)} as text in a ${name}`, () => {
-      const out = write(tree)
-      assert.equal(out, `# T\n\n${want}\n`)
-      for (const l of out.split('\n').slice(2))
-        if (name === 'p' || name === 'link') assert.ok(!BLOCK_START.test(l), l)
-    })
-}
-
 test('writeMarkdown writes the parts of a page', () => {
   const tree = el(
     'body',
@@ -97,7 +211,7 @@ test('writeMarkdown writes the parts of a page', () => {
       el('tr', null, el('th', null, 'Name'), el('th', null, 'Price')),
       el('tr', null, el('td', null, 'a|b'), el('td', null, '3')),
     ),
-    el('button', null, 'Buy now'),
+    el('a', { href: '/buy' }, 'Buy now'),
     el(
       'div',
       { 'data-l': '{"source":"products"}' },
@@ -126,11 +240,11 @@ test('writeMarkdown writes the parts of a page', () => {
       '- [Link](</a%20b%3Ec>)',
       'Image: A \\*cat\\*',
       '| Name | Price |\n| --- | --- |\n| a\\|b | 3 |',
-      'Buy now',
+      '[Buy now](</buy>)',
       '### Products',
       'Live content: products',
       'Your email',
-      'me \\[at\\] x\\.org',
+      'me \\[at\\] x.org',
       'Total Site value: total',
       '',
     ]
@@ -143,10 +257,7 @@ test('writeMarkdown link edges stay in one link', () => {
   const out = write(
     el('p', null, el('a', { href: 'a b>c\nd' }, 'x](https://evil) y')),
   )
-  assert.equal(
-    out,
-    '# T\n\n[x\\]\\(https&#58;\\/\\/evil\\) y](<a%20b%3Ec%0Ad>)\n',
-  )
+  assert.equal(out, '# T\n\n[x\\](https\\://evil) y](<a%20b%3Ec%0Ad>)\n')
 })
 
 test('writeMarkdown never writes a raw node, a mail address or a template without a live parent', () => {
@@ -164,7 +275,7 @@ test('writeMarkdown never writes a raw node, a mail address or a template withou
       { tag: 'span', raw: { kind: 'icon', content: '<svg>' } },
     ),
   )
-  assert.equal(out, '# T\n\na \\[at\\] b\\.co\n')
+  assert.equal(out, '# T\n\na \\[at\\] b.co\n')
   assert.doesNotThrow(() =>
     write({ tag: 'div', children: [null, 3, { tag: 7 }] as never }),
   )
@@ -249,11 +360,8 @@ test('writeMarkdown writes a pre as a fenced code block, literally', () => {
   )
   assert.equal(
     out,
-    '# T\n\n```\n[x](javascript:alert(1))\n```\n\n\\# \\[x\\]\\(javascript&#58;alert\\(1\\)\\)\n',
+    '# T\n\n```\n[x](javascript:alert(1))\n```\n\n\\# \\[x\\](javascript:alert(1))\n',
   )
-  const outside = out.split('```')[2]!
-  for (const l of outside.split('\n').filter(Boolean))
-    assert.ok(!BLOCK_START.test(l), l)
   assert.equal(
     body(el('pre', null, 'a', el('span', { 'aria-hidden': 'true' }, 'b'), 'c')),
     '# T\n\n```\nac\n```\n',
@@ -270,7 +378,7 @@ test('writeMarkdown puts one space between adjacent links only', () => {
   assert.equal(
     write(
       el(
-        'nav',
+        'div',
         null,
         el('a', { href: '/' }, 'A'),
         el('a', { href: '/b' }, 'B'),
@@ -281,7 +389,7 @@ test('writeMarkdown puts one space between adjacent links only', () => {
   )
   assert.equal(
     write(el('p', null, 'see ', el('a', { href: '/x' }, 'link'), '.')),
-    '# T\n\nsee [link](</x>)\\.\n',
+    '# T\n\nsee [link](</x>).\n',
   )
   assert.equal(
     write(
@@ -293,7 +401,7 @@ test('writeMarkdown puts one space between adjacent links only', () => {
         el('a', { href: '/y' }, 'b'),
       ),
     ),
-    '# T\n\n[a](</x>)\\, [b](</y>)\n',
+    '# T\n\n[a](</x>), [b](</y>)\n',
   )
   assert.equal(
     write(
@@ -393,12 +501,12 @@ test('writeMarkdown parts separate inline elements in a block, and not the runs 
         el('span', { class: 'a' }, "'s"),
       ),
     ),
-    "# T\n\n[Culm](</>)\\'s\n",
+    "# T\n\n[Culm](</>)'s\n",
   )
   // a text whose tag is a span holds runs too
   assert.equal(
     box(el('span', null, el('b', null, 'Fast'), el('i', null, '.'))),
-    '# T\n\nFast\\.\n',
+    '# T\n\nFast.\n',
   )
 })
 
@@ -501,4 +609,143 @@ test('a node hidden in the base and shown on the tablet or the phone is in the t
   ])
   assert.match(md, /Tablet words/)
   assert.match(md, /Phone words/)
+})
+
+test('what a state, a site value or the row shows as the page loads is in the twin', () => {
+  const shows = (
+    id: string,
+    state: string,
+    is: string,
+    more: Node['style'] = {},
+  ) =>
+    text(id, `Words ${id}`, {
+      style: {
+        base: { hidden: true },
+        when: [{ state, is, decl: { hidden: false } }],
+        ...more,
+      },
+    })
+  const md = twinOf([
+    {
+      ...node('h', 'column', [
+        shows('a', 'v', 'one'),
+        shows('b', 'v', 'two'),
+        // a width layer says less than all of them
+        shows('c', 'v', 'one', { phone: { hidden: true } }),
+        // the last entry that holds decides
+        text('d', 'Words d', {
+          style: {
+            base: { hidden: true },
+            when: [
+              { state: 'v', is: 'one', decl: { hidden: false } },
+              { state: 'v', is: 'one', decl: { hidden: true } },
+            ],
+          },
+        }),
+        // hidden at the start by its entry alone, which wins over a width layer too
+        text('f', 'Words f', {
+          style: { when: [{ state: 'v', is: 'one', decl: { hidden: true } }] },
+        }),
+        shows('g', 'v', 'two', {
+          phone: { hidden: false },
+          when: [{ state: 'v', is: 'one', decl: { hidden: true } }],
+        }),
+        text('i', 'Words i', {
+          style: { when: [{ state: 'v', is: 'two', decl: { hidden: true } }] },
+        }),
+      ]),
+      state: [{ name: 'v', values: ['one', 'two'], initial: 'one' }],
+    },
+    // between two width layers
+    text('e', 'Words e', {
+      style: {
+        base: { hidden: true },
+        md: { hidden: false },
+        phone: { hidden: true },
+      },
+    }),
+  ])
+  assert.deepEqual(md.match(/Words ./g), [
+    'Words a',
+    'Words c',
+    'Words i',
+    'Words e',
+  ])
+
+  const site = siteWith([
+    shows('a', 'site.plan', 'pro'),
+    shows('b', 'site.plan', 'free'),
+  ])
+  site.values = [{ name: 'plan', type: 'text', initial: 'pro', keep: 'view' }]
+  const r = compileSite(
+    site,
+    { registry: itemsRegistry(), mode: 'live' },
+    { llms: true },
+  )
+  assert.deepEqual(r.problems, [])
+  const twin = r.files.find(f => f.path === 'index.html.md')!.content
+  assert.deepEqual(twin.match(/Words ./g), ['Words a'])
+})
+
+test('code among words is a code span in the twin: nothing in it is escaped, and nothing in it can end it', () => {
+  const said = (...runs: object[]) =>
+    twinOf([text('a', '', { props: { runs } } as never)])
+  const code = (t: string, more: object = {}) => ({
+    text: t,
+    code: true,
+    ...more,
+  })
+  assert.match(
+    said({ text: 'Call ' }, code('doc.merge()'), { text: ' twice.' }),
+    /^Call `doc\.merge\(\)` twice\.$/m,
+  )
+  assert.match(said(code('a`b')), /^``a`b``$/m)
+  assert.match(said(code('`x`')), /^`` `x` ``$/m)
+  assert.match(said(code('a'), code('b')), /^`a` `b`$/m)
+  assert.match(
+    said(code('x', { link: { url: 'https://x.org' } })),
+    /^\[`x`\]\(<?https:\/\/x\.org\/?>?\)$/m,
+  )
+})
+
+test('a bar in a code span of a table does not part the cell', () => {
+  const cell = (id: string, runs: object[]) =>
+    ({
+      ...node(id, 'table-cell', [
+        text(`${id}t`, '', { props: { runs } } as never),
+      ]),
+    }) as Node
+  const md = twinOf([
+    node('t', 'table', [
+      node('r', 'table-row', [
+        cell('c1', [{ text: 'string | number', code: true }]),
+        cell('c2', [{ text: 'a | b' }]),
+      ]),
+    ]),
+  ])
+  assert.match(md, /^\| `string \\\| number` \| a \\\| b \|$/m)
+})
+
+test('no wrapper or empty piece lets two code spans meet, and a backslash before a bar is no way out of a cell', () => {
+  const evil = '<img src=x onerror=alert(1)>'
+  const e = (tag: string, ...children: (HtmlNode | string)[]): HtmlNode => ({
+    tag,
+    children,
+  })
+  const said = (n: HtmlNode) =>
+    writeMarkdown(e('div', n), { title: 'T' }).split('\n')[2]
+  const a = e('code', 'a')
+  const b = e('code', evil)
+  for (const n of [
+    e('p', a, '', b),
+    e('p', e('a', a), b),
+    e('p', e('span', a), e('span', b)),
+    e('div', a, '', b),
+  ])
+    assert.equal(said(n), `\`a\` \`${evil}\``)
+  for (const slashes of ['\\', '\\\\'])
+    assert.doesNotMatch(
+      said(e('table', e('tr', e('td', e('code', `a${slashes}|${evil}`)))))!,
+      /`|(?<!\\)</,
+    )
 })

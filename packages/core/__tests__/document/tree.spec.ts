@@ -173,3 +173,34 @@ test("a Free area's children read in spatial order", () => {
     ['top', 'right', 'low'],
   )
 })
+
+test('a moved block keeps of its slot what the new parent takes', () => {
+  const put = (kind: string, slot: Node['slot'], to: string) => {
+    const child = { ...t('k', 'text'), slot } as Node
+    const root = t('root', 'column', [t('from', kind, [child]), t('to', to)])
+    return find(move(root, 'k', 'to', 0), 'k')!.slot
+  }
+  const flow = { grow: 3, basis: 'fill', align: 'center' } as const
+  for (const to of ['row', 'column', 'list', 'form'])
+    assert.deepEqual(put('row', flow, to), flow, to)
+  assert.deepEqual(put('row', { grow: 2 }, 'column'), {
+    grow: 2,
+    align: 'stretch',
+  })
+  assert.deepEqual(put('grid', { cols: 2, rows: 3 }, 'grid'), {
+    cols: 2,
+    rows: 3,
+  })
+  assert.deepEqual(put('row', flow, 'grid'), { cols: 1, rows: 1 })
+  assert.deepEqual(put('row', flow, 'box'), {})
+  const area = {
+    x: 2,
+    y: 3,
+    w: 5,
+    h: 2,
+    z: 1,
+    phone: { x: 0, y: 0, w: 4, h: 2 },
+  }
+  assert.deepEqual(put('free', area, 'free'), area)
+  assert.deepEqual(put('free', area, 'row'), { grow: 0, align: 'stretch' })
+})

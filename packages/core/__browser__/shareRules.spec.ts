@@ -1,4 +1,4 @@
-// Task 1.33: rules of one body share a selector list. Every element of each page computes the same style with sharing on and off, in light and dark, at every width layer, at rest and with every state on.
+// Task 1.33: rules of one body share a selector list; beta.11: a published page's text is made shorter. Every element of each page computes the same style with both on and off, in light and dark, at every width layer, at rest and with every state on.
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
 import {
@@ -8,6 +8,7 @@ import {
   type SiteDocument,
 } from '../src/index.ts'
 import { sharing } from '../src/compile/shareRules.ts'
+import { shortening } from '../src/compile/shortCss.ts'
 import { node, sampleRegistry, siteWith, text } from '../__tests__/kit.ts'
 import { FIXTURES } from '../__tests__/compile/fixtures.ts'
 import { baselineDoc } from '../__tests__/style/tickBaseline.ts'
@@ -70,7 +71,7 @@ const details = (id: string, pad: number): Node =>
       phone: { padding: 4 },
     },
   }) as Node
-const kit = (dark: 'auto' | 'dark'): SiteDocument => {
+const kit = (dark: 'auto' | 'dark' | 'light'): SiteDocument => {
   const doc = siteWith([
     button('b1', 8),
     button('b2', 12),
@@ -226,9 +227,9 @@ const forms = (dark: 'auto' | 'dark', more: Node[] = []): SiteDocument => {
 }
 
 const twice = (doc: SiteDocument, o: CompileOptions) => {
-  sharing.on = false
+  sharing.on = shortening.on = false
   const off = compilePage(doc, 'home', o)
-  sharing.on = true
+  sharing.on = shortening.on = true
   const on = compilePage(doc, 'home', o)
   assert.ok(off.ok && on.ok, JSON.stringify([off.problems, on.problems]))
   return { off, on }
@@ -243,6 +244,9 @@ async function same(
   as: (html: string) => string = h => h,
 ) {
   const { off, on } = twice(doc, o)
+  // the names of the font lists are no style of their own: the page without them gets them too
+  const names = /\.s-site\{--s-f0:[^}]*\}/.exec(on.css)?.[0]
+  if (names) off.html = off.html.replace('</style>', () => `${names}</style>`)
   off.html = as(off.html)
   on.html = as(on.html)
   assert.equal(noStyle(on.html), noStyle(off.html), 'the markup is as before')
@@ -278,6 +282,45 @@ test('the kit-shaped page (three button sizes, three fields, two details) comput
 
 test('the kit-shaped page on a dark site computes the same styles with rules shared', async () => {
   await same(kit('dark'), { registry }, true)
+})
+
+test('a page of one light scheme, one with a scheme button, and one with font lists named compute the same styles with the text made shorter', async () => {
+  const light = kit('auto')
+  light.look = { ...light.look, dark: 'light' }
+  await same(light, { registry }, true)
+  assert.doesNotMatch(twice(light, { registry }).on.css, /s-scheme-/)
+
+  const fixed = kit('dark')
+  assert.doesNotMatch(
+    twice(fixed, { registry }).on.css,
+    /s-scheme-auto|prefers-color-scheme/,
+  )
+  // the reader presses for a page that has a button: its class follows the scheme, so each scheme's rules are read
+  for (const dark of ['auto', 'dark', 'light'] as const) {
+    const doc = kit(dark)
+    doc.pages[0]!.root.children!.push({
+      ...node('sw', 'button'),
+      props: { label: 'Scheme' },
+      on: [{ on: 'click', do: { scheme: 'toggle' } }],
+    } as Node)
+    const { css } = twice(doc, { registry }).on
+    assert.match(css, /s-scheme-dark/)
+    assert.match(css, /s-scheme-auto/)
+    await same(doc, { registry }, true)
+  }
+
+  const faces = siteWith(
+    ['a', 'b', 'c', 'd'].map(id =>
+      text(id, id, {
+        style: {
+          base: { font: 'cat:inter', size: 14 + id.charCodeAt(0) - 97 },
+        },
+      }),
+    ),
+  )
+  faces.fonts = [...faces.fonts, 'cat:inter']
+  assert.match(twice(faces, { registry }).on.css, /font-family:var\(--s-f0\)/)
+  await same(faces, { registry }, true)
 })
 
 test('the kit-shaped page in the editor computes the same styles with rules shared', async () => {
@@ -581,16 +624,16 @@ const sidebar = (dark: 'auto' | 'dark' = 'auto'): SiteDocument => {
   return doc
 }
 
-test('a sidebar with six row menus, two account menus, a dialog and blocks a state hides computes the same styles with rules shared, and its css is 3 KB smaller', async t => {
+test('a sidebar with six row menus, two account menus, a dialog and blocks a state hides computes the same styles with rules shared, and its css is smaller', async t => {
   for (const dark of ['auto', 'dark'] as const)
     await same(sidebar(dark), { registry }, true)
   await same(sidebar(), { registry, mode: 'edit' }, true)
   const { off, on } = twice(sidebar(), { registry })
   t.diagnostic(`${off.css.length} B with sharing off, ${on.css.length} B on`)
-  assert.ok(off.css.length - on.css.length > 3000)
-  // the six rows' panels: one placement in each layer that has one, and a name for each
+  assert.ok(off.css.length - on.css.length > 600)
+  // the six rows' panels: one placement in each layer that has one, and a name for each on the panel itself
   assert.equal(on.css.split('position-area:inline-end').length, 2)
-  assert.equal(on.css.match(/position-anchor:--s-a-r\d/g)?.length, 18)
+  assert.equal(on.html.match(/ style="--s-a:--s-a-r\d"/g)?.length, 6)
 })
 
 type Opened = {

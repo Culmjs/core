@@ -10,6 +10,7 @@ import {
 import { compilePage, compileSite } from '../../src/compile/index.ts'
 import { lowerLive } from '../../src/compile/live.ts'
 import { KINDS } from '../../src/document/index.ts'
+import { API_VERSION } from '../../src/registry/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import type { HtmlNode } from '../../src/compile/html.ts'
 import type {
@@ -23,6 +24,7 @@ import {
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
+  BACK_SCRIPT,
 } from '../../src/scripts/scriptsMin.ts'
 import {
   agentRegistry,
@@ -37,6 +39,16 @@ import {
 } from '../kit.ts'
 
 const registry = sampleRegistry()
+registry.use({
+  name: 'flags',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  sources: [
+    { name: 'flags', fields: { title: 'text', on: 'boolean' }, sample: [] },
+  ],
+})
 const API = { name: 'api', url: 'https://api.example.com' }
 const ITEMS: LiveSource = { name: 'items', backend: 'api', path: '/items' }
 const LOGIN: LiveSource = {
@@ -117,7 +129,7 @@ const attr = (html: string, name: string) =>
 
 test('no_feature_page_is_unchanged: a page with no live node has the same scripts and no stage 5 markup', () => {
   // the fixture home page's HTML digest is pinned by packages/tools/__tests__/build/policy.spec.ts, which core cannot import
-  assert.deepEqual(names(siteWith([text('a', 'Hello')])), ['base'])
+  assert.deepEqual(names(siteWith([text('a', 'Hello')])), [])
   const r = compile(siteWith([text('a', 'Hello')]))
   assert.ok(!/culm-live|data-l|data-v|<template/.test(r.html))
   assert.deepEqual(
@@ -129,10 +141,10 @@ test('no_feature_page_is_unchanged: a page with no live node has the same script
         },
       ]),
     ),
-    ['base', 'states'],
+    ['states'],
   )
   // declared values and sources alone write nothing
-  assert.deepEqual(names(withApp([text('a', 'Hello')])), ['base'])
+  assert.deepEqual(names(withApp([text('a', 'Hello')])), [])
 })
 
 test('live_page_adds_one_script', () => {
@@ -145,6 +157,8 @@ test('live_page_adds_one_script', () => {
     r.scripts.map(s => s.name),
     ['base', 'states', 'live'],
   )
+  // the site keeps a value for longer than the view, so a page the browser held for Back asks again
+  assert.equal(r.scripts[0]!.code, BACK_SCRIPT)
   const live = r.scripts[2]!
   assert.deepEqual(live, {
     name: 'live',
@@ -285,7 +299,7 @@ test('a live-row image with bind.src and no fallback src keeps its width, height
   const tpl = /<template>(.*)<\/template>/s.exec(r.html)![1]!
   assert.match(
     tpl,
-    /<a href="https:\/\/example\.com"[^>]*style="display:contents"><img [^>]*data-l-src="title"[^>]*alt="Cover"[^>]*width="320"[^>]*height="180"><\/a>/,
+    /<a href="https:\/\/example\.com"[^>]*style="display:contents"><img [^>]*data-l-src="title"[^>]*alt="Cover"[^>]*width="320"[^>]*height="180"[^>]*><\/a>/,
   )
   assert.ok(!/<img [^>]* src=/.test(tpl))
 })
@@ -294,18 +308,40 @@ test('every row binding is marked in the template or refused by validation', () 
   let marked = 0
   for (const [kind, spec] of Object.entries(KINDS))
     for (const key of spec.bindable) {
-      if (!Object.hasOwn(spec.props, key)) continue
+      // a field stands in a form: `boundFields.spec.ts` holds its refusal
+      if (!Object.hasOwn(spec.props, key) || kind === 'field') continue
+      const flag = ['pressed', 'current', 'disabled'].includes(key)
       const bound: Node = {
         ...node('b', kind as Node['kind']),
         props: Object.fromEntries(
-          ['label', 'alt', 'summary'].flatMap(k =>
-            Object.hasOwn(spec.props, k) ? [[k, k === 'alt' ? '' : 'x']] : [],
+          ['label', 'alt', 'summary', 'src'].flatMap(k =>
+            // a picture with no source draws nothing to link
+            Object.hasOwn(spec.props, k) && (k !== 'src' || key === 'link')
+              ? [[k, { alt: '', src: 'https://x.example/a.png' }[k] ?? 'x']]
+              : [],
           ),
         ),
-        bind: { [key]: { from: 'item', field: 'title' } },
+        bind: { [key]: { from: 'item', field: flag ? 'on' : 'title' } },
       } as Node
+      if (kind === 'shape') bound.props!.geometry = { type: 'rect' }
+      if (key === 'tip') {
+        // a cell, a menu and a field stand only in a table, a header and a form, and an embed needs a provider
+        if (['free', 'table-cell', 'menu', 'field', 'embed'].includes(kind))
+          continue
+        const cell = node('e', 'table-cell', [node('g', 'box')])
+        bound.children =
+          kind === 'table'
+            ? [node('d', 'table-row', [cell])]
+            : kind === 'list' || kind === 'details'
+              ? [node('d', 'box')]
+              : kind === 'form'
+                ? [{ ...node('d', 'button'), props: { label: 'x' } }]
+                : undefined
+        if (kind === 'icon') bound.props!.name = 'mail'
+      }
       const list: Node = {
         ...liveList(),
+        repeat: { source: 'flags' },
         children: [node('row', 'column', [bound])],
       }
       const doc = withApp([list])
@@ -317,11 +353,19 @@ test('every row binding is marked in the template or refused by validation', () 
       )
       if (refused) continue
       const tpl = /<template>(.*)<\/template>/s.exec(compile(doc).html)![1]!
-      assert.match(tpl, /data-l-(text|href|src)="title"/, `${kind}.${key}`)
-      marked++
+      assert.match(
+        tpl,
+        flag
+          ? /data-r-prop=/
+          : key === 'tip'
+            ? /data-r-tip="title"/
+            : /data-l-(text|href|src)="title"/,
+        `${kind}.${key}`,
+      )
+      if (key !== 'tip') marked++
     }
-  // an image's source, and a button's label and link
-  assert.equal(marked, 3)
+  // an image's source and link, a button's label, link and three settings, and the link of a row, a column and a box
+  assert.equal(marked, 10)
 })
 
 test('row_budget', () => {
@@ -345,8 +389,17 @@ test('row_budget', () => {
     b = list()
   b.attrs!['data-l-max'] = 3
   lowerLive({ tag: 'div', children: [a, b] }, doc, 1900)
-  assert.equal(a.attrs!['data-l-max'], 5)
+  // the list that asks for less leaves the rest to the other
+  assert.equal(a.attrs!['data-l-max'], 7)
   assert.equal(b.attrs!['data-l-max'], 3)
+  // a list that is shown fewer rows than it asks for is said
+  const c = list(),
+    d = list()
+  c.attrs!['data-l-max'] = 40
+  d.attrs!['data-l-max'] = 1
+  const cut = lowerLive({ tag: 'div', children: [c, d] }, doc, 1900)
+  assert.equal(c.attrs!['data-l-max'], 9)
+  assert.deepEqual(cut.short, [{ source: 'items', asked: 40, shown: 9 }])
   // no room: no rows
   const none = list()
   lowerLive({ tag: 'div', children: [none] }, doc, 2000)
@@ -416,6 +469,33 @@ test('secret_never_in_html', () => {
   assert.deepEqual(configOf(r.html).v.token, ['text', '', 'view', 'api'])
   assert.deepEqual(configOf(r.html).v.theme, ['text', 'light', 'tab'])
   assert.match(r.html, /<html [^>]*data-v-token="unset"/)
+})
+
+test('a store map is written out as single entries, which the live script reads', () => {
+  const node = (then: unknown[]) =>
+    ({
+      ...liveList(),
+      live: { source: 'items', load: 'view', rows: 'rows', then },
+    }) as Node
+  const values = [THEME, { ...THEME, name: 'eta' }]
+  const last = { clear: 'theme' }
+  assert.equal(
+    compile(
+      withApp([node([{ store: { theme: 'a', eta: 'b' } }, last])], { values }),
+    ).html,
+    compile(
+      withApp(
+        [
+          node([
+            { store: 'theme', field: 'a' },
+            { store: 'eta', field: 'b' },
+            last,
+          ]),
+        ],
+        { values },
+      ),
+    ).html,
+  )
 })
 
 test('form_has_no_action', () => {
@@ -519,7 +599,7 @@ test('values_and_whens: a when layer on a site value is a root-scoped rule, its 
     },
   }
   const r = compile(withApp([themed]))
-  assert.match(r.css, /:root\[data-v-theme="dark"\] \.[a-z0-9]+\{/)
+  assert.match(r.css, /:where\(:root\[data-v-theme="dark"\]\) \.[a-z0-9]+\{/)
   assert.match(r.html, /<html [^>]*data-v-theme="light"/)
   // only this layer needs the script: no live node, but the values are in the config
   assert.deepEqual(
@@ -748,7 +828,7 @@ test('a live table whose template row is omitted by showIf keeps its header row 
   const r = compile(withApp([table]))
   assert.match(
     r.html,
-    /<tbody><tr[^>]*><th[^>]*><p[^>]*>Name<\/p><\/th><\/tr><\/tbody>/,
+    /<thead><tr[^>]*><th[^>]*><p[^>]*>Name<\/p><\/th><\/tr><\/thead>/,
   )
   assert.doesNotMatch(r.html, /<template>/)
   assert.deepEqual(attr(r.html, 'data-l-max'), [])

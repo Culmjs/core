@@ -6,6 +6,7 @@ import {
   compileSite,
   createRegistry,
   emptySite,
+  find,
   fontSlug,
   type Data,
 } from '@culmjs/core'
@@ -437,7 +438,8 @@ test('a header written as a left sidebar, with its menu moved into a new layout,
   }
   walk(doc.header)
   assert.ok(ids.includes('hd.nav'), ids.join())
-  assert.ok(!ids.includes('hd.bar'))
+  // the row the menu was in is the column that has its id now
+  assert.equal(find(doc.header, 'hd.bar')?.kind, 'column')
   const compiled = compileSite(doc, {
     registry,
     data,
@@ -458,7 +460,7 @@ test('a header written as a left sidebar, with its menu moved into a new layout,
   assert.match(bad.json.problems[0].message, /Side belongs/)
 })
 
-test('a write with an unknown element is refused with its element and line:col; the other slips are warnings, not refusals', async () => {
+test('a write with an unknown element is refused with its element and line:col; so is a key that would be lost', async () => {
   const { call, revision } = await connect()
   const r = await call('write', {
     page: 'home',
@@ -489,8 +491,8 @@ test('a write with an unknown element is refused with its element and line:col; 
       '</Column>',
     ].join('\n'),
   })
-  assert.equal(ok.error, false, JSON.stringify(ok.json))
-  const w = ok.json.warnings
+  assert.equal(ok.error, true, JSON.stringify(ok.json))
+  const w = ok.json.problems
     .map((x: { message: string }) => x.message)
     .join('\n')
   assert.match(w, /"bogus" is not a setting of <Text>/)
@@ -522,15 +524,15 @@ test('real refusals made fixable: <br />, a menu re-parented under a new kind, a
     jsx: '<Column id="hd"><Column id="hd.bar2"><Text level="p" id="hd.name">Hi</Text><Menu id="hd.nav" which="menu" keep /></Column></Column>',
   })
   assert.equal(chrome.error, false, JSON.stringify(chrome.json))
-  // a CSS font and a setting written as a style are mapped, with a warning each
+  // a setting written as the style of another kind is refused by its name
   const style = await call('write', {
     page: 'home',
     baseRevision: chrome.json.revision,
     jsx: '<Grid id="g" cols={2}><Text level="p" style={{ font: "sys:sans" }}>x</Text></Grid><Column id="c" phone={{ cols: 1 }} />',
   })
-  assert.equal(style.error, false, JSON.stringify(style.json))
+  assert.equal(style.error, true, JSON.stringify(style.json))
   assert.match(
-    JSON.stringify(style.json.warnings),
+    JSON.stringify(style.json.problems),
     /cols is not a style of a column/,
   )
 })
@@ -591,7 +593,9 @@ test('text marks, divide and toggle round-trip through JSX; two fill siblings pr
 </Column>`
   const r = await call('write', { page: 'home', baseRevision: revision, jsx })
   assert.equal(r.error, false, JSON.stringify(r.json))
-  assert.equal(r.json.warnings.length, 1)
+  // the row, and the link to a page the site does not have; the same write again says only the row
+  assert.equal(r.json.warnings.length, 2)
+  assert.match(r.json.warnings[1].message, /"\/about"/)
   assert.match(r.json.warnings[0].message, /Grid cols=\{2\}/)
   assert.match(r.json.warnings[0].jsx.path, /Row\[4\]/)
   const back = (

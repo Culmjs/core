@@ -1,6 +1,15 @@
-import type { Component, FreeSlot, Kind, Node, Slot } from './types.ts'
-import { isObj } from './rules.ts'
+import { searchOf } from './search.ts'
+import {
+  split,
+  type GpuMotion,
+  type Motion,
+  type Step,
+  type StepMotion,
+} from './motion.ts'
+import type { Component, FreeSlot, Kind, Node, Run, Slot } from './types.ts'
+import { isObj, oneOf } from './rules.ts'
 import { TOOL_TARGETS, toolWord } from './listTools.ts'
+import { runLists } from './whenProps.ts'
 
 const s = (w: Node) => w.slot as FreeSlot
 
@@ -128,7 +137,11 @@ export function move(
   const same = at === undefined && parentOf(root, id)?.id === parentId
   const moved = {
     ...structuredClone(w),
-    slot: same ? structuredClone(w.slot) : slotFor(parent.kind, w, at),
+    slot: same
+      ? structuredClone(w.slot)
+      : at
+        ? slotFor(parent.kind, w, at)
+        : slotIn(parent.kind, w),
   }
   // Index counts positions after the node leaves its old place.
   return edit(root, copy => {
@@ -138,6 +151,24 @@ export function move(
     ;(next.children ??= []).splice(index, 0, moved)
   })
 }
+
+const FLOW = ['grow', 'basis', 'align']
+/** The keys of a slot each kind of parent takes; every other kind takes none. */
+export const SLOT_KEYS: Record<string, string[] | undefined> = {
+  free: ['x', 'y', 'w', 'h', 'z', 'tablet', 'phone'],
+  row: FLOW,
+  column: FLOW,
+  list: FLOW,
+  form: FLOW,
+  grid: ['cols', 'rows'],
+}
+/** The slot of `w` under a parent of this kind: the usual one, with what `w` has that means the same there. */
+export const slotIn = (parentKind: Kind, w: Node): Slot => ({
+  ...slotFor(parentKind, w),
+  ...Object.fromEntries(
+    Object.entries(w.slot).filter(([k]) => SLOT_KEYS[parentKind]?.includes(k)),
+  ),
+})
 
 export function slotFor(parentKind: Kind, w: Node, at?: At): Slot {
   switch (parentKind) {
@@ -158,6 +189,11 @@ export function slotFor(parentKind: Kind, w: Node, at?: At): Slot {
 /** A table repeats its last row; other repeats copy the first child. */
 export const templateIndex = (w: Node): number =>
   w.kind === 'table' ? (w.children?.length ?? 0) - 1 : 0
+
+/** Whether a block's children are drawn as list items: a list's, and those of a grid that repeats. */
+export const drawsItems = (w: Node): boolean =>
+  w.kind === 'list' ||
+  (w.kind === 'grid' && (w.repeat !== undefined || w.repeated !== undefined))
 
 /** Names every descendant `<rootId>.<localId>`, gives the root `rootId`, and rewrites internal references. */
 export function blockIds(rootId: string, w: Node): Node {
@@ -204,7 +240,28 @@ export const targetOf = (d: unknown): string | undefined => {
   return k ? (o[k] as string) : undefined
 }
 
-/** Points internal references (`props.opens`, `props.labelledBy`, `#id` links, trigger actions, and motion targets) at new ids. */
+/** The motions of a node: one, or its list. What is no object is left out, so a tree that was not checked can be read too. */
+export const motionsOf = (w: { motion?: unknown }): Motion[] =>
+  (Array.isArray(w.motion) ? w.motion : [w.motion]).filter(isObj) as Motion[]
+
+/** The motions with steps, and the shader, of a checked node. */
+export const stepMotions = (w: { motion?: unknown }): StepMotion[] =>
+  motionsOf(w).filter((m): m is StepMotion => !('gpu' in m))
+/** Whether a motion of the node splits its text into lines, words or letters. */
+export const splitsText = (w: { motion?: unknown }): boolean =>
+  stepMotions(w).some(
+    m => 'steps' in m && m.steps.some(s => oneOf(s.target, split)),
+  )
+export const gpuMotion = (w: { motion?: unknown }): GpuMotion | undefined =>
+  motionsOf(w).find((m): m is GpuMotion => 'gpu' in m)
+
+/** The same form, one or a list, with each motion replaced. */
+export const mapMotions = (
+  m: Motion | Motion[],
+  f: (m: Motion) => Motion,
+): Motion | Motion[] => (Array.isArray(m) ? m.map(f) : f(m))
+
+/** Points internal references (`props.opens`, `props.labelledBy`, a state's `follows`, `#id` links, trigger actions, and motion targets) at new ids, and those a use gives its parts in `set` and `overrides`. */
 export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
   const swapHash = (v: unknown) => {
     if (isObj(v) && typeof v.url === 'string' && v.url.startsWith('#')) {
@@ -218,12 +275,32 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
       const cur = w.props[k]
       if (typeof cur === 'string' && ids.has(cur)) w.props[k] = ids.get(cur)!
     }
+    // the field a search list reads
+    const search = searchOf(w)
+    if (search && ids.has(search.field))
+      w.props.search = { ...search, field: ids.get(search.field)! }
     swapHash(w.props.link)
     swapHash(w.props.viewAll)
-    if (Array.isArray(w.props.runs))
-      for (const r of w.props.runs)
-        if (isObj(r) && 'link' in r) swapHash(r.link)
   }
+  // a list of states is shared between copies, so the one that points elsewhere is a new one
+  if (
+    Array.isArray(w.state) &&
+    w.state.some(s => ids.has(s?.follows as string))
+  )
+    w.state = w.state.map(s =>
+      ids.has(s?.follows as string)
+        ? { ...s, follows: ids.get(s.follows!)! }
+        : s,
+    )
+  for (const [, runs] of runLists(w))
+    for (const r of runs)
+      if (isObj(r)) {
+        if ('link' in r) swapHash(r.link)
+        // the list a count reads
+        const b: unknown = (r as Run).bind
+        if (isObj(b) && typeof b.list === 'string' && ids.has(b.list))
+          (r as Run).bind = { ...b, list: ids.get(b.list) } as never
+      }
   for (const t of Array.isArray(w.on) ? w.on : []) {
     const d = t?.do as Record<string, unknown> | undefined
     for (const k of TARGET_KEYS)
@@ -234,18 +311,31 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
     if (d && typeof d.load === 'string' && ids.has(d.load))
       d.load = ids.get(d.load)
   }
-  const m = w.motion
-  if (
-    m &&
-    typeof m === 'object' &&
-    !('gpu' in m) &&
-    'steps' in m &&
-    Array.isArray(m.steps)
-  )
-    for (const step of m.steps) {
-      const t = step?.target
-      if (t && typeof t === 'object' && ids.has(t.id)) t.id = ids.get(t.id)!
-    }
+  // a text in `set` may be words: `insertBlock` follows the ones its piece hands to a target
+  if (isObj(w.set)) Object.values(w.set).forEach(swapHash)
+  if (isObj(w.overrides))
+    for (const o of Object.values(w.overrides))
+      if (isObj(o)) retarget(o as unknown as Node, ids)
+  for (const m of stepMotions(w))
+    if ('steps' in m && Array.isArray(m.steps))
+      for (const step of m.steps) {
+        const t = step?.target
+        if (t && typeof t === 'object' && ids.has(t.id)) t.id = ids.get(t.id)!
+        if (step?.path && ids.has(step.path)) step.path = ids.get(step.path)!
+      }
+}
+
+/** The ids a step names, each with where it stands in the step. */
+export function stepRefs(s: Step): [id: string, at: string[]][] {
+  const t: unknown = s.target
+  return [
+    ...(isObj(t) && typeof t.id === 'string'
+      ? [[t.id, ['target', 'id']] as [string, string[]]]
+      : []),
+    ...(typeof s.path === 'string'
+      ? [[s.path, ['path']] as [string, string[]]]
+      : []),
+  ]
 }
 
 export function refsTo(root: Node, id: string): Node[] {
@@ -254,6 +344,8 @@ export function refsTo(root: Node, id: string): Node[] {
     if (
       w.props?.opens === id ||
       w.props?.labelledBy === id ||
+      searchOf(w)?.field === id ||
+      (Array.isArray(w.state) && w.state.some(s => s?.follows === id)) ||
       (Array.isArray(w.on) && w.on.some(t => targetOf(t?.do) === id))
     )
       out.push(w)

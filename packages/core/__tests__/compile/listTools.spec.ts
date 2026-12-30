@@ -1,4 +1,6 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -13,7 +15,9 @@ import {
 } from '../../src/index.ts'
 import { itemsRegistry, node, siteWith, text } from '../kit.ts'
 import {
-  BASE_SCRIPT,
+  LIST_SCRIPT,
+  NAV_SCRIPT,
+  PAGE_SCRIPT,
   SCHEME_INTEGRITY,
   SCHEME_SCRIPT,
   TOOLS_SCRIPT,
@@ -67,10 +71,13 @@ test('a page with no new action loads no tools script, and its HTML equals beta.
     'utf8',
   )
   const r = compile(siteWith(plain.children))
-  assert.equal(r.html, before)
-  assert.ok(!r.html.includes('_culm/tools.js'))
+  assert.equal(withPattern(r.html), before)
+  assert.ok(!/_culm\/(page|(list-)?tools)\.js/.test(r.html))
   assert.equal(r.stats.scriptBytes.tools, undefined)
-  assert.ok(!r.scripts.some(s => s.name === 'tools'))
+  assert.deepEqual(
+    r.scripts.filter(s => s.src).map(s => s.name),
+    [],
+  )
 })
 
 test('a state named like a tool setting is still a state: its attribute and the states script stay as in beta.2', () => {
@@ -85,46 +92,64 @@ test('a state named like a tool setting is still a state: its attribute and the 
       'utf8',
     )
     const r = compile(siteWith(f.children))
-    assert.equal(r.html, before, name)
+    assert.equal(withPattern(r.html), before, name)
     assert.ok(r.html.includes(`data-s-${name}="on"`), name)
     assert.deepEqual(
       r.scripts.map(s => s.name),
-      ['base', 'states'],
+      ['states'],
       name,
     )
   }
 })
 
-test('a page with a new action loads _culm/tools.js by hash, listed in its policy', () => {
-  for (const [what, nodes] of [
-    ['copy', [text('q', 'Words'), btn('b', [click({ copy: 'q' })])]],
-    ['address', [btn('b', [click({ copy: 'address' })])]],
-    ['progress', [bar]],
-    ['filter', [rows(), btn('b', [click({ filter: 'rows' })])]],
-    ['more', [rows('rows', { chunk: 2 }), btn('b', [click({ more: 'rows' })])]],
-    ['turn', [rows(), btn('b', [click({ turn: 'rows', by: -1 })])]],
-    ['scheme', [btn('b', [click({ scheme: 'toggle' })])]],
-  ] as [string, Node[]][]) {
+test('a page with a tool action loads the one file that holds what it uses, by hash, listed in its policy', () => {
+  for (const [what, nodes, name] of [
+    ['copy', [text('q', 'Words'), btn('b', [click({ copy: 'q' })])], 'page'],
+    ['address', [btn('b', [click({ copy: 'address' })])], 'page'],
+    ['progress', [bar], 'page'],
+    ['filter', [rows(), btn('b', [click({ filter: 'rows' })])], 'list-tools'],
+    [
+      'more',
+      [rows('rows', { chunk: 2 }), btn('b', [click({ more: 'rows' })])],
+      'list-tools',
+    ],
+    [
+      'turn',
+      [rows(), btn('b', [click({ turn: 'rows', by: -1 })])],
+      'list-tools',
+    ],
+    ['scheme', [btn('b', [click({ scheme: 'toggle' })])], 'page'],
+    ['both', [rows(), bar, btn('b', [click({ filter: 'rows' })])], 'tools'],
+    [
+      'both on one button',
+      [rows(), btn('b', [click({ filter: 'rows' }), click({ copy: 'rows' })])],
+      'tools',
+    ],
+  ] as [string, Node[], string][]) {
     const r = compile(siteWith(nodes))
-    const tools = r.scripts.find(s => s.name === 'tools')
+    const path = `_culm/${name}.js`
+    const tools = r.scripts.find(s => s.name === name)
     assert.ok(tools, what)
-    assert.equal(tools.src, '/_culm/tools.js')
-    const file = r.assets?.find(a => a.path === '_culm/tools.js')
-    assert.ok(file, what)
+    assert.equal(tools.src, '/' + path)
+    assert.deepEqual(
+      r.assets?.map(a => a.path),
+      [path],
+      what,
+    )
+    const file = r.assets![0]!
     assert.equal(tools.integrity, sha(file.content))
     assert.ok(
       r.html.includes(
-        `<script defer src="/_culm/tools.js" integrity="${tools.integrity}"></script>`,
+        `<script defer src="/${path}" integrity="${tools.integrity}"></script>`,
       ),
       what,
     )
     assert.ok(r.html.includes(`&#39;${tools.integrity}&#39;`), what)
     assert.ok(r.stats.scriptBytes.tools! > 0)
-    assert.ok(r.stats.scriptBytes.tools! <= 4500)
     // the states script ignores the list tools, so a page with only those does not load it
     assert.deepEqual(
       r.scripts.map(s => s.name),
-      ['base', 'tools'],
+      [name],
       what,
     )
   }
@@ -133,7 +158,15 @@ test('a page with a new action loads _culm/tools.js by hash, listed in its polic
     siteWith([text('q', 'Words'), btn('b', [click({ copy: 'q' })])]),
     'edit',
   )
-  assert.ok(!edit.html.includes('_culm/tools.js'))
+  assert.ok(!edit.html.includes('_culm/page.js'))
+})
+
+test('no page loads more tools script than before the split, and none may pass what tools.js was', () => {
+  // 3,717 bytes was tools.js of 0.0.1-beta.10, on every page with any of the six actions
+  for (const s of [PAGE_SCRIPT, LIST_SCRIPT, TOOLS_SCRIPT])
+    assert.ok(Buffer.byteLength(s) <= 3717, `${Buffer.byteLength(s)}`)
+  assert.ok(Buffer.byteLength(PAGE_SCRIPT) <= 1600)
+  assert.ok(Buffer.byteLength(LIST_SCRIPT) <= 2600)
 })
 
 test('the actions are written as data-s-on entries naming their targets by DOM id', () => {
@@ -212,7 +245,7 @@ test('tool settings alone load neither the states nor the tools script', () => {
   )
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
 })
 
@@ -242,24 +275,78 @@ test('showFirst draws only the first chunk of rows, hidden in the markup, until 
   assert.ok(!/<li[^>]* hidden/.test(all.html))
 })
 
-test('a page with a new action is loaded in full under swap navigation', () => {
-  const swap = (nodes: Node[]) =>
-    compile(siteWith(nodes, { navigation: 'swap' }))
-  assert.match(swap([bar]).html, /<html[^>]* data-n="0"/)
-  assert.match(swap([text('a', 'Hello')]).html, /<html[^>]* data-n="1"/)
+test('a page with a tool action changes in place under swap navigation, unless nav.js would take its scripts over the ceiling', () => {
+  const swap = (nodes: Node[], appScripts: number = BUDGETS.appScripts) => {
+    const doc = siteWith(nodes, { navigation: 'swap' })
+    const r = compilePage(doc, 'home', {
+      registry: Object.assign(Object.create(registry), {
+        limits: { ...registry.limits, appScripts },
+      }),
+      mode: 'live',
+      data,
+    })
+    assert.ok(r.ok)
+    assert.deepEqual(r.problems, [])
+    const n = /<html[^>]* data-n="(\d)"/.exec(r.html)?.[1]
+    // the mark, the file, the price and the policy say the same
+    assert.equal(r.html.includes('_culm/nav.js'), n === '1')
+    assert.equal(r.stats.scriptBytes.nav !== undefined, n === '1')
+    return n
+  }
+  assert.equal(swap([text('a', 'Hello')]), '1')
+  assert.equal(swap([bar]), '1')
+  assert.equal(swap([rows(), btn('b', [click({ filter: 'rows' })])]), '1')
+  // a page of exactly the ceiling swaps; with one byte less room it loads in full, and is not refused
+  const both = [rows(), bar, btn('b', [click({ filter: 'rows' })])]
+  const size = Buffer.byteLength(TOOLS_SCRIPT) + Buffer.byteLength(NAV_SCRIPT)
+  assert.equal(swap(both, size), '1')
+  assert.equal(swap(both, size - 1), '0')
+  const dark = [btn('b', [click({ scheme: 'dark' })])]
+  const less =
+    Buffer.byteLength(PAGE_SCRIPT) +
+    Buffer.byteLength(SCHEME_SCRIPT) +
+    Buffer.byteLength(NAV_SCRIPT)
+  assert.equal(swap(dark, less), '1')
+  assert.equal(swap(dark, less - 1), '0')
+})
+
+test('a page with a tool and no room for one more element loads in full, and is not refused', () => {
+  const at = (n: number) => {
+    const doc = siteWith(
+      [
+        btn('b', [click({ copy: 'address' })]),
+        ...Array.from({ length: n }, (_, i) => text(`t${i}`, 'x')),
+      ],
+      { navigation: 'swap' },
+    )
+    const r = compile(doc)
+    return {
+      n: /<html[^>]* data-n="(\d)"/.exec(r.html)?.[1],
+      elements: r.stats.elements,
+      problems: r.problems.length,
+    }
+  }
+  const few = at(10)
+  assert.equal(few.n, '1')
+  const most = BUDGETS.elements - (few.elements - 1 - 10)
+  assert.deepEqual(at(most), {
+    n: '0',
+    elements: BUDGETS.elements,
+    problems: 0,
+  })
 })
 
 test('a site lists the tools file once, priced, with its hash in the one policy', () => {
   const doc = siteWith([btn('b', [click({ scheme: 'toggle' })])])
   const r = compileSite(doc, { registry, mode: 'live', data })
   assert.deepEqual(r.problems, [])
-  const file = r.files.find(f => f.path === '_culm/tools.js')
+  const file = r.files.find(f => f.path === '_culm/page.js')
   assert.ok(file)
   const headers = r.files.find(f => f.path === '_headers')!.content
   assert.ok(headers.includes(`'${sha(file.content)}'`))
   assert.deepEqual(
-    r.manifest.scripts.find(s => s.name === 'tools'),
-    { name: 'tools', bytes: Buffer.byteLength(file.content), pages: ['home'] },
+    r.manifest.scripts.find(s => s.name === 'page'),
+    { name: 'page', bytes: Buffer.byteLength(file.content), pages: ['home'] },
   )
 })
 
@@ -332,13 +419,12 @@ test('a scheme action puts its restore script right after .s-site, listed in the
   assert.ok(at > 6)
   assert.equal(r.html.slice(at - 6, at), '</div>')
   assert.ok(r.html.lastIndexOf('s-site', at) > 0)
-  // the policy lists its hash together with the base script's, unchanged
+  // the policy lists its hash
   assert.ok(r.html.includes(`&#39;${SCHEME_INTEGRITY}&#39;`))
-  assert.ok(r.html.includes(`&#39;${sha(BASE_SCRIPT)}&#39;`))
-  assert.equal(r.stats.scriptBytes.base, 304)
+  assert.equal(r.stats.scriptBytes.base, 0)
   assert.equal(
     r.stats.scriptBytes.tools,
-    Buffer.byteLength(TOOLS_SCRIPT) + Buffer.byteLength(SCHEME_SCRIPT),
+    Buffer.byteLength(PAGE_SCRIPT) + Buffer.byteLength(SCHEME_SCRIPT),
   )
   // it is not in `scripts`: the host reads the shipped hashes from the site policy
   assert.ok(!r.scripts.some(s => 'code' in s && s.code === SCHEME_SCRIPT))
@@ -348,15 +434,15 @@ test('a scheme action puts its restore script right after .s-site, listed in the
 })
 
 test('a page with a list, copy or progress action and no scheme has no restore script', () => {
-  for (const nodes of [
-    [btn('b', [click({ copy: 'address' })])],
-    [bar],
-    [rows(), btn('b', [click({ filter: 'rows' })])],
-  ]) {
+  for (const [nodes, script] of [
+    [[btn('b', [click({ copy: 'address' })])], PAGE_SCRIPT],
+    [[bar], PAGE_SCRIPT],
+    [[rows(), btn('b', [click({ filter: 'rows' })])], LIST_SCRIPT],
+  ] as [Node[], string][]) {
     const r = compile(siteWith(nodes))
     assert.ok(!r.html.includes(SCHEME_SCRIPT))
     assert.ok(!r.html.includes(SCHEME_INTEGRITY))
-    assert.equal(r.stats.scriptBytes.tools, Buffer.byteLength(TOOLS_SCRIPT))
+    assert.equal(r.stats.scriptBytes.tools, Buffer.byteLength(script))
   }
 })
 

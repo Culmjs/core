@@ -1,4 +1,7 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
+import { withPattern } from '../withPattern.ts'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
@@ -17,6 +20,7 @@ import { split } from '../../src/compile/subtree.ts'
 import type { Scene } from '../../src/scripts/motionHost.ts'
 import {
   PLAYBACK_TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   TIMELINE_SCRIPT,
 } from '../../src/scripts/scriptsMin.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
@@ -45,7 +49,7 @@ test('both a grouped SVG owner and its nested target receive the scoped classes'
   assert.match(p.html, /<svg x="1"[^>]*class="cm-t\d+"/)
   assert.deepEqual(
     p.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
 })
 
@@ -76,7 +80,7 @@ const cssOnly = (trigger: Motion['trigger'], ...steps: Step[]) => {
   const p = page(docFor({ trigger, steps }))
   assert.deepEqual(
     p.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.match(p.css, /prefers-reduced-motion:\s*no-preference/)
   assert.match(p.css, /@keyframes/)
@@ -91,7 +95,7 @@ test('the published plain page matches the captured c11f84f fixture byte for byt
   const meta =
     '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; script-src &#39;sha256-iUY5Wv1bdMwf9jcnQARgZ1CVyfibEcYvjp28w14MH8A=&#39;; style-src &#39;unsafe-inline&#39;; img-src &#39;self&#39; data: https:; font-src &#39;self&#39;; media-src &#39;self&#39;; frame-src &#39;none&#39;; connect-src &#39;none&#39;; form-action &#39;self&#39;; worker-src &#39;none&#39;; base-uri &#39;none&#39;; object-src &#39;none&#39;">'
   assert.equal(
-    page(docFor()).html,
+    withPattern(page(docFor()).html),
     plainBaselineHtml.replace(
       '<meta charset="utf-8">',
       `<meta charset="utf-8">${meta}`,
@@ -121,7 +125,7 @@ test('two steps share the target and the second delay follows the first duration
   assert.match(p.css, /440ms/)
   assert.deepEqual(
     p.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.equal(page(doc).html, p.html)
 })
@@ -332,10 +336,21 @@ test('native fallback membership is per rendered owner, including when a scrollp
   const doc = siteWith([track('outside'), inside, dark, gone])
   doc.look.dark = 'light'
   const [home] = doc.pages
-  const p = prepare(doc, [home.root, doc.header, doc.footer], { registry })
+  const p = prepare(
+    doc,
+    [home.root, doc.header, doc.footer],
+    { registry },
+    undefined,
+    undefined,
+    undefined,
+    SITE_PARTS,
+  )
   const rendered = new Map<Node, HtmlNode>()
   const site = siteElement(doc, home, p, { used: false }, rendered)
-  const result = motionCss(p.trees, site, rendered, registry, p)
+  const result = motionCss(p.trees, site, rendered, registry, {
+    ...p,
+    texts: undefined,
+  })
   assert.deepEqual(result.problems, [])
   assert.deepEqual(
     [...result.nativeScroll].map(n => n.id),
@@ -363,7 +378,14 @@ test('scrollport and visibility must coincide in the same theme, including for t
   header.style = { base: { side: 240 } }
   const withHeader = siteWith([], { header })
   assert.match(page(withHeader).css, /animation-timeline:view\(\)/)
-  delete phone.hide
+  // folded on phone alone, it is a scrollport at 601 px too, where the target shows
+  header.style = { base: { side: { width: 240, foldOn: 'phone' } } }
+  phone.hide = undefined
+  phone.style = { base: { hidden: true }, md: { hidden: false } }
+  assert.equal(compilePage(withHeader, 'home', { registry }).ok, false)
+  header.style = { base: { side: { width: 240, foldOn: 'tablet' } } }
+  assert.match(page(withHeader).css, /animation-timeline:view\(\)/)
+  delete phone.style
   assert.equal(compilePage(withHeader, 'home', { registry }).ok, false)
 })
 test('a scrollport and the complete target path need a common declared-state assignment', () => {
@@ -552,7 +574,7 @@ test('timeline data is escaped on each rendered owner; one charged host for shar
       const bytes = p.stats.scriptBytes
       assert.deepEqual(
         p.scripts.map(s => s.name),
-        stateful ? ['base', 'states', 'timeline'] : ['base', 'timeline'],
+        stateful ? ['states', 'timeline'] : ['timeline'],
       )
       assert.equal(
         p.html.match(/ data-culm-motion="[^"]*&quot;[^"]*"/g)?.length,
@@ -565,7 +587,8 @@ test('timeline data is escaped on each rendered owner; one charged host for shar
       )
       assert.equal(
         bytes.base,
-        Buffer.byteLength(p.scripts[0].code!) + p.scripts.length - 1,
+        p.scripts.length - 1,
+        'no base script, and the joiners between the others',
       )
     }
   }
@@ -592,10 +615,10 @@ test('stationary entrances ship only playback; one interactive shared-root scene
     }),
   ]
   const mixed = page(doc)
-  assert.equal(mixed.scripts.at(-1)?.code, TIMELINE_SCRIPT)
+  assert.equal(mixed.scripts.at(-1)?.code, TRIGGERS_TIMELINE_SCRIPT)
   assert.equal(
     mixed.stats.scriptBytes.timeline,
-    Buffer.byteLength(TIMELINE_SCRIPT),
+    Buffer.byteLength(TRIGGERS_TIMELINE_SCRIPT),
   )
 })
 
@@ -614,7 +637,7 @@ test('timeline tokens bind checked component descendants after repeat expansion;
   )
   assert.deepEqual(
     page(doc).scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   const r = compilePage(doc, 'home', {
     registry,
@@ -887,7 +910,7 @@ test('a blur frame is held from 0 to 100 px and compiles to a filter on both pat
   const css = page(docFor({ trigger: 'load', steps: [blur(8)] }))
   assert.deepEqual(
     css.scripts.map(s => s.name),
-    ['base'],
+    [],
   )
   assert.match(
     css.css,
@@ -952,7 +975,9 @@ test('a per-unit hover needs a motion that splits the text into letters or words
     ]),
     'style.base.unitHover',
   )
-  for (const bad of [{ yPx: 41 }, { yPx: -41 }, {}, { yPx: -8, x: 1 }])
+  for (const bad of [{ yPx: 41 }, { yPx: -41 }])
+    refusedAt(split('letters', bad), 'style.base.unitHover.yPx')
+  for (const bad of [{}, { yPx: -8, x: 1 }])
     refusedAt(split('letters', bad), 'style.base.unitHover')
   for (const target of ['letters', 'words'] as const) {
     const p = page(split(target, { yPx: -8, color: 'accent' }))
@@ -1283,4 +1308,58 @@ test('a subtree split out of a sheet with shared keyframes keeps them', () => {
   assert.match(kept, /@keyframes cm-k1-0\{/)
   assert.match(kept, /\.cm-t2\{animation:cm-k1-0 700ms/)
   assert.doesNotMatch(kept, /\.cm-t1/)
+})
+
+test('a button that a when entry or its row disables keeps its hover and press motion for the time it is on; one that is off for good has none', () => {
+  const written = (trigger: 'hover' | 'press', go: Partial<Node>) => {
+    const button: Node = {
+      ...node('go', 'button'),
+      props: { label: 'Go on' },
+      motion: { trigger, steps: [fades()] },
+      ...go,
+    }
+    const box: Node = {
+      ...node('box', 'column', [button]),
+      state: [{ name: 'step', values: ['one', 'two'], initial: 'one' }],
+    }
+    return page(siteWith([box])).css
+  }
+  const when = (is: string, disabled: boolean) => ({
+    style: { when: [{ state: 'step', is, props: { disabled } }] },
+  })
+  const off = { props: { label: 'Go on', disabled: true } }
+  for (const [trigger, held] of [
+    ['hover', ':is(:hover,:focus-visible)'],
+    ['press', ':active'],
+  ] as const) {
+    for (const go of [
+      when('one', true),
+      when('two', true),
+      { ...off, ...when('two', false) },
+    ])
+      assert.ok(
+        written(trigger, go).includes(`:not(:disabled)${held}`),
+        JSON.stringify(go),
+      )
+    assert.ok(!written(trigger, off).includes(held))
+    assert.ok(!written(trigger, {}).includes(':not(:disabled)'))
+  }
+})
+
+test('a block that appears after a scroll and has a motion of its opacity multiplies the two outside the frames, where every browser reads a variable as it is now', () => {
+  for (const trigger of ['load', 'enter-view'] as const) {
+    const late = line('late', trigger, fades())
+    late.style = { base: { appearAfter: 100 } }
+    const css = page(siteWith([late])).css
+    assert.doesNotMatch(css, /@keyframes [\w-]+\{[^@]*?opacity:var\(/)
+    assert.match(css, /to\{--cm-in:1;visibility:visible\}/)
+    assert.match(
+      css,
+      /opacity:calc\(var\(--cm-in\)\s?\*\s?var\(--cm-alpha\)\)!important;\s?isolation:\s?isolate/,
+    )
+  }
+  const plain = text('late', 'Reed', { style: { base: { appearAfter: 100 } } })
+  const css = page(siteWith([plain])).css
+  assert.match(css, /to\{opacity:1;visibility:visible\}/)
+  assert.ok(!css.includes('--cm-in'))
 })

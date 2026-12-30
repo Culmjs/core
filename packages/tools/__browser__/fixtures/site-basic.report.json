@@ -19,8 +19,9 @@
       "observed": "none",
       "expected": "the brand colour once below the hero",
       "fix": "Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.",
-      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape or large heading.",
-      "key": "no-accent|home|homeroot|1280|light|ltr"
+      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape, link or large heading.",
+      "key": "no-accent|home|homeroot|1280|light|ltr",
+      "advice": true
     },
     {
       "page": "home",
@@ -60,7 +61,8 @@
       "expected": "text at least 56 px from the window edge",
       "fix": "Hold the content in an inner column of max width 1120, centred, or give the section at least 56 px of side padding.",
       "message": "Column \"Hero\" paints to the window edge and its text is 16 px from it on desktop.",
-      "key": "bleed-gutter|home|hero1|1280|light|ltr"
+      "key": "bleed-gutter|home|hero1|1280|light|ltr",
+      "advice": true
     },
     {
       "page": "home",
@@ -78,9 +80,10 @@
       "assets": true,
       "observed": 3,
       "expected": "one section with two blocks side by side",
-      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).",
+      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape.",
       "message": "All 3 sections of the page are one column on desktop; no two blocks sit side by side.",
-      "key": "all-stacked|home|homeroot|1280|light|ltr"
+      "key": "all-stacked|home|homeroot|1280|light|ltr",
+      "advice": true
     },
     {
       "page": "home",
@@ -100,7 +103,8 @@
       "expected": "a header and footer made the site’s own",
       "fix": "Edit the block, or remove it.",
       "message": "A header or footer block is still as inserted, on a site with its own content.",
-      "key": "chrome-as-inserted|home|xtu7usu1iiwt7|1280|light|ltr"
+      "key": "chrome-as-inserted|home|xtu7usu1iiwt7|1280|light|ltr",
+      "advice": true
     },
     {
       "page": "menu",
@@ -119,8 +123,9 @@
       "observed": "none",
       "expected": "the brand colour once below the hero",
       "fix": "Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.",
-      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape or large heading.",
-      "key": "no-accent|menu|menuroot|1280|light|ltr"
+      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape, link or large heading.",
+      "key": "no-accent|menu|menuroot|1280|light|ltr",
+      "advice": true
     },
     {
       "page": "menu",
@@ -138,9 +143,10 @@
       "assets": true,
       "observed": 4,
       "expected": "one section with two blocks side by side",
-      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).",
+      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape.",
       "message": "All 4 sections of the page are one column on desktop; no two blocks sit side by side.",
-      "key": "all-stacked|menu|menuroot|1280|light|ltr"
+      "key": "all-stacked|menu|menuroot|1280|light|ltr",
+      "advice": true
     },
     {
       "page": "menu",
@@ -160,7 +166,8 @@
       "expected": "a header and footer made the site’s own",
       "fix": "Edit the block, or remove it.",
       "message": "A header or footer block is still as inserted, on a site with its own content.",
-      "key": "chrome-as-inserted|menu|xtu7usu1iiwt7|1280|light|ltr"
+      "key": "chrome-as-inserted|menu|xtu7usu1iiwt7|1280|light|ltr",
+      "advice": true
     },
     {
       "page": "about",
@@ -179,8 +186,9 @@
       "observed": "none",
       "expected": "the brand colour once below the hero",
       "fix": "Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.",
-      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape or large heading.",
-      "key": "no-accent|about|aboutroot|1280|light|ltr"
+      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape, link or large heading.",
+      "key": "no-accent|about|aboutroot|1280|light|ltr",
+      "advice": true
     },
     {
       "page": "about",
@@ -198,9 +206,10 @@
       "assets": true,
       "observed": 3,
       "expected": "one section with two blocks side by side",
-      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).",
+      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape.",
       "message": "All 3 sections of the page are one column on desktop; no two blocks sit side by side.",
-      "key": "all-stacked|about|aboutroot|1280|light|ltr"
+      "key": "all-stacked|about|aboutroot|1280|light|ltr",
+      "advice": true
     },
     {
       "page": "about",
@@ -220,7 +229,8 @@
       "expected": "a header and footer made the site’s own",
       "fix": "Edit the block, or remove it.",
       "message": "A header or footer block is still as inserted, on a site with its own content.",
-      "key": "chrome-as-inserted|about|xtu7usu1iiwt7|1280|light|ltr"
+      "key": "chrome-as-inserted|about|xtu7usu1iiwt7|1280|light|ltr",
+      "advice": true
     }
   ],
   "measured": [

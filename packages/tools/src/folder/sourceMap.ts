@@ -1,13 +1,18 @@
 import type { Problem, TreeRef } from '@culmjs/core'
 import type { JsonPath, Place } from './jsonc.ts'
 import type { ShaderFiles } from './shaders.ts'
+import { writtenAt, type Long } from './short.ts'
 
 export type Origin = {
   file: string
   path: JsonPath
   form: 'node' | 'short' | 'in-short' | 'use' | 'in-piece'
+  /** For a part a block brought in, which no file of the site holds: the block, and the plug-in it is from. */
+  block?: string
   /** the id is in the file */
   written: boolean
+  /** The places the file spells short, each with its long form. */
+  short?: Long['short']
   /** The node is in a file of an approved package: which one, and the version approved. */
   package?: { name: string; version: string }
 }
@@ -15,7 +20,13 @@ type Spot = { file: string; line: number; column: number }
 export type SourceMap = {
   origin(tree: TreeRef, id: string): Origin | undefined
   locate(tree: TreeRef, id: string, field?: string): Spot | undefined
-  locateProblem<P extends Problem>(p: P): P & Partial<Omit<Spot, never>>
+  /** `tree` is the tree the problem was found in, where the caller knows it: two pieces may each hold a part of one id. */
+  locateProblem<P extends Problem>(
+    p: P,
+    tree?: TreeRef,
+    /** For an id used more than twice: which of its refusals in this tree this is, from 0. */
+    nth?: number,
+  ): P & Partial<Omit<Spot, never>>
   pageFile(pageId: string): string | undefined
   pieceFile(componentId: string): string | undefined
   /** `shop/price-table` for the piece file of that component of a package, undefined for any other file. */
@@ -48,6 +59,10 @@ const SITE_KEYS = [
   'navigation',
   'cache',
   'dnsPrefetch',
+  'hideEmails',
+  'print',
+  'url',
+  'redirects',
 ]
 
 /** What the loader recorded, as the lookups of {@link SourceMap}. `at` finds a place in a parsed file. */
@@ -61,6 +76,8 @@ export type Recorded = {
   /** piece file of a package component -> how a `use` names it */
   refs?: Map<string, string>
   shaders?: ShaderFiles[]
+  /** Every node of a tree that was written with one id, in order: `origins` holds the last. */
+  uses?: Map<string, Origin[]>
   at(file: string, path: JsonPath): Place | undefined
 }
 
@@ -69,11 +86,23 @@ export function makeSourceMap(r: Recorded): SourceMap {
     r.origins.get(`${treeKey(tree)}|${id}`)
   // The nearest place that exists: a path the file lacks falls back to its parent.
   const spot = (file: string, path: JsonPath): Spot => {
-    for (let n = path.length; n >= 0; n--) {
-      const p = r.at(file, path.slice(0, n))
-      if (p) return { file, line: p.line, column: p.column }
+    // a Markdown page knows the places of its blocks, not of every step to them
+    let known = path.length
+    while (known && !r.at(file, path.slice(0, known))) known--
+    let done = path.slice(0, known)
+    let p = r.at(file, done)
+    for (let i = known, n = 1; i + n <= path.length;) {
+      // a key may hold a dot itself, such as `<use>.<part>`
+      const step = n === 1 ? path[i]! : path.slice(i, i + n).join('.')
+      const next = r.at(file, [...done, step])
+      if (next) {
+        p = next
+        done = [...done, step]
+        i += n
+        n = 1
+      } else n++
     }
-    return { file, line: 1, column: 1 }
+    return { file, line: p?.line ?? 1, column: p?.column ?? 1 }
   }
   // A part of an instance (`visit1.line`) has no entry of its own: the outermost instance is where it comes from.
   const find = (tree: TreeRef, id: string) => {
@@ -91,12 +120,16 @@ export function makeSourceMap(r: Recorded): SourceMap {
     if (!hit) return undefined
     const { o, exact } = hit
     if (!exact || o.form === 'in-short' || !field) return spot(o.file, o.path)
-    return spot(
-      o.file,
-      o.form === 'short' || o.form === 'use'
-        ? [...o.path, field]
-        : [...o.path, ...steps(field)],
-    )
+    return spot(o.file, [
+      ...o.path,
+      ...(o.form === 'short'
+        ? [field]
+        : // a use writes its values beside `use`, not in `set`
+          writtenAt(
+            o.short,
+            steps(o.form === 'use' ? field.replace(/^set\./, '') : field),
+          )),
+    ])
   }
   // Ids are expected unique across header, footer and pages, though duplicates are preserved to avoid clobbering.
   const treesOf = (id: string): TreeRef[] => {
@@ -132,10 +165,23 @@ export function makeSourceMap(r: Recorded): SourceMap {
     pageFile: id => r.pages.get(id),
     pieceFile: id => r.pieces.get(id),
     packageRef: file => r.refs?.get(file),
-    locateProblem(p) {
+    locateProblem(p, owner, nth) {
       if (p.nodeId !== undefined) {
         const candidates = treesOf(p.nodeId)
-        const hint = hintedTree(p.path)
+        const hint = owner ? { tree: owner, rest: p.path } : hintedTree(p.path)
+        // a component's settings and looks are beside its tree in the piece file
+        const own = /^(props|variants)\.(\d.*)$/.exec(p.path ?? '')
+        if (own && owner && typeof owner !== 'string' && 'component' in owner) {
+          const file = r.pieces.get(owner.component)
+          if (file)
+            return {
+              ...p,
+              ...spot(file, [
+                own[1] === 'props' ? 'settings' : 'variants',
+                ...steps(own[2]!),
+              ]),
+            }
+        }
         const tree =
           (hint && candidates.find(c => treeKey(c) === treeKey(hint.tree))) ??
           candidates[0]
@@ -151,7 +197,37 @@ export function makeSourceMap(r: Recorded): SourceMap {
             p.nodeId,
             rawField?.startsWith('parts.') ? undefined : rawField,
           )
-        return where ? { ...p, ...where } : p
+        if (!where) return p
+        // two nodes with one id: the problem is at the second, and says where the first is
+        if (p.path === 'id' && tree && / is already used /.test(p.message)) {
+          // in the order validation reads them; a component's ids are its own
+          const order = [
+            'header',
+            'footer',
+            ...[...r.pages.keys()].map(k => `page:${k}`),
+          ]
+          const key = treeKey(tree)
+          const firstTree = order.includes(key)
+            ? order.find(k => r.uses?.has(`${k}|${p.nodeId}`))
+            : key
+          const here = r.uses?.get(`${key}|${p.nodeId}`) ?? []
+          const first = r.uses?.get(`${firstTree}|${p.nodeId}`)?.[0]
+          const it = here[(nth ?? 0) + (firstTree === key ? 1 : 0)]
+          if (first && it) {
+            const at = spot(first.file, first.path)
+            return {
+              ...p,
+              ...spot(it.file, it.path),
+              message: `${p.message} The first is at ${at.file}:${at.line}.`,
+            }
+          }
+        }
+        const block = tree && origin(tree, p.nodeId)?.block
+        return {
+          ...p,
+          ...where,
+          ...(block ? { message: `In ${block}: ${p.message}` } : {}),
+        }
       }
       const segs = p.path?.split('.') ?? []
       if (segs[0] === 'customEffects' && segs[1] !== undefined) {
@@ -167,8 +243,30 @@ export function makeSourceMap(r: Recorded): SourceMap {
           return { ...p, ...spot(origin.descriptor, segs.slice(2)) }
         }
       }
+      // a text style the file does not write breaks the range the file sets
+      if (
+        p.rule === 'textRange' &&
+        segs[1] === 'text' &&
+        !r.at('site.json', ['styles', 'text'])
+      )
+        return {
+          ...p,
+          path: 'styles.textRange',
+          ...spot('site.json', ['styles', 'textRange']),
+        }
       if (SITE_KEYS.includes(segs[0] ?? ''))
-        return { ...p, ...spot('site.json', steps(p.path!)) }
+        return {
+          ...p,
+          ...spot(
+            'site.json',
+            // an old address is one key, whatever dots it has
+            segs[0] === 'redirects' && segs.length > 1
+              ? ['redirects', p.path!.slice('redirects.'.length)]
+              : steps(p.path!),
+          ),
+        }
+      // the feed is asked for in culm.json
+      if (segs[0] === 'features') return { ...p, ...spot('culm.json', segs) }
       if (segs[0] === 'pages' && segs[1] !== undefined) {
         const file = /^\d+$/.test(segs[1])
           ? [...r.pages.values()][+segs[1]]

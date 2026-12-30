@@ -34,8 +34,8 @@ export type PolicyInput = {
     img: string[]
     frame: string[]
   }
-  /** Where a form posts to: an origin, or `'self'`. */
-  formAction?: string
+  /** Where the forms post to: an origin, or `'self'`; a list when they do not all post to one. */
+  formAction?: string | readonly string[]
   /** True when the pages fetch each other (body swap). */
   navigation?: boolean
   /** True when a page draws an in-page island that reads its own site (`fetch: 'self'`). */
@@ -62,7 +62,11 @@ const list = (sources: string[], none = "'none'") =>
 export function sitePolicy(input: PolicyInput): string {
   const backends = unique(
     (input.backends ?? []).map(b =>
-      backendUrlOk(b.url) ? new URL(b.url).origin : undefined,
+      !backendUrlOk(b.url)
+        ? undefined
+        : b.url.startsWith('/')
+          ? "'self'"
+          : new URL(b.url).origin,
     ),
   )
   const assets = unique((input.assetOrigins ?? []).map(plain))
@@ -88,7 +92,7 @@ export function sitePolicy(input: PolicyInput): string {
       ? ['https:']
       : unique([...images.map(plain), ...posters, ...vendorList(vendor?.img)])
   const formAction = unique([
-    input.formAction === "'self'" ? input.formAction : plain(input.formAction),
+    ...[input.formAction].flat().map(f => (f === "'self'" ? f : plain(f))),
     ...backends,
   ])
   return [
@@ -109,7 +113,7 @@ export function sitePolicy(input: PolicyInput): string {
 
 /** The policy as a response header: it adds `frame-ancestors`, which a `<meta>` ignores, and a `report-uri` when a backend takes reports. */
 export function policyHeader(site: { policy: string; reportUri?: string }) {
-  return `${site.policy}; frame-ancestors 'self'${site.reportUri && /^https?:\/\/[^\s\x00-\x1f\x7f;,]+$/.test(site.reportUri) ? `; report-uri ${site.reportUri}` : ''}`
+  return `${site.policy}; frame-ancestors 'self'${site.reportUri && /^(?:https?:\/\/|\/(?!\/))[^\s\x00-\x1f\x7f;,]+$/.test(site.reportUri) ? `; report-uri ${site.reportUri}` : ''}`
 }
 
 /** The `form-action` source for the address a form posts to: `'self'` for an address on this site, the origin for another, nothing for one that is not allowed. */

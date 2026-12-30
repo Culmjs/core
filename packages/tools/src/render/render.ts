@@ -1,5 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import {
   basename,
@@ -17,7 +24,9 @@ import {
   createRegistry,
   defaultSiteStyles,
   emptySite,
+  builtPage,
   expand,
+  rowPages,
   find,
   fontSlug,
   walk,
@@ -40,15 +49,19 @@ import {
   type LayoutRaw,
 } from '@culmjs/core/measure'
 import { plan } from '@culmjs/core/ops'
+import { ownsOutput } from '../build/bundle.ts'
 import { inside, readAsset } from '../folder/files.ts'
 import { fetchFor } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
+import { parseFile } from '../folder/jsonc.ts'
+import { pictureRefused, writePicture } from '../folder/writeFile.ts'
 import type { TrackerOptions } from '../folder/trackers.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { buildRequest } from '../jsx/batch.ts'
 import { previewOps } from '../jsx/write.ts'
 import {
   openBrowser,
+  SEALED,
   type Answer,
   type Browser,
   type Page,
@@ -95,11 +108,13 @@ export type RenderResult =
       width: number
       height: number
       scale: number
+      /** The width layer it was drawn in; a shape as SVG has none. */
+      layout?: LayoutRaw['layout']
       bytes: number
       sha256: string
       svg?: string
       findings: Finding[]
-      /** The compact profile: what was converted (nothing written, svg read as png). */
+      /** The compact profile: what was converted (nothing written, svg read as png). Or where the file a picture replaced is kept. */
       note?: string
     }
   | { ok: false; problems: Problem[] }
@@ -107,6 +122,8 @@ export type RenderResult =
 export type RenderEnv = {
   cwd?: string
   containInDir?: boolean
+  /** A person's own command may put a picture in the output of a build; an agent's call may not. */
+  intoBuild?: boolean
   doc?: SiteDocument
   registry?: Registry
   data?: Data
@@ -237,7 +254,7 @@ const fold = (s: string) => s.toUpperCase().toLowerCase()
 const inNodeModules = (rel: string) =>
   rel.split('/').some(s => fold(s) === 'node_modules')
 const imageOut = (rel: string): { ok: false; problem: Problem } | undefined =>
-  /\.(svg|png|jpe?g|webp)$/i.test(rel) &&
+  /\.(svg|png|webp)$/i.test(rel) &&
   !/^(\.culm|islands|packages)(\/|$)/.test(fold(rel)) &&
   !inNodeModules(rel)
     ? undefined
@@ -245,7 +262,7 @@ const imageOut = (rel: string): { ok: false; problem: Problem } | undefined =>
         ok: false,
         problem: bad(
           'POLICY_VIOLATION',
-          'out must be an image file (.svg, .png, .jpg, .webp) outside .culm, node_modules, islands and packages.',
+          'out must be an image file (.svg, .png, .webp) outside .culm, node_modules, islands and packages.',
           'out',
         ),
       }
@@ -265,13 +282,31 @@ async function inScratch(abs: string): Promise<boolean> {
   return false
 }
 
+/** The output of `culm build` a path is in, if any: the next build replaces that folder whole. `first`: also the folder culm.json names for it, before the first build, which refuses one that holds a file. */
+async function builtOut(root: string, rel: string, first: boolean) {
+  const text =
+    first && (await readFile(join(root, 'culm.json'), 'utf8').catch(() => ''))
+  const config = text ? parseFile(text).value : undefined
+  const out = isObj(config)
+    ? resolve(root, typeof config.out === 'string' ? config.out : 'dist')
+    : undefined
+  for (let at = dirname(rel); at !== '.'; at = dirname(at))
+    if (
+      (out && fold(join(root, at)) === fold(out)) ||
+      (await ownsOutput(join(root, at)))
+    )
+      return at
+  return undefined
+}
+
 async function resolveOutPath(
   cwd: string | undefined,
   out: string,
   contain: boolean,
   lenient = false,
+  intoBuild = false,
 ): Promise<
-  | { ok: true; abs: string; rel: string }
+  | { ok: true; abs: string; rel: string; root?: string; built?: string }
   | { ok: true; scratch: true }
   | { ok: false; problem: Problem }
 > {
@@ -289,8 +324,26 @@ async function resolveOutPath(
       return lenient && isAbsolute(out) && (await inScratch(abs))
         ? { ok: true, scratch: true }
         : { ok: false, problem: outsideProject() }
-    const rel = relative(rootReal, outReal).split(sep).join('/')
-    return imageOut(rel) ?? { ok: true, abs: outReal, rel }
+    const posix = (p: string) => p.split(sep).join('/')
+    // as it was named, links not followed, so that a link on the way is seen; a path that comes in from outside has only its real name
+    const root = [resolve(base), rootReal].find(r => inside(r, abs))
+    const rel = posix(root ? relative(root, abs) : relative(rootReal, outReal))
+    const no = imageOut(posix(relative(rootReal, outReal))) ?? imageOut(rel)
+    if (no) return no
+    const built = await builtOut(rootReal, rel, !intoBuild)
+    if (built && !intoBuild)
+      return {
+        ok: false,
+        problem: bad(
+          'POLICY_VIOLATION',
+          `out may not be in ${built}/, which culm build writes; ${OUT_HINT}`,
+          'out',
+        ),
+      }
+    const problem = await pictureRefused(rootReal, rel)
+    return problem
+      ? { ok: false, problem }
+      : { ok: true, abs: outReal, rel, root: rootReal, built }
   }
   return { ok: true, abs, rel: out }
 }
@@ -405,11 +458,8 @@ export function nodesWithin(
     ? withPluginStyles(baseStyles, registry.styles())
     : baseStyles
   const kinds = registry?.kinds()
-  for (const t of [
-    doc.pages.find(p => p.id === pageId)?.root,
-    doc.header,
-    doc.footer,
-  ]) {
+  const page = builtPage(rowPages(doc, data.rows).doc.pages, pageId)
+  for (const t of [page?.root, doc.header, doc.footer]) {
     if (!t) continue
     if (find(t, id.split(/[.~]/)[0]!)) held = true
     const { tree } = expand(t, {
@@ -419,6 +469,7 @@ export function nodesWithin(
       fonts: doc.fonts,
       styles,
       values: doc.values,
+      row: t === page?.root ? page?.row : undefined,
     })
     for (const x of [t, tree]) {
       const hit = find(x, id)
@@ -461,7 +512,7 @@ export async function renderImage(
   if (!dims.ok) return { ok: false, problems: [dims.problem] }
   const { width, height } = dims
 
-  let outInfo: { abs: string; rel: string } | undefined
+  let outInfo: { abs: string; rel: string; root?: string } | undefined
   let note: string | undefined
   if (input.out !== undefined) {
     const o = await resolveOutPath(
@@ -469,11 +520,27 @@ export async function renderImage(
       input.out,
       env.containInDir ?? true,
       env.lenient,
+      env.intoBuild,
     )
     if (!o.ok) return { ok: false, problems: [o.problem] }
     if ('scratch' in o)
       note = `Nothing written: ${input.out.slice(0, 120)} is outside the project; ${OUT_HINT}`
-    else outInfo = { abs: o.abs, rel: o.rel }
+    else {
+      if (o.root && extname(o.rel).toLowerCase() !== `.${format}`)
+        return {
+          ok: false,
+          problems: [
+            bad(
+              'INVALID_OPERATION',
+              `out ends in ${extname(o.rel)} and the picture is ${format}: name it .${format}, or set format to match.`,
+              'out',
+            ),
+          ],
+        }
+      outInfo = { abs: o.abs, rel: o.rel, root: o.root }
+      if (o.built)
+        note = `The next culm build replaces ${o.built}/, this picture with it.`
+    }
   } else if (format !== 'svg') {
     if (!env.lenient)
       return {
@@ -487,6 +554,17 @@ export async function renderImage(
         ],
       }
     note = 'Nothing written: pass out:"shots/home.png" to keep the image.'
+  }
+
+  /** Writes the picture where one was asked for: the problem, when it was not written. */
+  const put = async (bytes: Uint8Array): Promise<Problem | undefined> => {
+    if (!outInfo) return undefined
+    if (!outInfo.root) return void (await writeAtomicFile(outInfo.abs, bytes))
+    const w = await writePicture(outInfo.root, outInfo.rel, bytes)
+    if (!w.ok) return w.problem
+    if (w.kept)
+      note = `${note ? `${note} ` : ''}The file that was there is kept as ${w.kept}.`
+    return undefined
   }
 
   const registry = env.registry ?? createRegistry()
@@ -644,7 +722,8 @@ export async function renderImage(
     if (format === 'svg') {
       const svg = frame.svg!
       const bytes = Buffer.from(svg, 'utf8')
-      if (outInfo) await writeAtomicFile(outInfo.abs, bytes)
+      const unwritten = await put(bytes)
+      if (unwritten) return { ok: false, problems: [unwritten] }
       const svgFindings = frame.problems.length
         ? runChecks({
             revision: 0,
@@ -757,7 +836,8 @@ export async function renderImage(
         }
       const svg = frame.svg!
       const bytes = Buffer.from(svg, 'utf8')
-      if (outInfo) await writeAtomicFile(outInfo.abs, bytes)
+      const unwritten = await put(bytes)
+      if (unwritten) return { ok: false, problems: [unwritten] }
       const svgFindings = frame.problems.length
         ? runChecks({
             revision: 0,
@@ -811,13 +891,17 @@ export async function renderImage(
   let browser = env.browser
   let ownBrowser = false
   if (!browser) {
-    const opened = await openBrowser({ executable: env.executable })
+    const opened = await openBrowser({
+      addArgs: SEALED,
+      executable: env.executable,
+    })
     if (!opened.ok) return { ok: false, problems: opened.problems }
     browser = opened.browser
     ownBrowser = true
   }
 
-  const slug = doc.pages.find(p => p.id === pageId)?.slug ?? '/'
+  const slug =
+    builtPage(rowPages(doc, env.data?.rows).doc.pages, pageId)?.slug ?? '/'
   let page: Page | undefined
   try {
     page = await browser.newPage()
@@ -875,7 +959,7 @@ export async function renderImage(
     const probeRaw = await page.evaluate<Omit<LayoutRaw, 'layout'>>(
       `(${PROBE_SCRIPT})(document, window, ${width})`,
     )
-    const contrastRaw = await contrastOf(page, scheme, width)
+    const seen = await contrastOf(page, scheme, width)
     const FRAME_CHECKS = new Set([
       'invalid',
       'off-screen',
@@ -888,6 +972,8 @@ export async function renderImage(
       'shape-covers',
       'shape-complex',
       'crowded-phone-row',
+      'cut-label',
+      'cut-layer',
     ])
     let within: Set<string> | undefined
     if (input.id) {
@@ -910,7 +996,8 @@ export async function renderImage(
       page: pageId,
       dir: 'ltr',
       layouts: [{ layout: layoutName, ...probeRaw }],
-      contrast: contrastRaw,
+      ...seen,
+      theme: scheme,
       doc,
       registry,
       loaded: { fonts: true, assets: true },
@@ -934,7 +1021,8 @@ export async function renderImage(
       scale,
       transparent: input.transparent,
     })
-    if (outInfo) await writeAtomicFile(outInfo.abs, bytes)
+    const unwritten = await put(bytes)
+    if (unwritten) return { ok: false, problems: [unwritten] }
     return {
       ok: true,
       ...(outInfo ? { out: outInfo.rel } : {}),
@@ -942,6 +1030,7 @@ export async function renderImage(
       width: clip ? clip.w : width,
       height: clip ? clip.h : height,
       scale,
+      layout: layoutName,
       bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'),
       findings,

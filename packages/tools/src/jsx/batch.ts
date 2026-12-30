@@ -8,13 +8,13 @@ import {
   type Problem,
   type TreeRef,
 } from '@culmjs/core'
-import { projectOps } from '@culmjs/core/internal/projection'
+import { OP_NAMES, projectOps } from '@culmjs/core/internal/projection'
 import { isObj } from '../shared.ts'
 import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
-import { linkValue, normalise, type FontNeed } from './normalise.ts'
-import { FIXED_LISTS, listSaid, type Want } from './tree.ts'
+import { linkValue, normalise, splitLost, type FontNeed } from './normalise.ts'
+import { canon, inJson, NO_ACCEPT, WHOLE_LISTS, type Want } from './tree.ts'
 import {
   buildWrite,
   italicFonts,
@@ -31,21 +31,36 @@ type Input = Parameters<typeof buildWrite>[2] & {
 }
 type Good = Extract<Built, { ok: true }>
 export const MAX_OPS = 32
+/** Operations `mcp/protect.ts` keeps for a person, in every profile. */
+const PERSONS: readonly unknown[] = [
+  'setBackends',
+  'setOrigins',
+  'setGrants',
+  'setAgents',
+]
 /** A block written as data: no `onInsert` and no setting `fn`, so inserting it runs no plug-in code. The compact write inserts only these. */
 export const dataOnly = (b: BlockDef) =>
   !b.onInsert && !b.settings.some(x => x.fn !== undefined)
 const CHROME_HINT = 'Pass page:"header" (or "footer") for that id.'
 /** The ops a write takes, as its schema lists them: the GPU and live ones only where they are offered. */
-const opsMessage = (live: boolean, gpu: boolean) => {
+const opsMessage = (
+  live: boolean,
+  gpu: boolean,
+  site: boolean,
+  project: readonly string[],
+) => {
   const names = [
     'insert',
     'update',
+    'replace',
     'move',
     'remove',
     'theme',
     'addPage',
     'removePage',
     'setPage',
+    ...(site ? ['site'] : []),
+    ...project,
     ...(gpu ? ['addCustomEffect'] : []),
     ...(live ? ['setValues', 'setLiveSources'] : []),
   ]
@@ -84,7 +99,53 @@ const UPDATE_KEYS = [
   'state',
   'on',
   ...LAYER_KEYS,
+  ...WHOLE_LISTS,
 ]
+/** The site's languages with the `overrides` these entries give, or why not: the rest of a language is a person's, or for `setSite` of the full mode. An entry may repeat what the language has, as `describe` gives it. */
+function withOverrides(
+  all: NonNullable<SiteDocument['languages']>,
+  list: unknown,
+): Obj[] | string {
+  const no = (why: string) =>
+    `${why} This op changes only the overrides of the languages the site has. For the rest a person edits site.json, or culm mcp --full takes setSite.`
+  if (!Array.isArray(list) || !list.length)
+    return no('languages is a list of {code, overrides}.')
+  const next: Obj[] = all.map(l => ({ ...l }))
+  let last = -1
+  for (const l of list as unknown[]) {
+    if (!isObj(l)) return no('languages is a list of {code, overrides}.')
+    const at = all.findIndex(x => x.code === l.code)
+    if (at < 0)
+      return no(
+        `The site has no language "${String(l.code).slice(0, 40)}"${all.length ? `; it has ${all.map(x => x.code).join(', ')}` : ''}.`,
+      )
+    if (at <= last)
+      return no(
+        `Give each language once, in the order of the site: ${all.map(x => x.code).join(', ')}.`,
+      )
+    last = at
+    const other = Object.keys(l).find(
+      k => k !== 'overrides' && canon(l[k]) !== canon((all[at] as Obj)[k]),
+    )
+    if (other)
+      return no(
+        `"${other.slice(0, 40)}" of the language "${all[at]!.code}" cannot change here.`,
+      )
+    // left out where there are some: core refuses it
+    next[at]!.overrides = l.overrides
+    if (l.overrides === undefined) delete next[at]!.overrides
+  }
+  // entries of a language and its overrides alone are a small change; anything else is the list, and one it lacks was taken out
+  const small = (list as Obj[]).every(
+    l => Object.keys(l).length === 2 && l.overrides !== undefined,
+  )
+  const lacks = all.filter(x => !(list as Obj[]).some(l => l.code === x.code))
+  if (!small && lacks.length)
+    return no(
+      `The list leaves out ${lacks.map(x => `"${x.code}"`).join(', ')}, and a language cannot be removed here. Give all of them, or only {code, overrides} of those that change.`,
+    )
+  return next
+}
 /** A node that arrived as nothing: null, or a list of nulls. */
 const emptyNode = (n: unknown) =>
   n === null || n === undefined || (Array.isArray(n) && n.every(x => x == null))
@@ -102,11 +163,18 @@ export function buildRequest(
     convert?: boolean
     live?: boolean
     gpu?: boolean
+    /** The ops that write a project file (`limits`, `favicon`, `file`), where the write is offered them. */
+    project?: readonly string[]
     /** A folder site fetches Google families: a bare family name is written as `google:`. */
     fetchFonts?: boolean
   } = {},
 ): Built {
-  const OPS_MESSAGE = opsMessage(opts.live !== false, opts.gpu !== false)
+  const OPS_MESSAGE = opsMessage(
+    opts.live !== false,
+    opts.gpu !== false,
+    !!opts.convert,
+    opts.project ?? [],
+  )
   const hasSource =
     a.jsx !== undefined || a.json !== undefined || a.html !== undefined
   const ordered = a.ops !== undefined
@@ -256,6 +324,7 @@ export function buildRequest(
     )
     b?.plan.byId.forEach((v, k) => out.plan.byId.set(k, v))
     b?.plan.kinds.forEach((v, k) => out.plan.kinds.set(k, v))
+    return r.notes
   }
   // a theme edit keeps a font that a later edit of the batch uses
   const batch = JSON.stringify(a)
@@ -410,25 +479,13 @@ export function buildRequest(
       error(path + '.id', 'Name the node to change.')
       return
     }
-    fields(
-      p,
-      [
-        'id',
-        'props',
-        'motion',
-        'live',
-        'tool',
-        'text',
-        'set',
-        'slot',
-        'placement',
-        'hide',
-        'state',
-        'on',
-        ...LAYER_KEYS,
-      ],
-      path,
+    if (
+      [p.accept, isObj(p.props) ? p.props.accept : undefined].some(
+        x => x !== undefined && typeof x !== 'string',
+      )
     )
+      return void error(`${path}.accept`, NO_ACCEPT)
+    fields(p, ['id', ...UPDATE_KEYS], path)
     const r = root(),
       n =
         r &&
@@ -464,30 +521,52 @@ export function buildRequest(
         if (k === 'props') w.props = { ...p[k] }
         else {
           const { ...layer } = p[k]
-          // the two lists have no operation on a block that exists: say so, and leave them out of the layer
-          for (const list of FIXED_LISTS)
+          // a list is no key of a layer: say where it goes, and leave it out
+          for (const list of WHOLE_LISTS)
             if (list in layer) {
-              error(`${path}.${k}.${list}`, listSaid(list))
+              error(
+                `${path}.${k}.${list}`,
+                `${list} is a list of its own: write it beside ${k}, as "${list}": [...].`,
+              )
               delete layer[list]
             }
           w.layers[k === 'style' ? 'base' : k] = layer
         }
       }
+    for (const k of WHOLE_LISTS)
+      if (p[k] !== undefined) {
+        if (p[k] === null || (Array.isArray(p[k]) && p[k].every(isObj)))
+          w.layers[k] = p[k] ?? []
+        else error(`${path}.${k}`, `${k} must be a list of objects or null.`)
+      }
     const needs = new Map<string, FontNeed | 'cat'>()
+    const warns: Good['warnings'] = []
     const inheritedLevel =
       w.props.level === undefined && n.props?.level !== undefined
     if (inheritedLevel) w.props.level = n.props!.level
+    // new marks are drawn in the scene that is there, not in a scene of the default view
+    const inheritedScene =
+      w.props.marks !== undefined &&
+      w.props.geometry === undefined &&
+      (n.props?.geometry as Obj | undefined)?.type === 'scene'
+    if (inheritedScene) w.props.geometry = n.props!.geometry
     normalise([w], {
       doc,
       registry,
       siteRefs: new Set(),
       needs,
-      warns: out.warnings,
+      warns,
       convert: opts.convert,
       fetchFonts: opts.fetchFonts,
       fixedKind: true,
     })
     if (inheritedLevel) delete w.props.level
+    if (inheritedScene) delete w.props.geometry
+    const lost = splitLost(
+      warns.map(x => ({ ...x, message: inJson(x.message) })),
+    )
+    out.warnings.push(...lost.warnings)
+    out.errors.push(...lost.problems.map(x => ({ ...x, path })))
     const ops: Obj[] = []
     if (needs.size)
       ops.push({
@@ -548,6 +627,8 @@ export function buildRequest(
     for (const [layer, decl] of Object.entries(w.layers))
       if (isObj(decl) && Object.keys(decl).length)
         ops.push({ op: 'setStyle', ...scope, layer, decl })
+      else if (Array.isArray(decl))
+        ops.push({ op: 'setStyle', ...scope, layer, list: decl })
     if (p.slot !== undefined || p.placement !== undefined || w.extras.slot) {
       let nextSlot: Obj | undefined
       if (p.slot !== undefined || w.extras.slot) {
@@ -693,6 +774,17 @@ export function buildRequest(
       )
     return r
   }
+  /** The pages the `addPage`s since the last insert made, and each block a write that names no page inserted after them, with those pages. */
+  let made: string[] = []
+  let used = false
+  const strays = new Map<string, string[]>()
+  const there = (id: string) => id !== page && doc.pages.some(p => p.id === id)
+  const inserted = () => {
+    const id = root()?.children?.at(-1)?.id
+    made = made.filter(there)
+    used = true
+    if (a.page === undefined && made.length && id) strays.set(id, made)
+  }
   /** Ops the compact write adds by reading one op as several; with the ops sent they stay within what the write takes. */
   let extra = 0
   const grow = (n: number, path: string) => {
@@ -740,9 +832,11 @@ export function buildRequest(
         isObj(node) &&
         typeof node.id === 'string'
       ) {
+        // its place in the parent is what the parent takes, so it is written after the move, which gives the usual one
+        const { slot, ...placed } = node
         if (!grow(1, path)) return
         const before = out.errors.length
-        orderedItem({ ...rest, node }, path)
+        orderedItem({ ...rest, node: placed }, path)
         if (out.errors.length > before) return
         say('insert had parent/index; applied as insert then move.', path)
         const home = root()
@@ -755,10 +849,13 @@ export function buildRequest(
                 find(home, into)?.children?.filter(c => c.id !== node.id)
                   .length) ||
               0
-        return void orderedItem(
-          { op: 'move', id: node.id, parent: into, index: at },
-          path,
-        )
+        const stray = strays.get(node.id)
+        orderedItem({ op: 'move', id: node.id, parent: into, index: at }, path)
+        // a parent is a block of the page: whoever names it knows which page this is; an index alone says nothing of it
+        if (stray && parent === undefined) strays.set(node.id, stray)
+        if (slot !== undefined)
+          orderedItem({ op: 'update', id: node.id, slot }, path)
+        return
       }
     }
     switch (edit.op) {
@@ -790,11 +887,12 @@ export function buildRequest(
             )
           const rest = { ...edit }
           delete rest.op
-          return void insertUse(
+          insertUse(
             rest,
             path,
             'Send {op:"insert",node:{...}} to create a custom section.',
           )
+          return inserted()
         }
         fields(edit, ['op', 'node'], path, INSERT_HINT)
         if (
@@ -810,38 +908,130 @@ export function buildRequest(
               : 'Insert takes one custom JSON node with optional children.',
           )
         add({ page, append: true, json: edit.node }, path)
+        inserted()
+        break
+      }
+      case 'replace': {
+        fields(edit, ['op', 'id', 'node'], path)
+        const r = root()
+        const old = r && typeof edit.id === 'string' && find(r, edit.id)
+        if (!old)
+          return void error(
+            `${path}.id`,
+            `No node "${String(edit.id)}" on "${page}". Use find for its id.`,
+          )
+        const { node } = edit
+        if (
+          !isObj(node) ||
+          (node.use === undefined &&
+            ['site', 'header', 'footer', 'page', 'instance'].includes(
+              String(node.kind ?? node.type).toLowerCase(),
+            ))
+        )
+          return void error(
+            `${path}.node`,
+            'Replace takes the one block that comes in its place: {op:"replace",id,node:{kind:"row"}}. Without children, those of the block stay.',
+          )
+        if (node.id !== undefined && node.id !== old.id)
+          return void error(
+            `${path}.node.id`,
+            `The block keeps its id "${old.id}": leave the id of node out.`,
+          )
+        if (node.use === undefined) {
+          add({ page, replace: { id: old.id }, json: node }, path)
+          break
+        }
+        // a use of a piece: only what it holds is written as other blocks are
+        fields(
+          node,
+          [
+            'use',
+            'id',
+            'name',
+            'slot',
+            'set',
+            'overrides',
+            'children',
+            'atWidth',
+            'has',
+          ],
+          `${path}.node`,
+        )
+        const { use, set, overrides, ...json } = node
+        add(
+          {
+            page,
+            json: { ...json, kind: 'column' },
+            replace: {
+              id: old.id,
+              use: {
+                kind: 'instance',
+                component: use,
+                ...(set !== undefined && { set }),
+                ...(overrides !== undefined && { overrides }),
+              },
+            },
+          },
+          path,
+        )
         break
       }
       case 'site':
         if (opts.convert) {
           const asked = { ...(isObj(edit.value) ? edit.value : {}), ...edit }
-          const elsewhere = ['cache', 'dnsPrefetch'].filter(k =>
-            Object.hasOwn(asked, k),
+          const elsewhere = ['cache', 'dnsPrefetch', 'url', 'redirects'].filter(
+            k => Object.hasOwn(asked, k),
           )
           for (const k of elsewhere)
             error(
               `${path}.${k}`,
-              `This op sets the site's name alone. Write ${k} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
+              `This op sets the site's name and what its languages change in the header and footer. Write ${k} in site.json, or send the core operation setSite to a server that takes it${k === 'redirects' ? '' : '; for one page, use setPage here'}.`,
             )
           if (elsewhere.length) return
         }
-        if (!opts.convert || typeof edit.name !== 'string')
+        if (
+          !opts.convert ||
+          (typeof edit.name !== 'string' && edit.languages === undefined)
+        )
           return void error(`${path}.op`, OPS_MESSAGE)
         {
           const before = out.errors.length
-          fields(edit, ['op', 'name'], path)
-          // nothing but the name is set: any other key is refused, not dropped
+          fields(edit, ['op', 'name', 'languages'], path)
+          // nothing else is set: any other key is refused, not dropped
           if (out.errors.length > before) return
         }
-        const name = edit.name as string
-        if (!name.trim() || name.length > 200)
+        const changed =
+          edit.languages === undefined
+            ? undefined
+            : withOverrides(doc.languages ?? [], edit.languages)
+        if (typeof changed === 'string')
+          return void error(`${path}.languages`, changed)
+        const name = edit.name as string | undefined
+        if (name !== undefined && typeof name !== 'string')
+          return void error(`${path}.name`, 'name must be a text.')
+        if (name !== undefined && (!name.trim() || name.length > 200))
           return void error(
             `${path}.name`,
             name.trim()
               ? 'The site name is too long: 200 characters at most.'
               : 'name must not be empty.',
           )
-        project([{ op: 'setSite', name }], path)
+        const notes = project(
+          [
+            {
+              op: 'setSite',
+              ...(name !== undefined && { name }),
+              ...(changed && { languages: changed }),
+            },
+          ],
+          path,
+        )
+        // this profile's receipt has no notes: what a language loses is a warning
+        for (const { text } of notes ?? [])
+          out.warnings.push({
+            message: text,
+            jsx: { path, line: start.line, column: start.col },
+          })
         break
       case 'update': {
         const p = { ...edit }
@@ -858,6 +1048,7 @@ export function buildRequest(
       case 'move':
       case 'remove': {
         const move = edit.op === 'move'
+        strays.delete(String(edit.id))
         if (
           typeof edit.id === 'string' &&
           /^(header|footer)\./.test(edit.id) &&
@@ -903,13 +1094,26 @@ export function buildRequest(
             'inFooter',
             'icon',
             'navLabel',
+            'group',
+            'search',
             'cache',
             'dnsPrefetch',
+            'description',
+            'image',
+            'jsonLd',
+            'lang',
+            'translationOf',
+            'each',
+            'titleOnly',
+            'notFound',
           ],
           path,
         )
-        const opObj = { ...edit }
-        project([opObj], path)
+        project([{ ...edit }], path)
+        const id = doc.pages.find(p => p.slug === edit.slug)?.id
+        if (used) made = []
+        used = false
+        if (id !== undefined) made = [...made, id]
         break
       }
       case 'removePage': {
@@ -930,8 +1134,18 @@ export function buildRequest(
             'inFooter',
             'icon',
             'navLabel',
+            'group',
+            'search',
             'cache',
             'dnsPrefetch',
+            'description',
+            'image',
+            'jsonLd',
+            'lang',
+            'translationOf',
+            'each',
+            'titleOnly',
+            'notFound',
           ],
           path,
         )
@@ -939,10 +1153,31 @@ export function buildRequest(
         break
       }
       default:
-        error(`${path}.op`, OPS_MESSAGE)
+        error(
+          `${path}.op`,
+          PERSONS.includes(edit.op)
+            ? `${edit.op as string} is a person's change to the project: ask them for it.${edit.op === 'setAgents' ? ' culm mcp --full takes it only where culm.json lets an agent turn tools on.' : ''}`
+            : (OP_NAMES as readonly unknown[]).includes(edit.op)
+              ? `${OPS_MESSAGE} ${edit.op as string} is an operation of apply, which culm mcp --full serves.`
+              : OPS_MESSAGE,
+        )
     }
   }
   edits.forEach((edit, i) => fromEdit(i, () => orderedItem(edit, `ops[${i}]`)))
+  const left = [...strays]
+    .map(([id, pages]) => [id, pages.filter(there)] as const)
+    .filter(([, pages]) => pages.length)
+  if (left.length) {
+    // the page a block was most likely meant for, where one page was made before it
+    const by = new Map<string, string[]>()
+    for (const [id, [to, more]] of left)
+      if (more === undefined) by.set(to!, [...(by.get(to!) ?? []), `"${id}"`])
+    const meant = [...by].map(([to, ids]) => `${ids.join(', ')}: page:"${to}"`)
+    say(
+      `This write names no page, so ${left.map(([id]) => `"${id}"`).join(', ')} went to the page "${page}": addPage does not choose the page that is written. To have ${left.length > 1 ? 'them' : 'it'} on a new page, remove ${left.length > 1 ? 'them' : 'it'} here and insert again in a write with page beside ops${meant.length ? ` (${meant.join('; ')})` : ''}.`,
+      'ops',
+    )
+  }
   // one note per font role for the whole write, not one per node
   const roles = new Set<string>()
   out.warnings = out.warnings.filter(w => {
