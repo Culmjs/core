@@ -171,6 +171,35 @@ const SNIPPETS: Record<CodeLanguage, [string, string[]]> = {
       'string:"{p}"',
     ],
   ],
+  glsl: [
+    '#version 300 es\nuniform sampler2D tex;\nvec4 shade(vec2 uv) { return texture(tex, uv); }',
+    [
+      'keyword:#version',
+      'number:300',
+      'keyword:uniform',
+      'keyword:sampler2D',
+      'keyword:vec4',
+      'name:shade',
+      'keyword:vec2',
+      'keyword:return',
+      'name:texture',
+    ],
+  ],
+  wgsl: [
+    '@fragment fn shade() -> @location(0) vec4f { let x = 0.5; return vec4f(x); }',
+    [
+      'keyword:@fragment',
+      'keyword:fn',
+      'name:shade',
+      'keyword:@location',
+      'number:0',
+      'keyword:vec4f',
+      'keyword:let',
+      'number:0.5',
+      'keyword:return',
+      'keyword:vec4f',
+    ],
+  ],
   php: [
     '<?php\n#[Pure]\nfunction f($a) { return "x"; } # y',
     [
@@ -300,6 +329,21 @@ test('each language colours its own parts, and loses no letter', () => {
   assert.equal(codeLanguage('jsonc'), 'json')
   assert.equal(codeLanguage('markdown'), 'md')
   assert.equal(codeLanguage('constructor'), undefined)
+})
+
+test('the shader languages have different keywords and types', () => {
+  const code = 'layout in mat3x2 dmat3x2 var mat3x2f'
+  assert.deepEqual(parts(code, 'glsl'), [
+    'keyword:layout',
+    'keyword:in',
+    'keyword:mat3x2',
+    'keyword:dmat3x2',
+  ])
+  assert.deepEqual(parts(code, 'wgsl'), [
+    'keyword:mat3x2',
+    'keyword:var',
+    'keyword:mat3x2f',
+  ])
 })
 
 test('a hostile text is read in time that grows with its length', () => {
@@ -624,6 +668,8 @@ test('a comment of several lines is a comment to its end, or to the end of the t
     'c',
     'cpp',
     'csharp',
+    'glsl',
+    'wgsl',
     'php',
     'sql',
     'hcl',

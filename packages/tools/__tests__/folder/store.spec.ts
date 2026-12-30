@@ -155,6 +155,42 @@ const two = () =>
 const both = (base: number, key: string) =>
   req(base, key, [set('t1', 'A'), set('a1', 'B', { page: 'about' })])
 
+test('each commit reads each existing revision once under the lock', async () => {
+  const reads = mock.method(fsp, 'readFile')
+  syncBuiltinESMExports()
+  try {
+    const { dir, registry, store } = await open(two(), {
+      after(step) {
+        // Leave out the reads by head, replay and get before commit takes the lock.
+        if (step === 1) reads.mock.resetCalls()
+      },
+    })
+    const r0 = (await headOf(store)).revision
+    const check = (head: number) => {
+      for (let n = r0; n <= head; n++) {
+        const file = join(dir, '.culm/revisions', `${n}.json`)
+        const calls = reads.mock.calls.filter(c => c.arguments[0] === file)
+        assert.equal(calls.length, 1, file)
+      }
+    }
+    const first = await apply(store, registry, req(r0, 'a', [set('t1', 'X')]))
+    assert.ok(first.ok)
+    assert.ok((await apply(store, registry, both(r0 + 1, 'b'))).ok)
+    check(r0 + 1)
+    const back = await restore(store, registry, {
+      site: SITE,
+      to: r0,
+      baseRevision: r0 + 2,
+      key: 'back',
+    })
+    assert.ok(back.ok)
+    check(r0 + 2)
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
 test('a commit sweeps temporary files and .old copies left by stopped writes, leaving other names and folders alone', async () => {
   const { dir, registry, store } = await open(two())
   const { revision } = await headOf(store)

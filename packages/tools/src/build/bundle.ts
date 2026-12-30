@@ -110,7 +110,7 @@ async function removeOldStaging(target: string, old: string) {
 /**
  * What a build hashes of the project's files: the files it ships from assets/ and fonts/ with each used font's font.json (see `hashed`), every
  * islands/*.js and every file of each package the site uses, each as a project-relative path with its SHA-256, in path order within each. `culm check` and `measure` take their build identity from this,
- * so it is the one of `culm build`. `doc` is compiled to see which fonts it uses. Links that leave the project are not read.
+ * so it is the one of `culm build`. The compiled pages say which fonts are used. Links that leave the project are not read.
  */
 export async function buildFiles(
   project: Pick<Project, 'dir' | 'registry' | 'config' | 'links' | 'loaded'> & {
@@ -120,9 +120,11 @@ export async function buildFiles(
   data: Loaded['data'],
   // the media of the snapshot a request works from; read now when none is given
   given?: MediaFile[],
+  // the site compiled with those same media by buildPreflight
+  compiled?: CompiledSite,
 ) {
   const hashes = given ?? (await media(project.dir)).hashes
-  const site = compileSite(doc, siteOptions(project, hashes, data))
+  const site = compiled ?? compileSite(doc, siteOptions(project, hashes, data))
   return [
     ...hashed(site.files, hashes, project.held.fonts),
     ...(await islandHashes(project.dir, project.registry)),
@@ -973,11 +975,7 @@ export async function buildSite(
       doc,
       loaded.data,
       registry,
-      [
-        ...hashed(site.files, hashes, project.held.fonts),
-        ...(await islandHashes(dir, registry)),
-        ...packageInputs(doc, loaded, registry),
-      ],
+      await buildFiles(project, doc, loaded.data, hashes, site),
       undefined,
       {
         ...trackerOptions(project.config),
@@ -1109,6 +1107,7 @@ export async function buildSite(
       ...loaded.notices.filter(
         n =>
           n.file === LOCK_FILE ||
+          n.path === 'inMenu' ||
           n.path === 'link' ||
           n.file?.startsWith('islands/'),
       ),

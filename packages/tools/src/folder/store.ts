@@ -124,6 +124,7 @@ type Rec = {
   result?: ApplyResult
   time: number
 }
+type Records = Map<number, Rec>
 type State =
   | { kind: 'fresh'; stale?: true }
   | { kind: 'ok'; revision: number; rec: Rec }
@@ -722,7 +723,12 @@ export async function fileStore(
       .map(Number)
       .sort((a, b) => a - b)
 
-  async function readRec(n: number): Promise<Rec | undefined> {
+  async function readRec(
+    n: number,
+    records?: Records,
+  ): Promise<Rec | undefined> {
+    const held = records?.get(n)
+    if (held) return held
     try {
       const r = JSON.parse(await plainText(recPath(n))) as Rec
       const ok =
@@ -736,7 +742,9 @@ export async function fileStore(
         Object.entries(r.files).every(
           ([p, h]) => safe(p) && typeof h === 'string' && HEX.test(h),
         )
-      return ok ? r : undefined
+      if (!ok) return undefined
+      records?.set(n, r)
+      return r
     } catch {
       return undefined
     }
@@ -784,7 +792,7 @@ export async function fileStore(
     return undefined
   }
 
-  async function state(): Promise<State> {
+  async function state(records?: Records): Promise<State> {
     const linked = await linkedHistory(dir)
     if (linked) return { kind: 'bad', problem: linked }
     let text: string
@@ -805,7 +813,7 @@ export async function fileStore(
     if (!/^\d+$/.test(text.trim()))
       return bad('.culm/head', 'is empty or not a revision number')
     const revision = Number(text.trim())
-    const rec = await readRec(revision)
+    const rec = await readRec(revision, records)
     if (!rec) return refused(revision)
     // a journal means these texts may go back into the site's files now, so they are read as well: all are whole, or none is used
     const undoing = await exists(journalPath)
@@ -814,7 +822,7 @@ export async function fileStore(
       if (wrong) return wrong
     }
     for (const n of await numbers())
-      if (n < revision && !(await readRec(n))) return refused(n)
+      if (n < revision && !(await readRec(n, records))) return refused(n)
     return { kind: 'ok', revision, rec }
   }
 
@@ -870,16 +878,22 @@ export async function fileStore(
     }
   }
 
-  async function prune(head: number) {
+  async function docAt(revision: number, rec: Rec | undefined) {
+    // another process committed other files under a number this store named: not the document its reader chose
+    if (!rec || !heldAs(revision, rec.files)) return undefined
+    const loaded = await loadedAt(rec)
+    return loaded?.problems.length ? undefined : loaded?.doc
+  }
+
+  async function prune(head: number, records: Records) {
     const all = (await numbers()).filter(n => n <= head)
     // nothing is deleted while a record cannot be read: its blobs are unknown
-    for (const n of all) if (!(await readRec(n))) return
+    for (const n of all) if (!(await readRec(n, records))) return
     for (const n of all.slice(0, Math.max(0, all.length - KEPT_REVISIONS)))
       await drop(recPath(n))
     const keep = new Set<string>()
     for (const n of all.slice(-KEPT_REVISIONS))
-      for (const h of Object.values((await readRec(n))?.files ?? {}))
-        keep.add(h)
+      for (const h of Object.values(records.get(n)!.files)) keep.add(h)
     for (const h of await names('blobs', HEX))
       if (!keep.has(h)) await drop(join(culm, 'blobs', h))
   }
@@ -936,8 +950,11 @@ export async function fileStore(
    * A journal this account did not sign writes nothing: when it would change a file it stays, and the problem returned names the files.
    * So does one of ours that names what is no file now.
    */
-  async function undo(only?: Set<string>): Promise<Located | undefined> {
-    const now2 = await state()
+  async function undo(
+    records?: Records,
+    only?: Set<string>,
+  ): Promise<Located | undefined> {
+    const now2 = await state(records)
     if (now2.kind !== 'ok') return
     for (const n of await numbers())
       if (n > now2.revision) await drop(recPath(n))
@@ -1023,6 +1040,7 @@ export async function fileStore(
     c: { doc: unknown; request: string },
     head: number,
     mine: Map<string, string>,
+    records: Records,
   ) {
     let to: unknown
     try {
@@ -1039,8 +1057,8 @@ export async function fileStore(
       to > head
     )
       return
-    const rec = await readRec(to)
-    const old = await store.get('', to)
+    const rec = await readRec(to, records)
+    const old = await docAt(to, rec)
     if (!rec || !old || !isDeepStrictEqual(old, c.doc)) return
     const write: Record<string, string> = {}
     const remove: string[] = []
@@ -1056,9 +1074,9 @@ export async function fileStore(
   }
 
   /** What the history holds for the commit's key, up to revision `upTo`: the first receipt for the same request, or a key conflict for another. */
-  async function storedKey(c: OwnCommit, upTo: number) {
+  async function storedKey(c: OwnCommit, upTo: number, records: Records) {
     for (const n of (await numbers()).filter(n => n <= upTo)) {
-      const rec = await readRec(n)
+      const rec = await readRec(n, records)
       if (rec?.key !== c.key || !rec.result) continue
       return rec.request === c.request &&
         !(
@@ -1066,7 +1084,11 @@ export async function fileStore(
           rec.receipt &&
           c.receipt.identity !== rec.receipt.identity
         )
-        ? { ok: true as const, revision: n, result: rec.result }
+        ? {
+            ok: true as const,
+            revision: n,
+            result: structuredClone(rec.result),
+          }
         : ({ ok: false, code: 'KEY_CONFLICT' } satisfies Refusal)
     }
     return undefined
@@ -1142,11 +1164,7 @@ export async function fileStore(
         return 'doc' in h && h.revision === revision ? h.doc : undefined
       }
       if (revision > st.revision) return undefined
-      const rec = await readRec(revision)
-      // another process committed other files under a number this store named: not the document its reader chose
-      if (!rec || !heldAs(revision, rec.files)) return undefined
-      const loaded = await loadedAt(rec)
-      return loaded?.problems.length ? undefined : loaded?.doc
+      return docAt(revision, await readRec(revision))
     },
 
     async problemsAt(revision) {
@@ -1229,14 +1247,16 @@ export async function fileStore(
       /** Step 9's hook for a commit that ends early, then the lock is released. */
       const end = <T>(r: T): T => (hook(9), r)
       try {
-        const stuck = (await exists(journalPath)) && (await undo())
+        // Only this holder can add revisions. Readers outside the lock always read from disk.
+        const records: Records = new Map()
+        const stuck = (await exists(journalPath)) && (await undo(records))
         if (stuck)
           return end<Refusal>({
             ok: false,
             code: 'REVISION_CONFLICT',
             problems: [stuck],
           })
-        const st = await state()
+        const st = await state(records)
         if (st.kind === 'bad')
           return end<Refusal>({
             ok: false,
@@ -1282,7 +1302,7 @@ export async function fileStore(
         } else {
           head = st.revision
           // a retry of a write that already committed gets its receipt, as the replay gives it, whatever the folder has become since
-          const stored = await storedKey(c, st.revision)
+          const stored = await storedKey(c, st.revision, records)
           if (stored) return end(stored)
           const f = hashes(mine)
           let named: typeof outside
@@ -1322,13 +1342,13 @@ export async function fileStore(
         seen(head)
         hook(2)
         // 3. the key, then the revision
-        const stored = await storedKey(c, head)
+        const stored = await storedKey(c, head, records)
         if (stored) return end(stored)
         if (c.expected !== head)
           return end<Refusal>({ ok: false, code: 'REVISION_CONFLICT' })
         hook(3)
         // 4. the edits, and the files as they are now
-        const restored = await restoreEdits(c, head, mine)
+        const restored = await restoreEdits(c, head, mine, records)
         const edits = restored ?? fileEdits(loaded.doc, c.doc, loaded, registry)
         if (edits.problems.length)
           return end<Refusal>({
@@ -1499,7 +1519,7 @@ export async function fileStore(
               (await current(p)) !== (await expected(p)) ||
               (await current('culm.json')) !== cfg
             ) {
-              await undo(done)
+              await undo(records, done)
               return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
             }
             await projectFile(p, t, p === c.own?.path)
@@ -1533,12 +1553,12 @@ export async function fileStore(
           hook(8)
         } catch (e) {
           // Roll back now, under the lock, so this store serves the last good site. The original error wins if undo also fails.
-          await undo().catch(() => {})
+          await undo(records).catch(() => {})
           throw e
         }
         // 9. journal, pruning, lock
         await rm(journalPath, { force: true })
-        await prune(revision)
+        await prune(revision, records)
         await sweep()
         seen(revision)
         return end({ ok: true as const, revision, result })
