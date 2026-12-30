@@ -638,6 +638,44 @@ test('MCP render marks a finding a plug-in allows and counts it apart, and count
   }
 })
 
+test('render reports an incomplete measurement if Chrome closes while opening the page', async () => {
+  const browser = {
+    ...fakeBrowser(),
+    newPage: async () => {
+      throw new Error('Chrome closed')
+    },
+  }
+  const result = await renderImage(
+    { out: 'home.png' },
+    { cwd: await makeDir(), doc: siteWith([]), browser },
+  )
+  assert.ok(!result.ok)
+  assert.equal(result.problems[0]!.code, 'MEASUREMENT_INCOMPLETE')
+  assert.match(result.problems[0]!.message, /Chrome closed/)
+})
+
+test('CLI render exits 2 with the reason if Chrome closes during capture', async () => {
+  const dir = await makeDir()
+  await writeFile(
+    join(dir, 'frame.json'),
+    JSON.stringify({ kind: 'text', id: 't1', text: 'Hello' }),
+  )
+  const browser = fakeBrowser()
+  const page = await browser.newPage()
+  page.capture = async () => {
+    throw new Error('Chrome closed')
+  }
+  let err = ''
+  const code = await main(['render', 'frame.json', '--out', 'frame.png'], {
+    cwd: dir,
+    browser: browser as never,
+    err: s => void (err += s),
+  })
+  assert.equal(code, 2, err)
+  assert.match(err, /MEASUREMENT_INCOMPLETE.*Chrome closed/)
+  await assert.rejects(access(join(dir, 'frame.png')), /ENOENT/)
+})
+
 test('CLI render prints an allowed finding and exits 0 when it is the only one; any other finding exits 1', async () => {
   for (const [allow, code] of [
     [[{ rule: 'tap-target' }], 0],

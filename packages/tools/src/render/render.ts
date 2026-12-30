@@ -902,7 +902,12 @@ export async function renderImage(
 
   const slug =
     builtPage(rowPages(doc, env.data?.rows).doc.pages, pageId)?.slug ?? '/'
+  const layoutName =
+    width <= 600 ? 'phone' : width <= 1024 ? 'tablet' : 'desktop'
   let page: Page | undefined
+  let clip: { x: number; y: number; w: number; h: number } | undefined
+  let findings: Finding[]
+  let bytes: Uint8Array
   try {
     page = await browser.newPage()
     await page.setViewport(width, height)
@@ -924,7 +929,6 @@ export async function renderImage(
       `Promise.race([Promise.all([document.fonts.ready, ...[...document.images].map(i=>i.complete?null:new Promise(r=>{i.onload=r;i.onerror=r}))]).then(()=>true), new Promise(r=>setTimeout(()=>r(false), ${FONTS_MS}))])`,
     )
 
-    let clip: { x: number; y: number; w: number; h: number } | undefined
     if (input.id) {
       const box = await page.evaluate<{
         x: number
@@ -954,8 +958,6 @@ export async function renderImage(
     }
 
     const scheme = input.dark ? 'dark' : 'light'
-    const layoutName =
-      width <= 600 ? 'phone' : width <= 1024 ? 'tablet' : 'desktop'
     const probeRaw = await page.evaluate<Omit<LayoutRaw, 'layout'>>(
       `(${PROBE_SCRIPT})(document, window, ${width})`,
     )
@@ -991,7 +993,7 @@ export async function renderImage(
           ],
         }
     }
-    const findings = runChecks({
+    findings = runChecks({
       revision: 0,
       page: pageId,
       dir: 'ltr',
@@ -1015,29 +1017,36 @@ export async function renderImage(
         : f.class <= 2,
     )
 
-    const bytes = await page.capture({
+    bytes = await page.capture({
       format: format as 'png' | 'webp',
       clip,
       scale,
       transparent: input.transparent,
     })
-    const unwritten = await put(bytes)
-    if (unwritten) return { ok: false, problems: [unwritten] }
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e)
     return {
-      ok: true,
-      ...(outInfo ? { out: outInfo.rel } : {}),
-      format,
-      width: clip ? clip.w : width,
-      height: clip ? clip.h : height,
-      scale,
-      layout: layoutName,
-      bytes: bytes.length,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-      findings,
-      ...(note ? { note } : {}),
+      ok: false,
+      problems: [bad('MEASUREMENT_INCOMPLETE', `Render failed: ${reason}`)],
     }
   } finally {
     await page?.close().catch(() => {})
     if (ownBrowser) await browser.close().catch(() => {})
+  }
+
+  const unwritten = await put(bytes)
+  if (unwritten) return { ok: false, problems: [unwritten] }
+  return {
+    ok: true,
+    ...(outInfo ? { out: outInfo.rel } : {}),
+    format,
+    width: clip ? clip.w : width,
+    height: clip ? clip.h : height,
+    scale,
+    layout: layoutName,
+    bytes: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    findings,
+    ...(note ? { note } : {}),
   }
 }
