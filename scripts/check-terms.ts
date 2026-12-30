@@ -55,6 +55,11 @@ const MCP_APPS_FILES = [
   'packages/surface/src/frameSource.ts',
 ]
 
+// TED's own addresses hold the word "talk"; the embed table may write them, and nothing else with that word.
+const EMBED_FILE = 'packages/core/src/document/embed.ts'
+// The address starts after a space, a quote or a bracket, so one inside another address is no match.
+const TED_ADDRESS = /(?<![^\s'"`(])https:\/\/(?:[a-z]+\.)?ted\.com\/[\w./{}-]*/g
+
 export function termHits(files: { path: string; source: string }[]): string[] {
   const out: string[] = []
   for (const { path, source } of files) {
@@ -65,7 +70,9 @@ export function termHits(files: { path: string; source: string }[]): string[] {
       const words =
         path === 'packages/core/src/scripts/scriptsMin.ts'
           ? raw.replace(/\bsha256-[A-Za-z0-9+/]{43}=(?![A-Za-z0-9+/=])/g, ' ')
-          : raw
+          : path === EMBED_FILE
+            ? raw.replace(TED_ADDRESS, ' ')
+            : raw
       const line = words
         // a plural acronym joined to a word (CVsList): keep the plural with the acronym
         .replace(/([A-Z]{2,}(?:s|es))(?=[A-Z])/g, '$1 ')
