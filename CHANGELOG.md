@@ -8,13 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- Culm now colours GLSL and WGSL in [code blocks](docs/overview.md#code-with-colours) ([#29](https://github.com/Culmjs/core/issues/29)).
 - `culm build` and `culm check` now give one line of advice listing [JSON pages](docs/folder-sites.md) that the header menu leaves out because they omit `inMenu` ([#55](https://github.com/Culmjs/core/issues/55)).
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
 
 ### Fixed
 
+- Commands such as `culm --version` start faster because only [`culm mcp`](docs/mcp.md) loads the MCP SDK ([#78](https://github.com/Culmjs/core/issues/78)).
 - If Chrome closes during a render, `culm render` now exits with 2 and reports the reason, as `culm check` does ([#51](https://github.com/Culmjs/core/issues/51)).
 - Editing a page now keeps its [file permissions](docs/folder-sites.md). Culm refuses to overwrite a read-only page and names the file in the error.
+- `culm dev` reloads the page when a replacement asset or font has the same size and modification time as the original.
 
 ## In short
 

@@ -11,6 +11,7 @@ import {
   onlyScheme,
   type Limits,
   type CompiledPage,
+  type CompiledSite,
   walk,
   type Data,
   type Problem,
@@ -101,6 +102,8 @@ export type MeasureInput = {
   executable?: string
   /** Confirmed project files, for optional media eligibility and the build identity. */
   files?: MediaFile[]
+  /** The full site compiled for this revision, including scripts on pages outside `pages`. */
+  compiled?: CompiledSite
   /** The bytes of a file the page asks for, by project path (`assets/…`, `fonts/…`), or undefined. */
   assets?(path: string): Promise<Uint8Array | undefined>
   /** Called once per page and direction with the probe's layouts, before the checks (the fixture capture reads them). */
@@ -966,7 +969,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       ...input.trackers,
     }
     const policy = browser
-      ? deploymentPolicy(compileSite(doc, compileOptions))
+      ? deploymentPolicy(input.compiled ?? compileSite(doc, compileOptions))
       : NO_SCRIPTS
     const per: Parameters<typeof buildReport>[3] = []
     const onSurface = new Map<string, number>()
@@ -1078,7 +1081,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
  * those of `since` cannot be rebuilt nothing is compared, and the result says `notCompared: 'limits'`.
  */
 export async function measureSince(
-  input: Omit<MeasureInput, 'doc' | 'revision'> & {
+  input: Omit<MeasureInput, 'doc' | 'revision' | 'compiled'> & {
     store: SiteStore
     site: string
     since: number
