@@ -105,3 +105,21 @@ test('a host reads the provider table through the public entries, and cannot cha
   assert.throws(() => (doc.EMBED_PROVIDERS as string[]).push('evil'))
   assert.equal(EMBEDS.youtube.src, before)
 })
+
+test('ted builds its frame and talk addresses from a talk slug and refuses bad ids', () => {
+  const id = 'brene_brown_the_power_of_vulnerability'
+  assert.equal(embedUrl('ted', id, 'src'), `https://embed.ted.com/talks/${id}`)
+  assert.equal(embedUrl('ted', id), `https://www.ted.com/talks/${id}`)
+  assert.ok(EMBED_ORIGINS.includes('https://embed.ted.com'))
+  for (const bad of [
+    '../x',
+    'a?b=1',
+    'a#b',
+    'a/b',
+    'a%2Fb',
+    'a\nb',
+    '"><script>',
+    '',
+  ])
+    assert.equal(embedUrl('ted', bad, 'src'), null, JSON.stringify(bad))
+})

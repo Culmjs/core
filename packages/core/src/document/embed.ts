@@ -106,6 +106,14 @@ export const EMBEDS: Readonly<Record<string, Readonly<EmbedSpec>>> = {
     h: 700,
     form: true,
   },
+  // slug shape and share/embed links from https://help.ted.com/hc/en-us/articles/360003304694-How-do-I-embed-a-TED-Talk
+  ted: {
+    name: 'TED',
+    re: '^[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*$',
+    src: 'https://embed.ted.com/talks/{id}',
+    page: 'https://www.ted.com/talks/{id}',
+    allow: 'autoplay; fullscreen; picture-in-picture',
+  },
 }
 Object.freeze(EMBEDS)
 for (const row of Object.values(EMBEDS)) Object.freeze(row)
