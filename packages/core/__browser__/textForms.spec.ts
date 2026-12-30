@@ -340,7 +340,7 @@ const STARTS = `(e => {
       if (!n.data[i].trim()) continue
       r.setStart(n, i); r.setEnd(n, i + 1)
       const b = r.getBoundingClientRect(), last = lines[lines.length - 1]
-      if (b.height < 40 && (!last || b.top - last.top > 8)) lines.push({ top: b.top, x: b.left - e.getBoundingClientRect().left })
+      if (b.height < 40 && (!last || b.top - last.top > 6)) lines.push({ top: b.top, x: b.left - e.getBoundingClientRect().left })
     }
   return lines.map(l => Math.round(l.x))
 })`

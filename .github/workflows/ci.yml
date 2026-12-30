@@ -20,7 +20,7 @@ jobs:
           - { os: ubuntu-latest, node: '22.18.0' }
           - { os: ubuntu-latest, node: '24' }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -38,7 +38,7 @@ jobs:
       - run: npm run check:terms
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

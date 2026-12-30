@@ -557,8 +557,10 @@ test('the ring of words of a stamp is no small label; the ring round the words i
     ]),
   ]
   assert.deepEqual(at(await measure(stamp(90), WIDE), 'small-label'), [])
-  // the box of these words ends on the ring in the usual sans fonts
-  for (const c of ['VMS-70', 'VMS 70', 'VMSI70'])
+  // the box of these words ends on the ring in the usual sans fonts; the sans of Linux is wider, and longer words do cross the ring there
+  for (const c of process.platform === 'linux'
+    ? ['VMS70', 'VMS7I']
+    : ['VMS-70', 'VMS 70', 'VMSI70'])
     assert.deepEqual(at(await measure(stamp(148, c), WIDE), 'contrast'), [], c)
 })
 

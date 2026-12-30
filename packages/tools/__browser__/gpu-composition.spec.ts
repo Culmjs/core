@@ -610,7 +610,7 @@ for (const [name, holder, mixer, inner, mix, stops] of [
   [
     'text that goes past its line',
     '',
-    away + 'font:900 900px/1 Arial;color:#e6e6e6;top:500px;',
+    away + 'font:900 900px/1 Arial;color:#e6e6e6;top:400px;',
     'M',
     BLEND,
     true,
