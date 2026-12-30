@@ -67,7 +67,7 @@ const childArgs = (...args: string[]) => [
   '--conditions=@culmjs/source',
   '--import',
   import.meta.resolve('tsx'),
-  new URL('./culm.ts', import.meta.url).pathname,
+  fileURLToPath(new URL('./culm.ts', import.meta.url)),
   ...args,
 ]
 /** The command as its own process; the folder is its working folder. */
@@ -165,6 +165,28 @@ test('check and build: a note that fails neither is printed as advice, with no c
   const made = await run(['build'], dir)
   assert.equal(made.code, 0, made.err)
   assert.match(made.err, line)
+})
+
+test('check and build give one line of advice for pages left out of the menu since beta.11', async () => {
+  const dir = await copyFixture('site-basic')
+  async function advice(expected: string[]) {
+    for (const r of [await checkErr(dir), await run(['build'], dir)]) {
+      assert.equal(r.code, 0, r.err)
+      const lines = r.err
+        .split('\n')
+        .filter(line => line.includes('inMenu'))
+        .map(line => line.replace(/^site\.json:\d+:\d+ /, ''))
+      assert.deepEqual(lines, expected)
+    }
+  }
+  await advice([])
+  await edit(dir, 'pages/menu.json', ['inMenu'], undefined)
+  await edit(dir, 'pages/about.json', ['inMenu'], undefined)
+  await edit(dir, 'pages/about.json', ['on'], undefined)
+  await advice(['menu, about: no inMenu, so not in the menu (advice)'])
+  await edit(dir, 'pages/menu.json', ['inMenu'], false)
+  await edit(dir, 'pages/about.json', ['inMenu'], true)
+  await advice([])
 })
 
 test('check: one line for each loaded code plug-in on standard error', async () => {

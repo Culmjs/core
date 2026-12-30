@@ -181,8 +181,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     if (!here) return
     e._L = writes(e)
     const me: J = (e._a = new AbortController())
+    // `p`: 1 until this request finishes. A late reply cannot mark a newer request as done.
     // `n`: 1 while the press that sent it is being handled, 2 after it (the 1 is the delay too)
-    w.setTimeout(() => (me.n = 2), (me.n = 1))
+    w.setTimeout(() => (me.n = 2), (me.p = me.n = 1))
     cm(e, 'setAttribute', 'data-s-live', e._L ? 'sending' : 'loading')
     for (const k in c.send) {
       const s = c.send[k],
@@ -192,7 +193,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     }
     // `x`: what a request that failed threw, with the status of a refusal; `by`: this block, once its rows are drawn; `to`: the page a reply goes to
     const fin = (j: J, x?: J, by?: J, to?: J) => {
-      e._L = 0 as J
+      me.p = e._L = 0 as J
       if (e._a != me || !cm(e)) return
       const rs = c.rows ? own(j, c.rows) : j,
         bad = x || (mx && !isA(rs)),
@@ -382,12 +383,13 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       if (/-/.test(l)) view(e, out => out || e._a || run(e))
       else if (l == 'submit') cm(e, 'addEventListener', 'submit', () => run(e))
       else if (l != 'trigger') run(e)
-      if (l.every) {
-        const t = w.setInterval(
-          () => (cm(e) ? run(e) : w.clearInterval(t)),
+      // Only the timer waits for the current request. A visitor can still replace it.
+      const t =
+        l.every &&
+        w.setInterval(
+          () => (cm(e) ? e._a?.p || run(e) : w.clearInterval(t)),
           Math.max(5, l.every) * 1e3,
         )
-      }
     })
   }
 

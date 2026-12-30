@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { transformSync } from 'esbuild'
 import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
 import { shareScriptKeys } from '../share-script-keys.ts'
 import {
   render,
@@ -31,6 +32,7 @@ import { renderWasmModule } from '../gen-gpu-wasm.ts'
 import { WASM_LIMITS } from '../../packages/core/src/registry/gpu.ts'
 import { BUDGETS, byteLength } from '../../packages/core/src/compile/budgets.ts'
 import { PROBE_SCRIPT } from '../../packages/core/src/measure/probeMin.ts'
+import { AGENT_SOURCE } from '../../packages/webmcp/src/agentSource.ts'
 import {
   RIPPLE_WASM_BASE64,
   RIPPLE_WASM_SHA256,
@@ -81,6 +83,24 @@ test('scriptsMin.ts is up to date', () => {
   )
 })
 
+test('generated script declarations contain string types without the script text', () => {
+  for (const file of [
+    'core/src/scripts/scriptsMin.ts',
+    'core/src/measure/probeMin.ts',
+    'core/src/measure/gpuRefusalMin.ts',
+    'surface/src/frameSource.ts',
+    'webmcp/src/agentSource.ts',
+  ]) {
+    const source = readFileSync(
+      new URL(`../../packages/${file}`, import.meta.url),
+      'utf8',
+    )
+    const { outputText } = ts.transpileDeclaration(source, {})
+    for (const line of outputText.trim().split(/\r?\n/))
+      assert.match(line, /^export declare const \w+: string;$/, file)
+  }
+})
+
 test('agentSource.ts is up to date', () => {
   assert.equal(
     readFileSync(
@@ -94,9 +114,7 @@ test('agentSource.ts is up to date', () => {
 
 test('AGENT_SOURCE is never longer than its key-shared form', () => {
   const shared = shareScriptKeys(plainAgentCode(), ['defaults', 'vars'])
-  // the first of the two scripts it writes
-  const src = /AGENT_SOURCE = (.*)/.exec(renderAgentSource())![1]!
-  assert.ok(Buffer.byteLength(JSON.parse(src)) <= Buffer.byteLength(shared))
+  assert.ok(Buffer.byteLength(AGENT_SOURCE) <= Buffer.byteLength(shared))
 })
 
 test('rippleModule.ts is up to date and within fixed WASM ceilings', async () => {

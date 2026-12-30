@@ -42,7 +42,12 @@ import {
 } from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
 import { linkedHistory } from '../folder/links.ts'
-import { journalDamaged, withFolderLock } from '../folder/store.ts'
+import {
+  journalDamaged,
+  plainText,
+  processAlive,
+  withFolderLock,
+} from '../folder/store.ts'
 import { inFileOrder, type Loaded } from '../folder/load.ts'
 import type { Located } from '../folder/plugins.ts'
 import type { Project } from '../folder/project.ts'
@@ -54,7 +59,7 @@ import { packagesOf } from '../packages/view.ts'
 import { pagesOnDisk } from './pageCache.ts'
 
 export const MANIFEST_FILE = 'culm-manifest.json'
-/** The file in a build's staging folder that names, by absolute path, the output it was made for. */
+/** The absolute output path and the process staging it. */
 const STAGING_FILE = '.culm-staging'
 
 const exists = (p: string) =>
@@ -80,10 +85,32 @@ export async function ownsOutput(target: string): Promise<boolean> {
   }
 }
 
+/** Only after the new output is in place can we discard a stopped build's `previous`. */
+async function removeOldStaging(target: string, old: string) {
+  if (!(await lstat(old)).isDirectory()) return
+  const marker = await plainText(join(old, STAGING_FILE))
+  if (marker === target) {
+    // Older builds wrote only the path. Leave an unrecognised backup alone.
+    const previous = join(old, 'previous')
+    if ((await exists(previous)) && !(await ownsOutput(previous))) return
+  } else {
+    // Projects sharing an output have separate locks. A stalled holder can also lose its lock while alive.
+    const owner = JSON.parse(marker)
+    if (
+      owner?.target !== target ||
+      !Number.isInteger(owner.pid) ||
+      owner.pid <= 0 ||
+      processAlive(owner.pid)
+    )
+      return
+  }
+  await rm(old, { recursive: true, force: true })
+}
+
 /**
  * What a build hashes of the project's files: the files it ships from assets/ and fonts/ with each used font's font.json (see `hashed`), every
  * islands/*.js and every file of each package the site uses, each as a project-relative path with its SHA-256, in path order within each. `culm check` and `measure` take their build identity from this,
- * so it is the one of `culm build`. `doc` is compiled to see which fonts it uses. Links that leave the project are not read.
+ * so it is the one of `culm build`. The compiled pages say which fonts are used. Links that leave the project are not read.
  */
 export async function buildFiles(
   project: Pick<Project, 'dir' | 'registry' | 'config' | 'links' | 'loaded'> & {
@@ -93,9 +120,11 @@ export async function buildFiles(
   data: Loaded['data'],
   // the media of the snapshot a request works from; read now when none is given
   given?: MediaFile[],
+  // the site compiled with those same media by buildPreflight
+  compiled?: CompiledSite,
 ) {
   const hashes = given ?? (await media(project.dir)).hashes
-  const site = compileSite(doc, siteOptions(project, hashes, data))
+  const site = compiled ?? compileSite(doc, siteOptions(project, hashes, data))
   return [
     ...hashed(site.files, hashes, project.held.fonts),
     ...(await islandHashes(project.dir, project.registry)),
@@ -946,11 +975,7 @@ export async function buildSite(
       doc,
       loaded.data,
       registry,
-      [
-        ...hashed(site.files, hashes, project.held.fonts),
-        ...(await islandHashes(dir, registry)),
-        ...packageInputs(doc, loaded, registry),
-      ],
+      await buildFiles(project, doc, loaded.data, hashes, site),
       undefined,
       {
         ...trackerOptions(project.config),
@@ -962,10 +987,7 @@ export async function buildSite(
     ...site.files,
     ...hostFiles(project.config.host, site, doc.url),
   ]
-  // Under the folder lock: a staging folder exists only while its build holds it, so one marked for this output found here was
-  // left by a build that stopped, and two builds of one project replace the output one after the other.
-  // shortcut: a holder keeps its lock fresh while it lives, so only one that died or hung past LOCK_STALE_MS (60 s) loses it; two
-  // projects building to one output are not serialised.
+  // Builds of one project take turns under its folder lock.
   // the body catches its own errors and a failed release is not one, so an error that reaches the outer catch came from taking the lock
   let locked = false
   const failed = await withFolderLock<
@@ -982,24 +1004,19 @@ export async function buildSite(
         return { ok: false, problems: [outProblem(target)] }
       const late = await packageDrift(dir, held)
       if (late.length) return { ok: false, problems: late }
-      await mkdir(dirname(target), { recursive: true })
+      const parent = dirname(target)
+      await mkdir(parent, { recursive: true })
       const prefix = `.${basename(target)}-build-`
-      // What a build that was stopped left behind: nothing else removes it. Only a folder whose STAGING_FILE names this output is
-      // staging; a folder that only has its name is someone's. A folder holding `previous` is the only copy of an earlier output,
-      // kept by a failed swap, and stays.
-      for (const e of await readdir(dirname(target), { withFileTypes: true })) {
-        const old = join(dirname(target), e.name)
-        if (
-          e.isDirectory() &&
-          e.name.startsWith(prefix) &&
-          (await readFile(join(old, STAGING_FILE), 'utf8').catch(() => '')) ===
-            target &&
-          !(await exists(join(old, 'previous')))
-        )
-          await rm(old, { recursive: true, force: true }).catch(() => {})
-      }
-      staging = await mkdtemp(join(dirname(target), prefix))
-      await writeFile(join(staging, STAGING_FILE), target)
+      const older = (await readdir(parent).catch(() => [])).filter(
+        n =>
+          n.startsWith(prefix) &&
+          /^[A-Za-z0-9]{6}$/.test(n.slice(prefix.length)),
+      )
+      staging = await mkdtemp(join(parent, prefix))
+      await writeFile(
+        join(staging, STAGING_FILE),
+        JSON.stringify({ target, pid: process.pid }),
+      )
       const next = join(staging, 'next')
       await mkdir(next)
       for (const f of written)
@@ -1039,13 +1056,17 @@ export async function buildSite(
       }
       await rename(next, target)
       backup = undefined
+      // A missing or unreadable marker proves nothing. Cleanup cannot fail a published build.
+      for (const name of older)
+        await removeOldStaging(target, join(parent, name)).catch(() => {})
     } catch (e) {
-      if (backup) {
+      if (backup && staging) {
         try {
           await rename(backup, target)
           backup = undefined
         } catch {
-          /* Preserve the previous bundle at the named backup. */
+          // This backup is for a person to recover at the path reported below.
+          await rm(join(staging, STAGING_FILE), { force: true }).catch(() => {})
         }
       }
       return {
@@ -1086,6 +1107,7 @@ export async function buildSite(
       ...loaded.notices.filter(
         n =>
           n.file === LOCK_FILE ||
+          n.path === 'inMenu' ||
           n.path === 'link' ||
           n.file?.startsWith('islands/'),
       ),

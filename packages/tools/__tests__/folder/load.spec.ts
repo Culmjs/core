@@ -83,6 +83,41 @@ test('pages come in the order of the pages list', async () => {
   )
 })
 
+test('no inMenu advice for pages the menu cannot list or for a site without a menu of its pages', async () => {
+  const about = swap('pages/about.json', '"inMenu": true,', '')
+  const cases: Record<string, string | null>[] = [
+    { 'pages/about.json': about.replace('"on": true', '"on": false') },
+    { 'pages/about.json': about.replace('"on": true', '"notFound": true') },
+    {
+      'pages/about.json': about.replace(
+        '"slug": "/about"',
+        '"each": "menu", "slug": "/bread/{name}"',
+      ),
+    },
+    {
+      'site.json': swap('site.json', '"about.json"', '"about.md"'),
+      'pages/about.json': null,
+      'pages/about.md': '---\ntitle: About\n---\nAbout us.\n',
+    },
+    {
+      'pages/about.json': about,
+      'site.json': swap(
+        'site.json',
+        '{ "block": "top" }',
+        '{ "kind": "row", "children": [{ "kind": "menu", "props": { "which": "footer" } }] }',
+      ),
+    },
+  ]
+  for (const changes of cases) {
+    const l = await load(changes)
+    assert.deepEqual(l.problems, [])
+    assert.deepEqual(
+      l.notices.filter(n => n.path === 'inMenu'),
+      [],
+    )
+  }
+})
+
 test('a short form is expanded with the registered block and its settings applied', async () => {
   const { doc, map } = await load()
   const hero = doc!.pages[0]!.root.children![0]!

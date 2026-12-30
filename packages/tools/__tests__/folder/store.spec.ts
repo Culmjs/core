@@ -155,6 +155,61 @@ const two = () =>
 const both = (base: number, key: string) =>
   req(base, key, [set('t1', 'A'), set('a1', 'B', { page: 'about' })])
 
+test('each commit reads each existing revision once under the lock', async () => {
+  const reads = mock.method(fsp, 'readFile')
+  syncBuiltinESMExports()
+  try {
+    const { dir, registry, store } = await open(two(), {
+      after(step) {
+        // Leave out the reads by head, replay and get before commit takes the lock.
+        if (step === 1) reads.mock.resetCalls()
+      },
+    })
+    const r0 = (await headOf(store)).revision
+    const check = (head: number) => {
+      for (let n = r0; n <= head; n++) {
+        const file = join(dir, '.culm/revisions', `${n}.json`)
+        const calls = reads.mock.calls.filter(c => c.arguments[0] === file)
+        assert.equal(calls.length, 1, file)
+      }
+    }
+    const first = await apply(store, registry, req(r0, 'a', [set('t1', 'X')]))
+    assert.ok(first.ok)
+    assert.ok((await apply(store, registry, both(r0 + 1, 'b'))).ok)
+    check(r0 + 1)
+    const back = await restore(store, registry, {
+      site: SITE,
+      to: r0,
+      baseRevision: r0 + 2,
+      key: 'back',
+    })
+    assert.ok(back.ok)
+    check(r0 + 2)
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('a commit sweeps temporary files and .old copies left by stopped writes, leaving other names and folders alone', async () => {
+  const { dir, registry, store } = await open(two())
+  const { revision } = await headOf(store)
+  const tmp = join(dir, '.culm/tmp')
+  const id = 'c25a89eb-b496-4cf6-933d-7459b1c54407'
+  const folder = 'ea6e3227-2b88-4d98-b395-93b46d11b6a8.old'
+  await mkdir(join(tmp, folder), { recursive: true })
+  for (const name of [id, `${id}.old`, 'notes.old', `${id}.old.bak`])
+    await writeFile(join(tmp, name), 'x')
+  assert.ok(
+    (await apply(store, registry, req(revision, 'k', [set('t1', 'A')]))).ok,
+  )
+  assert.deepEqual(readdirSync(tmp).sort(), [
+    `${id}.old.bak`,
+    folder,
+    'notes.old',
+  ])
+})
+
 test('an edit keeps the page file mode of 0640', async t => {
   const { dir, registry, store } = await open(two())
   const page = join(dir, 'pages/home.json')

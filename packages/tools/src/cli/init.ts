@@ -13,7 +13,14 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import {
+  basename,
+  dirname,
+  join,
+  resolve,
+  sep,
+  toNamespacedPath,
+} from 'node:path'
 import type { Problem } from '@culmjs/core'
 import { BLANK_SITE } from './blank.ts'
 import { openProject } from '../folder/project.ts'
@@ -151,11 +158,17 @@ export async function init(
   const madeDirs: string[] = []
   const mkdirs = async (d: string) => {
     const first = await mkdir(d, { recursive: true })
-    if (first !== undefined)
-      for (let p = d; ; p = dirname(p)) {
-        madeDirs.push(p)
-        if (p === first) break
+    if (first === undefined) return
+    // On Windows mkdir can return a namespaced path. Track only a confirmed
+    // chain of new folders, and never walk beyond the root.
+    const chain: string[] = []
+    for (let p = d; p !== dirname(p); p = dirname(p)) {
+      chain.push(p)
+      if (toNamespacedPath(p) === toNamespacedPath(first)) {
+        madeDirs.push(...chain)
+        break
       }
+    }
   }
   /** Removes a file init made, only while `ours` says it still holds init's text. It is moved aside first, so a save to its name after that makes a new file, which stays. */
   const unmake = async (path: string, ours: (now: string) => boolean) => {
@@ -232,6 +245,7 @@ export async function init(
       .filter(e => e.isFile())
       .map(e => join(e.parentPath, e.name).slice(target.length + 1))
       .filter(f => created.has(join(target, f)))
+      .map(f => f.split(sep).join('/'))
       .sort()
     return {
       ok: true,

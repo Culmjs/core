@@ -106,6 +106,14 @@ export const EMBEDS: Readonly<Record<string, Readonly<EmbedSpec>>> = {
     h: 700,
     form: true,
   },
+  // format from https://help.archive.org/
+  'internet-archive': {
+    name: 'Internet Archive',
+    re: '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$',
+    src: 'https://archive.org/embed/{id}',
+    page: 'https://archive.org/details/{id}',
+    allow: 'fullscreen',
+  },
   // slug shape and share/embed links from https://help.ted.com/hc/en-us/articles/360003304694-How-do-I-embed-a-TED-Talk
   ted: {
     name: 'TED',
