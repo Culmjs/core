@@ -1003,7 +1003,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
       if (widened) err(`${widened}\n`)
       // what `culm build` refuses, before any browser: media, slugs, packages, the site's own problems and fonts
-      const { problems, site } = await buildPreflight(project, {
+      const { problems, site, hashes } = await buildPreflight(project, {
         checking: true,
       })
       if (problems.length) {
@@ -1021,7 +1021,13 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         out(`${n}\n`)
       out(swapText(site.swap))
       out(surfaceText(site.surface))
-      const files = await buildFiles(project, loaded.doc!, loaded.data)
+      const files = await buildFiles(
+        project,
+        loaded.doc!,
+        loaded.data,
+        hashes,
+        site,
+      )
       const report = await interruptible(() =>
         (io.measure ?? runMeasure)({
           doc: loaded.doc!,
@@ -1034,6 +1040,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           ...(widths ? { widths: widths.map(Number) } : {}),
           states: !values['no-states'],
           files,
+          compiled: site,
           fonts: project.held.fonts,
           icons: project.held.icons,
           ...(project.config.limits ? { limits: project.config.limits } : {}),
