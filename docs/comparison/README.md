@@ -122,7 +122,7 @@ Culm won **0**, tied **2** and lost **6**, with mean score **`17.875/20` vs. Ast
 
 ## Tokens, cost and speed
 
-Both tables are of the trial published on 26 November 2026: eight sites each, two runs of four briefs. The numbers in the [main README](../../README.md#how-it-compares) are of [another set](#post-remediation--stage-3-motion-benchmark-culm-vs-astro--gsap-3151), four sites each.
+Both tables are of the trial published on 26 November 2026: eight sites each, two runs of four briefs. The numbers in the [main README](../../README.md#benchmarks) are of [another set](#post-remediation--stage-3-motion-benchmark-culm-vs-astro--gsap-3151), four sites each.
 
 | Builder metric                   |      Culm |     Astro |
 | -------------------------------- | --------: | --------: |
