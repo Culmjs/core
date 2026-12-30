@@ -38,8 +38,18 @@ const PAUSE_MS = 50
 const NOT_FOUND = ''
 const clientHash = `'sha256-${createHash('sha256').update(CLIENT_SCRIPT).digest('base64')}'`
 
-// A replacement can keep the size and modification time of the previous file.
-const mediaStamp = (s: Stats) => `${s.size} ${s.mtimeMs} ${s.ino} ${s.ctimeMs}`
+// A replacement can keep the size and mtime. An in-place copy can keep the inode too.
+const details = (s: Stats) => `${s.size} ${s.mtimeMs} ${s.ino} ${s.ctimeMs}`
+
+/** One asset or font, including the target of a symbolic link. */
+export async function mediaStamp(path: string) {
+  const ls = await lstat(path).catch(() => undefined)
+  if (!ls) return
+  if (!ls.isSymbolicLink()) return details(ls)
+  const target = await readlink(path).catch(() => '')
+  const st = await stat(path).catch(() => undefined)
+  return `link:${target} ${st ? details(st) : 'broken'}`
+}
 
 /** The site's policy with what the dev client needs: its own script, and `fetch` to this server for its event stream. */
 const forDev = (policy: string) =>
@@ -101,18 +111,8 @@ export async function startDev(
       for (const n of await readdir(join(root, d), { recursive: true }).catch(
         () => [],
       )) {
-        const p = join(root, d, n)
-        const ls = await lstat(p).catch(() => undefined)
-        if (!ls) continue
-        if (ls.isSymbolicLink()) {
-          const target = await readlink(p).catch(() => '')
-          const st = await stat(p).catch(() => undefined)
-          media.push(
-            `${d}/${n} link:${target} ${st ? mediaStamp(st) : 'broken'}`,
-          )
-        } else {
-          media.push(`${d}/${n} ${mediaStamp(ls)}`)
-        }
+        const entry = await mediaStamp(join(root, d, n))
+        if (entry !== undefined) media.push(`${d}/${n} ${entry}`)
       }
     const pkgs = [...packagesOf(project.registry).values()]
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
