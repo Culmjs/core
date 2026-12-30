@@ -1852,13 +1852,13 @@ test('tabs: two tabs whose replies store different texts in one value settle, an
   const { p, tab } = await open(t, doc, '/', reg)
   const other = await tab('/')
   const all = [p, other]
-  // each tab's backend answers in the tab's own words: the first a, the second b; "off" makes it answer nothing to store
+  // each tab's backend answers in the tab's own words, and late enough that a slow tab still finds "go" in the storage: the first a, the second b; "off" makes it answer nothing to store
   for (const [x, own] of [
     [p, 'a'],
     [other, 'b'],
   ] as const)
     await x.evaluate(
-      `void (window.asks = [], window.fetch = async u => (asks.push(new URL(u, location).searchParams.get('n')), new Response(JSON.stringify({ rows: [], ...(!window.off && { q: '${own}' }) }))))`,
+      `void (window.asks = [], window.fetch = async u => (asks.push(new URL(u, location).searchParams.get('n')), await new Promise(r => setTimeout(r, 300)), new Response(JSON.stringify({ rows: [], ...(!window.off && { q: '${own}' }) }))))`,
     )
   const asks = () => Promise.all(all.map(x => x.evaluate<string[]>(`asks`)))
   const now = () => Promise.all(all.map(x => x.evaluate(`__culm.get('q')`)))

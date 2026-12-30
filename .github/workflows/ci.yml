@@ -1,12 +1,13 @@
 name: ci
 # release.yml calls this workflow and publishes only when every job passes
 on:
+  # a branch is checked by its pull request, and a tag by release.yml
   push:
+    branches: [main]
   pull_request:
   workflow_call:
 permissions:
   contents: read
-# a tag push starts this workflow twice, once by itself and once from release.yml; the workflow name keeps the two runs in separate groups
 concurrency:
   group: ${{ github.workflow }}-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -37,8 +38,13 @@ jobs:
       - run: npm run check:layers
       - run: npm run check:terms
   browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        # the test files are dealt out in turn; with 5 parts the longest takes a third of the whole
+        part: ['1/5', '2/5', '3/5', '4/5', '5/5']
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -64,3 +70,4 @@ jobs:
       - run: npm run test:browser
         env:
           CULM_SLOW_GPU: '1'
+          NODE_OPTIONS: --test-shard=${{ matrix.part }}
