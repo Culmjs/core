@@ -648,9 +648,31 @@ test('a page is opened with no mouse over it, so its first block is not measured
   }
 })
 
+/** The page processes of the browsers that this file started. */
+function pageProcesses() {
+  const all = execFileSync('ps', ['-axww', '-o', 'pid=,ppid=,args='], {
+    encoding: 'utf8',
+  })
+    .split('\n')
+    .map(l => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
+    .filter(m => m !== null)
+    .map(m => ({ pid: +m[1]!, parent: +m[2]!, args: m[3]! }))
+  const ours = new Set([process.pid])
+  for (let n = 0; n !== ours.size;) {
+    n = ours.size
+    for (const p of all) if (ours.has(p.parent)) ours.add(p.pid)
+  }
+  return all
+    .filter(p => ours.has(p.pid) && p.args.includes('--type=renderer'))
+    .map(p => p.pid)
+}
+
 test('a page whose process dies is noticed at once, by what runs, what loads and what is asked later, and the next page is unharmed', async t => {
-  const page = await browser.newPage()
-  t.after(() => page.close())
+  const others = new Set(pageProcesses())
+  const o = await openBrowser()
+  assert.ok(o.ok, JSON.stringify(o))
+  t.after(() => o.browser.close())
+  const page = await o.browser.newPage()
   // the picture is never answered, so the page never finishes loading
   let asked!: () => void
   const loading = new Promise<void>(r => (asked = r))
@@ -666,12 +688,14 @@ test('a page whose process dies is noticed at once, by what runs, what loads and
     page.evaluate('new Promise(() => {})'),
     /the page crashed/,
   )
-  await page.goto('chrome://crash', 60000)
+  // as Linux ends one when memory runs out. `chrome://crash` can wait for the system to write a core dump first
+  const its = pageProcesses().filter(pid => !others.has(pid))
+  assert.ok(its.length, 'no page process found')
+  for (const pid of its) process.kill(pid, 'SIGKILL')
   assert.match((await went).problem ?? '', /the page crashed/)
   await running
   await assert.rejects(page.evaluate('1'), /the page crashed/)
   assert.ok(performance.now() - from < 30_000)
-  const next = await browser.newPage()
-  t.after(() => next.close())
+  const next = await o.browser.newPage()
   assert.equal(await next.evaluate('1 + 1'), 2)
 })
