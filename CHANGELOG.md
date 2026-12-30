@@ -4,6 +4,13 @@ All notable changes to the published packages (`@culmjs/core`, `@culmjs/tools`, 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html); while the version is `0.0.x`, any release may change the public API, and every such change is listed under **Changed** or **Removed**.
 
+## [Unreleased]
+
+### Added
+
+- The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
+- `embed` gains the `internet-archive` provider (`https://archive.org/embed/{id}`).
+
 ## In short
 
 One line for each release. The sections below list every change.
@@ -19,12 +26,6 @@ One line for each release. The sections below list every change.
 - **beta.3:** looping motion, pointer tracking, and list, clipboard, scheme and progress actions.
 - **beta.2:** compile options for products that embed Culm, and three form providers.
 - **beta.1:** the first beta on npm.
-
-## [Unreleased]
-
-### Added
-
-- `embed` gains the `internet-archive` provider (`https://archive.org/embed/{id}`).
 
 ## [0.0.1-beta.11] - 2026-12-29
 
