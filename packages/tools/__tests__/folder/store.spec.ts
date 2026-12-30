@@ -830,6 +830,112 @@ test('a second process holding the lock makes commit wait and then succeed', asy
   assert.ok(!readdirSync(join(dir, '.culm')).includes('lock'))
 })
 
+// Clear the planted locks on failure so a regression cannot leave the test waiting a minute.
+async function checkFolderLock(dir: string) {
+  const path = join(dir, '.culm', 'lock')
+  let timedOut = false
+  const rescue = setTimeout(() => {
+    timedOut = true
+    rmSync(path, { force: true })
+    rmSync(`${path}.takeover`, { force: true })
+  }, 5000)
+  try {
+    await withFolderLock(dir, async () => {
+      assert.ok(!timedOut, 'the abandoned lock blocked the next writer')
+      assert.equal(JSON.parse(readFileSync(path, 'utf8')).pid, process.pid)
+    })
+  } finally {
+    clearTimeout(rescue)
+  }
+  assert.deepEqual(readdirSync(dir), [])
+}
+
+test('empty lock and takeover files left by a crash are reclaimed quietly even after the clock goes back', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  await mkdir(join(dir, '.culm'))
+  const future = new Date(Date.now() + 90_000)
+  for (const name of ['lock', 'lock.takeover']) {
+    const path = join(dir, '.culm', name)
+    await writeFile(path, '')
+    utimesSync(path, future, future)
+  }
+  const notice = t.mock.method(console, 'error', () => {})
+  await checkFolderLock(dir)
+  assert.equal(notice.mock.callCount(), 0)
+})
+
+test('a disk without hard links (ENOTSUP) takes the folder lock and recovers empty locks after a crash', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const fault = mock.method(fsp, 'link', async () => {
+    throw Object.assign(new Error('no hard links'), { code: 'ENOTSUP' })
+  })
+  syncBuiltinESMExports()
+  try {
+    await checkFolderLock(dir)
+    assert.ok(fault.mock.callCount() > 0)
+
+    // A writer can stop between opening either file exclusively and filling it.
+    await mkdir(join(dir, '.culm'))
+    await writeFile(join(dir, '.culm', 'lock'), '')
+    await writeFile(join(dir, '.culm', 'lock.takeover'), '')
+    const start = performance.now()
+    await checkFolderLock(dir)
+    assert.ok(
+      performance.now() - start >= 500,
+      'gave the writer time to fill the lock',
+    )
+  } finally {
+    fault.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('a reused pid gets one wait message and expires one stale interval after the last refresh despite clock rollback', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  await mkdir(join(dir, '.culm'))
+  const path = join(dir, '.culm', 'lock')
+  await writeFile(path, '')
+  const future = Date.now() + 90_000
+  // Observe the lock at these elapsed times. The writer fills it between
+  // the first two reads and refreshes it at 20 s, then its pid is reused.
+  const times = [0, 100, 3000, 20_000, 61_000, 65_000, 80_000]
+  let elapsed = 0
+  t.mock.method(performance, 'now', () => elapsed)
+  const notice = t.mock.method(console, 'error', () => {
+    assert.equal(elapsed, 3000)
+  })
+  const realStat = fsp.stat
+  const clock = mock.method(
+    fsp,
+    'stat',
+    async (...a: Parameters<typeof realStat>) => {
+      if (String(a[0]) !== path) return realStat(...a)
+      elapsed = times.shift() ?? elapsed
+      if (elapsed === 20_000)
+        utimesSync(path, new Date(future), new Date(future))
+      const s = await realStat(...a)
+      if (elapsed === 0)
+        writeFileSync(path, JSON.stringify({ pid: process.pid, time: future }))
+      return s
+    },
+  )
+  syncBuiltinESMExports()
+  try {
+    await checkFolderLock(dir)
+  } finally {
+    clock.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(elapsed, 20_000 + LOCK_STALE_MS)
+  assert.equal(notice.mock.callCount(), 1)
+  const message = String(notice.mock.calls[0]!.arguments[0])
+  assert.match(message, /waiting/i)
+  assert.ok(message.includes(path))
+})
+
 test('a stale lock is taken over by exactly one of two contenders', async () => {
   const NOW = 1_700_000_000_000
   const log: string[] = []
@@ -2143,19 +2249,19 @@ test('journalDamaged is true for a journal that is there and is not JSON or has 
   }
 })
 
-/** Fails the lock file's `open` with `c` for its first `times` calls (all of them for Infinity), counting every call into `n.calls`. */
-async function lockOpenFails(
+/** Fails publication of the lock with `c` for its first `times` calls, counting every attempt into `n.calls`. */
+async function lockLinkFails(
   c: string,
   times: number,
   n: { calls: number },
   run: () => Promise<unknown>,
 ) {
-  const real = fsp.open
+  const real = fsp.link
   const fault = mock.method(
     fsp,
-    'open',
+    'link',
     async (...a: Parameters<typeof real>) => {
-      if (String(a[0]).endsWith(join('.culm', 'lock')) && ++n.calls <= times)
+      if (String(a[1]).endsWith(join('.culm', 'lock')) && ++n.calls <= times)
         throw Object.assign(new Error('injected'), { code: c })
       return real(...a)
     },
@@ -2169,13 +2275,13 @@ async function lockOpenFails(
   }
 }
 
-test('a lock open that fails with EINVAL or ENOENT a few times is retried, and the holder then runs and leaves no .culm', async () => {
+test('a lock link that fails with EINVAL or ENOENT a few times is retried, and the holder then runs and leaves no .culm', async () => {
   for (const c of ['EINVAL', 'ENOENT']) {
     const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
     made.push(dir)
     const n = { calls: 0 }
     let ran = 0
-    await lockOpenFails(c, 3, n, () =>
+    await lockLinkFails(c, 3, n, () =>
       withFolderLock(dir, async () => void ran++),
     )
     assert.equal(ran, 1, c)
@@ -2184,14 +2290,14 @@ test('a lock open that fails with EINVAL or ENOENT a few times is retried, and t
   }
 })
 
-test('an open that always fails with EINVAL is thrown on the 51st failure, not retried for ever', async () => {
+test('a lock link that always fails with EINVAL is thrown on the 51st failure, not retried for ever', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
   made.push(dir)
   const n = { calls: 0 }
   let ran = false
   const t0 = Date.now()
   await assert.rejects(
-    lockOpenFails('EINVAL', Infinity, n, () =>
+    lockLinkFails('EINVAL', Infinity, n, () =>
       withFolderLock(dir, async () => void (ran = true)),
     ),
     { code: 'EINVAL' },
@@ -2202,7 +2308,7 @@ test('an open that always fails with EINVAL is thrown on the 51st failure, not r
   assert.ok(Date.now() - t0 >= 300, `${Date.now() - t0} ms`)
 })
 
-test('a lock write failure closes the handle and removes the empty lock file so the next holder proceeds at once', async () => {
+test('a lock write failure closes the handle and removes the temporary file without publishing an empty lock', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
   made.push(dir)
   const realOpen = fsp.open
@@ -2213,7 +2319,7 @@ test('a lock write failure closes the handle and removes the empty lock file so 
     'open',
     async (...a: Parameters<typeof realOpen>) => {
       const fh = await realOpen(...a)
-      if (!failedOnce && String(a[0]).endsWith(join('.culm', 'lock'))) {
+      if (!failedOnce && String(a[0]).startsWith(join(dir, '.culm', 'lock.'))) {
         failedOnce = true
         const realClose = fh.close.bind(fh)
         return Object.assign(fh, {
@@ -2240,7 +2346,7 @@ test('a lock write failure closes the handle and removes the empty lock file so 
     syncBuiltinESMExports()
   }
   assert.equal(closed, true, 'file handle closed')
-  assert.equal(existsSync(join(dir, '.culm', 'lock')), false, 'lock removed')
+  assert.deepEqual(readdirSync(join(dir, '.culm')), [])
   let ran = false
   await withFolderLock(dir, async () => {
     ran = true
@@ -2372,22 +2478,22 @@ test('withTakeoverLock treats macOS EINVAL during concurrent .culm removal like 
   )
   utimesSync(lockPath, new Date(0), new Date(0))
 
-  const realOpen = fsp.open
+  const realLink = fsp.link
   let failedOnce = false
   const fault = mock.method(
     fsp,
-    'open',
-    async (...a: Parameters<typeof realOpen>) => {
+    'link',
+    async (...a: Parameters<typeof realLink>) => {
       if (
         !failedOnce &&
-        String(a[0]).endsWith(join('.culm', 'lock.takeover'))
+        String(a[1]).endsWith(join('.culm', 'lock.takeover'))
       ) {
         failedOnce = true
-        // Simulate concurrent holder removing .culm while we open lock.takeover (macOS reports EINVAL)
+        // Simulate concurrent removal while publishing lock.takeover (macOS reports EINVAL).
         await rm(lockPath, { force: true })
         throw Object.assign(new Error('EINVAL'), { code: 'EINVAL' })
       }
-      return realOpen(...a)
+      return realLink(...a)
     },
   )
   syncBuiltinESMExports()
