@@ -18,15 +18,11 @@
           "3": 88
         }
       },
-      "overall": [
-        "FAIL"
-      ],
+      "overall": ["FAIL"],
       "largestStepInARegion": 255,
       "picturesThatChange": 37,
       "picturesOverOneCode": 37,
-      "picturesCompared": [
-        359
-      ],
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 7,
@@ -55,15 +51,11 @@
           "3": 60
         }
       },
-      "overall": [
-        "FAIL"
-      ],
+      "overall": ["FAIL"],
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
-      "picturesCompared": [
-        359
-      ],
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,
@@ -94,15 +86,11 @@
           "3": 88
         }
       },
-      "overall": [
-        "FAIL"
-      ],
+      "overall": ["FAIL"],
       "largestStepInARegion": 255,
       "picturesThatChange": 37,
       "picturesOverOneCode": 37,
-      "picturesCompared": [
-        359
-      ],
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 7,
@@ -131,15 +119,11 @@
           "3": 60
         }
       },
-      "overall": [
-        "FAIL"
-      ],
+      "overall": ["FAIL"],
       "largestStepInARegion": 1,
       "picturesThatChange": 168,
       "picturesOverOneCode": 0,
-      "picturesCompared": [
-        359
-      ],
+      "picturesCompared": [359],
       "changesAtOnePixel": {
         "Luminance": {
           "most": 0,

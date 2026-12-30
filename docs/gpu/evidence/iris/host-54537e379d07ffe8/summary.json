@@ -2,14 +2,7 @@
   "analyzer": "EA IRIS",
   "binarySha256": "f84820bf69b9d6121239f41e8363c5354814b1e3e10de4cc738f5616313d25c7",
   "settingsSha256": "9b9bbaec85c3c0a04a16d12e1c71299fe58797c42f4b24a04f6489d69b541572",
-  "args": [
-    "-v",
-    "clip.avi",
-    "-p",
-    "false",
-    "-r",
-    "false"
-  ],
+  "args": ["-v", "clip.avi", "-p", "false", "-r", "false"],
   "runs": [
     {
       "fixture": "achromatic",
@@ -27,9 +20,7 @@
           "0": 180
         }
       },
-      "overall": [
-        "FAIL"
-      ],
+      "overall": ["FAIL"],
       "meetsFixtureExpectation": true
     },
     {
@@ -46,9 +37,7 @@
           "0": 180
         }
       },
-      "overall": [
-        "PASS"
-      ],
+      "overall": ["PASS"],
       "meetsFixtureExpectation": true
     },
     {
@@ -69,9 +58,7 @@
           "3": 159
         }
       },
-      "overall": [
-        "FAIL"
-      ],
+      "overall": ["FAIL"],
       "meetsFixtureExpectation": true
     },
     {
@@ -88,9 +75,7 @@
           "0": 180
         }
       },
-      "overall": [
-        "PASS"
-      ],
+      "overall": ["PASS"],
       "meetsFixtureExpectation": true
     }
   ],
