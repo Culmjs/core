@@ -647,3 +647,31 @@ test('a page is opened with no mouse over it, so its first block is not measured
     await page.close()
   }
 })
+
+test('a page whose process dies is noticed at once, by what runs, what loads and what is asked later, and the next page is unharmed', async t => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  // the picture is never answered, so the page never finishes loading
+  let asked!: () => void
+  const loading = new Promise<void>(r => (asked = r))
+  await page.answer(async url => {
+    if (!url.endsWith('.png')) return HTML('<img src="/a.png">')
+    asked()
+    return new Promise(() => {})
+  })
+  const from = performance.now()
+  const went = page.goto('https://site.culm.invalid/', 60000)
+  await loading
+  const running = assert.rejects(
+    page.evaluate('new Promise(() => {})'),
+    /the page crashed/,
+  )
+  await page.goto('chrome://crash', 60000)
+  assert.match((await went).problem ?? '', /the page crashed/)
+  await running
+  await assert.rejects(page.evaluate('1'), /the page crashed/)
+  assert.ok(performance.now() - from < 30_000)
+  const next = await browser.newPage()
+  t.after(() => next.close())
+  assert.equal(await next.evaluate('1 + 1'), 2)
+})

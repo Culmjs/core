@@ -374,10 +374,22 @@ type Cdp = {
   ): Promise<Json>
   on(session: string, method: string, fn: (p: Json) => void): void
   off(session: string, method: string, fn: (p: Json) => void): void
-  once(session: string, method: string, ms: number): Promise<Json>
+  /** Waits for an event; `stop` gives up the wait. */
+  once(
+    session: string,
+    method: string,
+    ms: number,
+  ): { came: Promise<Json>; stop(): void }
   /** Forgets every listener of a session. */
   drop(session: string): void
+  /** Fails what waits for Chrome, now and from now on. */
+  end(reason: string): void
 }
+
+/** Chrome or a page of it is gone or silent: what was asked could not be done, and that is no fault of the page. */
+export class NoAnswer extends Error {}
+const CRASHED =
+  'the page crashed: its Chrome process ended, most often for lack of memory'
 
 /** The DevTools pipe: JSON messages, each ended by a NUL byte, written to fd 3 and read from fd 4. */
 function connect(child: ChildProcess): Cdp {
@@ -385,16 +397,41 @@ function connect(child: ChildProcess): Cdp {
   const inn = child.stdio[4] as NodeJS.ReadableStream
   out.on('error', () => {})
   let seq = 0
-  let closed = false
-  const calls = new Map<number, { ok(r: Json): void; no(e: Error): void }>()
+  /** Why nothing is answered any more. */
+  let ended: string | undefined
+  const crashed = new Set<string>()
+  const calls = new Map<
+    number,
+    { session?: string; ok(r: Json): void; no(e: Error): void }
+  >()
   const listeners = new Map<string, ((p: Json) => void)[]>()
   const key = (s: string, m: string) => `${s}|${m}`
-  const failAll = (reason: string) => {
-    if (closed) return
-    closed = true
-    for (const c of calls.values()) c.no(new Error(reason))
-    calls.clear()
+  const end = (reason: string) => {
+    if (ended) return
+    ended = reason
+    for (const c of [...calls.values()]) c.no(new NoAnswer(reason))
   }
+  /** What call `id` gets, for at most `ms`. */
+  const wait = (
+    id: number,
+    session: string | undefined,
+    ms: number,
+    late: string,
+  ) =>
+    new Promise<Json>((ok, no) => {
+      if (ended) return no(new NoAnswer(ended))
+      if (session && crashed.has(session)) return no(new NoAnswer(CRASHED))
+      const done =
+        <T>(settle: (v: T) => void) =>
+        (v: T) => {
+          clearTimeout(timer)
+          calls.delete(id)
+          settle(v)
+        }
+      const call = { session, ok: done(ok), no: done(no) }
+      const timer = setTimeout(() => call.no(new NoAnswer(late)), ms)
+      calls.set(id, call)
+    })
   const got = (text: string) => {
     let m: Json
     try {
@@ -403,9 +440,13 @@ function connect(child: ChildProcess): Cdp {
       return
     }
     if (!m || typeof m !== 'object') return
+    if (m.method === 'Inspector.targetCrashed') {
+      crashed.add(m.sessionId)
+      for (const c of [...calls.values()])
+        if (c.session === m.sessionId) c.no(new NoAnswer(CRASHED))
+    }
     if (m.id !== undefined) {
       const c = calls.get(m.id)
-      calls.delete(m.id)
       if (m.error) c?.no(new Error(m.error.message))
       else c?.ok(m.result)
     } else
@@ -427,8 +468,8 @@ function connect(child: ChildProcess): Cdp {
     }
     if (start < chunk.length) parts.push(chunk.subarray(start))
   })
-  child.once('close', () => failAll('Chrome closed'))
-  child.once('error', e => failAll(e instanceof Error ? e.message : String(e)))
+  child.once('close', () => end('Chrome closed'))
+  child.once('error', e => end(e instanceof Error ? e.message : String(e)))
   const on: Cdp['on'] = (s, m, fn) => {
     const k = key(s, m)
     listeners.set(k, [...(listeners.get(k) ?? []), fn])
@@ -446,42 +487,25 @@ function connect(child: ChildProcess): Cdp {
       for (const k of [...listeners.keys()])
         if (k.startsWith(`${s}|`)) listeners.delete(k)
     },
-    send: (method, params = {}, session, ms = 60000) =>
-      new Promise((ok, no) => {
-        if (closed) return no(new Error('Chrome closed'))
-        const id = ++seq
-        const timer = setTimeout(() => {
-          calls.delete(id)
-          no(new Error(`${method} did not answer within ${ms} ms`))
-        }, ms)
-        calls.set(id, {
-          ok: r => (clearTimeout(timer), ok(r)),
-          no: e => (clearTimeout(timer), no(e)),
-        })
+    end,
+    send(method, params = {}, session, ms = 60000) {
+      const id = ++seq
+      const late = `${method} did not answer within ${ms} ms`
+      const answer = wait(id, session, ms, late)
+      if (calls.has(id))
         out.write(
           JSON.stringify({ id, method, params, sessionId: session }) + '\0',
         )
-      }),
-    once: (s, m, ms) =>
-      new Promise((ok, no) => {
-        const k = key(s, m)
-        const timer = setTimeout(() => {
-          listeners.set(
-            k,
-            (listeners.get(k) ?? []).filter(f => f !== fire),
-          )
-          no(new Error(`${m} did not happen within ${ms} ms`))
-        }, ms)
-        const fire = (p: Json) => {
-          clearTimeout(timer)
-          listeners.set(
-            k,
-            (listeners.get(k) ?? []).filter(f => f !== fire),
-          )
-          ok(p)
-        }
-        on(s, m, fire)
-      }),
+      return answer
+    },
+    once(s, m, ms) {
+      const id = ++seq
+      const fire = (p?: Json) => calls.get(id)?.ok(p)
+      on(s, m, fire)
+      const late = `${m} did not happen within ${ms} ms`
+      const came = wait(id, s, ms, late).finally(() => off(s, m, fire))
+      return { came, stop: () => fire() }
+    },
   }
 }
 
@@ -695,10 +719,24 @@ async function hook(cdp: Cdp, owner: Owner, session: string) {
 }
 
 async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
+  // sent once and waited for long: a loaded machine is slow to answer, and one that never does would be waited for again at every page
   const make = (at?: object) =>
-    cdp.send('Target.createTarget', { url: 'about:blank', ...at })
+    cdp
+      .send(
+        'Target.createTarget',
+        { url: 'about:blank', ...at },
+        undefined,
+        120000,
+      )
+      .catch(e => {
+        if (e instanceof NoAnswer) cdp.end('Chrome stopped answering')
+        throw e
+      })
   // the headless shell on Linux has the mouse at 0,0, so a window there has the page's first block hovered; other Chromes have no mouse and refuse a place
-  const { targetId } = await make({ left: 50, top: 50 }).catch(() => make())
+  const { targetId } = await make({ left: 50, top: 50 }).catch(e => {
+    if (e instanceof NoAnswer) throw e
+    return make()
+  })
   let timer: NodeJS.Timeout | undefined
   const sessionId = await Promise.race([
     hub.slot(targetId).p,
@@ -878,40 +916,12 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       await hook(cdp, owner, sessionId)
     },
     async goto(url, timeoutMs) {
-      let cancel: (() => void) | undefined
-      const loaded = new Promise<Json>((ok, no) => {
-        let settled = false
-        const onLoad = (p: Json) => {
-          if (settled) return
-          settled = true
-          clearTimeout(timer)
-          cdp.off(sessionId, 'Page.loadEventFired', onLoad)
-          ok(p)
-        }
-        const timer = setTimeout(() => {
-          if (settled) return
-          settled = true
-          cdp.off(sessionId, 'Page.loadEventFired', onLoad)
-          no(
-            new Error(
-              `Page.loadEventFired did not happen within ${timeoutMs} ms`,
-            ),
-          )
-        }, timeoutMs)
-        cancel = () => {
-          if (settled) return
-          settled = true
-          clearTimeout(timer)
-          cdp.off(sessionId, 'Page.loadEventFired', onLoad)
-          ok(undefined)
-        }
-        cdp.on(sessionId, 'Page.loadEventFired', onLoad)
-      })
-      loaded.catch(() => {})
+      const load = cdp.once(sessionId, 'Page.loadEventFired', timeoutMs)
+      load.came.catch(() => {})
       try {
         const nav = await s('Page.navigate', { url }, timeoutMs)
         if (nav.errorText) return { ok: false, problem: String(nav.errorText) }
-        await loaded
+        await load.came
         return { ok: true }
       } catch (e) {
         return {
@@ -919,7 +929,7 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
           problem: e instanceof Error ? e.message : String(e),
         }
       } finally {
-        cancel?.()
+        load.stop()
       }
     },
     async evaluate<T>(
