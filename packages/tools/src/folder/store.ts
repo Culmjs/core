@@ -252,11 +252,25 @@ async function putAtomic(
   path: string,
   body: string | Uint8Array,
 ) {
+  const old = await lstat(path).catch(e => {
+    if (code(e) !== 'ENOENT') throw e
+  })
+  const mode = old?.isFile() ? old.mode & 0o777 : undefined
+  if (mode !== undefined && (mode & 0o222) === 0)
+    throw new Error(`Cannot overwrite ${path} because it is read-only.`)
+
   const tmp = join(culm, 'tmp', randomUUID())
   await mkdir(dirname(tmp), { recursive: true })
   await mkdir(dirname(path), { recursive: true })
+  const fh = await open(tmp, 'wx', mode)
   try {
-    await writeFile(tmp, body, { flag: 'wx' })
+    try {
+      await fh.writeFile(body)
+      // The umask may have removed permissions when the file was created.
+      if (mode !== undefined) await fh.chmod(mode)
+    } finally {
+      await fh.close()
+    }
     await rename(tmp, path)
   } catch (e) {
     await rm(tmp, { force: true }).catch(() => {})
