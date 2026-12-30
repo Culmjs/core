@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Culm now colours GLSL and WGSL in [code blocks](docs/overview.md#code-with-colours) ([#29](https://github.com/Culmjs/core/issues/29)).
 - `culm build` and `culm check` now give one line of advice listing [JSON pages](docs/folder-sites.md) that the header menu leaves out because they omit `inMenu` ([#55](https://github.com/Culmjs/core/issues/55)).
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
+- `embed` gains the `internet-archive` provider (`https://archive.org/embed/{id}`).
 
 ### Fixed
 

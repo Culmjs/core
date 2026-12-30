@@ -107,6 +107,42 @@ test('a host reads the provider table through the public entries, and cannot cha
   assert.equal(EMBEDS.youtube.src, before)
 })
 
+test('internet-archive builds frame and link URLs for a valid id and refuses invalid ones', () => {
+  assert.equal(
+    embedUrl('internet-archive', 'penneys_toys', 'src'),
+    'https://archive.org/embed/penneys_toys',
+  )
+  assert.equal(
+    embedUrl('internet-archive', 'penneys_toys'),
+    'https://archive.org/details/penneys_toys',
+  )
+  assert.equal(
+    embedUrl('internet-archive', 'my.book-1', 'src'),
+    'https://archive.org/embed/my.book-1',
+  )
+  assert.equal(embedUrl('internet-archive', 'penneys_toys', 'poster'), null)
+  assert.ok(EMBED_ORIGINS.includes('https://archive.org'))
+
+  for (const id of [
+    '.',
+    '..',
+    '.item',
+    '-item',
+    '_item',
+    '../x',
+    'a?b=1',
+    'a#b',
+    'a/b',
+    'a'.repeat(101),
+    '',
+  ])
+    assert.equal(
+      embedUrl('internet-archive', id, 'src'),
+      null,
+      JSON.stringify(id),
+    )
+})
+
 test('ted builds its frame and talk addresses from a talk slug and refuses bad ids', () => {
   const id = 'brene_brown_the_power_of_vulnerability'
   assert.equal(embedUrl('ted', id, 'src'), `https://embed.ted.com/talks/${id}`)
