@@ -1095,6 +1095,68 @@ test('restore after removePage writes the stored files back, comments and tabs i
   assert.deepEqual(await store.get(SITE, n + 2), await store.get(SITE, n))
 })
 
+async function renamedPage() {
+  const { dir, registry, store } = await open(two())
+  await commented(dir)
+  const upper = join(dir, 'pages/About.json')
+  const lower = join(dir, 'pages/about.json')
+  await fsp.rename(lower, upper)
+  hand(dir, 'about.json', 'About.json', 'site.json')
+  const to = (await headOf(store)).revision
+  const original = await readProject(dir)
+  const edit = await apply(store, registry, both(to, 'edit'))
+  assert.ok(edit.ok, JSON.stringify(edit))
+  await fsp.rename(upper, lower)
+  hand(dir, 'About.json', 'about.json', 'site.json')
+  const baseRevision = (await headOf(store)).revision
+  return {
+    dir,
+    registry,
+    store,
+    original,
+    request: { site: SITE, to, baseRevision, key: 'restore' },
+  }
+}
+
+test('restore after a case-only page rename puts back the stored name and text', async () => {
+  const { dir, registry, store, original, request } = await renamedPage()
+  const r = await restore(store, registry, request)
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.deepEqual(await readProject(dir), original)
+  assert.equal((await headOf(store)).revision, r.revision)
+})
+
+test('restore after a case-only page rename refuses a later save and keeps it', async () => {
+  const { dir, registry, request } = await renamedPage()
+  const expected = await readProject(dir)
+  const page = 'pages/about.json'
+  const saved = expected.get(page)!.replace('"B"', '"Saved"')
+  expected.set(page, saved)
+  const store = await fileStore(dir, registry, {
+    after(step) {
+      if (step === 5) writeFileSync(join(dir, page), saved)
+    },
+  })
+  const r = await restore(store, registry, request)
+  assert.equal(codeOf(r), 'SOURCE_CONFLICT')
+  assert.deepEqual(await readProject(dir), expected)
+  assert.ok(!existsSync(journalFile(dir)))
+})
+
+test('an interrupted restore undoes a case-only page rename and its edits', async () => {
+  const { dir, registry, request } = await renamedPage()
+  const before = await readProject(dir)
+  const store = await fileStore(dir, registry, {
+    after(step) {
+      if (step === 7) throw new Error('disk full')
+    },
+  })
+  await assert.rejects(restore(store, registry, request), /disk full/)
+  assert.deepEqual(await readProject(dir), before)
+  assert.equal((await headOf(store)).revision, request.baseRevision)
+  assert.ok(!existsSync(journalFile(dir)))
+})
+
 test('a store that outlives the deletion of .culm/ never restarts at an old number', async () => {
   const { dir, registry } = await project(two())
   const store = await fileStore(dir, registry, { now: () => 1_000_000_000_000 })

@@ -1054,6 +1054,33 @@ export async function fileStore(
     return { write, remove, notes: [], problems: [] }
   }
 
+  /** A restore can write About.json and remove about.json. Where both names
+   * address one entry, check and journal it once under its current name, then
+   * publish the replacement under the stored name. Keep the logical edits intact. */
+  async function pageRenames(
+    writes: Record<string, string>,
+    remove: Set<string>,
+    mine: ReadonlyMap<string, string>,
+  ) {
+    const renameTo = new Map<string, string>()
+    for (const p of Object.keys(writes)) {
+      if (!remove.size) break
+      if (!p.startsWith('pages/') || mine.has(p)) continue
+      const path = join(dir, p)
+      // A link to the page is a separate entry, even with the same realpath.
+      if (!(await isPlain(path))) continue
+      const actual = await realpath(path).catch(() => undefined)
+      if (!actual) continue
+      const from = `${dirname(p)}/${basename(actual)}`
+      if (!remove.has(from) || from.toLowerCase() !== p.toLowerCase()) continue
+      remove.delete(from)
+      renameTo.set(from, p)
+      writes[from] = writes[p]
+      delete writes[p]
+    }
+    return renameTo
+  }
+
   /** What the history holds for the commit's key, up to revision `upTo`: the first receipt for the same request, or a key conflict for another. */
   async function storedKey(c: OwnCommit, upTo: number) {
     for (const n of (await numbers()).filter(n => n <= upTo)) {
@@ -1336,6 +1363,8 @@ export async function fileStore(
             problems: edits.problems,
           })
         const writes = { ...edits.write }
+        const remove = new Set(edits.remove)
+        const renameTo = restored && (await pageRenames(writes, remove, mine))
         const was = new Map(loaded.files.map(f => [f.path, f.text]))
         // a file the server writes itself (culm.json by the limits op): edited from its text as loaded here, under the lock, and checked like any other write below
         const own = c.own && c.own.edit(was.get(c.own.path) ?? '')
@@ -1355,7 +1384,7 @@ export async function fileStore(
         }
         /** Each shader path that is a link as this check reads it, with its text: the renames below may let only such a link read a renamed file's new text. */
         const linkAt = new Map<string, string>()
-        for (const p of [...Object.keys(writes), ...edits.remove]) {
+        for (const p of [...Object.keys(writes), ...remove]) {
           let now1
           if (shaderPath(p)) {
             const l = await readlink(join(dir, p)).catch(() => undefined)
@@ -1375,7 +1404,7 @@ export async function fileStore(
           if (now1 !== (was.get(p) ?? null))
             return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
         }
-        const paths = [...Object.keys(writes), ...edits.remove]
+        const paths = [...Object.keys(writes), ...remove]
         for (const p of paths)
           if (!(await realFolders(p)))
             return end<Refusal>({
@@ -1438,7 +1467,7 @@ export async function fileStore(
           // 5. the journal
           const steps: [string, string | undefined][] = [
             ...Object.entries(writes),
-            ...edits.remove.map(p => [p, undefined] as [string, undefined]),
+            ...Array.from(remove, p => [p, undefined] as [string, undefined]),
           ]
           const sums = Object.fromEntries(
             steps.map(([p, t]) => [p, t === undefined ? null : sha(t)]),
@@ -1501,7 +1530,7 @@ export async function fileStore(
               await undo(done)
               return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
             }
-            await projectFile(p, t, p === c.own?.path)
+            await projectFile(renameTo?.get(p) ?? p, t, p === c.own?.path)
             done.add(p)
             if (p === 'culm.json') cfg = t ?? null
             if (!hooked) {
