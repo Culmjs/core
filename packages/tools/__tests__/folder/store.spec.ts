@@ -155,6 +155,28 @@ const two = () =>
 const both = (base: number, key: string) =>
   req(base, key, [set('t1', 'A'), set('a1', 'B', { page: 'about' })])
 
+test('head reads no stored texts when the history is intact and there is no journal', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const reads = mock.method(fsp, 'readFile')
+  syncBuiltinESMExports()
+  try {
+    assert.equal((await headOf(store)).revision, r0 + 1)
+    const blobs = join(dir, '.culm/blobs')
+    const record = join(dir, '.culm/revisions', `${r0 + 1}.json`)
+    const files = reads.mock.calls.map(c => String(c.arguments[0]))
+    assert.equal(files.filter(f => f === record).length, 1)
+    assert.deepEqual(
+      files.filter(f => dirname(f) === blobs),
+      [],
+    )
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
 test('each commit reads each existing revision once under the lock', async () => {
   const reads = mock.method(fsp, 'readFile')
   syncBuiltinESMExports()
@@ -1129,6 +1151,24 @@ test('writing the newest whole revision into a damaged head leaves history writa
   )
   assert.ok(result.ok, JSON.stringify(result))
   assert.ok(existsSync(join(dir, `.culm/revisions/${head}.json`)))
+})
+
+test('a damaged head with a newer Culm record calls for an upgrade even when an older revision is whole', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const file = join(dir, `.culm/revisions/${r0 + 1}.json`)
+  const rec = JSON.parse(readFileSync(file, 'utf8'))
+  writeFileSync(file, JSON.stringify({ ...rec, v: 2 }))
+  writeFileSync(join(dir, '.culm/head'), '')
+  const before = snap(join(dir, '.culm'))
+
+  const reopened = await fileStore(dir, registry)
+  const h = await reopened.head(SITE)
+  assert.ok('problems' in h, JSON.stringify(h))
+  assert.match(h.problems[0].message, /newer Culm.*upgrade @culmjs\/tools/)
+  assert.doesNotMatch(h.problems[0].message, /write revision|delete/)
+  assert.deepEqual(snap(join(dir, '.culm')), before)
 })
 
 const laterRecords: [string, (rec: Record<string, unknown>) => void, number][] =
