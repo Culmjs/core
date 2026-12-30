@@ -156,6 +156,28 @@ const two = () =>
 const both = (base: number, key: string) =>
   req(base, key, [set('t1', 'A'), set('a1', 'B', { page: 'about' })])
 
+test('head reads no stored texts when the history is intact and there is no journal', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const reads = mock.method(fsp, 'readFile')
+  syncBuiltinESMExports()
+  try {
+    assert.equal((await headOf(store)).revision, r0 + 1)
+    const blobs = join(dir, '.culm/blobs')
+    const record = join(dir, '.culm/revisions', `${r0 + 1}.json`)
+    const files = reads.mock.calls.map(c => String(c.arguments[0]))
+    assert.equal(files.filter(f => f === record).length, 1)
+    assert.deepEqual(
+      files.filter(f => dirname(f) === blobs),
+      [],
+    )
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
 test('each commit reads each existing revision once under the lock', async () => {
   const reads = mock.method(fsp, 'readFile')
   syncBuiltinESMExports()
@@ -1113,14 +1135,16 @@ test('get(revision) returns the document of that revision with comments ignored 
 })
 
 // Review Focus 5
-const damages: [string, (dir: string, head: number) => string][] = [
+const damages: [string, (dir: string, head: number) => string, RegExp][] = [
   [
     'head empty',
     dir => (writeFileSync(join(dir, '.culm/head'), ''), '.culm/head'),
+    /write revision \d+ into \.culm\/head/,
   ],
   [
     'head not a number',
     dir => (writeFileSync(join(dir, '.culm/head'), 'abc\n'), '.culm/head'),
+    /write revision \d+ into \.culm\/head/,
   ],
   [
     'a revision record that does not parse',
@@ -1128,10 +1152,12 @@ const damages: [string, (dir: string, head: number) => string][] = [
       writeFileSync(join(dir, `.culm/revisions/${head}.json`), '{ "files": '),
       `.culm/revisions/${head}.json`
     ),
+    /write revision \d+ into \.culm\/head/,
   ],
   [
     'head deleted while revisions exist',
     dir => (rmSync(join(dir, '.culm/head')), '.culm/head'),
+    /write revision \d+ into \.culm\/head/,
   ],
   [
     'a non-head record that does not parse',
@@ -1139,6 +1165,7 @@ const damages: [string, (dir: string, head: number) => string][] = [
       writeFileSync(join(dir, `.culm/revisions/${head - 1}.json`), 'nope'),
       `.culm/revisions/${head - 1}.json`
     ),
+    /delete \.culm\/revisions\/\d+\.json/,
   ],
   [
     'a blob missing',
@@ -1150,25 +1177,141 @@ const damages: [string, (dir: string, head: number) => string][] = [
       rmSync(join(dir, '.culm/blobs', h))
       return `.culm/blobs/${h}`
     },
+    /write revision \d+ into \.culm\/head/,
   ],
 ]
-for (const [damage, hurt] of damages)
+for (const [damage, hurt, advice] of damages)
   test(`${damage}: head returns a problem naming the file, and nothing is rewritten`, async () => {
     const { dir, registry, store } = await open(two())
     const r0 = (await headOf(store)).revision
     assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
-    const file = hurt(dir, r0 + 1)
+    const r1 = r0 + 1
+    assert.ok((await apply(store, registry, req(r1, 'b', [set('t1', 'B')]))).ok)
+    const head = r1 + 1
+    const file = hurt(dir, head)
     const before = snap(join(dir, '.culm'))
     const s = await fileStore(dir, registry)
     const h = await s.head(SITE)
     assert.ok('problems' in h, JSON.stringify(h))
     assert.equal((h.problems[0] as { file?: string }).file, file)
-    assert.match(h.problems[0].message, /delete \.culm to/)
+    assert.match(h.problems[0].message, advice)
     assert.equal(await s.get(SITE, r0), undefined)
-    const r = await apply(s, registry, req(r0 + 1, 'b', [set('t1', 'B')]))
+    const r = await apply(s, registry, req(head, 'c', [set('t1', 'C')]))
     assert.ok(!r.ok)
     assert.deepEqual(snap(join(dir, '.culm')), before)
   })
+
+test('removing a damaged old record leaves the later history writable', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const first = r0 + 1
+  assert.ok(
+    (await apply(store, registry, req(first, 'b', [set('t1', 'B')]))).ok,
+  )
+  const head = first + 1
+  const file = join(dir, `.culm/revisions/${first}.json`)
+  writeFileSync(file, '')
+
+  const damaged = await fileStore(dir, registry)
+  const h = await damaged.head(SITE)
+  assert.ok('problems' in h, JSON.stringify(h))
+  assert.match(
+    h.problems[0].message,
+    new RegExp(`delete \\.culm/revisions/${first}\\.json`),
+  )
+
+  rmSync(file)
+  const repaired = await fileStore(dir, registry)
+  assert.equal((await headOf(repaired)).revision, head)
+  const result = await apply(
+    repaired,
+    registry,
+    req(head, 'c', [set('t1', 'C')]),
+  )
+  assert.ok(result.ok, JSON.stringify(result))
+  assert.ok(existsSync(join(dir, `.culm/revisions/${head}.json`)))
+})
+
+test('an unreadable head gives advice that preserves the history', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const head = join(dir, '.culm/head')
+  const real = fsp.readFile
+  const fault = mock.method(
+    fsp,
+    'readFile',
+    async (...a: Parameters<typeof real>) => {
+      if (a[0] === head)
+        throw Object.assign(new Error('injected'), { code: 'EACCES' })
+      return real(...a)
+    },
+  )
+  syncBuiltinESMExports()
+  try {
+    const check = async (advice: RegExp) => {
+      const h = await store.head(SITE)
+      assert.ok('problems' in h, JSON.stringify(h))
+      const { message } = h.problems[0]
+      assert.match(message, /\.culm\/head cannot be read/)
+      assert.doesNotMatch(message, /delete \.culm/)
+      assert.match(message, advice)
+    }
+    await check(new RegExp(`write revision ${r0 + 1} into \\.culm/head`))
+
+    await fsp.rename(join(dir, '.culm/revisions'), join(dir, 'revisions'))
+    await check(/make \.culm\/head readable to keep the rest of the history/)
+  } finally {
+    fault.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('writing the newest whole revision into a damaged head leaves history writable', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const head = r0 + 1
+  writeFileSync(join(dir, '.culm/head'), '')
+
+  const damaged = await fileStore(dir, registry)
+  const h = await damaged.head(SITE)
+  assert.ok('problems' in h, JSON.stringify(h))
+  assert.match(
+    h.problems[0].message,
+    new RegExp(`write revision ${head} into \\.culm/head`),
+  )
+
+  writeFileSync(join(dir, '.culm/head'), `${head}\n`)
+  const repaired = await fileStore(dir, registry)
+  assert.equal((await headOf(repaired)).revision, head)
+  const result = await apply(
+    repaired,
+    registry,
+    req(head, 'b', [set('t1', 'B')]),
+  )
+  assert.ok(result.ok, JSON.stringify(result))
+  assert.ok(existsSync(join(dir, `.culm/revisions/${head}.json`)))
+})
+
+test('a damaged head with a newer Culm record calls for an upgrade even when an older revision is whole', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const file = join(dir, `.culm/revisions/${r0 + 1}.json`)
+  const rec = JSON.parse(readFileSync(file, 'utf8'))
+  writeFileSync(file, JSON.stringify({ ...rec, v: 2 }))
+  writeFileSync(join(dir, '.culm/head'), '')
+  const before = snap(join(dir, '.culm'))
+
+  const reopened = await fileStore(dir, registry)
+  const h = await reopened.head(SITE)
+  assert.ok('problems' in h, JSON.stringify(h))
+  assert.match(h.problems[0].message, /newer Culm.*upgrade @culmjs\/tools/)
+  assert.doesNotMatch(h.problems[0].message, /write revision|delete/)
+  assert.deepEqual(snap(join(dir, '.culm')), before)
+})
 
 const laterRecords: [string, (rec: Record<string, unknown>) => void, number][] =
   [
@@ -1476,7 +1619,10 @@ test('a revision record that names a path outside the project is damage; restore
     JSON.stringify(r.problems).includes(`.culm/revisions/${n}.json`),
     JSON.stringify(r.problems),
   )
-  assert.match(JSON.stringify(r.problems), /delete \.culm to/)
+  assert.match(
+    JSON.stringify(r.problems),
+    new RegExp(`delete \\.culm/revisions/${n}\\.json`),
+  )
   assert.ok(!existsSync(join(dir, '..', 'evil.json')))
   rmSync(join(dir, '..', 'evil.json'), { force: true })
 })
