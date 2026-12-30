@@ -464,6 +464,8 @@ Measure never downloads a browser and never contacts an address outside the comp
 
 `restore` makes an earlier revision the new head, keeping the history. On a folder site it writes the stored file contents back, so comments and layout return exactly. It needs `baseRevision` and a `key`. A revision older than the 200 a folder keeps is `UNSUPPORTED_CAPABILITY`.
 
+`restore` is refused if the earlier revision would put a form with required fields back under a show condition (or into repeated rows, or on a page that is off): required content has to stay reachable, so taking the `required` mark off it is not a way around the refusal.
+
 ### `build`
 
 Builds the site to its output folder and summarises the manifest. It is the same build as `culm build`, run on the files as they are now, and stops on a damaged `.culm/journal.json` or `culm.json` drift (`analytics`, `head`, `features.gpu`; standalone `render` stops on the same drift).
