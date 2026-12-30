@@ -839,7 +839,13 @@ export async function fileStore(
     try {
       text = await plainText(join(culm, 'head'))
     } catch (e) {
-      if (code(e) !== 'ENOENT') return bad('.culm/head', 'cannot be read')
+      if (code(e) !== 'ENOENT')
+        return bad(
+          '.culm/head',
+          'cannot be read',
+          (await headAdvice()) ??
+            'make .culm/head readable to keep the rest of the history',
+        )
       // no history, or a history that lost its head: the second is damage, never a new start
       const recs = await names('revisions', RECORD)
       const left = recs.length + (await names('blobs', HEX)).length

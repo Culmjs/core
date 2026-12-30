@@ -1127,6 +1127,41 @@ test('removing a damaged old record leaves the later history writable', async ()
   assert.ok(existsSync(join(dir, `.culm/revisions/${head}.json`)))
 })
 
+test('an unreadable head gives advice that preserves the history', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const head = join(dir, '.culm/head')
+  const real = fsp.readFile
+  const fault = mock.method(
+    fsp,
+    'readFile',
+    async (...a: Parameters<typeof real>) => {
+      if (a[0] === head)
+        throw Object.assign(new Error('injected'), { code: 'EACCES' })
+      return real(...a)
+    },
+  )
+  syncBuiltinESMExports()
+  try {
+    const check = async (advice: RegExp) => {
+      const h = await store.head(SITE)
+      assert.ok('problems' in h, JSON.stringify(h))
+      const { message } = h.problems[0]
+      assert.match(message, /\.culm\/head cannot be read/)
+      assert.doesNotMatch(message, /delete \.culm/)
+      assert.match(message, advice)
+    }
+    await check(new RegExp(`write revision ${r0 + 1} into \\.culm/head`))
+
+    await fsp.rename(join(dir, '.culm/revisions'), join(dir, 'revisions'))
+    await check(/make \.culm\/head readable to keep the rest of the history/)
+  } finally {
+    fault.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
 test('writing the newest whole revision into a damaged head leaves history writable', async () => {
   const { dir, registry, store } = await open(two())
   const r0 = (await headOf(store)).revision
