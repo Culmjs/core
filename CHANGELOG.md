@@ -20,6 +20,12 @@ One line for each release. The sections below list every change.
 - **beta.2:** compile options for products that embed Culm, and three form providers.
 - **beta.1:** the first beta on npm.
 
+## [Unreleased]
+
+### Added
+
+- `embed` gains the `internet-archive` provider (`https://archive.org/embed/{id}`).
+
 ## [0.0.1-beta.11] - 2026-12-29
 
 ### Added

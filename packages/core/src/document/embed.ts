@@ -106,6 +106,14 @@ export const EMBEDS: Readonly<Record<string, Readonly<EmbedSpec>>> = {
     h: 700,
     form: true,
   },
+  // format from https://help.archive.org/
+  'internet-archive': {
+    name: 'Internet Archive',
+    re: '^[A-Za-z0-9._-]{1,100}$',
+    src: 'https://archive.org/embed/{id}',
+    page: 'https://archive.org/details/{id}',
+    allow: 'fullscreen',
+  },
 }
 Object.freeze(EMBEDS)
 for (const row of Object.values(EMBEDS)) Object.freeze(row)
