@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EMBEDS, EMBED_ORIGINS, embedUrl } from '../../src/document/embed.ts'
+import { KINDS } from '../../src/document/kinds.ts'
 
 test('embedUrl builds each address from the table after the id passes', () => {
   assert.equal(
@@ -127,4 +128,16 @@ test('ted builds its frame and talk addresses from a talk slug and refuses bad i
     '',
   ])
     assert.equal(embedUrl('ted', bad, 'src'), null, JSON.stringify(bad))
+})
+
+test('the id of an embed may be as long as the longest pattern of a provider allows', () => {
+  const longest = Math.max(
+    ...Object.values(EMBEDS).flatMap(e =>
+      [...e.re.matchAll(/\{(?:\d+,)?(\d+)\}/g)].map(m => Number(m[1])),
+    ),
+  )
+  assert.equal(
+    (KINDS.embed.props.id as { maxLength: number }).maxLength,
+    longest,
+  )
 })
