@@ -30,6 +30,8 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
 
 `culm init <folder> [--from folder]` writes a blank one-page site (`culm.json` with no plug-in, `site.json` and `pages/home.json`) into a new or empty folder (`npx -p @culmjs/tools@beta culm init my-site`, then `npm install`; to use a checkout of the repository in place of npm, see "First run" in [overview.md](overview.md#first-run) for `--from .pack`). A folder that holds anything else than `package.json`, `package-lock.json` and `node_modules`, hidden files included, is refused; a `package.json` that is there stays as it is, and the command prints what it needs. It also writes a `package.json`, a `culm.schema.json`, a `.gitignore` and a `.gitattributes` that holds `packages/** -text`: an approval is of a package's bytes, and without that line a checkout with `core.autocrlf` rewrites them.
 
+`culm init` lists the files it wrote with forward slashes, including on Windows. If a write fails, it removes the empty folders it created and leaves existing folders in place.
+
 ## The files
 
 ### `culm.json`
@@ -208,6 +210,7 @@ One folder can hold pages in several languages:
   "id": "faabout",
   "title": "درباره ما",
   "slug": "/fa/about",
+  "inMenu": false,
   "lang": "fa",
   "translationOf": "about", // the id of the page in pages/about.json
   "root": { "kind": "column", "children": [] },
@@ -280,7 +283,9 @@ The `pages` list is the order of the pages. A file in `pages/` that the list doe
 }
 ```
 
-A page file that leaves out `on`, `inMenu` or `inFooter` is on and in no menu: write `"inMenu": true` on a page the header menu should list. The `addPage` operation works the same way.
+A page file that leaves out `on`, `inMenu` or `inFooter` is on and in no menu. Write `"inMenu": true` on a page the header menu should list. The `addPage` operation works the same way.
+
+Before beta.11, the header menu listed JSON pages that left out `inMenu`. If your site uses that menu, `culm build` and `culm check` name those pages on one line of advice. Both commands still succeed. Write `"inMenu": false` to keep a page out of the menu and silence the advice for it.
 
 A page may also hold `"navLabel"`, 1 to 60 characters with no space at either end. Its menu entries (header and footer) show it in place of `title`; the `<title>`, breadcrumbs and `llms.txt` keep `title`.
 
@@ -805,7 +810,7 @@ A problem names its block: `Block "acme.note" with its default settings: "size" 
 
 The server binds `127.0.0.1` only and has no option to bind elsewhere. It refuses a request whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>`. It serves `assets/` and `fonts/` (as `/_fonts/`) from the project and nothing outside them, including through a symbolic link. A file under `assets/` or `fonts/` is used (served, copied, hashed, measured) only when its real path lies inside that same folder; a link to a file elsewhere in the project, such as `site.json`, is refused by build and `check` with its file named (`check` stops with exit 1 before it opens a browser), and is a 404 in dev. So is a link to a dotfile, to a file in a dot folder, or to the prompt of a generated picture; but a link to a picture, a font or a video in a dot folder, by the ending of that file (`assets/logo.svg` to `assets/.src/logo.svg`) is used under its own name. A link to a folder that stays inside its own folder is skipped; one that leaves it, or the project, is refused like a file link, and a folder that cannot be read is a problem.
 
-On a save, the server waits 50 ms for the burst of file events to end, reloads the folder, compiles, and swaps the new pages in whole. It then sends a `reload` event and the page reloads itself.
+On a save, the server waits 50 ms for the burst of file events to end, reloads the folder, compiles, and swaps the new pages in whole. It then sends a `reload` event and the page reloads itself. Replacing an asset or font also reloads the page, even if the new file keeps the same size and modification time.
 
 When the save leaves a problem, the pages on screen stay the last good ones, and an overlay shows each problem as `file:line:column`, the message and the allowed values. Fix the file and the next save sends `reload`. Before the first good compile every page path answers 503 with the client script, so the overlay can show.
 

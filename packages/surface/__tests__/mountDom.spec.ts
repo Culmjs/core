@@ -422,6 +422,45 @@ test('an element moving into or out of an inline svg switches namespace', () => 
   })
 })
 
+test('a button loses aria-expanded when setStates removes its toggle', () => {
+  withFakeDom(({ doc, host }) => {
+    const s = make()
+    const added = s.apply([
+      {
+        op: 'add',
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'more',
+          kind: 'button',
+          props: { label: 'More' },
+          state: [{ name: 'extra', values: 'on-off', initial: 'off' }],
+          on: [{ on: 'click', do: { toggle: 'extra' } }],
+        },
+      },
+    ])
+    assert.ok(added.ok, JSON.stringify(added))
+    const view = mountSurface(host as any, { onAction: () => {} })
+    assert.equal(view.patch(s.snapshot()), true)
+    const root = host.shadowRoot!
+    const button = root.querySelector('button')!
+    assert.equal(button.getAttribute('aria-expanded'), 'false')
+
+    const removed = s.apply([{ op: 'setStates', id: 'more', on: null }])
+    assert.ok(removed.ok, JSON.stringify(removed))
+    assert.equal(view.patch(removed.patch), true)
+    assert.equal(root.querySelector('button'), button)
+    assert.equal(button.getAttribute('aria-expanded'), null)
+
+    const freshHost = doc.createElement('div')
+    const fresh = mountSurface(freshHost, { onAction: () => {} })
+    assert.equal(fresh.patch(s.snapshot()), true)
+    assert.deepEqual(treeOf(root), treeOf(freshHost.shadowRoot!))
+    view.destroy()
+    fresh.destroy()
+  })
+})
+
 test('removing a runtime-toggled state attribute removes it from the DOM instead of leaking it', () => {
   withFakeDom(({ host }) => {
     const view = mountSurface(host as any, { onAction: () => {} })
