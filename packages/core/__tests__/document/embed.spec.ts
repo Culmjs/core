@@ -126,6 +126,9 @@ test('internet-archive builds frame and link URLs for a valid id and refuses inv
   for (const id of [
     '.',
     '..',
+    '.item',
+    '-item',
+    '_item',
     '../x',
     'a?b=1',
     'a#b',
