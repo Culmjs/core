@@ -19,13 +19,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
-- When a page crashes in Chrome, `culm check` now says so at once and goes on with the other pages, in place of waiting 60 seconds for each step ([#47](https://github.com/Culmjs/core/issues/47)). A Chrome that stops answering ends the check after one wait of two minutes, not one for each page ([#46](https://github.com/Culmjs/core/issues/46)).
 - `restore` now puts back the stored page filename and text after a change in letter case, such as `About.json` to `about.json` ([#45](https://github.com/Culmjs/core/issues/45)).
 - When a file in `.culm` is damaged, Culm now explains how to keep the remaining history when possible and recommends upgrading if a newer Culm wrote the revision ([#41](https://github.com/Culmjs/core/issues/41)).
 - Commands such as `culm --version` start faster because only [`culm mcp`](docs/mcp.md) loads the MCP SDK ([#78](https://github.com/Culmjs/core/issues/78)).
 - When `setStates` removes a button's toggle, the [surface](docs/app/surfaces.md#operations) now removes `aria-expanded` so screen readers stop announcing the button as expandable ([#62](https://github.com/Culmjs/core/issues/62)).
 - The type declarations in `@culmjs/core`, `@culmjs/surface` and `@culmjs/webmcp` no longer repeat the browser scripts ([#30](https://github.com/Culmjs/core/issues/30)).
 - If Chrome closes during a render, `culm render` now exits with 2 and reports the reason, as `culm check` does ([#51](https://github.com/Culmjs/core/issues/51)).
+- When a page crashes in Chrome, `culm check` now says so at once and goes on with the other pages, in place of waiting 60 seconds for each step ([#47](https://github.com/Culmjs/core/issues/47)). A Chrome that stops answering ends the check after one wait of two minutes, not one for each page ([#46](https://github.com/Culmjs/core/issues/46)).
 - When [`restore`](docs/mcp.md) is refused because of a required form or field, the message now names what helps: another revision, or a write.
 - When a write to a [folder site](docs/folder-sites.md) is committed, each stored revision is read once instead of five times, so a long history slows writes less ([#77](https://github.com/Culmjs/core/issues/77)).
 - `culm check` compiles the site once instead of up to three times, which saves time on large sites ([#74](https://github.com/Culmjs/core/issues/74)).
