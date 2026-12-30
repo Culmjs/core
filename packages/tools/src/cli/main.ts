@@ -5,7 +5,6 @@ import { join, relative, resolve, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   buildFiles,
   buildPreflight,
@@ -35,8 +34,6 @@ import { failsCheck } from '@culmjs/core/measure'
 import { runMeasure } from '../measure/run.ts'
 import type { Browser } from '../measure/browser.ts'
 import { folderMcpOptions } from '../mcp/folderOptions.ts'
-import { createMcpServer } from '../mcp/server.ts'
-import { listenLocal } from '../mcp/http.ts'
 import { authoringSchema } from '../schema/authoring.ts'
 import { locateFinding } from '../folder/locateFinding.ts'
 import type { Finding, Report } from '@culmjs/core/measure'
@@ -1056,6 +1053,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
     }
 
+    // Only mcp reaches here. Keep the SDK out of every other command's startup.
+    const [{ createMcpServer }, { StdioServerTransport }] = await Promise.all([
+      import('../mcp/server.ts'),
+      import('@modelcontextprotocol/sdk/server/stdio.js'),
+    ])
     const options = Object.assign(
       await folderMcpOptions(cwd, project, values.chrome, undefined, {
         local: true,
@@ -1065,15 +1067,16 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         sections: values.sections,
       },
     )
-    const local =
-      port === undefined
-        ? undefined
-        : await listenLocal(
-            () => createMcpServer(options),
-            port,
-            line => err(`${line}\n`),
-          )
-    if (local) err(`MCP listening on http://127.0.0.1:${local.port}/\n`)
+    let local
+    if (port !== undefined) {
+      const { listenLocal } = await import('../mcp/http.ts')
+      local = await listenLocal(
+        () => createMcpServer(options),
+        port,
+        line => err(`${line}\n`),
+      )
+      err(`MCP listening on http://127.0.0.1:${local.port}/\n`)
+    }
     const server = createMcpServer(options)
     await server.connect(new StdioServerTransport())
     await untilStopped(new Promise(r => process.stdin.once('end', r)))
