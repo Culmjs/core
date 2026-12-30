@@ -398,6 +398,16 @@ test('what an address may not give says why', () => {
   )
 })
 
+/** Node 22 cannot read `(?i:…)`: there `culm` calls such a pattern no regular expression, and never asks how slow it is. */
+const readable = (patterns: string[]) => {
+  try {
+    new RegExp('(?i:a)', 'u')
+    return patterns
+  } catch {
+    return patterns.filter(p => !/\(\?[is]+:/.test(p))
+  }
+}
+
 test('a pattern that a text can hold up is refused, and ordinary ones are not', () => {
   for (const p of [
     'PW-[0-9]{4}-[0-9]{4}',
@@ -416,7 +426,7 @@ test('a pattern that a text can hold up is refused, and ordinary ones are not', 
     '.{1,200}',
   ])
     assert.equal(slowPattern(p), false, p)
-  for (const p of [
+  for (const p of readable([
     '(a+)+',
     '(a*)*b',
     '(a|a)*',
@@ -433,7 +443,7 @@ test('a pattern that a text can hold up is refused, and ordinary ones are not', 
     '((\\w){1,200}(b){0,9}(a[^b])+ab){0,9}',
     '((?=a*a*a*b)a)*',
     '(?i:a|A)+',
-  ])
+  ]))
     assert.equal(slowPattern(p), true, p)
   assert.match(
     validateSite(
@@ -446,7 +456,7 @@ test('a pattern that a text can hold up is refused, and ordinary ones are not', 
 
 test('a pattern is refused where the check cannot follow it', () => {
   const R = String.raw
-  for (const p of [
+  for (const p of readable([
     // a line break in the pattern
     '(a\n+)+(b+)+',
     '(\n+)+',
@@ -483,9 +493,9 @@ test('a pattern is refused where the check cannot follow it', () => {
     // a line break in both classes
     '(?i:([\n\u017a-\u0184]|[\r\u0240-\u0245])+)z',
     R`(\u0061|\u0061\u0061)+z`,
-  ])
+  ]))
     assert.equal(slowPattern(p), true, p)
-  for (const p of [
+  for (const p of readable([
     R`[\u0410-\u044f\u0451]+(-[\u0410-\u044f\u0451]+)*`,
     '[А-Яа-яЁё]+( [А-Яа-яЁё]+)*',
     R`\p{Script=Cyrillic}+([ ,.-]+\p{Script=Cyrillic}+)*`,
@@ -515,7 +525,7 @@ test('a pattern is refused where the check cannot follow it', () => {
     R`([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,6}`,
     "[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*",
     '(AT|BE|BG|HR|CY|CZ|DK|EE|FI|FR|DE|GR|HU|IE|IT)(,(AT|BE|BG|HR|CY|CZ|DK|EE|FI|FR|DE|GR|HU|IE|IT))*',
-  ])
+  ]))
     assert.equal(slowPattern(p), false, p)
 })
 
