@@ -13,6 +13,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
 - `embed` gains the `internet-archive` provider (`https://archive.org/embed/{id}`).
 
+### Changed
+
+- `client.js` of `@culmjs/surface` may now be up to 180,000 bytes with Brotli ([limits](docs/app/limits.md)); the ceiling was 175,000. The file itself got smaller, because it no longer holds the id patterns and addresses of the embed providers.
+
 ### Fixed
 
 - Commands such as `culm --version` start faster because only [`culm mcp`](docs/mcp.md) loads the MCP SDK ([#78](https://github.com/Culmjs/core/issues/78)).
@@ -24,6 +28,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Editing a page now keeps its [file permissions](docs/folder-sites.md). Culm refuses to overwrite a read-only page and names the file in the error.
 - `culm dev` reloads the page when a replacement asset or font has the same size and modification time as the original.
 - [`culm init`](docs/folder-sites.md) could hang when creating a folder on Windows. It now finishes and lists files with the same slashes on every platform.
+- When [`restore`](docs/mcp.md) is refused because of a required form, the message now names what helps: another revision, or a write.
+- A write to a [folder site](docs/folder-sites.md) reads each stored revision once instead of up to five times, so writes stay faster as the history grows ([#77](https://github.com/Culmjs/core/issues/77)).
+- `culm check` compiles the site once instead of up to three times, which saves time on large sites ([#74](https://github.com/Culmjs/core/issues/74)).
 
 ## In short
 

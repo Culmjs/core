@@ -47,6 +47,8 @@ async function open(t: TestContext, nodes: Node[], rtl: boolean) {
     )
   return { p, sides }
 }
+/** Waits until the motion runs and the page has had its first word on what is in view: that starts what is paused, so a pause before it does not hold. */
+const STARTED = `new Promise(ok=>{let n=0;const f=()=>document.getAnimations().length||n++>200?new IntersectionObserver((_,o)=>{o.disconnect();ok(0)}).observe(document.body):requestAnimationFrame(f);f()})`
 /** A 300 px frame with one 40 px block in it. */
 const framed = (style: object, more: object = {}): Node[] => [
   {
@@ -146,9 +148,7 @@ test('a motion comes from the other side on a right-to-left page, in CSS and on 
       framed({}, { motion: { trigger: 'load', steps, ...more } }),
       rtl,
     )
-    await r.p.evaluate(
-      `new Promise(ok=>{let n=0;const f=()=>document.getAnimations().length||n++>200?ok(0):requestAnimationFrame(f);f()})`,
-    )
+    await r.p.evaluate(STARTED)
     await r.p.evaluate(
       `document.getAnimations().forEach(a=>{a.pause();a.currentTime=0})`,
     )
@@ -261,9 +261,7 @@ test('the steps of a motion turn together, and a block held by an inset keeps th
   }
   const lefts = async (nodes: Node[], rtl: boolean) => {
     const { p, sides } = await open(t, nodes, rtl)
-    await p.evaluate(
-      `new Promise(ok=>{let n=0;const f=()=>document.getAnimations().length||n++>200?ok(0):requestAnimationFrame(f);f()})`,
-    )
+    await p.evaluate(STARTED)
     const out: number[] = []
     for (const at of [0, 499.9, 500.1, 999.9]) {
       await p.evaluate(
@@ -334,9 +332,7 @@ test('a motion on the timeline script turns xPx and xPercent, at its start and a
       ),
       'it runs on the script',
     )
-    await p.evaluate(
-      `new Promise(ok=>{let n=0;const f=()=>document.getAnimations().length||n++>200?ok(0):requestAnimationFrame(f);f()})`,
-    )
+    await p.evaluate(STARTED)
     const rest = rtl ? 260 : 0
     const out: number[] = []
     for (const time of [0, 999.9]) {
