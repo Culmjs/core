@@ -23,7 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - When `setStates` removes a button's toggle, the [surface](docs/app/surfaces.md#operations) now removes `aria-expanded` so screen readers stop announcing the button as expandable ([#62](https://github.com/Culmjs/core/issues/62)).
 - The type declarations in `@culmjs/core`, `@culmjs/surface` and `@culmjs/webmcp` no longer repeat the browser scripts ([#30](https://github.com/Culmjs/core/issues/30)).
 - If Chrome closes during a render, `culm render` now exits with 2 and reports the reason, as `culm check` does ([#51](https://github.com/Culmjs/core/issues/51)).
-- When [`restore`](docs/mcp.md) is refused because of a required form, the message now names what helps: another revision, or a write.
+- When [`restore`](docs/mcp.md) is refused because of a required form or field, the message now names what helps: another revision, or a write.
 - When a write to a [folder site](docs/folder-sites.md) is committed, each stored revision is read once instead of five times, so a long history slows writes less ([#77](https://github.com/Culmjs/core/issues/77)).
 - `culm check` compiles the site once instead of up to three times, which saves time on large sites ([#74](https://github.com/Culmjs/core/issues/74)).
 - A live list with [`every`](docs/app/live-data.md) now shows its rows even when the server takes longer to answer than the interval. Each tick used to cancel the previous request.
