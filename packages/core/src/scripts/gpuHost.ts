@@ -337,7 +337,10 @@ export function hostGpu(
               const c = row[2]
               if (c.width ^ bmp.width) c.width = bmp.width
               if (c.height ^ bmp.height) c.height = bmp.height
-              c.getContext('bitmaprenderer')!.transferFromImageBitmap(bmp)
+              const show = c.getContext('bitmaprenderer')
+              // the page may be refused a canvas though the worker has one
+              if (!show) return (drop(row), (row[3] = 1))
+              show.transferFromImageBitmap(bmp)
             })
             if (rows.every(r => r[3])) stop()
             clearTimeout(pending)

@@ -2,7 +2,15 @@
 
 [EA IRIS](https://github.com/electronicarts/IRIS/tree/d96978ac1107f3463b77f69a9c1b1ec5d45291a0) is the independent analyzer used for this release decision on macOS. PEAT did not run. The original achromatic checks are retained below.
 
-## Production host `15362fb904ced523` (beta.11, a canvas in each region)
+## Production host `54537e379d07ffe8` (after beta.11, a refused canvas context)
+
+The host `54537e379d07ffe8d9483cf3ef00c65223a7ba2faad118f8ba9f79ed074ee73a` leaves a region at its background when the page is refused a `bitmaprenderer` context. Nothing else changed, and the worker is the one of `15362fb904ced523`. All clips were made again, with the same builds of IRIS and FFmpeg and with HeadlessChrome 161.0.8219.4, and all 87 give the verdicts below.
+
+The four standing clips and 75 of the 83 scenes are byte-identical to those of `15362fb904ced523`. The other eight are `tilt` and `turn`, limited and control, in both colours. There the newer Chrome draws a turned region a little differently: made with that Chrome, the grey clips of the earlier host are byte-identical to those of this one. Their verdicts, largest steps and most changes at one pixel are the same, and the part over the limit in the controls of `tilt` differs by 0.03% of the window at most. The `#ff6060` scene that does not pass gives the same clips and result as before.
+
+[summary.json](evidence/iris/host-54537e379d07ffe8/summary.json) · [capture metadata](evidence/task-7/host-54537e379d07ffe8/) · [all 83 scenes](evidence/iris/host-54537e379d07ffe8/scenes/summary.json) · [the scene that does not pass](evidence/iris/host-54537e379d07ffe8/open/summary.json)
+
+## Earlier host `15362fb904ced523` (beta.11, a canvas in each region)
 
 The host `15362fb904ced523cfd25e39eac33b14c42eac701050edaee980b1c8869af892` (worker `d5c84c304810f528abeccee7c7e420cec32394e65fef9475d903a445dfd6823a`) draws each region in a canvas of its own. The limiter counts the pixels of the drawing, not those of the window. Its rate (0.25 linear-light units a second, 33 ms at most) and its formula did not change. Every capture was made with this host, with HeadlessChrome 156.0.8078.4 (SwiftShader) and FFmpeg 9.1. IRIS was built from the commit named above and its unmodified settings, with OpenCV 4.12.0, FFmpeg 7.1.1, spdlog 1.17.0 (its bundled fmt) and nlohmann/json 3.12.0; the executable SHA-256 is `f84820bf69b9d6121239f41e8363c5354814b1e3e10de4cc738f5616313d25c7`.
 
