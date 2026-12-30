@@ -224,7 +224,8 @@ export async function writeFolderFile(
         next,
         p.registry,
         { alreadyReported: true },
-        scan.refused,
+        // what was wrong with the old file goes with it
+        new Map([...scan.refused].filter(([file]) => file !== path)),
       )
       // the pages made from rows; what was wrong with them before is not this write's, or two broken files could not be put right
       const [had, has] = [madePages(before), madePages(after)]

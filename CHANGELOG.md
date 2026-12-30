@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- A JSON or Markdown file of a [folder site](docs/folder-sites.md) that is not UTF-8 is now refused by name and stays as it is. An edit used to replace its accented letters with `�`, and `culm build` published them so ([#37](https://github.com/Culmjs/core/issues/37)).
 - `restore` now puts back the stored page filename and text after a change in letter case, such as `About.json` to `about.json` ([#45](https://github.com/Culmjs/core/issues/45)).
 - When a file in `.culm` is damaged, Culm now explains how to keep the remaining history when possible and recommends upgrading if a newer Culm wrote the revision ([#41](https://github.com/Culmjs/core/issues/41)).
 - Commands such as `culm --version` start faster because only [`culm mcp`](docs/mcp.md) loads the MCP SDK ([#78](https://github.com/Culmjs/core/issues/78)).
