@@ -155,6 +155,37 @@ const two = () =>
 const both = (base: number, key: string) =>
   req(base, key, [set('t1', 'A'), set('a1', 'B', { page: 'about' })])
 
+test('an edit keeps the page file mode of 0640', async t => {
+  const { dir, registry, store } = await open(two())
+  const page = join(dir, 'pages/home.json')
+  await chmod(page, 0o640)
+  if ((statSync(page).mode & 0o777) !== 0o640)
+    return t.skip('the file system does not support mode 0640')
+  const { revision } = await headOf(store)
+  const r = await apply(store, registry, req(revision, 'k', [set('t1', 'A')]))
+  assert.ok(r.ok)
+  assert.ok(readFileSync(page, 'utf8').includes('"A"'))
+  assert.equal(statSync(page).mode & 0o777, 0o640)
+})
+
+test('a read-only page refuses the whole edit and keeps its contents', async () => {
+  const { dir, registry, store } = await open(two())
+  const page = join(dir, 'pages/about.json')
+  const before = await readProject(dir)
+  const { revision } = await headOf(store)
+  await chmod(page, 0o444)
+  try {
+    await assert.rejects(
+      apply(store, registry, both(revision, 'k')),
+      /about\.json.*read-only/,
+    )
+    assert.deepEqual(await readProject(dir), before)
+    assert.equal(statSync(page).mode & 0o777, 0o444)
+  } finally {
+    await chmod(page, 0o644)
+  }
+})
+
 for (const step of [5, 6, 7, 8])
   test(`a crash after step ${step} leaves the folder wholly old or wholly new`, async () => {
     let crash = false
