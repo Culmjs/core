@@ -39,7 +39,7 @@ const LEFT_OUT: Record<string, (source: string) => string> = {
     const ok = () => ({ ok: true, cost: { passes: 0, reads: 0, ops: 0, bytes: 0 } })
     export { ok as checkEffectShader, ok as checkShader }
     export const refusal = () => ''`,
-  // a surface refuses every embed (`surface.embed`): its checks read the names of the providers and nothing of their rows
+  // a surface refuses every embed (`surface.embed`): its checks read the names of the providers, and nothing else of their rows
   'document/embed.ts': source =>
     replaced(
       replaced(

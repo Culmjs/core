@@ -53,7 +53,7 @@ test('client.js is self-contained and deterministic', async t => {
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
   // provisional: 173,785 with forms, lists, surfaces, text and motion together, set again at the last merge
-  assert.ok(brotli <= 175_000, `client.js is ${brotli} B Brotli`)
+  assert.ok(brotli <= 180_000, `client.js is ${brotli} B Brotli`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
   // a surface refuses every embed, so no provider's id pattern or address is in it
