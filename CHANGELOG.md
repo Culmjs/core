@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- Culm now colours GLSL and WGSL in [code blocks](docs/overview.md#code-with-colours) ([#29](https://github.com/Culmjs/core/issues/29)).
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
 
 ### Fixed
