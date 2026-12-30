@@ -155,6 +155,25 @@ const two = () =>
 const both = (base: number, key: string) =>
   req(base, key, [set('t1', 'A'), set('a1', 'B', { page: 'about' })])
 
+test('a commit sweeps temporary files and .old copies left by stopped writes, leaving other names and folders alone', async () => {
+  const { dir, registry, store } = await open(two())
+  const { revision } = await headOf(store)
+  const tmp = join(dir, '.culm/tmp')
+  const id = 'c25a89eb-b496-4cf6-933d-7459b1c54407'
+  const folder = 'ea6e3227-2b88-4d98-b395-93b46d11b6a8.old'
+  await mkdir(join(tmp, folder), { recursive: true })
+  for (const name of [id, `${id}.old`, 'notes.old', `${id}.old.bak`])
+    await writeFile(join(tmp, name), 'x')
+  assert.ok(
+    (await apply(store, registry, req(revision, 'k', [set('t1', 'A')]))).ok,
+  )
+  assert.deepEqual(readdirSync(tmp).sort(), [
+    `${id}.old.bak`,
+    folder,
+    'notes.old',
+  ])
+})
+
 test('an edit keeps the page file mode of 0640', async t => {
   const { dir, registry, store } = await open(two())
   const page = join(dir, 'pages/home.json')

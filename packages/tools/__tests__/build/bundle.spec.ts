@@ -1,6 +1,8 @@
 import '../../../core/__tests__/asWritten.ts'
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import {
   existsSync,
   mkdirSync,
@@ -12,6 +14,7 @@ import {
 import { createHash } from 'node:crypto'
 import {
   chmod,
+  cp,
   lstat,
   mkdir,
   mkdtemp,
@@ -23,7 +26,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { buildIdentity } from '@culmjs/core'
 import { copyFixture, toolButton, toolSite } from '../fixtures.ts'
 import { attachedGpuFolder, invalid, mist } from '../fixtures/shader.ts'
@@ -64,7 +67,9 @@ const exists = (p: string) =>
     () => false,
   )
 const all = async (dir: string): Promise<string[]> =>
-  (await readdir(dir, { recursive: true })).sort()
+  (await readdir(dir, { recursive: true }))
+    .map(n => n.replaceAll(sep, '/'))
+    .sort()
 
 test('build writes index.html, menu/index.html, about/index.html, assets/ and culm-manifest.json with a 64-character `build`', async () => {
   const dir = await site()
@@ -119,10 +124,70 @@ test('a picture whose assetId differs from the file name in letter case is refus
   assert.ok(!(await exists(join(dir, 'dist'))))
 })
 
+test('a build killed between the two renames leaves staging only until the next successful build', async () => {
+  const outer = await copyFixture('site-basic')
+  const dir = join(outer, 'nested')
+  await cp(await copyFixture('site-basic'), dir, { recursive: true })
+  const target = join(dir, 'dist')
+  const staging = () =>
+    readdirSync(dir).filter(n => n.startsWith('.dist-build-'))
+  assert.ok((await buildSite(await openProject(dir))).ok)
+
+  // Pause after moving the old output aside, before moving the new one into place.
+  const at = (p: string) => JSON.stringify(new URL(p, import.meta.url).href)
+  const code = `
+    import fs from 'node:fs/promises'
+    import { syncBuiltinESMExports } from 'node:module'
+    const rename = fs.rename
+    fs.rename = async (from, to) => {
+      await rename(from, to)
+      if (from === ${JSON.stringify(target)}) {
+        process.send(to)
+        await new Promise(resolve => process.once('message', resolve))
+      }
+    }
+    syncBuiltinESMExports()
+    const { openProject } = await import(${at('../../src/folder/project.ts')})
+    const { buildSite } = await import(${at('../../src/build/bundle.ts')})
+    await buildSite(await openProject(${JSON.stringify(dir)}))`
+  const child = spawn(
+    process.execPath,
+    [
+      '--conditions=@culmjs/source',
+      '--import',
+      'tsx',
+      '--input-type=module',
+      '-e',
+      code,
+    ],
+    { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], timeout: 30_000 },
+  )
+  const exited = once(child, 'exit')
+  try {
+    const [previous] = await Promise.race([once(child, 'message'), exited])
+    assert.equal(typeof previous, 'string')
+    assert.equal(existsSync(target), false)
+    assert.deepEqual(staging(), [basename(dirname(previous))])
+    // A second project can build to the same output under a different lock.
+    assert.ok((await buildSite(await openProject(outer), target)).ok)
+    assert.ok(existsSync(join(previous, MANIFEST_FILE)))
+    assert.ok(existsSync(join(dirname(previous), 'next', MANIFEST_FILE)))
+  } finally {
+    child.kill('SIGKILL')
+    await exited
+  }
+  assert.equal(child.signalCode, 'SIGKILL')
+  assert.equal(staging().length, 1)
+  assert.ok((await buildSite(await openProject(dir))).ok)
+  assert.ok(existsSync(join(target, MANIFEST_FILE)))
+  assert.deepEqual(staging(), [])
+})
+
 test('what an interrupted build left beside the output, marked for it, is removed by the next build; a kept previous output and unmarked folders are not', async () => {
   const dir = await site()
   const target = join(dir, 'dist')
   const left = join(dir, '.dist-build-Ab12Cd')
+  const swapped = join(dir, '.dist-build-Aa22Bb')
   const kept = join(dir, '.dist-build-Zz99Yy')
   const unmarked = join(dir, '.dist-build-Qq11Ww')
   const elsewhere = join(dir, '.dist-build-Ee55Ff')
@@ -130,6 +195,13 @@ test('what an interrupted build left beside the output, marked for it, is remove
   await mkdir(join(left, 'next/assets'), { recursive: true })
   await writeFile(join(left, 'next/assets/half.mp4'), 'half')
   await writeFile(join(left, '.culm-staging'), target)
+  // A path-only marker from an older release, with a complete Culm output.
+  await mkdir(join(swapped, 'previous'), { recursive: true })
+  await writeFile(join(swapped, '.culm-staging'), target)
+  await writeFile(
+    join(swapped, 'previous', MANIFEST_FILE),
+    JSON.stringify({ build: 'a'.repeat(64) }),
+  )
   // the folder a failed swap names as the only copy of the earlier output
   await mkdir(join(kept, 'previous'), { recursive: true })
   await writeFile(join(kept, 'previous/index.html'), 'earlier')
@@ -411,6 +483,10 @@ test('a generator refreshing a readable image between hashing and staging keeps 
 test('a folder that appears at the output during the build, not written by Culm, is left as it is', async () => {
   const dir = await site(),
     project = await openProject(dir)
+  // A build that cannot publish must leave earlier staging alone too.
+  const old = '.dist-build-Ab12Cd'
+  await mkdir(join(dir, old))
+  await writeFile(join(dir, old, '.culm-staging'), join(dir, 'dist'))
   const r = await buildSite({
     ...project,
     links: {
@@ -428,7 +504,7 @@ test('a folder that appears at the output during the build, not written by Culm,
   assert.deepEqual(await readdir(join(dir, 'dist')), ['notes.txt'])
   assert.deepEqual(
     (await readdir(dir)).filter(n => n.startsWith('.dist-build-')),
-    [],
+    [old],
   )
 })
 
