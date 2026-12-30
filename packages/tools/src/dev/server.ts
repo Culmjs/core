@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
 import { createReadStream, existsSync, watch } from 'node:fs'
-import type { FSWatcher } from 'node:fs'
+import type { FSWatcher, Stats } from 'node:fs'
 import { lstat, readdir, readFile, readlink, stat } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -37,6 +37,9 @@ const PAUSE_MS = 50
 /** The key of the page for an unknown address: no request path is empty. */
 const NOT_FOUND = ''
 const clientHash = `'sha256-${createHash('sha256').update(CLIENT_SCRIPT).digest('base64')}'`
+
+// A replacement can keep the size and modification time of the previous file.
+const mediaStamp = (s: Stats) => `${s.size} ${s.mtimeMs} ${s.ino} ${s.ctimeMs}`
 
 /** The site's policy with what the dev client needs: its own script, and `fetch` to this server for its event stream. */
 const forDev = (policy: string) =>
@@ -91,7 +94,7 @@ export async function startDev(
     for (const c of [...clients]) send(c, event, data)
   }
 
-  /** The text of every source file, package state, problems, and the size, time and link targets of assets and fonts. */
+  /** The text of every source file, package state, problems, and the metadata and link targets of assets and fonts. */
   const stamp = async (project: Project) => {
     const media: string[] = []
     for (const d of ['assets', 'fonts'])
@@ -105,10 +108,10 @@ export async function startDev(
           const target = await readlink(p).catch(() => '')
           const st = await stat(p).catch(() => undefined)
           media.push(
-            `${d}/${n} link:${target} ${st ? `${st.size} ${st.mtimeMs}` : 'broken'}`,
+            `${d}/${n} link:${target} ${st ? mediaStamp(st) : 'broken'}`,
           )
         } else {
-          media.push(`${d}/${n} ${ls.size} ${ls.mtimeMs}`)
+          media.push(`${d}/${n} ${mediaStamp(ls)}`)
         }
       }
     const pkgs = [...packagesOf(project.registry).values()]

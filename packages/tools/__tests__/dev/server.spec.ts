@@ -8,9 +8,11 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  rename,
   stat,
   symlink,
   truncate,
+  utimes,
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -502,6 +504,40 @@ test('two saves within 50 ms give one reload', async () => {
     await sleep(500)
     assert.equal(events.log.filter(e => e.event === 'reload').length, 1)
   })
+})
+
+test('replacing an asset with the same size and mtime gives one reload', async () => {
+  await withDev(
+    async ({ dir, dev, events }) => {
+      const asset = join(dir, 'assets/pic.txt')
+      const before = await stat(asset)
+      await rename(join(dir, 'next.txt'), asset)
+      const after = await stat(asset)
+      assert.equal(after.size, before.size)
+      assert.equal(after.mtimeMs, before.mtimeMs)
+      await events.wait('reload')
+      assert.equal((await get(dev, '/assets/pic.txt')).body, 'new')
+
+      // Trigger another scan without changing any source text or media.
+      const page = join(dir, 'pages/about.json')
+      await writeFile(page, await readFile(page))
+      await sleep(500)
+      assert.deepEqual(
+        events.log.map(e => e.event),
+        ['reload'],
+      )
+    },
+    async dir => {
+      await mkdir(join(dir, 'assets'))
+      const asset = join(dir, 'assets/pic.txt')
+      const next = join(dir, 'next.txt')
+      const time = new Date('2020-01-01')
+      await writeFile(asset, 'old')
+      await writeFile(next, 'new')
+      await utimes(asset, time, time)
+      await utimes(next, time, time)
+    },
+  )
 })
 
 test('"/menu", "/menu/", "/menu?x=1" serve the menu page; a nested slug "/a/b" is served; "/nope" is 404', async () => {

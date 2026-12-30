@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
 
+### Fixed
+
+- `culm dev` reloads the page when a replacement asset or font has the same size and modification time as the original.
+
 ## In short
 
 One line for each release. The sections below list every change.
