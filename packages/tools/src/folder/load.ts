@@ -8,6 +8,7 @@ import {
   TARGET_KEYS,
   applySetting,
   checkRows,
+  chromeRoots,
   defaultSiteStyles,
   insertBlock,
   kindSpec,
@@ -113,14 +114,35 @@ export const inFileOrder = <T extends Located>(problems: T[]): T[] =>
       (a.line ?? 0) - (b.line ?? 0) ||
       (a.column ?? 0) - (b.column ?? 0),
   )
-/** The notices of a load that belong beside the findings of a check: an `accept` of a package left out, a link of a Markdown page to no page, and a `require()` of an island. */
+/** The notices of a load that belong beside the findings of a check. */
 export const checkNotices = (l: Loaded): Located[] =>
   l.notices.filter(
     n =>
       n.path === 'accept' ||
+      n.path === 'inMenu' ||
       n.path === 'link' ||
       n.file?.startsWith('islands/'),
   )
+
+/** Only a menu of the site's pages reads inMenu. A piece counts where it is used. */
+function usesSiteMenu(doc: SiteDocument): boolean {
+  const pieces = new Map(doc.components.map(c => [c.id, c.root]))
+  const hasMenu = (n: Node): boolean => {
+    if (n.kind === 'menu') return (n.props?.which ?? 'menu') === 'menu'
+    if (n.kind === 'instance' && n.component) {
+      const root = pieces.get(n.component)
+      if (root) {
+        pieces.delete(n.component)
+        if (hasMenu(root)) return true
+      }
+    }
+    return n.children?.some(hasMenu) ?? false
+  }
+  return (
+    chromeRoots(doc).some(hasMenu) ||
+    doc.pages.some(p => p.on && hasMenu(p.root))
+  )
+}
 
 // ---------------------------------------------------------------- reading
 
@@ -1190,6 +1212,7 @@ async function build(
 
   const listed = new Set<string>()
   const pages: Page[] = []
+  const missingInMenu: string[] = []
   for (const [i, name] of names.entries()) {
     const at: JsonPath = ['pages', i]
     if (typeof name !== 'string') {
@@ -1225,6 +1248,15 @@ async function build(
       continue
     }
     const id = typeof v.id === 'string' ? v.id : ''
+    // Before beta.11 a missing inMenu meant true. Only JSON pages existed then.
+    if (
+      v.inMenu === undefined &&
+      !isMarkdown(file) &&
+      v.on !== false &&
+      !v.notFound &&
+      v.each === undefined
+    )
+      missingInMenu.push(id)
     const tree: TreeRef = { page: id }
     pageFiles.set(id, file)
     const root = nodeOf(file, ['root'], v.root, undefined, tree)
@@ -1457,6 +1489,15 @@ async function build(
   // the build that follows takes this answer, so the document may not change after this
   const read = !problems.length && !opts.lostSources?.length
   const first = validateOnce(doc, registry)
+  if (read && !first.length && missingInMenu.length && usesSiteMenu(doc))
+    say(
+      notices,
+      'INVALID_DOCUMENT',
+      `${missingInMenu.join(', ')}: no inMenu, so not in the menu`,
+      'site.json',
+      ['pages'],
+      { path: 'inMenu' },
+    )
   const all =
     opts.registryFailed || (read && !first.length)
       ? undefined

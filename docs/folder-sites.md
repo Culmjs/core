@@ -208,6 +208,7 @@ One folder can hold pages in several languages:
   "id": "faabout",
   "title": "درباره ما",
   "slug": "/fa/about",
+  "inMenu": false,
   "lang": "fa",
   "translationOf": "about", // the id of the page in pages/about.json
   "root": { "kind": "column", "children": [] },
@@ -280,7 +281,9 @@ The `pages` list is the order of the pages. A file in `pages/` that the list doe
 }
 ```
 
-A page file that leaves out `on`, `inMenu` or `inFooter` is on and in no menu: write `"inMenu": true` on a page the header menu should list. The `addPage` operation works the same way.
+A page file that leaves out `on`, `inMenu` or `inFooter` is on and in no menu. Write `"inMenu": true` on a page the header menu should list. The `addPage` operation works the same way.
+
+Before beta.11, the header menu listed JSON pages that left out `inMenu`. If your site uses that menu, `culm build` and `culm check` name those pages on one line of advice. Both commands still succeed. Write `"inMenu": false` to keep a page out of the menu and silence the advice for it.
 
 A page may also hold `"navLabel"`, 1 to 60 characters with no space at either end. Its menu entries (header and footer) show it in place of `title`; the `<title>`, breadcrumbs and `llms.txt` keep `title`.
 

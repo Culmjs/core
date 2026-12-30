@@ -1084,6 +1084,7 @@ export async function buildSite(
       ...loaded.notices.filter(
         n =>
           n.file === LOCK_FILE ||
+          n.path === 'inMenu' ||
           n.path === 'link' ||
           n.file?.startsWith('islands/'),
       ),
