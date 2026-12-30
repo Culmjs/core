@@ -1,6 +1,6 @@
 # Stage 4 GPU spike: measurements for the owner
 
-**Since 0.0.1-beta.11** each region has a canvas of its own inside it, where this page describes one canvas of the window's size behind `main`. The host is 8,143 bytes with its worker. The shader and WASM ceilings and the rate of the flash limiter are as below. See [the captures of that host](iris-analysis.md).
+**Since 0.0.1-beta.11** each region has a canvas of its own inside it, where this page describes one canvas of the window's size behind `main`. The host is 8,177 bytes with its worker. The shader and WASM ceilings and the rate of the flash limiter are as below. See [the captures of that host](iris-analysis.md).
 
 **Since 0.0.1-beta.10** a build no longer refuses a page for the bytes of Culm's own shared scripts, or for the size of the GPU host. Both are reported (`stats.scriptBytes`). The 20,000-byte page ceiling and the 9,513-byte host ceiling below are the decisions of their dates, not limits the code holds a page to. The shader and WASM ceilings still apply.
 

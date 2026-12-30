@@ -1237,7 +1237,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 | pictures  | 1,383 bytes      | a picture waits in a block that scrolls, a layer or a tab         |
 | timeline  | 6,297–10,368 B   | the rendered page needs the motion host                           |
 | gpuLoader | 892 bytes        | the page renders GPU/WASM regions in main                         |
-| gpuHost   | 8,143 bytes      | lazy `_culm/gpu.js` asset (loaded via SRI)                        |
+| gpuHost   | 8,177 bytes      | lazy `_culm/gpu.js` asset (loaded via SRI)                        |
 
 - A site can opt into five more scripts, each its own file loaded with an integrity hash, only on a page that uses it:
   - Live data and sign-in (`_culm/live.js`).

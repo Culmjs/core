@@ -72,7 +72,7 @@ function probe(mode: string) {
         f(t+=interval)
       })
     }
-    const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(...args){if(args[0]!=='bitmaprenderer')obs.main++;return get.apply(this,args)};
+    const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(...args){if(args[0]!=='bitmaprenderer')obs.main++;else if(mode==='refused')return null;return get.apply(this,args)};
     const create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);
     URL.createObjectURL=b=>{obs.urls++;return create(b)};URL.revokeObjectURL=u=>{obs.revoked++;revoke(u)};
     window.Blob=class extends Blob{constructor(parts,opts){
@@ -678,6 +678,7 @@ test('two linked block heroes share one worker context behind the unchanged fore
     'save',
     'missing',
     'acquire',
+    'refused',
     'stall',
     'loss',
     'blob',
@@ -858,7 +859,7 @@ test('two linked block heroes share one worker context behind the unchanged fore
             p,
             `obs.widths.at(-1)===160 && !document.querySelector("canvas") && ${active}===0${mode === 'slow' ? ` && localStorage['culm:slow']>Date.now()` : ''}`,
           )
-        if (['acquire', 'stall', 'loss', 'post'].includes(mode))
+        if (['acquire', 'refused', 'stall', 'loss', 'post'].includes(mode))
           await wait(p, 'obs.terminated>0 && !document.querySelector("canvas")')
         await p.evaluate(paint)
         assert.equal(requests, 1)
@@ -967,7 +968,7 @@ test('the real mixed page pays for one host for builtin and checked custom owner
     inline + host,
   )
   // 9,513 B when all regions shared one canvas of the window's size (0.0.1-beta.11, before)
-  assert.equal(host, 8143)
+  assert.equal(host, 8177)
   // 19,337 + 83: STATES_SCRIPT grew 3,122 to 3,205 B in Task 1.32
   // and 248 more, 3,205 to 3,453 B, in Task 2.7; the page's timeline grew 5,121 to 5,848 B (727) in Task 1.46
   // and 223 more in beta.11: STATES_SCRIPT keeps `aria-pressed` at what the state is
@@ -977,7 +978,8 @@ test('the real mixed page pays for one host for builtin and checked custom owner
   // and 114 more: the timeline text for motions that play once grew 5,963 to 6,077 B
   // and 304 fewer: the pattern script and its separator, on a page with no pattern field
   // and 117 more: all parts of a motion go on with one start when it comes into view, 6,077 to 6,194 B
-  assert.equal(host + inline, 19784)
+  // and 34 more: the host leaves a region at its background when the page is refused a canvas context
+  assert.equal(host + inline, 19818)
   assert.equal(c.html.match(/"builtin":/g)?.length, 1)
   assert.deepEqual(
     [...c.html.matchAll(/ data-gpu-run="([^"]+)"/g)].map(m => m[1]),

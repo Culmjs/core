@@ -1187,6 +1187,7 @@ async function built(culm?: string) {
 // beta.11: the source of the split text changed for the room in a mask; with the digest of before, the hash is the one of before.
 // beta.11: the date, follow, form, film and rows scripts changed, so the digest moved `build` and nothing else in the manifest.
 // The live polling fix changes the scripts digest and only `build` in the manifest.
+// The GPU script checks for a refused canvas context; with the digest of before, the hash is the one of before.
 const BEFORE = JSON.parse(
   readFileSync(
     new URL('./fixtures/site-basic.hashes.json', import.meta.url),
