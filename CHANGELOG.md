@@ -440,7 +440,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A form with `confirm: "visitor"` that a trigger other than a click loads.** Load it with a button, or take the trigger away.
 - **A `.md` file under `pages/` that `site.json` does not list.** List it in `pages`, or move it to another folder.
 - **An island whose module imports by a bare name** (`import … from "lit"`). Bundle the import into the file.
-- **An island whose file holds `@culmjs/surface/mount`.** The mount alone is over the 20,000 bytes an island may have (26,834; 12,419 in 0.0.1-beta.10), and a larger `budget` does not help. Let the island name the module instead: `"module": "@culmjs/surface/page"`, with no `.js` beside it and one `POST` source, and answer that source with `answerPage` on your server ([how](docs/app/surface-in-a-page.md)). Read this first:
+- **An island whose file holds `@culmjs/surface/mount`.** The mount alone is over the 20,000 bytes an island may have (26,831; 12,419 in 0.0.1-beta.10), and a larger `budget` does not help. Let the island name the module instead: `"module": "@culmjs/surface/page"`, with no `.js` beside it and one `POST` source, and answer that source with `answerPage` on your server ([how](docs/app/surface-in-a-page.md)). Read this first:
   - No code of yours sees the presses or the patches in the page. What it did with them moves to `onEvent` on the server, or to a small island of its own.
   - Nothing is drawn before your server answers. With no answer the children of the island stay, so write in them what such a visitor should know.
   - The acts of your island go. One act with `"changes": true` gives a visiting agent a tool for each action, with other names.
