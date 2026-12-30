@@ -26,7 +26,7 @@ import { SCHEMA_VERSION } from '@culmjs/core'
 import type { Registry, SiteDocument } from '@culmjs/core'
 import { storeContract } from '../../../core/__tests__/ops/storeContract.ts'
 import { text, twoPages } from '../../../core/__tests__/kit.ts'
-import { loadFiles, readProject } from '../../src/folder/load.ts'
+import { loadFiles, readFolder, readProject } from '../../src/folder/load.ts'
 import { loadPlugins } from '../../src/folder/plugins.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { fileEdits } from '../../src/folder/write.ts'
@@ -2922,6 +2922,20 @@ test('a file that is not UTF-8 is refused by name at the read, and an edit leave
     )
   assert.deepEqual(readFileSync(join(dir, 'pages/home.json')), bytes)
   assert.ok(!existsSync(join(dir, '.culm/head')))
+})
+
+test('the JSON of an island that is not UTF-8 is refused by name, and its code is not looked at', async () => {
+  const { dir } = await project(two())
+  mkdirSync(join(dir, 'islands'))
+  writeFileSync(join(dir, 'islands/counter.json'), '{"guide":"One"}')
+  writeFileSync(join(dir, 'islands/counter.js'), '// One')
+  latin1(dir, 'islands/counter.json', 'One')
+  latin1(dir, 'islands/counter.js', 'One')
+  const { refused } = await readFolder(dir)
+  assert.deepEqual(
+    [...refused],
+    [['islands/counter.json', 'it is not UTF-8 text. Save it as UTF-8']],
+  )
 })
 
 test('an edit keeps a byte order mark and letters outside ASCII byte for byte', async () => {

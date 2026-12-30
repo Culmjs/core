@@ -183,8 +183,8 @@ export async function readFolder(dir: string): Promise<Scan> {
     [...files].map(async ([rel, abs]) => {
       try {
         const bytes = await readFile(abs)
-        // Culm edits a file from its text, so bytes that text cannot hold would be lost. An island is never written.
-        if (!isUtf8(bytes) && !islandsWalked.files.has(rel))
+        // Culm edits a file from its text, so bytes that text cannot hold would be lost. The code of an island is never written.
+        if (!isUtf8(bytes) && !islandModule(rel))
           refused.set(rel, 'it is not UTF-8 text. Save it as UTF-8')
         else texts.set(rel, bytes.toString('utf8'))
       } catch {
