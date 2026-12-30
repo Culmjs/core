@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isUtf8 } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
 import { posix, resolve } from 'node:path'
 import { ID_RE, PLAIN, isObj } from '../shared.ts'
@@ -181,7 +182,11 @@ export async function readFolder(dir: string): Promise<Scan> {
   await Promise.all(
     [...files].map(async ([rel, abs]) => {
       try {
-        texts.set(rel, await readFile(abs, 'utf8'))
+        const bytes = await readFile(abs)
+        // Culm edits a file from its text, so bytes that text cannot hold would be lost. The code of an island is never written.
+        if (!isUtf8(bytes) && !islandModule(rel))
+          refused.set(rel, 'it is not UTF-8 text. Save it as UTF-8')
+        else texts.set(rel, bytes.toString('utf8'))
       } catch {
         refused.set(rel, 'it could not be read')
       }

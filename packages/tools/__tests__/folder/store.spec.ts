@@ -26,9 +26,11 @@ import { SCHEMA_VERSION } from '@culmjs/core'
 import type { Registry, SiteDocument } from '@culmjs/core'
 import { storeContract } from '../../../core/__tests__/ops/storeContract.ts'
 import { text, twoPages } from '../../../core/__tests__/kit.ts'
-import { loadFiles, readProject } from '../../src/folder/load.ts'
+import { loadFiles, readFolder, readProject } from '../../src/folder/load.ts'
 import { loadPlugins } from '../../src/folder/plugins.ts'
+import { openProject } from '../../src/folder/project.ts'
 import { fileEdits } from '../../src/folder/write.ts'
+import { writeFolderFile } from '../../src/folder/writeFile.ts'
 import {
   fileStore,
   journalDamaged,
@@ -2885,4 +2887,91 @@ test('a name in a foreign journal is cut and on one line', async () => {
   const said = h.problems[0]!.message
   assert.match(said, /"pages\/a\\ny+", .* and 2 more\./)
   assert.ok(said.length < 2000 && !said.includes('\n'), said)
+})
+
+const latin1 = (dir: string, file: string, from: string) => {
+  const p = join(dir, file)
+  const b = Buffer.from(
+    readFileSync(p, 'utf8').replace(from, 'cr\u00e9\u00e9'),
+    'latin1',
+  )
+  writeFileSync(p, b)
+  return b
+}
+
+test('a file that is not UTF-8 is refused by name at the read, and an edit leaves its bytes as they are', async () => {
+  const { dir, registry, store } = await open(two())
+  const h = await headOf(store)
+  const bytes = latin1(dir, 'pages/home.json', 'One')
+  const s = await fileStore(dir, registry)
+  const now = await s.head(SITE)
+  assert.ok('problems' in now, JSON.stringify(now).slice(0, 200))
+  assert.match(
+    now.problems[0].message,
+    /^pages\/home\.json is refused: it is not UTF-8 text/,
+  )
+  for (const id of [store, s])
+    assert.ok(
+      !(
+        await apply(
+          id,
+          registry,
+          req(h.revision, 'k', [set('a1', 'B', { page: 'about' })]),
+        )
+      ).ok,
+    )
+  assert.deepEqual(readFileSync(join(dir, 'pages/home.json')), bytes)
+  assert.ok(!existsSync(join(dir, '.culm/head')))
+})
+
+test('the JSON of an island that is not UTF-8 is refused by name, and its code is not looked at', async () => {
+  const { dir } = await project(two())
+  mkdirSync(join(dir, 'islands'))
+  writeFileSync(join(dir, 'islands/counter.json'), '{"guide":"One"}')
+  writeFileSync(join(dir, 'islands/counter.js'), '// One')
+  latin1(dir, 'islands/counter.json', 'One')
+  latin1(dir, 'islands/counter.js', 'One')
+  const { refused } = await readFolder(dir)
+  assert.deepEqual(
+    [...refused],
+    [['islands/counter.json', 'it is not UTF-8 text. Save it as UTF-8']],
+  )
+})
+
+test('an edit keeps a byte order mark and letters outside ASCII byte for byte', async () => {
+  const { dir, registry, store } = await open(two())
+  const p = join(dir, 'pages/home.json')
+  const was =
+    '\ufeff' +
+    readFileSync(p, 'utf8').replace('One', 'cr\u00e9\u00e9 \u{1f33e} \ufffd')
+  writeFileSync(p, was)
+  const h = await headOf(store)
+  const r = await apply(
+    store,
+    registry,
+    req(h.revision, 'k', [{ op: 'setPage', page: 'home', title: 'New' }]),
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  const now = readFileSync(p, 'utf8')
+  assert.ok(now.startsWith('\ufeff{'))
+  assert.ok(now.includes('cr\u00e9\u00e9 \u{1f33e} \ufffd'))
+})
+
+test('a data file that is not UTF-8 is put right by a write of the whole file, and its bytes are kept', async () => {
+  const { dir } = await project(two())
+  const file = join(dir, 'data/teas.json')
+  const rows = '{"fields":{"name":"text"},"rows":[{"name":"One"}]}'
+  mkdirSync(dirname(file))
+  writeFileSync(file, rows)
+  const old = latin1(dir, 'data/teas.json', 'One')
+  const { registry, loaded } = await openProject(dir)
+  assert.match(loaded.problems[0].message, /^data\/teas\.json is refused/)
+  const r = await writeFolderFile(dir, registry, {
+    path: 'data/teas.json',
+    text: rows,
+    replaces: createHash('sha256').update(old).digest('hex'),
+  })
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.deepEqual(readFileSync(join(dir, r.replaced!.kept)), old)
+  assert.deepEqual((await openProject(dir)).loaded.problems, [])
 })
