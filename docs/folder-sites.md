@@ -208,6 +208,7 @@ One folder can hold pages in several languages:
   "id": "faabout",
   "title": "درباره ما",
   "slug": "/fa/about",
+  "inMenu": false,
   "lang": "fa",
   "translationOf": "about", // the id of the page in pages/about.json
   "root": { "kind": "column", "children": [] },
