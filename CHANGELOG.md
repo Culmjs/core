@@ -20,6 +20,12 @@ One line for each release. The sections below list every change.
 - **beta.2:** compile options for products that embed Culm, and three form providers.
 - **beta.1:** the first beta on npm.
 
+## Unreleased
+
+### Fixed
+
+- If Chrome closes during a render, `culm render` now exits with 2 and reports the reason, as `culm check` does ([#51](https://github.com/Culmjs/core/issues/51)).
+
 ## [0.0.1-beta.11] - 2026-12-29
 
 ### Added
