@@ -303,6 +303,20 @@ test('search_and_paging: typing sets the value, one request follows the pause, n
   assert.equal(calls[2]!.auth, 'Bearer t-1')
 })
 
+test('every shows the rows even when the answer takes longer than the interval', async t => {
+  const r = await open(
+    t,
+    [
+      feed('orders', 'orders', {
+        live: { source: 'orders', load: { every: 5 }, rows: 'rows' },
+      }),
+    ],
+    { liveSources: [{ name: 'orders', backend: 'api', path: '/orders' }] },
+    { '/orders': 7000 },
+  )
+  await until(r.p, `${live('orders')}.textContent.includes('order 1')`)
+})
+
 test('save_shows_result: the form posts JSON and the then state shows', async t => {
   const r = await open(t, [
     {

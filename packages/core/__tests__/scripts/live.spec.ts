@@ -1295,6 +1295,8 @@ test('every reloads on its interval (never faster than 5 s) and stops when the n
   const ul = list({ source: 'items', load: { every: 1 }, rows: 'rows' })
   const r = rig({ config: cfg(), html: [ul] })
   assert.equal(r.calls.length, 1)
+  r.calls[0]!.ok({ rows: [] })
+  await flush()
   await r.tick(4999)
   assert.equal(r.calls.length, 1)
   await r.tick(1)
@@ -1302,6 +1304,34 @@ test('every reloads on its interval (never faster than 5 s) and stops when the n
   ul.remove()
   await r.tick(20000)
   assert.equal(r.calls.length, 2)
+})
+
+test('every waits for an answer, but a value change replaces the request and a timeout allows the next tick', async () => {
+  const ul = list({
+    source: 'items',
+    load: { every: 5 },
+    send: { q: { value: 'q' } },
+  })
+  const r = rig({ config: cfg(), html: [ul], ignoreAbort: [0] })
+  await r.tick(5000)
+  assert.equal(r.calls.length, 1)
+  assert.equal(r.calls[0]!.init.signal.aborted, false)
+
+  r.culm().set('q', 'new')
+  await r.tick(300)
+  assert.equal(r.calls[0]!.init.signal.aborted, true)
+  assert.match(r.calls[1]!.url, /\?q=new$/)
+
+  // The replaced request answers late. The timer must still wait for the new one.
+  r.calls[0]!.ok([])
+  await flush()
+  assert.equal(at(ul), 'loading')
+  await r.tick(60_000)
+  assert.equal(r.calls.length, 2)
+  assert.equal(r.calls[1]!.init.signal.aborted, true)
+  assert.equal(at(ul), 'error')
+  await r.tick(4700)
+  assert.equal(r.calls.length, 3)
 })
 
 test('a shown value follows the value, and a second scan wires nothing twice', async () => {

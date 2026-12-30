@@ -347,7 +347,7 @@ There are 23 core kinds, all layout or content: `free`, `box`, `row`, `column`, 
 
 #### Embeds
 
-An `embed` takes a `provider` and an `id`. The providers are `youtube`, `vimeo`, `loom`, `ted`, `spotify`, `soundcloud`, `bandcamp` and `google-maps`, and the form and scheduling providers `google-forms`, `tally` and `calendly`. Every address is built from the provider's fixed template, after the `id` passes the provider's pattern; an `id` that fails draws nothing on the live page.
+An `embed` takes a `provider` and an `id`. The providers are `youtube`, `vimeo`, `loom`, `ted`, `spotify`, `soundcloud`, `bandcamp`, `google-maps` and `internet-archive`, and the form and scheduling providers `google-forms`, `tally` and `calendly`. Every address is built from the provider's fixed template, after the `id` passes the provider's pattern; an `id` that fails draws nothing on the live page.
 
 - **What Culm writes.** Culm writes a plain link to the provider's page, with `data-embed` and `data-embed-id`: "Play YouTube" over the poster when the provider has one, or "Open Tally" with no poster for a form or scheduling provider. Without a host's frame, a form or scheduling embed is a compact link: a box at least 120 px tall in the page's `ink` and `bg` colours, which takes the provider's height only once a frame is inside it.
 - **No frame without your script.** Culm ships no script that turns the link into a frame. A product that wants frames supplies that script itself through `hostScripts` (see below); with none, the visitor follows the link.
@@ -566,7 +566,7 @@ A run of a `text` takes `code: true`, for code among words (`{ "text": "doc.merg
 
 A code text takes `language`, and the build colours its words: `{ "kind": "text", "props": { "level": "code", "language": "ts" }, "text": "const n = 12 // hi" }`.
 
-- **The languages** are `js` (`ts`, `jsx`, `tsx`), `json` (`jsonc`), `html` (`xml`, `svg`), `css`, `scss`, `sh` (`bash`, `shell`, `zsh`), `py` (`python`), `go`, `rust` (`rs`), `java`, `kotlin`, `swift`, `c`, `cpp`, `csharp`, `php`, `ruby`, `sql`, `graphql`, `yaml` (`yml`), `toml`, `hcl`, `dockerfile`, `http`, `md` (`markdown`) and `diff`.
+- **The languages** are `js` (`ts`, `jsx`, `tsx`), `json` (`jsonc`), `html` (`xml`, `svg`), `css`, `scss`, `sh` (`bash`, `shell`, `zsh`), `py` (`python`), `go`, `rust` (`rs`), `java`, `kotlin`, `swift`, `c`, `cpp`, `csharp`, `glsl`, `wgsl`, `php`, `ruby`, `sql`, `graphql`, `yaml` (`yml`), `toml`, `hcl`, `dockerfile`, `http`, `md` (`markdown`) and `diff`.
 - **In the page.** It needs no script: the page holds a `span` for each coloured piece, which counts as an element, and `<code class="language-ts">`.
 - **The colours.** Comments, strings, keywords, numbers and names each have a colour for a light and a dark scheme that has 4.5:1 on the ground of the block. On a ground where no set has it, or a picture or gradient, the words keep the colour of the text.
 - **Your own colours.** `styles.code` gives the site's own, a part at a time, in any colour form: `"code": { "comment": "muted", "keyword": { "style": "leaf" } }`; its contrast is yours to keep. `setSiteStyles` sets it, and `null` removes it.
@@ -1303,7 +1303,7 @@ The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm
 
 | File                  | Bytes |
 | --------------------- | ----- |
-| `_culm/live.js`       | 5,094 |
+| `_culm/live.js`       | 5,107 |
 | `_culm/nav.js`        | 2,496 |
 | `_culm/islands.js`    | 2,852 |
 | `_culm/pointer.js`    | 1,036 |
@@ -1313,7 +1313,7 @@ The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm
 
 A page has one of the three files of list tools, with 275 bytes more when it has a scheme button. A frame's runtime is 714 bytes for each frame on a page.
 
-- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 10,442, so a page with them passes the default `appScripts` of 12,073 until its island modules and frames add 1,632 bytes. Live, islands, pointer and `tools.js` are 12,675 (12,950 with a scheme button), over 12,073 before any module or frame; with `page.js` they are 10,462.
+- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 10,455, so a page with them passes the default `appScripts` of 12,073 until its island modules and frames add 1,619 bytes. Live, islands, pointer and `tools.js` are 12,688 (12,963 with a scheme button), over 12,073 before any module or frame; with `page.js` they are 10,475.
 - A host raises `limits.appScripts` ([Plug-ins](#plug-ins)); a folder site sets it in `culm.json`. See [app/live-data.md](app/live-data.md).
 
 The tool script (`_culm/agent.js`) is also a separate file with an integrity hash; its bytes are reported and are not counted against `appScripts`, and it is held to 3,456 bytes when its plug-in registers.

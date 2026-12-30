@@ -194,6 +194,7 @@ async function buildWith(
           id,
           title: id,
           slug: id === 'home' ? '/' : `/${id}`,
+          inMenu: false,
           root: { kind: 'column', children: [] },
         }),
       )
@@ -219,9 +220,14 @@ test('the site files of each page of the docs build as one site', async () => {
       else site.push(e)
     }
     for (const site of sites) {
+      const ownSite = site.some(e => e.how === 'file=site.json')
       const files = site.map(e => ({
         path: e.how.replace(/^\w+=/, ''),
-        text: e.text,
+        // A standalone page goes on the starter site. Keep it out of that menu unless it opts in.
+        text:
+          !ownSite && /^file=pages\/.+\.json$/.test(e.how)
+            ? JSON.stringify({ inMenu: false, ...read(e) }, null, 2)
+            : e.text,
         add: e.how.startsWith('add='),
       }))
       // the plug-in of the page, compiled as its text says, in the package the example shows
@@ -250,7 +256,7 @@ test('each node of the docs builds on a page', async () => {
       [
         {
           path: 'pages/doc.json',
-          text: `{"id":"doc","title":"Doc","slug":"/doc","root":{"kind":"column","children":[\n${e.text}\n]}}`,
+          text: `{"id":"doc","title":"Doc","slug":"/doc","inMenu":false,"root":{"kind":"column","children":[\n${e.text}\n]}}`,
         },
       ],
       e.at,

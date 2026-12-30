@@ -67,6 +67,16 @@ const CSS = {
 const C_KEYS =
   'auto char const double enum extern float goto inline int long register short signed sizeof static struct typedef union unsigned void volatile bool'
 const C_INCLUDE = `(?<=#[ \\t]{0,9}include[ \\t]{0,9})<[^<>\\n]*>`
+const MATRICES =
+  'mat2x2 mat2x3 mat2x4 mat3x2 mat3x3 mat3x4 mat4x2 mat4x3 mat4x4'.split(' ')
+const GLSL_RESOURCES =
+  '1D 2D 3D Cube 2DRect 1DArray 2DArray CubeArray Buffer 2DMS 2DMSArray'
+    .split(' ')
+    .map(
+      s =>
+        `sampler${s} isampler${s} usampler${s} image${s} iimage${s} uimage${s}`,
+    )
+    .join(' ')
 
 const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
   js: c(
@@ -142,6 +152,23 @@ const LANGS: Record<Exclude<CodeLanguage, 'html'>, ReturnType<typeof lang>> = {
     // a raw string ends at as many quotes as it starts with
     `(?<quotes>"{3,})[^]*?(?:\\k<quotes>|${END})|(?:\\$?@|@\\$)"(?:""|[^"])*(?:"|${END})|${C_STRING}`,
     { keyword: DIRECTIVE },
+  ),
+  glsl: c(
+    'const in out inout uniform buffer shared attribute varying layout centroid flat smooth noperspective patch sample invariant precise subroutine coherent volatile restrict readonly writeonly precision highp mediump lowp discard struct void bool int uint float double atomic_uint ' +
+      'vec2 vec3 vec4 ivec2 ivec3 ivec4 uvec2 uvec3 uvec4 bvec2 bvec3 bvec4 dvec2 dvec3 dvec4 mat2 mat3 mat4 dmat2 dmat3 dmat4 ' +
+      MATRICES.map(m => `${m} d${m}`).join(' ') +
+      ' sampler1DShadow sampler2DShadow samplerCubeShadow sampler2DRectShadow sampler1DArrayShadow sampler2DArrayShadow samplerCubeArrayShadow ' +
+      GLSL_RESOURCES,
+    C_STRING,
+    { keyword: DIRECTIVE },
+  ),
+  wgsl: c(
+    'alias const const_assert continuing diagnostic discard enable fn let loop override requires struct var ' +
+      '@align @binding @blend_src @builtin @compute @diagnostic @fragment @group @id @interpolate @invariant @location @must_use @size @vertex @workgroup_size ' +
+      'function private workgroup uniform storage read write read_write array atomic ptr bool f16 f32 i32 u32 ' +
+      'sampler sampler_comparison texture_1d texture_2d texture_2d_array texture_3d texture_cube texture_cube_array texture_multisampled_2d texture_depth_2d texture_depth_2d_array texture_depth_cube texture_depth_cube_array texture_depth_multisampled_2d texture_storage_1d texture_storage_2d texture_storage_2d_array texture_storage_3d texture_external ' +
+      'vec2 vec3 vec4 vec2f vec3f vec4f vec2h vec3h vec4h vec2i vec3i vec4i vec2u vec3u vec4u ' +
+      MATRICES.map(m => `${m} ${m}f ${m}h`).join(' '),
   ),
   php: c(
     'namespace use class interface trait enum extends implements function fn new public private protected static final abstract readonly const echo print global foreach as elseif endif endforeach endfor endwhile match try catch finally throw instanceof insteadof isset unset empty require require_once include include_once int float string bool array void mixed self parent and or xor yield from declare clone exit die',
