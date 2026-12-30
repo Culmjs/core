@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 - Commands such as `culm --version` start faster because only [`culm mcp`](docs/mcp.md) loads the MCP SDK ([#78](https://github.com/Culmjs/core/issues/78)).
 - If Chrome closes during a render, `culm render` now exits with 2 and reports the reason, as `culm check` does ([#51](https://github.com/Culmjs/core/issues/51)).
+- A live list with [`every`](docs/app/live-data.md) now shows its rows even when the server takes longer to answer than the interval. Each tick used to cancel the previous request.
 - Editing a page now keeps its [file permissions](docs/folder-sites.md). Culm refuses to overwrite a read-only page and names the file in the error.
 - `culm dev` reloads the page when a replacement asset or font has the same size and modification time as the original.
 
