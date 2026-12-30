@@ -57,7 +57,8 @@ const MCP_APPS_FILES = [
 
 // TED's own addresses hold the word "talk"; the embed table may write them, and nothing else with that word.
 const EMBED_FILE = 'packages/core/src/document/embed.ts'
-const TED_ADDRESS = /https:\/\/(?:[a-z]+\.)?ted\.com\/[^\s'"`]*/g
+// The address starts after a space, a quote or a bracket, so one inside another address is no match.
+const TED_ADDRESS = /(?<![^\s'"`(])https:\/\/(?:[a-z]+\.)?ted\.com\/[\w./{}-]*/g
 
 export function termHits(files: { path: string; source: string }[]): string[] {
   const out: string[] = []

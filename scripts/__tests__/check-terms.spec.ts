@@ -155,6 +155,11 @@ test("TED's addresses are exempt in the embed table only, and the rest of their 
     termHits([{ path, source: "'https://notted.com/talks/{id}'" }]),
     [`${path}:1 talk`],
   )
+  for (const outside of [
+    'const x = 1 /* https://embed.ted.com/talks/id*/talk()',
+    "src: 'https://example.com/https://embed.ted.com/talks/id'",
+  ])
+    assert.deepEqual(termHits([{ path, source: outside }]), [`${path}:1 talk`])
   assert.deepEqual(termHits([{ path: 'a.ts', source }]), ['a.ts:1 talk'])
 })
 
