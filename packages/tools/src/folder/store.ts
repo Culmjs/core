@@ -15,7 +15,6 @@ import {
   rmdir,
   stat,
   utimes,
-  writeFile,
 } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -59,6 +58,8 @@ const sameDoc = (
 
 export const KEPT_REVISIONS = 200
 export const LOCK_STALE_MS = 60_000
+const EMPTY_LOCK_GRACE_MS = 500
+const LOCK_NOTICE_MS = 3000
 /** Where a commit in flight records what it will rename, from before its first rename until the commit is done. */
 export const journalFile = (dir: string) => join(dir, '.culm', 'journal.json')
 /**
@@ -278,38 +279,81 @@ async function putAtomic(
   }
 }
 
-/** Whether a lock file's written time, modification time, and pid mark it as stale. */
-const lockStale = (cur: string, touched: number, now: () => number) => {
+/** Publish a complete lock. Only a takeover under the gate may replace an existing file. */
+async function writeLock(
+  path: string,
+  now: () => number,
+  token: string,
+  publish: typeof link,
+) {
+  const tmp = join(dirname(path), `lock.${token}`)
+  const fh = await open(tmp, 'wx')
+  try {
+    try {
+      await fh.writeFile(
+        JSON.stringify({ pid: process.pid, time: now(), token }),
+      )
+    } finally {
+      await fh.close()
+    }
+    await publish(tmp, path)
+  } finally {
+    await rm(tmp, { force: true }).catch(() => {})
+  }
+}
+
+function lockStale(
+  cur: string,
+  touched: number,
+  now: number,
+  unchanged: number,
+) {
+  // Older writers opened the lock before filling it.
+  if (cur === '') return unchanged >= EMPTY_LOCK_GRACE_MS
   let info: { pid?: unknown; time?: number }
   try {
     info = JSON.parse(cur)
   } catch {
     info = {}
   }
-  const time = Math.max(info.time ?? 0, touched)
-  return now() - time > LOCK_STALE_MS || !alive(info.pid)
+  const time = Math.max(info?.time ?? 0, touched)
+  return (
+    now - time > LOCK_STALE_MS ||
+    unchanged >= LOCK_STALE_MS ||
+    !alive(info?.pid)
+  )
 }
 
-/** Writes `payload` into an exclusively opened lock file, closing and removing `path` if the write or close fails. */
-async function finishLockFile(
-  fh: Awaited<ReturnType<typeof open>>,
-  path: string,
-  payload: string,
-) {
-  try {
-    await fh.writeFile(payload)
-    await fh.close()
-  } catch (e) {
-    const mine = await fh.stat({ bigint: true }).catch(() => undefined)
-    await fh.close().catch(() => {})
-    const onDisk = await lstat(path, { bigint: true }).catch(() => undefined)
-    if (
-      mine && onDisk
-        ? mine.dev === onDisk.dev && mine.ino === onDisk.ino
-        : payload.startsWith(await readFile(path, 'utf8').catch(() => 'x'))
-    )
-      await rm(path, { force: true }).catch(() => {})
-    throw e
+/** Wait for a stale lock and return its text, or undefined if it went away.
+ * With no poll interval, recheck once under the takeover lock without waiting. */
+function watchLock(path: string, now: () => number) {
+  const start = performance.now()
+  let reported = false
+  let last: { cur: string; touched: number; since: number } | undefined
+  return async (pollMs = 0) => {
+    for (;;) {
+      const cur = await readFile(path, 'utf8').catch(() => undefined)
+      if (cur === undefined) return
+      const touched = await stat(path).then(
+        s => s.mtimeMs,
+        () => undefined,
+      )
+      if (touched === undefined) return
+      const at = performance.now()
+      // A live holder refreshes mtime. If the pid is reused and the clock goes
+      // back, elapsed time still bounds the wait for an unchanged lock.
+      if (last?.cur !== cur || last.touched !== touched)
+        last = { cur, touched, since: at }
+      if (lockStale(cur, touched, now(), at - last.since)) return cur
+      if (!pollMs) return
+      if (!reported && at - start >= LOCK_NOTICE_MS) {
+        console.error(
+          `Waiting for the folder lock at ${path} to be released or expire.`,
+        )
+        reported = true
+      }
+      await sleep(pollMs)
+    }
   }
 }
 
@@ -321,12 +365,14 @@ async function withTakeoverLock<T>(
   options: { missingOk?: boolean } = {},
 ): Promise<T | undefined> {
   const path = join(culm, 'lock.takeover')
+  const stale = watchLock(path, now)
   let missed = 0
   for (;;) {
     const token = randomUUID()
-    let fh: Awaited<ReturnType<typeof open>> | undefined
+    let acquired = false
     try {
-      fh = await open(path, 'wx')
+      await writeLock(path, now, token, link)
+      acquired = true
     } catch (e) {
       if (code(e) !== 'EEXIST') {
         const going = code(e) === 'ENOENT' || code(e) === 'EINVAL'
@@ -338,12 +384,7 @@ async function withTakeoverLock<T>(
         throw e
       }
     }
-    if (fh) {
-      await finishLockFile(
-        fh,
-        path,
-        JSON.stringify({ pid: process.pid, time: now(), token }),
-      )
+    if (acquired) {
       try {
         return await fn()
       } finally {
@@ -352,17 +393,8 @@ async function withTakeoverLock<T>(
       }
     }
     missed = 0
-    const cur = await readFile(path, 'utf8').catch(() => undefined)
+    const cur = await stale(10)
     if (cur === undefined) continue
-    const touched = await stat(path).then(
-      s => s.mtimeMs,
-      () => undefined,
-    )
-    if (touched === undefined) continue
-    if (!lockStale(cur, touched, now)) {
-      await sleep(10)
-      continue
-    }
     const gone = join(culm, `lock.${randomUUID()}`)
     try {
       await rename(path, gone)
@@ -386,6 +418,7 @@ async function acquireLock(
   now: () => number,
 ): Promise<() => Promise<void>> {
   const lockPath = join(culm, 'lock')
+  const stale = watchLock(lockPath, now)
   await makeCulm(culm)
   const hold = (token: string) => {
     // a live holder keeps its lock fresh, so only a holder that died or hung is ever taken over as stale. It only touches the
@@ -419,9 +452,9 @@ async function acquireLock(
   let missed = 0
   for (;;) {
     const token = randomUUID()
-    let fh: Awaited<ReturnType<typeof open>> | undefined
     try {
-      fh = await open(lockPath, 'wx')
+      await writeLock(lockPath, now, token, link)
+      return hold(token)
     } catch (e) {
       if (code(e) !== 'EEXIST') {
         // a holder that made `.culm` removes it on release; a waiter's open fails while it goes (ENOENT, or EINVAL on macOS).
@@ -442,49 +475,19 @@ async function acquireLock(
         continue
       }
     }
-    if (fh) {
-      await finishLockFile(
-        fh,
-        lockPath,
-        JSON.stringify({ pid: process.pid, time: now(), token }),
-      )
-      return hold(token)
-    }
     missed = 0
-    const cur = await readFile(lockPath, 'utf8').catch(() => undefined)
+    const cur = await stale(20)
     if (cur === undefined) continue
-    // the later of the time the holder wrote and the file's time, which a live holder's refresh moves on
-    const touched = await stat(lockPath).then(
-      s => s.mtimeMs,
-      () => undefined,
-    )
-    if (touched === undefined) continue
-    if (!lockStale(cur, touched, now)) {
-      await sleep(20)
-      continue
-    }
     // Atomically replace the stale lock under the takeover gate so a fresh successor lock is never moved aside or left absent.
     const taken = await withTakeoverLock(
       culm,
       now,
       async () => {
-        const latest = await readFile(lockPath, 'utf8').catch(() => undefined)
-        if (latest === undefined || latest !== cur) return false
-        const mtime = await stat(lockPath).then(
-          s => s.mtimeMs,
-          () => undefined,
-        )
-        if (mtime === undefined || !lockStale(latest, mtime, now)) return false
-        const tmp = join(culm, `lock.${randomUUID()}`)
+        if ((await stale()) !== cur) return false
         try {
-          await writeFile(
-            tmp,
-            JSON.stringify({ pid: process.pid, time: now(), token }),
-          )
-          await rename(tmp, lockPath)
+          await writeLock(lockPath, now, token, rename)
           return true
         } catch (e) {
-          await rm(tmp, { force: true }).catch(() => {})
           if (
             code(e) === 'EPERM' ||
             code(e) === 'EACCES' ||
