@@ -148,6 +148,7 @@ The quickest way is [the prompt on culm.dev/start](https://culm.dev/start). To s
 [The MCP reference](docs/mcp.md) has the tools, the `write` operations with an example, and the full editing API behind `culm mcp --full`.
 
 <a id="how-it-compares"></a>
+
 ## Benchmarks
 
 On 26 November 2026 we built the same four briefs once with Culm and once with Astro 7.4.13 and ordinary CSS: four sites each. The agent was `gpt-6.1-terra` at low reasoning in Codex CLI. Both frameworks passed every functional check.
