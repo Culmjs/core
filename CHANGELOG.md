@@ -29,7 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm dev` reloads the page when a replacement asset or font has the same size and modification time as the original.
 - [`culm init`](docs/folder-sites.md) could hang when creating a folder on Windows. It now finishes and lists files with the same slashes on every platform.
 - When [`restore`](docs/mcp.md) is refused because of a required form, the message now names what helps: another revision, or a write.
-- A write to a [folder site](docs/folder-sites.md) reads each stored revision once instead of up to five times, so writes stay faster as the history grows ([#77](https://github.com/Culmjs/core/issues/77)).
+- When a write to a [folder site](docs/folder-sites.md) is committed, each stored revision is read once instead of five times, so a long history slows writes less ([#77](https://github.com/Culmjs/core/issues/77)).
 - `culm check` compiles the site once instead of up to three times, which saves time on large sites ([#74](https://github.com/Culmjs/core/issues/74)).
 
 ## In short
