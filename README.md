@@ -22,6 +22,10 @@
   <a href="CONTRIBUTING.md"><b>Contributing</b></a>
 </p>
 
+<p align="center">
+  <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a>
+</p>
+
 <br>
 
 <img src="docs/media/mcp-session.gif" alt="On the left, a brief and an agent's calls to Culm: describe, then five writes, each answered with a revision and findings. On the right, the website grows with each write, from a blank page to an architecture studio's site." width="100%">
@@ -209,7 +213,7 @@ What each project offers, from our reading of its public documentation in Decemb
 
 ## Contributing
 
-Culm is a beta, made by [Mehdi Yazdani](https://github.com/yazdanimehdi), and reports from real sites help most. To write code, start with a [good first issue](https://github.com/Culmjs/core/labels/good%20first%20issue). [Report a bug or tell us how the beta went](https://github.com/Culmjs/core/issues/new/choose), or read [CONTRIBUTING.md](CONTRIBUTING.md) to work on Culm itself or try an unreleased change. Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+Culm is a beta, made by [Mehdi Yazdani](https://github.com/yazdanimehdi), and reports from real sites help most. To write code, start with a [good first issue](https://github.com/Culmjs/core/labels/good%20first%20issue). [Report a bug or tell us how the beta went](https://github.com/Culmjs/core/issues/new/choose), or read [CONTRIBUTING.md](CONTRIBUTING.md) to work on Culm itself or try an unreleased change. The [code of conduct](CODE_OF_CONDUCT.md) applies to everyone. Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Licence
 
