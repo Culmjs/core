@@ -13,6 +13,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
 - `embed` gains the `internet-archive` provider (`https://archive.org/embed/{id}`).
 
+### Changed
+
+- `client.js` of `@culmjs/surface` may now be up to 180,000 bytes with Brotli ([limits](docs/app/limits.md)); the ceiling was 175,000. The file itself got smaller, because it no longer holds the id patterns and addresses of the embed providers.
+
 ### Fixed
 
 - `restore` now puts back the stored page filename and text after a change in letter case, such as `About.json` to `about.json` ([#45](https://github.com/Culmjs/core/issues/45)).
@@ -20,6 +24,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - When `setStates` removes a button's toggle, the [surface](docs/app/surfaces.md#operations) now removes `aria-expanded` so screen readers stop announcing the button as expandable ([#62](https://github.com/Culmjs/core/issues/62)).
 - The type declarations in `@culmjs/core`, `@culmjs/surface` and `@culmjs/webmcp` no longer repeat the browser scripts ([#30](https://github.com/Culmjs/core/issues/30)).
 - If Chrome closes during a render, `culm render` now exits with 2 and reports the reason, as `culm check` does ([#51](https://github.com/Culmjs/core/issues/51)).
+- When [`restore`](docs/mcp.md) is refused because of a required form or field, the message now names what helps: another revision, or a write.
+- When a write to a [folder site](docs/folder-sites.md) is committed, each stored revision is read once instead of five times, so a long history slows writes less ([#77](https://github.com/Culmjs/core/issues/77)).
+- `culm check` compiles the site once instead of up to three times, which saves time on large sites ([#74](https://github.com/Culmjs/core/issues/74)).
 - A live list with [`every`](docs/app/live-data.md) now shows its rows even when the server takes longer to answer than the interval. Each tick used to cancel the previous request.
 - After publishing, a [build](docs/folder-sites.md) removes staging left by a stopped build, even when the old output had already moved to `previous`. Folder cleanup also removes temporary `<id>.old` files left by interrupted writes.
 - Editing a page now keeps its [file permissions](docs/folder-sites.md). Culm refuses to overwrite a read-only page and names the file in the error.
