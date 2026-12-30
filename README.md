@@ -161,7 +161,7 @@ On 26 November 2026 we built the same four briefs once with Culm and once with A
 | Script shipped, median           |    581 B |      0 B |
 | Mobile LCP, median, 4× CPU       | 214.0 ms | 426.0 ms |
 
-These are lab results on short briefs, not a ranking of the frameworks. In blind visual judging of another set, eight sites each from the same four briefs, Culm scored 17.875 of 20 and Astro 19.375, Astro won six pairs, two were tied and Culm won none. On 5 December 2026 we built the Culm sites again with a newer Culm, and the median build time was 52.1 s instead of 68.29 s. [culm.dev](https://culm.dev/compare) shows [that run](docs/comparison/stage-10d-astro-rerun.md) beside the Astro numbers above, which were not measured again. [Every measurement, screenshot and the method](docs/comparison/README.md), including the comparison with Astro and GSAP for scroll motion.
+These are lab results on short briefs, not a ranking of the frameworks. In blind visual judging of another set, eight sites each from the same four briefs, Culm scored 17.875 of 20 and Astro 19.375, Astro won six pairs, two were tied and Culm won none. On 5 December 2026 we built the Culm sites again with a newer Culm, and the median agent-session time was 52.1 s instead of 68.29 s. [culm.dev](https://culm.dev/compare) shows [that run](docs/comparison/stage-10d-astro-rerun.md) beside the Astro numbers above, which were not measured again. [Every measurement, screenshot and the method](docs/comparison/README.md), including the comparison with Astro and GSAP for scroll motion.
 
 <details>
 <summary><strong>How Culm compares with Astro, GrapesJS, Puck, A2UI and json-render</strong></summary>
