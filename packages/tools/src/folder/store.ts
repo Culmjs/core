@@ -741,8 +741,23 @@ export async function fileStore(
     }
   }
 
+  /** Whether a revision record and every blob it names are whole enough to restore. */
+  const whole = async (n: number) => {
+    const rec = await readRec(n)
+    if (!rec) return false
+    for (const h of Object.values(rec.files))
+      if ((await blobText(h).catch(() => undefined)) === undefined) return false
+    return true
+  }
+  const headAdvice = async () => {
+    for (const n of (await numbers()).reverse())
+      if (await whole(n))
+        return `write revision ${n} into .culm/head to keep the rest of the history`
+    return undefined
+  }
+
   /** Why a record `readRec` refused is refused. One a later Culm wrote (a higher `v`, a writer or a path this one does not know) is whole, so the advice is to upgrade, never to delete the history. */
-  async function refused(n: number): Promise<State> {
+  async function refused(n: number, isHead = false): Promise<State> {
     const file = `.culm/revisions/${n}.json`
     const r = await plainText(recPath(n))
       .then(t => JSON.parse(t) as Partial<Record<keyof Rec, unknown>> | null)
@@ -764,7 +779,13 @@ export async function fileStore(
           'was written by a newer Culm',
           'upgrade @culmjs/tools to use this history',
         )
-      : bad(file, 'is missing or unreadable')
+      : bad(
+          file,
+          'is missing or unreadable',
+          isHead
+            ? await headAdvice()
+            : `delete ${file} to keep the rest of the history`,
+        )
   }
 
   /** Why the stored text `h` cannot be used; its content is looked at only with `read`. */
@@ -799,17 +820,22 @@ export async function fileStore(
       // still wholly old, and recovery removes the leftovers. Anything more is a history that lost its head.
       return recs.length <= 1 && !(await exists(journalPath))
         ? { kind: 'fresh', stale: true }
-        : bad('.culm/head', 'is missing')
+        : bad('.culm/head', 'is missing', await headAdvice())
     }
     if (!/^\d+$/.test(text.trim()))
-      return bad('.culm/head', 'is empty or not a revision number')
+      return bad(
+        '.culm/head',
+        'is empty or not a revision number',
+        await headAdvice(),
+      )
     const revision = Number(text.trim())
     const rec = await readRec(revision)
-    if (!rec) return refused(revision)
+    if (!rec) return refused(revision, true)
     // a journal means these texts may go back into the site's files now, so they are read as well: all are whole, or none is used
     const undoing = await exists(journalPath)
+    const advice = await headAdvice()
     for (const h of Object.values(rec.files)) {
-      const wrong = await badBlob(h, undoing)
+      const wrong = await badBlob(h, undoing, advice)
       if (wrong) return wrong
     }
     for (const n of await numbers())
