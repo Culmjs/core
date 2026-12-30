@@ -8,9 +8,11 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  rename,
   stat,
   symlink,
   truncate,
+  utimes,
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -24,7 +26,7 @@ import {
 import { openProject } from '../../src/folder/project.ts'
 import { buildSite } from '../../src/build/bundle.ts'
 import { CLIENT_MARKER, CLIENT_SCRIPT } from '../../src/dev/client.ts'
-import { startDev } from '../../src/dev/server.ts'
+import { mediaStamp, startDev } from '../../src/dev/server.ts'
 import { addTarball } from '../../src/packages/add.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
 import { fixtureFiles, tgz } from '../packages/kit.ts'
@@ -502,6 +504,71 @@ test('two saves within 50 ms give one reload', async () => {
     await sleep(500)
     assert.equal(events.log.filter(e => e.event === 'reload').length, 1)
   })
+})
+
+const assetTime = new Date('2020-01-01')
+async function prepareAsset(dir: string) {
+  await mkdir(join(dir, 'assets'))
+  const asset = join(dir, 'assets/pic.txt')
+  await writeFile(asset, 'old')
+  await utimes(asset, assetTime, assetTime)
+}
+
+test('replacing an asset with the same size and mtime gives one reload', async () => {
+  await withDev(
+    async ({ dir, dev, events }) => {
+      const asset = join(dir, 'assets/pic.txt')
+      const before = await stat(asset)
+      await rename(join(dir, 'next.txt'), asset)
+      const after = await stat(asset)
+      assert.equal(after.size, before.size)
+      assert.equal(after.mtimeMs, before.mtimeMs)
+      await events.wait('reload')
+      assert.equal((await get(dev, '/assets/pic.txt')).body, 'new')
+
+      // Trigger another scan without changing any source text or media.
+      const page = join(dir, 'pages/about.json')
+      await writeFile(page, await readFile(page))
+      await sleep(500)
+      assert.deepEqual(events.log, [{ event: 'reload', data: {} }])
+    },
+    async dir => {
+      await prepareAsset(dir)
+      const next = join(dir, 'next.txt')
+      await writeFile(next, 'new')
+      await utimes(next, assetTime, assetTime)
+    },
+  )
+})
+
+test('overwriting an asset in place with the same mtime changes its link stamp and reloads once', async () => {
+  await withDev(
+    async ({ dir, dev, events }) => {
+      const asset = join(dir, 'assets/pic.txt')
+      const link = join(dir, 'assets/link.txt')
+      const before = await stat(asset)
+      // Either path alone could trigger the reload, so check both stamps.
+      const direct = await mediaStamp(asset)
+      const linked = await mediaStamp(link)
+      await writeFile(asset, 'new')
+      await utimes(asset, assetTime, assetTime)
+      const after = await stat(asset)
+      assert.equal(after.size, before.size)
+      assert.equal(after.mtimeMs, before.mtimeMs)
+      assert.equal(after.ino, before.ino)
+      assert.notEqual(after.ctimeMs, before.ctimeMs)
+      assert.notEqual(await mediaStamp(asset), direct)
+      assert.notEqual(await mediaStamp(link), linked)
+      await events.wait('reload')
+      assert.equal((await get(dev, '/assets/link.txt')).body, 'new')
+      await sleep(500)
+      assert.deepEqual(events.log, [{ event: 'reload', data: {} }])
+    },
+    async dir => {
+      await prepareAsset(dir)
+      await symlink('pic.txt', join(dir, 'assets/link.txt'))
+    },
+  )
 })
 
 test('"/menu", "/menu/", "/menu?x=1" serve the menu page; a nested slug "/a/b" is served; "/nope" is 404', async () => {

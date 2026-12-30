@@ -16,7 +16,7 @@ culm mcp --full             # general editing API, including read, apply, diff a
 culm mcp --sections         # five tools; each write replies with a short receipt
 ```
 
-`culm mcp` speaks the protocol on standard input and output, and writes nothing else to standard output. Run it from the project folder. A host that starts it as a child process, such as an editor or an agent runner, needs no port.
+`culm mcp` is the only command that loads the MCP SDK. It speaks the protocol on standard input and output, and writes nothing else to standard output. Run it from the project folder. A host that starts it as a child process, such as an editor or an agent runner, needs no port.
 
 `--port n` also opens the SDK's HTTP transport on `127.0.0.1:n`. The server then runs until standard input ends (or it gets SIGINT or SIGTERM), so a host that closes the pipe stops it, port included. `--chrome` and `CULM_CHROME` name the Chrome that `measure` opens.
 
