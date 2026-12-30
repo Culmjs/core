@@ -124,9 +124,15 @@ export function conditionedRequired(
     })
     if (!hit) return undefined
     const id = hit.key.slice(hit.key.indexOf('|') + 1)
+    const what = hit.field ? 'the field or its form' : 'the form'
+    const where =
+      'in repeated rows, under a show condition or on a page that is off, which can leave it out'
     return policy(
       'required',
-      `"${id}" must stay on the page, but this change puts it in repeated rows, under a show condition or on a page that is off, which can leave it out. Keep it outside them, or a person can opt ${hit.field ? 'the field or its form' : 'the form'} out with setRequired false.`,
+      // a restore brings the mark of its revision back, so opting out before it does not help
+      steps.some(s => s.op === 'restore')
+        ? `"${id}" must stay on the page, but the revision to restore has it ${where}. Restore another revision, or make the change with a write, where a person can opt ${what} out with setRequired false.`
+        : `"${id}" must stay on the page, but this change puts it ${where}. Keep it outside them, or a person can opt ${what} out with setRequired false.`,
       place(hit.l),
     )
   } catch {

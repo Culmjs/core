@@ -536,7 +536,10 @@ test('a restore cannot put a required form back under a condition', async () => 
     ],
     [1, 'POLICY_VIOLATION', 'required', 'fm'],
   )
-  assert.match(r.problems[0].message, /setRequired false/)
+  assert.match(
+    r.problems[0].message,
+    /the revision to restore has it .* Restore another revision, or make the change with a write/,
+  )
   const h = await store.head('s')
   assert.ok('revision' in h && h.revision === 1, 'nothing committed')
   // the key was not recorded: the same key with another request is a fresh restore, not a KEY_CONFLICT
@@ -547,6 +550,16 @@ test('a restore cannot put a required form back under a condition', async () => 
     key: 'r',
   })
   assert.ok(again.ok)
+
+  // opting out first does not help a restore, which brings the mark back; the write that the message names does it
+  const optOut = { op: 'setRequired', tree: T, id: 'fm', required: false }
+  assert.ok((await apply(store, reg, req([optOut], 'b', 2))).ok)
+  assert.ok(
+    !(
+      await restore(store, reg, { site: 's', to: 0, baseRevision: 3, key: 'c' })
+    ).ok,
+  )
+  assert.ok((await apply(store, reg, req([move('fm', 'gated')], 'd', 3))).ok)
 
   // allowed: a head that still holds it under a condition, and a restore to the head itself
   const kept = memoryStore({ s: gatedForm })
@@ -601,7 +614,10 @@ test('a restore cannot put a required field back under a condition', async () =>
     [r.problems.length, r.problems[0].rule, r.problems[0].nodeId],
     [1, 'required', 'fmf'],
   )
-  assert.equal(r.problems[0].message, FIELD_MESSAGE)
+  assert.equal(
+    r.problems[0].message,
+    '"fmf" must stay on the page, but the revision to restore has it in repeated rows, under a show condition or on a page that is off, which can leave it out. Restore another revision, or make the change with a write, where a person can opt the field or its form out with setRequired false.',
+  )
 })
 
 const dtl = (id: string, children: Node[] = [], props: object = {}): Node => ({
