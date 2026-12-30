@@ -281,24 +281,50 @@ async function putAtomic(
   }
 }
 
-/** Publish a complete lock. Only a takeover under the gate may replace an existing file. */
+/** If writing fails, remove only the file we opened. Another writer may have taken over. */
+async function createLockFile(path: string, payload: string) {
+  const fh = await open(path, 'wx')
+  try {
+    await fh.writeFile(payload)
+    await fh.close()
+  } catch (e) {
+    const mine = await fh.stat({ bigint: true }).catch(() => undefined)
+    await fh.close().catch(() => {})
+    const onDisk = await lstat(path, { bigint: true }).catch(() => undefined)
+    if (
+      mine && onDisk
+        ? mine.dev === onDisk.dev && mine.ino === onDisk.ino
+        : payload.startsWith(await readFile(path, 'utf8').catch(() => 'x'))
+    )
+      await rm(path, { force: true }).catch(() => {})
+    throw e
+  }
+}
+
+/** Publish the complete file where possible. On disks without hard links, open exclusively before writing. */
+async function linkLock(from: string, path: string, payload?: string) {
+  try {
+    await link(from, path)
+  } catch (e) {
+    if (!['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM'].includes(code(e) ?? ''))
+      throw e
+    await createLockFile(path, payload ?? (await readFile(from, 'utf8')))
+  }
+}
+
+/** Only a takeover under the gate may replace an existing file. */
 async function writeLock(
   path: string,
   now: () => number,
   token: string,
-  publish: typeof link,
+  mode: 'create' | 'replace',
 ) {
   const tmp = join(dirname(path), `lock.${token}`)
-  const fh = await open(tmp, 'wx')
+  const payload = JSON.stringify({ pid: process.pid, time: now(), token })
+  await createLockFile(tmp, payload)
   try {
-    try {
-      await fh.writeFile(
-        JSON.stringify({ pid: process.pid, time: now(), token }),
-      )
-    } finally {
-      await fh.close()
-    }
-    await publish(tmp, path)
+    if (mode === 'replace') await rename(tmp, path)
+    else await linkLock(tmp, path, payload)
   } finally {
     await rm(tmp, { force: true }).catch(() => {})
   }
@@ -310,7 +336,7 @@ function lockStale(
   now: number,
   unchanged: number,
 ) {
-  // Older writers opened the lock before filling it.
+  // Older writers and disks without hard links open the lock before filling it.
   if (cur === '') return unchanged >= EMPTY_LOCK_GRACE_MS
   let info: { pid?: unknown; time?: number }
   try {
@@ -373,7 +399,7 @@ async function withTakeoverLock<T>(
     const token = randomUUID()
     let acquired = false
     try {
-      await writeLock(path, now, token, link)
+      await writeLock(path, now, token, 'create')
       acquired = true
     } catch (e) {
       if (code(e) !== 'EEXIST') {
@@ -403,8 +429,8 @@ async function withTakeoverLock<T>(
     } catch {
       continue
     }
-    if ((await readFile(gone, 'utf8').catch(() => '')) !== cur)
-      await link(gone, path).catch(() => undefined)
+    const moved = await readFile(gone, 'utf8').catch(() => undefined)
+    if (moved !== cur) await linkLock(gone, path, moved).catch(() => undefined)
     await rm(gone, { force: true })
   }
 }
@@ -455,7 +481,7 @@ async function acquireLock(
   for (;;) {
     const token = randomUUID()
     try {
-      await writeLock(lockPath, now, token, link)
+      await writeLock(lockPath, now, token, 'create')
       return hold(token)
     } catch (e) {
       if (code(e) !== 'EEXIST') {
@@ -487,7 +513,7 @@ async function acquireLock(
       async () => {
         if ((await stale()) !== cur) return false
         try {
-          await writeLock(lockPath, now, token, rename)
+          await writeLock(lockPath, now, token, 'replace')
           return true
         } catch (e) {
           if (

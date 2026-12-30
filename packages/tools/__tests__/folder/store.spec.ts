@@ -830,7 +830,7 @@ test('a second process holding the lock makes commit wait and then succeed', asy
 })
 
 // Clear the planted locks on failure so a regression cannot leave the test waiting a minute.
-async function takeAbandonedLock(dir: string) {
+async function checkFolderLock(dir: string) {
   const path = join(dir, '.culm', 'lock')
   let timedOut = false
   const rescue = setTimeout(() => {
@@ -860,8 +860,35 @@ test('empty lock and takeover files left by a crash are reclaimed quietly even a
     utimesSync(path, future, future)
   }
   const notice = t.mock.method(console, 'error', () => {})
-  await takeAbandonedLock(dir)
+  await checkFolderLock(dir)
   assert.equal(notice.mock.callCount(), 0)
+})
+
+test('a disk without hard links (ENOTSUP) takes the folder lock and recovers empty locks after a crash', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const fault = mock.method(fsp, 'link', async () => {
+    throw Object.assign(new Error('no hard links'), { code: 'ENOTSUP' })
+  })
+  syncBuiltinESMExports()
+  try {
+    await checkFolderLock(dir)
+    assert.ok(fault.mock.callCount() > 0)
+
+    // A writer can stop between opening either file exclusively and filling it.
+    await mkdir(join(dir, '.culm'))
+    await writeFile(join(dir, '.culm', 'lock'), '')
+    await writeFile(join(dir, '.culm', 'lock.takeover'), '')
+    const start = performance.now()
+    await checkFolderLock(dir)
+    assert.ok(
+      performance.now() - start >= 500,
+      'gave the writer time to fill the lock',
+    )
+  } finally {
+    fault.mock.restore()
+    syncBuiltinESMExports()
+  }
 })
 
 test('a reused pid gets one wait message and expires one stale interval after the last refresh despite clock rollback', async t => {
@@ -896,7 +923,7 @@ test('a reused pid gets one wait message and expires one stale interval after th
   )
   syncBuiltinESMExports()
   try {
-    await takeAbandonedLock(dir)
+    await checkFolderLock(dir)
   } finally {
     clock.mock.restore()
     syncBuiltinESMExports()
