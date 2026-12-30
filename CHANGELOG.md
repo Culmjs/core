@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- `restore` now puts back the stored page filename and text after a change in letter case, such as `About.json` to `about.json` ([#45](https://github.com/Culmjs/core/issues/45)).
 - Commands such as `culm --version` start faster because only [`culm mcp`](docs/mcp.md) loads the MCP SDK ([#78](https://github.com/Culmjs/core/issues/78)).
 - When `setStates` removes a button's toggle, the [surface](docs/app/surfaces.md#operations) now removes `aria-expanded` so screen readers stop announcing the button as expandable ([#62](https://github.com/Culmjs/core/issues/62)).
 - The type declarations in `@culmjs/core`, `@culmjs/surface` and `@culmjs/webmcp` no longer repeat the browser scripts ([#30](https://github.com/Culmjs/core/issues/30)).

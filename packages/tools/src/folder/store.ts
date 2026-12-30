@@ -682,8 +682,14 @@ export async function fileStore(
     const r = await shaderInput(dir, p)
     return r && 'why' in r ? undefined : (r?.text ?? null)
   }
-  /** `own`: the server's own edit of culm.json (the limits op), which recovery leaves as it is, like any culm.json. */
-  async function projectFile(path: string, body?: string, own = false) {
+  /** `own`: the server's own edit of culm.json (the limits op), which recovery leaves as it is, like any culm.json.
+   * `to` differs from `path` only in the spelling of the same page file. */
+  async function projectFile(
+    path: string,
+    body?: string,
+    own = false,
+    to = path,
+  ) {
     if (!own && (await isCulmJson(path)))
       throw new Error('Cannot write or remove culm.json through the store.')
     if (!(await realFolders(path)))
@@ -694,8 +700,13 @@ export async function fileStore(
       throw new Error(
         'Cannot publish shader files through an unsafe effects/ folder.',
       )
-    if (body === undefined) await rm(join(dir, path), { force: true })
-    else await put(join(dir, path), body)
+    const file = join(dir, path)
+    if (body === undefined) await rm(file, { force: true })
+    else {
+      await put(file, body)
+      // APFS keeps the old spelling when a temporary file replaces an entry.
+      if (to !== path) await rename(file, join(dir, to))
+    }
   }
   const recPath = (n: number) => join(culm, 'revisions', `${n}.json`)
   /** The names in a folder of `.culm/` that are of the form Culm gives there; any other file is a person's and is not touched. */
@@ -1010,8 +1021,11 @@ export async function fileStore(
           const now = personsPart((await current(p)) ?? '')
           if (!now || !isDeepStrictEqual(now, personsPart(text!))) continue
         }
-        if (own) await projectFile(p, text, cfg)
-        else if ((await current(p)) !== (text ?? null)) left.push(p)
+        if (own) {
+          // The journal names the page as it was before the restore.
+          const from = text === undefined ? p : await pageSpelling(p)
+          await projectFile(from, text, cfg, p)
+        } else if ((await current(p)) !== (text ?? null)) left.push(p)
       }
       if (left.length) {
         // the names are the folder's own text
@@ -1071,6 +1085,39 @@ export async function fileStore(
     for (const p of mine.keys())
       if (!Object.hasOwn(rec.files, p) && p !== 'culm.json') remove.push(p)
     return { write, remove, notes: [], problems: [] }
+  }
+
+  /** The spelling of this page on disk, where the file system folds case. */
+  async function pageSpelling(p: string) {
+    if (!p.startsWith('pages/')) return p
+    const path = join(dir, p)
+    // A link to the page is a separate entry, even with the same realpath.
+    if (!(await isPlain(path))) return p
+    const actual = await realpath(path)
+    const from = `${dirname(p)}/${basename(actual)}`
+    return from.toLowerCase() === p.toLowerCase() ? from : p
+  }
+
+  /** A restore can write About.json and remove about.json. Where both names
+   * address one entry, check and journal it once under its current name, then
+   * publish the replacement under the stored name. Keep the logical edits intact. */
+  async function pageRenames(
+    writes: Record<string, string>,
+    remove: Set<string>,
+    mine: ReadonlyMap<string, string>,
+  ) {
+    const renameTo = new Map<string, string>()
+    for (const p of Object.keys(writes)) {
+      if (!remove.size) break
+      if (mine.has(p)) continue
+      const from = await pageSpelling(p).catch(() => p)
+      if (from === p || !remove.has(from)) continue
+      remove.delete(from)
+      renameTo.set(from, p)
+      writes[from] = writes[p]
+      delete writes[p]
+    }
+    return renameTo
   }
 
   /** What the history holds for the commit's key, up to revision `upTo`: the first receipt for the same request, or a key conflict for another. */
@@ -1357,6 +1404,8 @@ export async function fileStore(
             problems: edits.problems,
           })
         const writes = { ...edits.write }
+        const remove = new Set(edits.remove)
+        const renameTo = restored && (await pageRenames(writes, remove, mine))
         const was = new Map(loaded.files.map(f => [f.path, f.text]))
         // a file the server writes itself (culm.json by the limits op): edited from its text as loaded here, under the lock, and checked like any other write below
         const own = c.own && c.own.edit(was.get(c.own.path) ?? '')
@@ -1376,7 +1425,7 @@ export async function fileStore(
         }
         /** Each shader path that is a link as this check reads it, with its text: the renames below may let only such a link read a renamed file's new text. */
         const linkAt = new Map<string, string>()
-        for (const p of [...Object.keys(writes), ...edits.remove]) {
+        for (const p of [...Object.keys(writes), ...remove]) {
           let now1
           if (shaderPath(p)) {
             const l = await readlink(join(dir, p)).catch(() => undefined)
@@ -1396,7 +1445,7 @@ export async function fileStore(
           if (now1 !== (was.get(p) ?? null))
             return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
         }
-        const paths = [...Object.keys(writes), ...edits.remove]
+        const paths = [...Object.keys(writes), ...remove]
         for (const p of paths)
           if (!(await realFolders(p)))
             return end<Refusal>({
@@ -1459,7 +1508,7 @@ export async function fileStore(
           // 5. the journal
           const steps: [string, string | undefined][] = [
             ...Object.entries(writes),
-            ...edits.remove.map(p => [p, undefined] as [string, undefined]),
+            ...Array.from(remove, p => [p, undefined] as [string, undefined]),
           ]
           const sums = Object.fromEntries(
             steps.map(([p, t]) => [p, t === undefined ? null : sha(t)]),
@@ -1522,7 +1571,7 @@ export async function fileStore(
               await undo(records, done)
               return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
             }
-            await projectFile(p, t, p === c.own?.path)
+            await projectFile(p, t, p === c.own?.path, renameTo?.get(p))
             done.add(p)
             if (p === 'culm.json') cfg = t ?? null
             if (!hooked) {
