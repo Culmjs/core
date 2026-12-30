@@ -39,12 +39,12 @@ const LEFT_OUT: Record<string, (source: string) => string> = {
     const ok = () => ({ ok: true, cost: { passes: 0, reads: 0, ops: 0, bytes: 0 } })
     export { ok as checkEffectShader, ok as checkShader }
     export const refusal = () => ''`,
-  // a surface draws no embed: its checks read the names and the patterns of the ids, not the addresses
+  // a surface refuses every embed (`surface.embed`): its checks read the names of the providers and nothing of their rows
   'document/embed.ts': source =>
     replaced(
       replaced(
         source,
-        /^    (?:name|src|page|allow|poster): '.*',\n/gm,
+        /^    (?:name|re|src|page|allow|poster|h|q|form): .*,\n/gm,
         () => '',
       ),
       'new Set(Object.values(EMBEDS).map(s => new URL(s.src).origin))',

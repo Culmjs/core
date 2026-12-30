@@ -34,6 +34,7 @@ import {
   createSurface,
   type Surface,
 } from '../../packages/surface/src/index.ts'
+import { EMBEDS } from '../../packages/core/src/document/embed.ts'
 import { SITE_PARTS } from '../../packages/core/src/compile/siteParts.ts'
 import { SITE } from '../../packages/core/src/validate/siteChecks.ts'
 import {
@@ -55,6 +56,10 @@ test('client.js is self-contained and deterministic', async t => {
   assert.ok(brotli <= 175_000, `client.js is ${brotli} B Brotli`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
+  // a surface refuses every embed, so no provider's id pattern or address is in it
+  for (const { re, src } of Object.values(EMBEDS))
+    for (const part of [re, src])
+      assert.ok(!text.includes(JSON.stringify(part).slice(1, -1)), part)
   // site-only pieces stay out of a surface's client: the page-view beacon (its file, its settings and its validation), the vendor table
   // and loader (their hosts, settings and validation) and any tracker text a later task adds (beta.9 Tasks 9.16 to 9.18); the one trace
   // of each is its script's own row in PageStats.scriptBytes
