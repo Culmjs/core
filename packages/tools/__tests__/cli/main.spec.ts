@@ -67,7 +67,7 @@ const childArgs = (...args: string[]) => [
   '--conditions=@culmjs/source',
   '--import',
   import.meta.resolve('tsx'),
-  new URL('./culm.ts', import.meta.url).pathname,
+  fileURLToPath(new URL('./culm.ts', import.meta.url)),
   ...args,
 ]
 /** The command as its own process; the folder is its working folder. */
