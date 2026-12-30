@@ -26,8 +26,12 @@ export function sortKey(lang: string): (s: string) => string {
     LAST.find(x => x.split(' ').includes(code))
       ?.split(' ')
       .pop() ?? ''
-  return s =>
-    s
+  // One page can sort the same texts in several lists.
+  const keys = new Map<string, string>()
+  return s => {
+    const known = keys.get(s)
+    if (known !== undefined) return known
+    const key = s
       .toLowerCase()
       .normalize()
       // Persian typed on an Arabic keyboard, and joiners and signs of direction, which are no letters
@@ -55,4 +59,7 @@ export function sortKey(lang: string): (s: string) => string {
         // the longer number is the larger one
         (_, n: string) => String.fromCharCode(48 + n.length) + n,
       )
+    keys.set(s, key)
+    return key
+  }
 }

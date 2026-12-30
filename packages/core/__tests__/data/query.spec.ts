@@ -242,6 +242,21 @@ test('texts sort with no regard to capitals, a number by its size, and the Persi
   }
 })
 
+test('lists on the same page can sort the same texts in either direction', () => {
+  const words = ['Z2', 'Ä', 'Z10', 'Ä']
+  const sorted = (order: (s: string) => string, dir: 'asc' | 'desc') =>
+    rowsOf(
+      words.map((v, id) => ({ v, id })),
+      { source: 's', sort: { field: 'v', dir } },
+      { items: [], values: {}, order },
+    ).map(x => x.id)
+  const de = sortKey('de')
+  const sv = sortKey('sv')
+  assert.deepEqual(sorted(de, 'asc'), [1, 3, 0, 2])
+  assert.deepEqual(sorted(sv, 'asc'), [0, 2, 1, 3])
+  assert.deepEqual(sorted(de, 'desc'), [2, 0, 1, 3])
+})
+
 test('the built order is that of the language of the page, as the page sorts it, but for the places named here', () => {
   const both = (lang: string, words: string) => {
     const all = words.split(' ')
