@@ -122,6 +122,19 @@ test('internet-archive builds frame and link URLs for a valid id and refuses inv
   assert.equal(embedUrl('internet-archive', 'penneys_toys', 'poster'), null)
   assert.ok(EMBED_ORIGINS.includes('https://archive.org'))
 
-  for (const id of ['.', '..', '../x', 'a?b=1', 'a#b', 'a/b', 'a'.repeat(101), ''])
-    assert.equal(embedUrl('internet-archive', id, 'src'), null, JSON.stringify(id))
+  for (const id of [
+    '.',
+    '..',
+    '../x',
+    'a?b=1',
+    'a#b',
+    'a/b',
+    'a'.repeat(101),
+    '',
+  ])
+    assert.equal(
+      embedUrl('internet-archive', id, 'src'),
+      null,
+      JSON.stringify(id),
+    )
 })
