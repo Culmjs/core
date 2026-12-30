@@ -951,11 +951,7 @@ test('get(revision) returns the document of that revision with comments ignored 
 })
 
 // Review Focus 5
-const damages: [
-  string,
-  (dir: string, head: number) => string,
-  RegExp,
-][] = [
+const damages: [string, (dir: string, head: number) => string, RegExp][] = [
   [
     'head empty',
     dir => (writeFileSync(join(dir, '.culm/head'), ''), '.culm/head'),
@@ -1026,7 +1022,9 @@ test('removing a damaged old record leaves the later history writable', async ()
   const r0 = (await headOf(store)).revision
   assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
   const first = r0 + 1
-  assert.ok((await apply(store, registry, req(first, 'b', [set('t1', 'B')]))).ok)
+  assert.ok(
+    (await apply(store, registry, req(first, 'b', [set('t1', 'B')]))).ok,
+  )
   const head = first + 1
   const file = join(dir, `.culm/revisions/${first}.json`)
   writeFileSync(file, '')
@@ -1034,7 +1032,10 @@ test('removing a damaged old record leaves the later history writable', async ()
   const damaged = await fileStore(dir, registry)
   const h = await damaged.head(SITE)
   assert.ok('problems' in h, JSON.stringify(h))
-  assert.match(h.problems[0].message, new RegExp(`delete \\.culm/revisions/${first}\\.json`))
+  assert.match(
+    h.problems[0].message,
+    new RegExp(`delete \\.culm/revisions/${first}\\.json`),
+  )
 
   rmSync(file)
   const repaired = await fileStore(dir, registry)
@@ -1058,7 +1059,10 @@ test('writing the newest whole revision into a damaged head leaves history writa
   const damaged = await fileStore(dir, registry)
   const h = await damaged.head(SITE)
   assert.ok('problems' in h, JSON.stringify(h))
-  assert.match(h.problems[0].message, new RegExp(`write revision ${head} into \\.culm/head`))
+  assert.match(
+    h.problems[0].message,
+    new RegExp(`write revision ${head} into \\.culm/head`),
+  )
 
   writeFileSync(join(dir, '.culm/head'), `${head}\n`)
   const repaired = await fileStore(dir, registry)
