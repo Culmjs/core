@@ -566,7 +566,7 @@ A run of a `text` takes `code: true`, for code among words (`{ "text": "doc.merg
 
 A code text takes `language`, and the build colours its words: `{ "kind": "text", "props": { "level": "code", "language": "ts" }, "text": "const n = 12 // hi" }`.
 
-- **The languages** are `js` (`ts`, `jsx`, `tsx`), `json` (`jsonc`), `html` (`xml`, `svg`), `css`, `scss`, `sh` (`bash`, `shell`, `zsh`), `py` (`python`), `go`, `rust` (`rs`), `java`, `kotlin`, `swift`, `c`, `cpp`, `csharp`, `php`, `ruby`, `sql`, `graphql`, `yaml` (`yml`), `toml`, `hcl`, `dockerfile`, `http`, `md` (`markdown`) and `diff`.
+- **The languages** are `js` (`ts`, `jsx`, `tsx`), `json` (`jsonc`), `html` (`xml`, `svg`), `css`, `scss`, `sh` (`bash`, `shell`, `zsh`), `py` (`python`), `go`, `rust` (`rs`), `java`, `kotlin`, `swift`, `c`, `cpp`, `csharp`, `glsl`, `wgsl`, `php`, `ruby`, `sql`, `graphql`, `yaml` (`yml`), `toml`, `hcl`, `dockerfile`, `http`, `md` (`markdown`) and `diff`.
 - **In the page.** It needs no script: the page holds a `span` for each coloured piece, which counts as an element, and `<code class="language-ts">`.
 - **The colours.** Comments, strings, keywords, numbers and names each have a colour for a light and a dark scheme that has 4.5:1 on the ground of the block. On a ground where no set has it, or a picture or gradient, the words keep the colour of the text.
 - **Your own colours.** `styles.code` gives the site's own, a part at a time, in any colour form: `"code": { "comment": "muted", "keyword": { "style": "leaf" } }`; its contrast is yours to keep. `setSiteStyles` sets it, and `null` removes it.
