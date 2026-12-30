@@ -11,7 +11,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { compareTarballs, init } from '../../src/cli/init.ts'
 import { main } from '../../src/cli/main.ts'
 
@@ -28,7 +28,9 @@ const tmp = async () => {
   return d
 }
 const list = async (dir: string): Promise<string[]> =>
-  (await readdir(dir, { recursive: true })).sort()
+  (await readdir(dir, { recursive: true }))
+    .map(f => f.split(sep).join('/'))
+    .sort()
 
 test('init into a new folder writes the blank site, package.json, .gitignore and culm.schema.json, and installs nothing', async () => {
   const dir = join(await tmp(), 'my-site')
@@ -304,6 +306,20 @@ try { await init(process.env.DIR, { afterWrite: f => console.log('wrote', f) }) 
     )
   },
 )
+
+test('a failed init removes new nested folders only up to the first folder it made', async () => {
+  const parent = await tmp()
+  const dir = join(parent, 'sites', 'new', 'bakery')
+  await assert.rejects(
+    init(dir, {
+      afterWrite: async file => {
+        if (file === 'pages/home.json') throw new Error('injected')
+      },
+    }),
+    /injected/,
+  )
+  assert.deepEqual(await readdir(parent), [])
+})
 
 test('a failed init leaves a folder someone put where a file it created was', async () => {
   const dir = await tmp()
