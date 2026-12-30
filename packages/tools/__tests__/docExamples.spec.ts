@@ -114,6 +114,7 @@ const RUN: Record<string, RegExp> = {
   sh: /^$/,
   text: /^(?:outline)?$/,
   md: /^$/,
+  mermaid: /^$/,
 }
 
 test('every example says how it is checked, or that it is a fragment', () => {
