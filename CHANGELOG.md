@@ -30,6 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - When [`restore`](docs/mcp.md) is refused because of a required form or field, the message now names what helps: another revision, or a write.
 - When a write to a [folder site](docs/folder-sites.md) is committed, each stored revision is read once instead of five times, so a long history slows writes less ([#77](https://github.com/Culmjs/core/issues/77)).
 - `culm check` compiles the site once instead of up to three times, which saves time on large sites ([#74](https://github.com/Culmjs/core/issues/74)).
+- When an operation leaves out a value or gives one of another type, the refusal now names what is missing, such as `source` or `parent`. It used to show words such as `undefined (limit: string)` ([#54](https://github.com/Culmjs/core/issues/54)).
 - A live list with [`every`](docs/app/live-data.md) now shows its rows even when the server takes longer to answer than the interval. Each tick used to cancel the previous request.
 - After publishing, a [build](docs/folder-sites.md) removes staging left by a stopped build, even when the old output had already moved to `previous`. Folder cleanup also removes temporary `<id>.old` files left by interrupted writes.
 - Editing a page now keeps its [file permissions](docs/folder-sites.md). Culm refuses to overwrite a read-only page and names the file in the error.

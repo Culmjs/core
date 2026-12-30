@@ -23,7 +23,16 @@ import { checkTargets, presetTarget } from '../validate/motionTargets.ts'
 import { unrollEnv, unrollInstances } from '../validate/unroll.ts'
 import { MAX_COMPONENTS, validateSite } from '../validate/validate.ts'
 import { nextIds } from './ids.ts'
-import { MARKS, at, bad, checkSafe, isRefusal, merge, ref } from './nodes.ts'
+import {
+  MARKS,
+  at,
+  bad,
+  checkSafe,
+  isRefusal,
+  merge,
+  noSuch,
+  ref,
+} from './nodes.ts'
 import { trees, withRoot } from './trees.ts'
 import type { Registry } from '../registry/index.ts'
 import { refuse } from './types.ts'
@@ -452,11 +461,10 @@ export const removeComponent: OpFn<'removeComponent'> = (doc, _r, op) => {
   const cid = (op as unknown as Fields).component
   const known = doc.components.map(c => c.id)
   if (typeof cid !== 'string' || !known.includes(cid))
-    return refuse(
-      'UNKNOWN_COMPONENT',
-      `No component "${String(cid).slice(0, 40)}".`,
-      { path: 'component', allowed: known },
-    )
+    return refuse('UNKNOWN_COMPONENT', noSuch('component', cid), {
+      path: 'component',
+      allowed: known,
+    })
   const uses: string[] = []
   for (const tr of trees(doc))
     walk(tr.root, w => {

@@ -20,6 +20,7 @@ import {
   indexOk,
   isRefusal,
   lostRequired,
+  noSuch,
   ref,
   requiredRefusal,
   usedIds,
@@ -79,7 +80,7 @@ export const insertBlock: OpFn<'insertBlock'> = (doc, registry, op) => {
   if (!root) return bad('No such tree.', { path: 'tree' })
   const parent = typeof o.parent === 'string' ? find(root, o.parent) : undefined
   if (!parent)
-    return bad(`No parent "${String(o.parent)}".`, {
+    return bad(noSuch('parent', o.parent), {
       nodeId: typeof o.parent === 'string' ? o.parent : undefined,
       path: 'parent',
     })

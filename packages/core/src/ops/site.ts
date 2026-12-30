@@ -19,6 +19,7 @@ import {
   isRefusal,
   lostRequired,
   merge,
+  noSuch,
   ref,
   requiredRefusal,
 } from './nodes.ts'
@@ -71,7 +72,7 @@ const pageOf = (doc: SiteDocument, o: Fields) =>
 /** The page of the operation, or the refusal. */
 function target(doc: SiteDocument, o: Fields) {
   const page = typeof o.page === 'string' ? pageOf(doc, o) : undefined
-  return page ?? bad(`No page "${String(o.page)}".`, { path: 'page' })
+  return page ?? bad(noSuch('page', o.page), { path: 'page' })
 }
 
 const PAGE_FIELDS = {
