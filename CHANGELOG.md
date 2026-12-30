@@ -10,6 +10,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
 
+## In short
+
+One line for each release. The sections below list every change.
+
+- **beta.11:** lists that sort and filter, richer forms, Markdown pages, and fixes from an audit.
+- **beta.10:** what a UI kit needs: drawn form controls, dialogs and menus with transitions and arrow keys, and more style layers.
+- **beta.9:** a document works or is refused at the edit, with a clearer reason.
+- **beta.8:** safer writes over hand edits and retries, and a `culm check` that agrees with `culm build`.
+- **beta.7:** a safety patch: no command deletes files that it did not make.
+- **beta.6:** fixes to MCP `measure` and other parts.
+- **beta.5:** fonts for more scripts, and fixes to lists, tools, dark pages and surfaces.
+- **beta.4:** form controls, menu labels, dark colours of a site's own, and surface layouts.
+- **beta.3:** looping motion, pointer tracking, and list, clipboard, scheme and progress actions.
+- **beta.2:** compile options for products that embed Culm, and three form providers.
+- **beta.1:** the first beta on npm.
+
 ## [0.0.1-beta.11] - 2026-12-29
 
 ### Added

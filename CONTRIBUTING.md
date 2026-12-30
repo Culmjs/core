@@ -1,6 +1,6 @@
 # Contributing to Culm
 
-Culm is a beta with one maintainer. Bug reports, small fixes and examples are the most useful contributions. Open an issue before you start a large change, so that we can agree on the approach first.
+Culm is a beta with one maintainer, [Mehdi Yazdani](https://github.com/yazdanimehdi). Bug reports, small fixes and [examples](https://github.com/Culmjs/examples) are the most useful contributions. If you look for a place to start, take a [good first issue](https://github.com/Culmjs/core/labels/good%20first%20issue) and say so in a comment. Open an issue before you start a large change, so that we can agree on the approach first. The [code of conduct](CODE_OF_CONDUCT.md) applies everywhere in the project.
 
 ## Set up
 
