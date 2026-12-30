@@ -109,7 +109,7 @@ export const EMBEDS: Readonly<Record<string, Readonly<EmbedSpec>>> = {
   // slug shape and share/embed links from https://help.ted.com/hc/en-us/articles/360003304694-How-do-I-embed-a-TED-Talk
   ted: {
     name: 'TED',
-    re: '^[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*$',
+    re: '^[A-Za-z0-9_-]{1,200}$',
     src: 'https://embed.ted.com/talks/{id}',
     page: 'https://www.ted.com/talks/{id}',
     allow: 'autoplay; fullscreen; picture-in-picture',

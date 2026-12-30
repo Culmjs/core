@@ -4,11 +4,16 @@ All notable changes to the published packages (`@culmjs/core`, `@culmjs/tools`, 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html); while the version is `0.0.x`, any release may change the public API, and every such change is listed under **Changed** or **Removed**.
 
-## [0.0.1-beta.11] - 2026-12-29
+## [Unreleased]
 
 ### Added
 
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
+
+## [0.0.1-beta.11] - 2026-12-29
+
+### Added
+
 - An MCP `write` takes the ops `file` (writes or deletes `data/<name>.json` or a drawing `assets/<name>.svg`; the file it replaces is kept in `.culm/replaced/`; the reply names the pages, and the boxes a visitor had to tick, that go with the rows) and `favicon`, in every profile, and `limits` in `--full` and `--sections` too ([mcp.md](docs/mcp.md#the-file-op)).
 - The `theme` op of an MCP `write` (and the `theme` of a JSX write) takes `text`: text presets, merged by id. `null` clears a key, `decl: null` removes a preset no block uses ([mcp.md](docs/mcp.md#text-presets)).
 - Over MCP, `describe {kind}` and `describe {style}` look up one kind of block, or one style key, layer, `when`, `state` or `on`: what it takes and an example that can be written as it is ([mcp.md](docs/mcp.md#looking-up-a-kind-or-a-key)). `describe {example:"state"}` is new, and the guide says how a block changes by a state.

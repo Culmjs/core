@@ -110,6 +110,11 @@ test('ted builds its frame and talk addresses from a talk slug and refuses bad i
   const id = 'brene_brown_the_power_of_vulnerability'
   assert.equal(embedUrl('ted', id, 'src'), `https://embed.ted.com/talks/${id}`)
   assert.equal(embedUrl('ted', id), `https://www.ted.com/talks/${id}`)
+  const hyphenAndDoubleUnderscore = 'crassh__stage_x_tour_showcase'
+  assert.equal(
+    embedUrl('ted', hyphenAndDoubleUnderscore, 'src'),
+    `https://embed.ted.com/talks/${hyphenAndDoubleUnderscore}`,
+  )
   assert.ok(EMBED_ORIGINS.includes('https://embed.ted.com'))
   for (const bad of [
     '../x',
