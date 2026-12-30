@@ -2,6 +2,7 @@ import test, { after, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import type { PathLike } from 'node:fs'
 import {
   existsSync,
   lstatSync,
@@ -1256,6 +1257,120 @@ test('restore after removePage writes the stored files back, comments and tabs i
   const head = await headOf(store)
   assert.equal(head.revision, n + 2)
   assert.deepEqual(await store.get(SITE, n + 2), await store.get(SITE, n))
+})
+
+async function renamedPage() {
+  const { dir, registry, store } = await open(two())
+  await commented(dir)
+  const upper = join(dir, 'pages/About.json')
+  const lower = join(dir, 'pages/about.json')
+  await fsp.rename(lower, upper)
+  hand(dir, 'about.json', 'About.json', 'site.json')
+  const to = (await headOf(store)).revision
+  const original = await readProject(dir)
+  const edit = await apply(store, registry, both(to, 'edit'))
+  assert.ok(edit.ok, JSON.stringify(edit))
+  await fsp.rename(upper, lower)
+  hand(dir, 'About.json', 'about.json', 'site.json')
+  const baseRevision = (await headOf(store)).revision
+  return {
+    dir,
+    registry,
+    store,
+    original,
+    request: { site: SITE, to, baseRevision, key: 'restore' },
+  }
+}
+
+test('restore after a case-only page rename puts back the stored name and text', async () => {
+  const { dir, registry, store, original, request } = await renamedPage()
+  const r = await restore(store, registry, request)
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.deepEqual(await readProject(dir), original)
+  assert.equal((await headOf(store)).revision, r.revision)
+})
+
+test('restore after a case-only page rename refuses a later save and keeps it', async () => {
+  const { dir, registry, request } = await renamedPage()
+  const expected = await readProject(dir)
+  const page = 'pages/about.json'
+  const saved = expected.get(page)!.replace('"B"', '"Saved"')
+  expected.set(page, saved)
+  const store = await fileStore(dir, registry, {
+    after(step) {
+      if (step === 5) writeFileSync(join(dir, page), saved)
+    },
+  })
+  const r = await restore(store, registry, request)
+  assert.equal(codeOf(r), 'SOURCE_CONFLICT')
+  assert.deepEqual(await readProject(dir), expected)
+  assert.ok(!existsSync(journalFile(dir)))
+})
+
+test('an interrupted restore undoes a case-only page rename and its edits', async () => {
+  const { dir, registry, request } = await renamedPage()
+  const before = await readProject(dir)
+  const store = await fileStore(dir, registry, {
+    after(step) {
+      if (step === 7) throw new Error('disk full')
+    },
+  })
+  await assert.rejects(restore(store, registry, request), /disk full/)
+  assert.deepEqual(await readProject(dir), before)
+  assert.equal((await headOf(store)).revision, request.baseRevision)
+  assert.ok(!existsSync(journalFile(dir)))
+})
+
+test('a case-only restore and rollback set the page name when replacement keeps its spelling (APFS)', async t => {
+  const { dir, registry, store, original, request } = await renamedPage()
+  const before = await readProject(dir)
+  const pages = join(dir, 'pages')
+  const lower = join(pages, 'about.json')
+  const upper = join(pages, 'About.json')
+  // Give both names the same lookup even on Linux. Replacing the entry
+  // keeps its spelling, but renaming the entry itself changes it.
+  const entry = (p: PathLike) => {
+    if (p !== lower && p !== upper) return p
+    return readdirSync(pages).includes('About.json') ? upper : lower
+  }
+  for (const name of ['lstat', 'realpath', 'open'] as const) {
+    const lookup = fsp[name]
+    t.mock.method(fsp, name, (p: PathLike, ...args: unknown[]) =>
+      Reflect.apply(lookup, fsp, [entry(p), ...args]),
+    )
+  }
+  const move = fsp.rename
+  t.mock.method(fsp, 'rename', (from: PathLike, to: PathLike) =>
+    move(from, from === lower || from === upper ? to : entry(to)),
+  )
+  syncBuiltinESMExports()
+  try {
+    const interrupted = await fileStore(dir, registry, {
+      after(step) {
+        if (step !== 7) return
+        assert.deepEqual(
+          readdirSync(pages).filter(n => n.toLowerCase() === 'about.json'),
+          ['About.json'],
+        )
+        assert.equal(
+          readFileSync(upper, 'utf8'),
+          original.get('pages/About.json'),
+        )
+        throw new Error('disk full')
+      },
+    })
+    await assert.rejects(restore(interrupted, registry, request), /disk full/)
+    assert.deepEqual(await readProject(dir), before)
+    assert.ok(!existsSync(journalFile(dir)))
+
+    const r = await restore(store, registry, request)
+    assert.ok(r.ok, JSON.stringify(r))
+    assert.deepEqual(await readProject(dir), original)
+    assert.equal((await headOf(store)).revision, r.revision)
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
 })
 
 test('a store that outlives the deletion of .culm/ never restarts at an old number', async () => {
