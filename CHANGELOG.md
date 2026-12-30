@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The type declarations in `@culmjs/core`, `@culmjs/surface` and `@culmjs/webmcp` no longer repeat the browser scripts ([#30](https://github.com/Culmjs/core/issues/30)).
 - If Chrome closes during a render, `culm render` now exits with 2 and reports the reason, as `culm check` does ([#51](https://github.com/Culmjs/core/issues/51)).
 - A live list with [`every`](docs/app/live-data.md) now shows its rows even when the server takes longer to answer than the interval. Each tick used to cancel the previous request.
+- After publishing, a [build](docs/folder-sites.md) removes staging left by a stopped build, even when the old output had already moved to `previous`. Folder cleanup also removes temporary `<id>.old` files left by interrupted writes.
 - Editing a page now keeps its [file permissions](docs/folder-sites.md). Culm refuses to overwrite a read-only page and names the file in the error.
 - `culm dev` reloads the page when a replacement asset or font has the same size and modification time as the original.
 - [`culm init`](docs/folder-sites.md) could hang when creating a folder on Windows. It now finishes and lists files with the same slashes on every platform.

@@ -6,6 +6,7 @@ import fsp from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { openProject } from '../../src/folder/project.ts'
+import { fileStore } from '../../src/folder/store.ts'
 import { copyFixture } from '../fixtures.ts'
 
 // a save by hand is put exactly between two steps of a write, which no timing hits every time
@@ -16,7 +17,7 @@ let back = () => {}
 const { rename, link, copyFile } = fsp
 const held = (path: unknown) => String(path).endsWith('.old')
 fsp.rename = async (from, to) => {
-  if (held(from)) back()
+  if (held(from) && to === target) back()
   const first = !held(from) && (from === target || to === target)
   if (first) before()
   await rename(from, to)
@@ -69,6 +70,12 @@ for (const [name, text] of [
       const kept = fs.existsSync(tmp) ? fs.readdirSync(tmp).filter(held) : []
       const said = r.ok ? '' : r.problems[0]!.message
       for (const f of kept) assert.ok(said.includes(`.culm/tmp/${f}`), said)
+      // Recover an interrupted first commit: the sweep must keep the file the error names.
+      if (kept.length) {
+        fs.mkdirSync(join(dir, '.culm/blobs'), { recursive: true })
+        fs.writeFileSync(join(dir, '.culm/blobs', sha('x')), 'x')
+        await fileStore(dir, registry)
+      }
       return {
         ok: r.ok,
         file: fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null,

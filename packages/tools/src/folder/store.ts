@@ -153,16 +153,16 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const code = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code
 const HEX = /^[0-9a-f]{64}$/
 const RECORD = /^(\d+)\.json$/
-/** What `putAtomic` calls a temporary file, and `culm add` its staging folder. */
-const TEMPORARY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+/** Temporary writes, the old file held by `writeFolderFile`, and staging for `culm add`. */
+const TEMPORARY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\.old)?$/
 const STAGING = /^add-\w{6}$/
 const isPlain = (path: string) =>
   lstat(path).then(
     s => s.isFile(),
     () => false,
   )
-/** The text of a file Culm keeps in `.culm/`: never what a link there names. */
-async function plainText(path: string) {
+/** Read a plain file without following a link. */
+export async function plainText(path: string) {
   if (!(await lstat(path)).isFile())
     throw new Error(`${path} is not a plain file.`)
   return readFile(path, { encoding: 'utf8', flag: NO_LINK })
@@ -238,7 +238,8 @@ async function restoreLinksSafe(
   }
 }
 
-const alive = (pid: unknown) => {
+/** Treat an unknown or inaccessible process as alive. */
+export const processAlive = (pid: unknown) => {
   if (typeof pid !== 'number') return true
   try {
     process.kill(pid, 0)
@@ -288,7 +289,7 @@ const lockStale = (cur: string, touched: number, now: () => number) => {
     info = {}
   }
   const time = Math.max(info.time ?? 0, touched)
-  return now() - time > LOCK_STALE_MS || !alive(info.pid)
+  return now() - time > LOCK_STALE_MS || !processAlive(info.pid)
 }
 
 /** Writes `payload` into an exclusively opened lock file, closing and removing `path` if the write or close fails. */
