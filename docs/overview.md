@@ -347,7 +347,7 @@ There are 23 core kinds, all layout or content: `free`, `box`, `row`, `column`, 
 
 #### Embeds
 
-An `embed` takes a `provider` and an `id`. The providers are `youtube`, `vimeo`, `loom`, `spotify`, `soundcloud`, `bandcamp`, `google-maps` and `internet-archive`, and the form and scheduling providers `google-forms`, `tally` and `calendly`. Every address is built from the provider's fixed template, after the `id` passes the provider's pattern; an `id` that fails draws nothing on the live page.
+An `embed` takes a `provider` and an `id`. The providers are `youtube`, `vimeo`, `loom`, `ted`, `spotify`, `soundcloud`, `bandcamp`, `google-maps` and `internet-archive`, and the form and scheduling providers `google-forms`, `tally` and `calendly`. Every address is built from the provider's fixed template, after the `id` passes the provider's pattern; an `id` that fails draws nothing on the live page.
 
 - **What Culm writes.** Culm writes a plain link to the provider's page, with `data-embed` and `data-embed-id`: "Play YouTube" over the poster when the provider has one, or "Open Tally" with no poster for a form or scheduling provider. Without a host's frame, a form or scheduling embed is a compact link: a box at least 120 px tall in the page's `ink` and `bg` colours, which takes the provider's height only once a frame is inside it.
 - **No frame without your script.** Culm ships no script that turns the link into a frame. A product that wants frames supplies that script itself through `hostScripts` (see below); with none, the visitor follows the link.

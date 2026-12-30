@@ -818,7 +818,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     repeatable: false,
     props: {
       provider: { ...sel([...EMBED_PROVIDERS]), required: true },
-      id: { type: 'text', maxLength: 120, required: true },
+      id: { type: 'text', maxLength: 200, required: true },
     },
     styles: [...BOX, ...PAINT, ...FX],
     bindable: [],
