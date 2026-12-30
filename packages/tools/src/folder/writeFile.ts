@@ -265,9 +265,17 @@ export async function writeFolderFile(
       const hold = join(dir, `${staged}.old`)
       // whether `hold` may be the only copy of a save by hand
       let keep = false
-      const twice = () =>
+      // A save we tell a person to recover must survive the next sweep of <uuid>.old.
+      const save = async () => {
+        const saved = `${staged}.saved.old`
+        return rename(hold, join(dir, saved)).then(
+          () => saved,
+          () => `${staged}.old`,
+        )
+      }
+      const twice = async () =>
         no(
-          `${path} was changed by hand more than once at this moment. The folder has the last change, and ${staged}.old holds the save before it.`,
+          `${path} was changed by hand more than once at this moment. The folder has the last change, and ${await save()} holds the save before it.`,
         )
       try {
         // all that takes time comes first, so that nearly nothing is between the last look at the file and the write
@@ -320,7 +328,7 @@ export async function writeFolderFile(
         if (!keep) throw e
         if ((e as NodeJS.ErrnoException).code === 'EEXIST') return twice()
         return no(
-          `${path} was ${text === null ? 'taken out of the folder' : 'written'}, but the file as it was at that moment could not be looked at or put back, and may hold a save by hand. It is ${staged}.old now: a person looks at it.`,
+          `${path} was ${text === null ? 'taken out of the folder' : 'written'}, but the file as it was at that moment could not be looked at or put back, and may hold a save by hand. It is ${await save()} now: a person looks at it.`,
         )
       } finally {
         for (const f of keep ? [join(dir, staged)] : [join(dir, staged), hold])
