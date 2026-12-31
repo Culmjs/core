@@ -180,14 +180,16 @@ test('a page with live data, an island and any of the list tools fits appScripts
   const rows = projectsList('rows')
   const scheme = button('dark', { scheme: 'toggle' })
   const filter = button('all', { filter: 'rows' })
-  for (const [name, tools] of [
-    ['page', [scheme]],
-    ['list-tools', [filter, rows]],
-    ['tools', [scheme, filter, rows]],
+  for (const [name, tools, load] of [
+    ['page', [scheme], 'view'],
+    ['list-tools', [filter, rows], 'view'],
+    ['tools', [scheme, filter, rows], 'view'],
+    // the timed list has the larger live script: this page is what the default limit is set to
+    ['tools', [scheme, filter, rows], { every: 5 }],
   ] as const) {
     const live = {
       ...projectsList(),
-      live: { source: 'items', load: 'view', rows: 'rows' },
+      live: { source: 'items', load, rows: 'rows' },
     } as Node
     const doc = siteWith([live, island('a'), ...tools], {
       backends: [API],
@@ -227,8 +229,8 @@ test('the page total counts the module bytes and is RESOURCE_LIMIT_EXCEEDED past
   )
   const p = over.problems.find(x => x.path === 'appScripts')!
   assert.equal(p.code, 'RESOURCE_LIMIT_EXCEEDED')
-  assert.match(p.message, /appScripts is \d+, the ceiling is 12073/)
-  assert.equal(BUDGETS.appScripts, 12_073)
+  assert.match(p.message, /appScripts is \d+, the ceiling is 12202/)
+  assert.equal(BUDGETS.appScripts, 12_202)
 })
 
 test('an island that loads from a source brings the live script and the source; one that does not, neither', () => {

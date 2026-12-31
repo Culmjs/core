@@ -142,23 +142,24 @@ Cost: the navigation script is 2,499 bytes.
 
 A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, measured from the build:
 
-| Script                                                    | Bytes |
-| --------------------------------------------------------- | ----: |
-| live                                                      | 5,107 |
-| navigation                                                | 2,496 |
-| islands (+broker)                                         | 2,852 |
-| pointer (`track`)                                         | 1,036 |
-| `page.js`: copy, progress, scheme                         | 1,480 |
-| `list-tools.js`: filter, more, turn                       | 2,574 |
-| `tools.js`: a page with some of both, in place of the two | 3,693 |
-| `rows.js`: rows and lists by their data                   | 9,997 |
-| the scheme's restore, on a page with a scheme button      |   275 |
-| a frame's runtime                                         |   714 |
+| Script                                                    |  Bytes |
+| --------------------------------------------------------- | -----: |
+| live                                                      |  5,044 |
+| live, on a site with a list that loads `every`            |  5,239 |
+| navigation                                                |  2,499 |
+| islands (+broker)                                         |  2,852 |
+| pointer (`track`)                                         |  1,036 |
+| `page.js`: copy, progress, scheme                         |  1,480 |
+| `list-tools.js`: filter, more, turn                       |  2,574 |
+| `tools.js`: a page with some of both, in place of the two |  3,693 |
+| `rows.js`: rows and lists by their data                   | 10,011 |
+| the scheme's restore, on a page with a scheme button      |    275 |
+| a frame's runtime                                         |    714 |
 
 `rows.js` ([lists and rows](../lists.md)) is outside `appScripts`, as the states script is.
 
-The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,169 before any module; each further frame adds 714 and its module. In the sample application the items page is 10,864 with navigation (5,107 + 2,496 + 2,852 + 409 for its chart module). With a `more` list button it is 10,942 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 10,123.
+The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,202 (12,073 until 0.0.1-beta.11). A page with live, navigation, islands and one frame is 11,109 before any module; each further frame adds 714 and its module. In the sample application the items page is 10,804 with navigation (5,044 + 2,499 + 2,852 + 409 for its chart module). With a `more` list button it is 10,879 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 10,060.
 
-A page with live data, an island and a scheme button has 2,359 bytes for the island's module (5,107 + 2,852 + 1,480 + 275 are the rest). Live, islands and `tools.js` leave 421, and 146 with a scheme button. Such a page is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when it adds more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
+A page with live data, an island and a scheme button has 2,551 bytes for the island's module (5,044 + 2,852 + 1,480 + 275 are the rest). Live, islands and `tools.js` leave 613, and 338 with a scheme button. A list that loads `every` few seconds takes 195 of them. Such a page is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when it adds more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,456 bytes, outside `appScripts`. The second one, `_culm/agent-tools.js`, has the same ceiling, and the one of a [surface](surface-in-a-page.md#page-tools), `_culm/surface-tools.js`, 4,000. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling (three with the second script): the tool table and the scripts' tags.
