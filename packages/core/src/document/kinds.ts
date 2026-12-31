@@ -1,4 +1,5 @@
 import { CODE_NAMES } from './codeLanguages.ts'
+import { declsOf } from './layers.ts'
 import { drawsItems } from './tree.ts'
 import { EMBED_PROVIDERS } from './embed.ts'
 import { PAGE_MENUS } from './pageMenus.ts'
@@ -667,7 +668,12 @@ export const KINDS: Record<CoreKind, KindSpec> = {
   text: leaf({
     tag: (_p, w) =>
       prop(w, 'level') === 'code' ? 'pre' : String(prop(w, 'level') ?? 'p'),
-    display: w => (prop(w, 'level') === 'span' ? 'inline' : 'block'),
+    display: w =>
+      prop(w, 'level') === 'span'
+        ? declsOf(w.style).some(d => d.truncate === true)
+          ? 'inline-block'
+          : 'inline'
+        : 'block',
     // `current` marks the item that is the open page (aria-current="page"), the last crumb of a trail
     props: {
       level: sel(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'span', 'code']),
@@ -697,6 +703,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...TYPE_MORE,
       ...TEXT_FX,
       'unitHover',
+      'truncate',
       'dropCap',
       'hangQuotes',
       'overflowWrap',

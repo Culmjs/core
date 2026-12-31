@@ -252,6 +252,11 @@ const scrolls = (w: Node, centre: Centre | undefined): boolean =>
   (!centre && w.kind === 'text' && w.props?.level === 'code') ||
   !!w.children?.some(c => scrolls(c, centre))
 
+/** Whether a block, or one inside it, truncates a single line with an ellipsis. */
+const truncates = (w: Node): boolean =>
+  declsOf(w.style ?? {}).some(d => d.truncate === true) ||
+  !!w.children?.some(truncates)
+
 /** What lets go of the edges a dialog or a popover is held to (the browser centres it with a margin on every side and holds it to every edge): the side across from a place or an edge the author names. */
 const letGo = (d: Decl | undefined, base: Decl | undefined): string[] => {
   const { place: at, margin, inset } = d ?? {}
@@ -602,8 +607,8 @@ export function prepareStyles(
       }
     }
     if (w.kind === 'grid') {
-      // a column that holds a sideways scroller may be narrower than its content, or nothing would scroll
-      const whole = ctx.centre && !scrolls(w, true)
+      // a column that holds a sideways scroller or a truncated text may be narrower than its content, or nothing would scroll or truncate
+      const whole = ctx.centre && !scrolls(w, true) && !truncates(w)
       r.base.push(cols(n(props.cols, 1), whole))
       // the same count keeps the widths the author gave the columns
       const same = (n: unknown) => !!st.base?.columns && n === props.cols
@@ -699,6 +704,13 @@ export function prepareStyles(
         resetAt = r.base.length
     }
     const isCode = w.kind === 'text' && props.level === 'code'
+    // an inline span ignores overflow and text-overflow until it is a box of its own
+    if (
+      w.kind === 'text' &&
+      props.level === 'span' &&
+      declsOf(st).some(d => d.truncate === true)
+    )
+      r.base.push('display:inline-block;vertical-align:bottom')
     // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
     const entries = [
       ...(Array.isArray(st.when) ? st.when : []).flatMap(x =>
@@ -738,8 +750,8 @@ export function prepareStyles(
     } else if (p && FLEX.has(p.kind)) {
       const f = w.slot as FlowSlot
       // under `centreMaxWidth` a text item never shrinks below its longest word, unless it opts into breaking them
-      // (a code text under `centreMaxWidth` has its min width from the rule above)
-      if (!(ctx.centre && isCode))
+      // (a code text under `centreMaxWidth` and a truncated text set their own min-width)
+      if (!(ctx.centre && isCode) && !st.base?.truncate)
         r.base.push(
           ctx.centre &&
             w.kind === 'text' &&
@@ -817,6 +829,7 @@ export function prepareStyles(
       if (
         (w.style?.base?.aspect !== undefined ||
           scrolls(w, ctx.centre) ||
+          (truncates(w) && !st.base?.truncate) ||
           (w.kind === 'text' &&
             !isCode &&
             st.base?.overflowWrap === 'anywhere')) &&
@@ -1015,25 +1028,54 @@ export function prepareStyles(
         '$1border:0;border-top:',
       )
     }
-    const hasMinAt = (v: Variant): boolean =>
-      v === 'base' ||
-      (v === 'print'
-        ? [st.base, st.tablet, st.md]
-        : (WIDTH_LAYERS as readonly string[]).includes(v)
-          ? [
-              st.base,
-              ...WIDTH_LAYERS.slice(
-                0,
-                WIDTH_LAYERS.indexOf(v as WidthLayer),
-              ).map(l => st[l]),
-            ]
-          : [st.base]
-      ).some(x => x?.minWidth !== undefined)
-    // what a layer or an entry of the block writes beside its declarations
-    const beside = (d: Decl | undefined, keepMin = false): string[] => {
+    // what a layer after base inherits
+    const underOf = (v: Variant): Decl =>
+      Object.assign(
+        {},
+        st.base,
+        ...(v === 'print'
+          ? [st.tablet, st.md]
+          : WIDTH_LAYERS.slice(
+              0,
+              Math.max(0, (WIDTH_LAYERS as readonly string[]).indexOf(v)),
+            ).map(l => st[l])),
+      )
+    // the css of a layer after base or an entry, which keeps what it inherits beside `truncate`
+    const overCss = (d: Decl, under: Decl = {}) => {
+      if (w.kind !== 'text') return layerCss(d, true)
+      // without the ellipsis, the block's own `nowrap` and `overflow` hold again
+      let css = layerCss(
+        d.truncate === false
+          ? { ...pick(under, ['nowrap', 'overflow']), ...d }
+          : d,
+        true,
+      )
+      if (d.truncate) {
+        if (d.minWidth === undefined && under.minWidth !== undefined)
+          css = css.replace(';min-width:0', '')
+        if (d.maxWidth === undefined && under.maxWidth !== undefined)
+          css = css.replace(';max-width:100%', '')
+      }
+      // the `text-wrap` of these would let an inherited single line break again
+      if (
+        under.truncate &&
+        d.truncate === undefined &&
+        d.nowrap !== false &&
+        (d.hyphens || d.balance)
+      )
+        css += ';white-space:nowrap'
+      return css
+    }
+    // what a layer or an entry of the block writes beside its declarations; `under` is what it inherits, and base has none
+    const beside = (d: Decl | undefined, under?: Decl): string[] => {
       const ta = w.kind === 'button' ? d?.textAlign : undefined
       const wrap =
-        w.kind === 'text' && !isCode && !keepMin && d?.minWidth === undefined
+        under &&
+        w.kind === 'text' &&
+        !isCode &&
+        under.minWidth === undefined &&
+        d?.minWidth === undefined &&
+        !(d?.truncate ?? under.truncate)
           ? d?.overflowWrap
           : undefined
       return [
@@ -1087,7 +1129,8 @@ export function prepareStyles(
         ]
         Object.assign(d, ...from.map(x => pick(x, TF)), pick(st[v], TF))
       }
-      let s = layerCss(d, v !== 'base')
+      const under = v === 'base' ? undefined : underOf(v)
+      let s = under ? overCss(d, under) : layerCss(d, false)
       if (print) s = print.mark(w.id, s, d, v)
       if (v !== 'base' && ownList(d) && holds) s = holds(s)
       if (s) r[v].push(s)
@@ -1097,7 +1140,7 @@ export function prepareStyles(
           declStyle,
           v !== 'base',
         )
-      r[v].push(...beside(st[v], hasMinAt(v)))
+      r[v].push(...beside(st[v], under))
     }
     if (resetAt >= 0) {
       // only what the author leaves unset: a full `border:` shorthand or a `font-weight:` of the author's own would be doubled
@@ -1357,10 +1400,7 @@ export function prepareStyles(
         // the base's `justify` places the label, as a width layer's own would
         ...(placed
           ? []
-          : beside(
-              { ...d, justify: d.justify ?? under?.justify },
-              under?.minWidth !== undefined,
-            )),
+          : beside({ ...d, justify: d.justify ?? under?.justify }, under)),
       ]
         .filter(Boolean)
         .join(';')
@@ -1401,7 +1441,7 @@ export function prepareStyles(
         // Like a state layer, a layer that sets part of a transform restates the parts it inherits from base.
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(under, TF), pick(x.d, TF))
-        let css = layerCss(d, true)
+        let css = overCss(d, under)
         if (ownList(d) && holds) css = holds(css)
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)
@@ -1519,7 +1559,7 @@ export function prepareStyles(
         // an entry that sets part of a transform restates the parts it inherits
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(underAt(i), TF), pick(x.decl, TF))
-        let css = layerCss(d, true)
+        let css = overCss(d, underAt(i))
         if (ownList(d) && holds) css = holds(css)
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)

@@ -1,15 +1,18 @@
 import type { Component, Decl, Node } from '../document/index.ts'
-import { declsOf, WIDTH_LAYERS } from '../document/layers.ts'
+import { declPaths, declsOf, WIDTH_LAYERS } from '../document/layers.ts'
 import { splitsText } from '../document/tree.ts'
 import { isObj } from '../document/rules.ts'
 import { judge } from './opening.ts'
 import type { Ctx, Tree } from './common.ts'
 
-/** A node, or the patch of a look or an instance, that dresses the start of a text. */
+/** A node, or the patch of a look or an instance, that dresses the start of a text or truncates it. */
 const sets = (o: unknown) =>
   isObj(o) &&
   declsOf(o.style as never).some(
-    d => d.dropCap !== undefined || d.hangQuotes !== undefined,
+    d =>
+      d.dropCap !== undefined ||
+      d.hangQuotes !== undefined ||
+      d.truncate !== undefined,
   )
 
 /** What a text has at each width, the widest first: a later layer keeps what an earlier one set. */
@@ -51,7 +54,7 @@ export function checkLettering(
           ? `level "${level}"`
           : splitsText(w)
             ? 'the motion that splits its words'
-            : ['clampLines', 'fitWidth'].find(k =>
+            : ['clampLines', 'fitWidth', 'truncate'].find(k =>
                 all.some(d => d[k as keyof Decl]),
               )
       if (no)
@@ -59,6 +62,19 @@ export function checkLettering(
           `dropCap goes with a paragraph or a heading that is not split, cut or fitted: remove ${no}, or the dropCap.`,
           'style.base.dropCap',
         )
+    }
+    const trunc = declPaths(w.style).find(([, d]) => d.truncate === true)
+    if (trunc) {
+      const at = `${trunc[0]}.truncate`
+      if (level === 'code')
+        say(
+          'truncate keeps text on one line and does not apply to level "code": remove truncate, or change the level.',
+          at,
+        )
+      if (all.some(d => d.fitWidth))
+        say('truncate and fitWidth both control a single line: keep one.', at)
+      if (all.some(d => d.clampLines !== undefined))
+        say('truncate and clampLines both cut overflowing text: keep one.', at)
     }
     if (!all.some(d => d.hangQuotes)) return
     if (cap)

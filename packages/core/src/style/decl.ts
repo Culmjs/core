@@ -1728,6 +1728,11 @@ export const PROPS = {
       `-webkit-hyphens:${v};hyphens:${v};text-wrap:${v === 'auto' ? 'pretty' : 'wrap'}`,
   },
   balance: flag('text-wrap:balance'),
+  // Single-line ellipsis: keeps text on one line, clips overflow with an ellipsis and lets the box shrink.
+  // After `hyphens` and `balance`, whose `text-wrap` would let the line break again.
+  truncate: flag(
+    'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%',
+  ),
   // Only the strength is written here; compile.ts draws the noise in one shared rule per page (a ::before under the content).
   grain: {
     forms: '0 to 1 in steps of 0.05',
@@ -2137,6 +2142,7 @@ const FLAG_OFF: Partial<Record<keyof Decl, string>> = {
   upper: 'text-transform:none',
   snap: 'scroll-snap-type:none',
   edgeFade: '-webkit-mask-image:none;mask-image:none;animation:none',
+  truncate: 'white-space:normal;overflow:visible;text-overflow:clip',
   balance: 'text-wrap-style:auto',
 }
 
@@ -2194,7 +2200,15 @@ export function declCss(d: Decl, ctx: StyleCtx, later = false): string {
     if (k === 'borderWidth' && !d.border && !SIDE_PROPS.some(x => d[x]))
       s += ';border-style:solid'
     if (k === 'filter' && d.flip?.blur) s += ` blur(${d.flip.blur}px)`
+    if (k === 'truncate' && d.truncate === true) {
+      if (d.minWidth !== undefined) s = s.replace(';min-width:0', '')
+      if (d.maxWidth !== undefined) s = s.replace(';max-width:100%', '')
+    }
     if (!s && later && d[k] === false && FLAG_OFF[k]) s = FLAG_OFF[k]!
+    if (k === 'truncate' && d.truncate === false) {
+      if (d.nowrap) s = s.replace('white-space:normal;', '')
+      if (d.overflow) s = s.replace('overflow:visible;', '')
+    }
     if (s) out.push(s)
   }
   return out.join(';')

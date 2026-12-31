@@ -449,6 +449,8 @@ export type Decl = Partial<{
   // `auto` divides long words at a line's end by the rules of the text's language, where the browser has them (none has any for Persian or Arabic), and evens the last lines.
   hyphens: 'auto' | 'manual'
   clampLines: number
+  // Text only. Keeps a single line and ends overflowing words with an ellipsis; full text stays in the DOM.
+  truncate: boolean
   // Text only. The first letter stands as tall as this many lines; `none` takes it back in a later layer. In a script whose letters join there is none.
   dropCap: { lines: number; color?: Color; font?: FontRef } | 'none'
   // Text only. An opening quote mark at the start stands outside the edge, so the first word starts at it.
