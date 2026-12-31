@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { compilePage, type Node } from '../src/index.ts'
+import { compilePage, type Decl, type Node, type Style } from '../src/index.ts'
 import { node, sampleRegistry, siteWith } from '../__tests__/kit.ts'
 import {
   openBrowser,
@@ -49,6 +49,7 @@ async function open(
   doc: Node[],
   run: (p: Page) => Promise<void>,
   lang?: string,
+  b: Browser = browser,
 ) {
   const r = compilePage(
     siteWith(doc, { languages: [{ code: 'en' }, { code: 'fa', dir: 'rtl' }] }),
@@ -56,7 +57,7 @@ async function open(
     { registry: sampleRegistry(), mode: 'live', lang },
   )
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
-  const p = await browser.newPage()
+  const p = await b.newPage()
   try {
     await p.answer(async u =>
       u === url
@@ -205,4 +206,116 @@ test('a right-to-left page fades the start where the row starts, on the right', 
     },
     'fa',
   )
+})
+
+/** A 240 x 100 px vertical scroll pane holding one 40 px fill-width child (fits until cloned). */
+const pane = (id: string, base: Decl = {}, extra: Style = {}): Node => ({
+  ...node(id, 'box', [
+    {
+      ...node(`${id}in`, 'box'),
+      style: { base: { width: 'fill', height: { n: 40, unit: 'px' } } },
+    },
+  ]),
+  style: {
+    ...extra,
+    base: {
+      overflow: 'scroll-y',
+      width: { n: 240, unit: 'px' },
+      height: { n: 100, unit: 'px' },
+      ...base,
+    },
+  },
+})
+type PaneBox = {
+  gutter: string
+  bar: number
+  clientW: number
+  childW: number
+  over: boolean
+  left: number
+  right: number
+}
+const readPane = (p: Page, id: number) =>
+  p.evaluate<PaneBox>(
+    `(() => {
+      const e = [...document.querySelectorAll('*')].filter(x => getComputedStyle(x).overflowY === 'auto')[${id}]
+      const er = e.getBoundingClientRect(), cr = e.firstElementChild.getBoundingClientRect()
+      return {
+        gutter: getComputedStyle(e).scrollbarGutter,
+        bar: e.offsetWidth - e.clientWidth,
+        clientW: e.clientWidth,
+        childW: Math.round(cr.width),
+        over: e.scrollHeight > e.clientHeight,
+        left: Math.round(cr.left - er.left),
+        right: Math.round(er.right - cr.right),
+      }
+    })()`,
+  )
+const fillPane = (p: Page, id: number, over: boolean) =>
+  p.evaluate(
+    `(() => {
+      const e = [...document.querySelectorAll('*')].filter(x => getComputedStyle(x).overflowY === 'auto')[${id}]
+      while (e.children.length > 1) e.lastElementChild.remove()
+      if (${over})
+        for (let i = 0; i < 3; i++) e.append(e.firstElementChild.cloneNode(true))
+      return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    })()`,
+  )
+
+test('scrollbarGutter keeps classic vertical pane width stable before and after overflow, resets on phone, and follows RTL', async () => {
+  const opened = await openBrowser({
+    dropArgs: ['--hide-scrollbars'],
+    addArgs: ['--disable-features=OverlayScrollbar'],
+  })
+  assert.ok(opened.ok, JSON.stringify(opened))
+  try {
+    for (const [lang, rtl] of [
+      [undefined, false],
+      ['fa', true],
+    ] as const) {
+      await open(
+        [
+          pane('plain'),
+          pane(
+            'stable',
+            { scrollbarGutter: 'stable' },
+            rtl ? {} : { phone: { scrollbarGutter: 'auto' } },
+          ),
+        ],
+        async p => {
+          const [plain0, stable0] = [await readPane(p, 0), await readPane(p, 1)]
+          assert.equal(plain0.gutter, 'auto')
+          assert.equal(stable0.gutter, 'stable')
+          assert.ok(!plain0.over && !stable0.over)
+          assert.deepEqual([plain0.clientW, plain0.childW], [240, 240])
+          assert.deepEqual([plain0.left, plain0.right], [0, 0])
+          await fillPane(p, 0, true)
+          await fillPane(p, 1, true)
+          const [plain1, stable1] = [await readPane(p, 0), await readPane(p, 1)]
+          assert.ok(plain1.over && stable1.over && plain1.bar > 0)
+          const inner = 240 - plain1.bar
+          const gaps = rtl ? [plain1.bar, 0] : [0, plain1.bar]
+          assert.deepEqual([plain1.clientW, plain1.childW], [inner, inner])
+          assert.deepEqual([plain1.left, plain1.right], gaps)
+          for (const s of [stable0, stable1]) {
+            assert.deepEqual([s.clientW, s.childW], [inner, inner])
+            assert.deepEqual([s.left, s.right], gaps)
+          }
+          if (!rtl) {
+            await fillPane(p, 1, false)
+            await p.setViewport(500, 700)
+            const phone0 = await readPane(p, 1)
+            assert.equal(phone0.gutter, 'auto')
+            assert.deepEqual([phone0.clientW, phone0.childW], [240, 240])
+            await fillPane(p, 1, true)
+            assert.equal((await readPane(p, 1)).clientW, inner)
+          }
+        },
+        lang,
+        opened.browser,
+      )
+    }
+  } finally {
+    await opened.browser.close()
+  }
 })

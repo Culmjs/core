@@ -391,6 +391,8 @@ export type Decl = Partial<{
   snap: boolean
   // A scrolling block (any kind that takes `overflow`). The scrollbar is hidden (`none`) or thin.
   scrollbar: 'none' | 'thin'
+  // Reserves room for a classic scrollbar so content width does not shift when overflow starts (`stable`), or restores the default (`auto`).
+  scrollbarGutter: 'stable' | 'auto'
   // px kept clear at each edge of the scrollport when the block scrolls to a snap point or a link.
   scrollPadding: number
   // A horizontal scroll that reaches the block's end does not carry on to the page (a back swipe); `overflow: scroll-y` already does this for vertical.
@@ -453,6 +455,8 @@ export type Decl = Partial<{
   dropCap: { lines: number; color?: Color; font?: FontRef } | 'none'
   // Text only. An opening quote mark at the start stands outside the edge, so the first word starts at it.
   hangQuotes: boolean
+  // Text only. `anywhere` breaks an overlong word (such as a URL) that would overflow its line, also under `centreMaxWidth`; `normal` keeps words whole.
+  overflowWrap: 'anywhere' | 'normal'
   balance: boolean
   transition: {
     what: 'colour' | 'transform' | 'opacity' | 'size' | 'all'

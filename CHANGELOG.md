@@ -8,16 +8,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- `overflowWrap` (`"anywhere"` or `"normal"`) on a `text` opts that text into breaking overlong words such as long URLs (`overflow-wrap: anywhere`) and shrinking under `centreMaxWidth` min-content constraints, including linked and styled runs inside it, without changing other blocks or defaults ([nodes.md](docs/nodes.md#text-and-links), part of [#123](https://github.com/Culmjs/core/issues/123)).
 - Culm now colours GLSL and WGSL in [code blocks](docs/overview.md#code-with-colours) ([#29](https://github.com/Culmjs/core/issues/29)).
 - `culm build` and `culm check` now give one line of advice listing [JSON pages](docs/folder-sites.md) that the header menu leaves out because they omit `inMenu` ([#55](https://github.com/Culmjs/core/issues/55)).
 - `truncate` on a [`text`](docs/nodes.md#text-and-links) keeps a single line and ends overflowing words with an ellipsis while keeping the full text in the DOM; a printed page prints it whole unless its `print` layer keeps it (part of [#123](https://github.com/Culmjs/core/issues/123)).
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
 - `embed` gains the `internet-archive` provider (`https://archive.org/embed/{id}`). The `id` of an embed may now have 200 characters, up from 120.
+- Scrolling blocks take `scrollbarGutter` (`"stable"` or `"auto"`, writing `scrollbar-gutter`) in [blocks that scroll](docs/overview.md#blocks-that-scroll), on every kind that takes `overflow` and every layer except the paint-only ones (`darkHover`, `darkFocus`, `focusWithin` and `disabled`), so classic scrollbars can reserve gutter room without shifting content width (part of [#123](https://github.com/Culmjs/core/issues/123)).
 
 ### Changed
 
 - The default [`appScripts`](docs/overview.md#budgets) of a page is 12,282 bytes, up from 12,073, so a page with a list that loads `every` few seconds, an island and all the list tools still builds. It is also the lowest value a site may set: remove a `limits.appScripts` from 12,073 to 12,281 in `culm.json`, or raise it.
 - `client.js` of `@culmjs/surface` may now be up to 180,000 bytes with Brotli ([limits](docs/app/limits.md)); the ceiling was 175,000. It no longer holds the id patterns and addresses of the embed providers.
+- A page with a loop, such as a shimmer, a pulse or a drifting pattern, has up to about 200 bytes more CSS, for the rule that pauses it off screen. If your own `limits.css` leaves less room than that, raise it.
 - The head of a page with [live data](docs/app/live-data.md) names the live script, so a phone on a slow connection asks for the data about 0.2 seconds earlier on a page of usual length ([#85](https://github.com/Culmjs/core/issues/85)).
 
 ### Fixed
@@ -43,6 +46,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A live list with [`every`](docs/app/live-data.md) now shows its rows even when the server takes longer to answer than the interval. Each tick used to cancel the previous request.
 - After publishing, a [build](docs/folder-sites.md) removes staging left by a stopped build, even when the old output had already moved to `previous`. Folder cleanup also removes temporary `<id>.old` files left by interrupted writes.
 - Editing a page now keeps its [file permissions](docs/folder-sites.md). Culm refuses to overwrite a read-only page and names the file in the error.
+- A [folder site](docs/folder-sites.md) on an exFAT or FAT disk keeps working on macOS, which puts files such as `._home.json` beside the pages there. Culm now leaves them out; one of them used to stop every read, write and build.
+- In `culm dev`, the [tool](docs/overview.md) of a button in a list now says that it sends something as soon as a block of another page sends the value it sets. The page of the button used to keep the old answer. `culm build` was right.
 - `culm dev` reloads the page when a replacement asset or font has the same size and modification time as the original.
 - When a browser refuses the page a `bitmaprenderer` context, a region with a [shader](docs/folder-sites.md) keeps its still background. The GPU script used to stop with an uncaught error ([#63](https://github.com/Culmjs/core/issues/63)).
 - [`culm init`](docs/folder-sites.md) could hang when creating a folder on Windows. It now finishes and lists files with the same slashes on every platform.

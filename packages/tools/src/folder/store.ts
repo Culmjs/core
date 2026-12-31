@@ -17,7 +17,7 @@ import {
   utimes,
 } from 'node:fs/promises'
 import { hostname } from 'node:os'
-import { basename, dirname, isAbsolute, join, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Limits, Registry, SiteDocument } from '@culmjs/core'
 import type { ApplyResult, SiteStore } from '@culmjs/core/ops'
@@ -284,7 +284,10 @@ async function putAtomic(
   })
   const mode = old?.isFile() ? old.mode & 0o777 : undefined
   if (mode !== undefined && (mode & 0o222) === 0)
-    throw new Error(`Cannot overwrite ${path} because it is read-only.`)
+    // named from the site's folder: an agent reads this, maybe on another computer
+    throw new Error(
+      `Cannot overwrite ${relative(dirname(culm), path).split(sep).join('/')} because it is read-only.`,
+    )
 
   const tmp = join(culm, 'tmp', randomUUID())
   await mkdir(dirname(tmp), { recursive: true })

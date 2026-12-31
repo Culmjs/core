@@ -83,6 +83,8 @@ Some styles for a printed page, in `style.base` of a text:
 
 `hyphens`, `indent` and `figures` on a box or a column hold for every text in it. Words are divided by the rules of the page's language, or of the text's own `lang`. No browser has rules for Persian or Arabic, so nothing changes there.
 
+`overflowWrap` on a `text` takes `"anywhere"` or `"normal"`. Under `centreMaxWidth`, `"anywhere"` lets an overlong word such as a long URL break across lines and lets that text shrink inside a narrow column, row or grid track, including linked or styled runs inside it, while other blocks and sibling texts keep their defaults; `"normal"` keeps words whole, so a width or state layer such as `"phone": { "overflowWrap": "anywhere" }` can switch per layout.
+
 A link is one of these, in a run, a button, an icon, an image or a block:
 
 | Link                               | Goes to                                                                       |

@@ -7,6 +7,7 @@ import { sha256BytesHex } from '../registry/sha256.ts'
 import { SCRIPTS_DIGEST } from '../scripts/scriptsMin.ts'
 import { FRAMEWORK_VERSION } from './identity.ts'
 import type { Links } from './links.ts'
+import { lives } from '../validate/effects.ts'
 import type {
   CompiledPage,
   CompileOptions,
@@ -81,6 +82,11 @@ export const TOLD = [
 export const drawsPages = (blocks: string): boolean =>
   /"kind":"menu"|"search":\{/.test(blocks)
 
+const toolsRead = (doc: SiteDocument) => {
+  const { nodes, loads } = lives(doc)
+  return [nodes.map(n => [n.id, n.live, n.repeat]), loads]
+}
+
 /**
  * The key of each page of a site: a SHA-256 of the page, the rows of every source it can name, the rest of the site without the other
  * pages' blocks, the options, the plug-ins and this version of Culm. What other pages say of themselves, as a title, is in it only when the page can draw it (`drawsPages`). Two answers come from the blocks of other pages, so they are in it
@@ -125,6 +131,8 @@ export function pageKeys(
       given,
       rest,
       data?.values,
+      // what a tool says of itself follows what live blocks anywhere on the site do (`quiet`, `sendsAlone`)
+      doc.agents?.tools === true && toolsRead(doc),
       answers([header, footer, components, site, rows, data?.values]),
       { ...more.states, held: [...more.states.held].sort() },
       [

@@ -12,7 +12,7 @@ import {
   truncate,
   writeFile,
 } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compileSite } from '@culmjs/core'
 import {
@@ -67,7 +67,7 @@ async function fresh(dir: string) {
   await rm(copy, { recursive: true })
   await cp(dir, copy, {
     recursive: true,
-    filter: f => !/\/(node_modules|dist|\.culm)$/.test(f),
+    filter: f => !['node_modules', 'dist', '.culm'].includes(basename(f)),
   })
   assert.equal((await build(copy)).reused, undefined)
   return output(copy)

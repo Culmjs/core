@@ -773,15 +773,16 @@ In a row that scrolls, a child keeps the width it is given and the gap comes on 
 
 `overflow` is `visible`, `clip`, `scroll-x` (sideways), `scroll-y` (up and down) or `scroll` (both ways, for a map or a wide table in a low box).
 
-`scrollbar`, `scrollPadding`, `overscroll` and `edgeFade` are four more decls of a block that scrolls, taken by every kind that takes `overflow`, in every layer but the paint-only ones (`darkHover`, `darkFocus` and `disabled` refuse them at their own path).
+`scrollbar`, `scrollbarGutter`, `scrollPadding`, `overscroll` and `edgeFade` are five more decls of a block that scrolls, taken by every kind that takes `overflow`, in every layer but the paint-only ones (`darkHover`, `darkFocus`, `focusWithin` and `disabled` refuse them at their own path).
 
 - **`scrollbar`** is `"none"` or `"thin"` (`scrollbar-width`; a browser that does not know the property keeps its scrollbar).
+- **`scrollbarGutter`** is `"stable"` or `"auto"` (`scrollbar-gutter`: `"stable"` reserves room for a classic scrollbar so content width does not shift when overflow begins, and `"auto"` restores the browser default in a later layer; overlay scrollbars and browsers without `scrollbar-gutter` keep their usual layout).
 - **`scrollPadding`** is px from 0 to 200 (`scroll-padding`: the room kept at each edge of the scrollport when a snap point or a link scrolls into view; shadcn's `scroll-px-1` is 4).
 - **`overscroll`** is `"contain"` (`overscroll-behavior-x: contain`: a horizontal scroll that reaches the block's end does not carry on to the page, for example a back swipe; an `overflow: "scroll-y"` block already contains its vertical scroll).
 - **`edgeFade: true`** fades each end of a row that scrolls along its inline axis, by `min(12%, 40px)`, only while there is more to scroll to that way: the start is clear at scroll 0 and the end is clear at the far end, so a row that fits shows no fade. It is a mask (`-webkit-mask-image` and `mask-image`) with two registered custom properties, `--s-efs` and `--s-efe`, that a scroll timeline (`animation-timeline: scroll(self inline)`) animates over the first and last 96 px of the scroll, so it needs no script.
 - **In the page.** The page's CSS holds the `@property` rules and the keyframes once, under `@supports (animation-timeline: scroll())`, written only where a block uses it; a browser without scroll timelines draws no fade and the row scrolls as before. A right-to-left page runs the gradient from the right edge, where the row starts.
 - **Refused beside.** The fade writes the block's `mask-image` and `animation`, so an `edgeFade` (`true` or `false`, on any layer) beside a `mask`, a `fade`, a `pulse`, an `appearAfter` (each on any layer of the block) or an `animate` is refused at the `edgeFade` (`Its edgeFade and its mask both write the block's mask: keep one.`, `... its pulse both write the block's animation: keep one.`; an `animate` by its own sentence about what the loop drives), a `motion` step that moves the block is refused at `motion.steps.<i>` (`This step moves the block itself, which has an edgeFade, and a motion would replace the animation that draws the fade: ...`), and a mask or a motion on an inner or an outer block is fine.
-- `edgeFade: false` on a later layer undoes it (`mask-image: none; animation: none`). A document that uses none of the four compiles as before.
+- `edgeFade: false` on a later layer undoes it (`mask-image: none; animation: none`). A document that uses none of the five compiles as before.
 
 #### The width of a container, siblings and children
 
