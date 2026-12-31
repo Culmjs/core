@@ -571,7 +571,9 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         (id != null
           ? id !== own(sheet._R, k)
           : JSON.stringify(sheet._R) != JSON.stringify(o) ||
-            (sheet._from?.isConnected && sheet._from != r)),
+            (sheet._from?.isConnected &&
+              sheet._from != r &&
+              JSON.stringify(row(sheet._from)) == JSON.stringify(o))),
       old = nodes().filter(
         x =>
           Object.values(x._c?.send || {}).some(
