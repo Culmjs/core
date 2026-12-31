@@ -114,28 +114,33 @@ test('a later layer or entry keeps the line, the limits and the choices beside t
     return out.css
   }
   const on = { base: { truncate: true } } as const
-  for (const more of [{ balance: true }, { hyphens: 'auto' }] as const) {
-    assert.match(
-      css({ ...on, phone: more }),
-      /text-wrap:(balance|pretty);white-space:nowrap/,
-    )
-    assert.match(
-      css({ ...on, atWidth: [{ min: 300, decl: more }] }),
-      /text-wrap:(balance|pretty);white-space:nowrap/,
-    )
-    assert.doesNotMatch(
-      css({ ...on, phone: { ...more, truncate: false } }),
-      /text-wrap:(balance|pretty);white-space:nowrap/,
-    )
+  // on whichever layer or entry each is, how lines break never says that they do
+  for (const more of [{ balance: true }, { hyphens: 'auto' }] as const)
+    for (const style of [
+      { base: { truncate: true, ...more } },
+      { ...on, phone: more },
+      { ...on, atWidth: [{ min: 300, decl: more }] },
+      { base: {}, atWidth: [{ min: 300, decl: on.base }], phone: more },
+    ]) {
+      const s = css(style)
+      assert.match(s, /text-wrap-style:(balance|pretty)/)
+      assert.doesNotMatch(s, /text-wrap:/)
+    }
+  // `truncate` reads the limits the others set
+  for (const style of [
+    { base: { maxWidth: px(180) }, phone: on.base },
+    {
+      base: {},
+      atWidth: [
+        { min: 500, decl: { maxWidth: px(180) } },
+        { min: 300, decl: on.base },
+      ],
+    },
+  ]) {
+    const s = css(style)
+    assert.match(s, /max-width:180px;--s-tx:180px/)
+    assert.match(s, /min-width:0;max-width:var\(--s-tx,100%\)/)
   }
-  // the limits of an earlier layer stay
-  assert.match(
-    css({
-      base: { minWidth: px(80), maxWidth: px(180) },
-      phone: { truncate: true },
-    }),
-    /text-overflow:ellipsis}/,
-  )
   // turned off beside a choice of its own, or over one it inherits
   for (const s of [
     { ...on, phone: { truncate: false, nowrap: true } },

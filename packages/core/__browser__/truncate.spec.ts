@@ -149,3 +149,88 @@ test('a printed site prints truncated text whole unless print keeps truncate', (
       )
     },
   ))
+
+test('truncate holds on one line within the limits, whichever layers and entries set them', async () => {
+  const words = ' words that must stay on one line, however long they are'
+  const on = { truncate: true } as const
+  const max = { maxWidth: px(120) }
+  const at = (min: number, decl: object) => ({ min, decl })
+  // the style, and the width its text ends up with in a container of 200px
+  const cases: Record<string, [object, number]> = {
+    entrybal: [{ atWidth: [at(130, on)], phone: { balance: true } }, 200],
+    entryhyp: [{ atWidth: [at(130, on)], phone: { hyphens: 'auto' } }, 200],
+    entrywrap: [
+      { atWidth: [at(130, on)], phone: { overflowWrap: 'normal' } },
+      200,
+    ],
+    entrywrap2: [
+      {
+        base: { overflowWrap: 'anywhere' },
+        atWidth: [at(130, on)],
+        phone: { overflowWrap: 'normal' },
+      },
+      200,
+    ],
+    basebal: [{ base: { ...on, balance: true } }, 200],
+    entries: [{ atWidth: [at(150, max), at(130, on)] }, 120],
+    phonecut: [{ atWidth: [at(150, max)], phone: on }, 120],
+    phonemax: [{ atWidth: [at(130, on)], phone: max }, 120],
+    unmet: [{ atWidth: [at(500, max), at(130, on)] }, 200],
+  }
+  for (const centre of [true, false])
+    await openDoc(
+      browser,
+      Object.entries(cases).map(([k, [style]]) =>
+        styled(
+          node(`q${k}`, 'box', [
+            node(`r${k}`, 'row', [
+              text(k, k + words, { style: { base: {}, ...style } as Style }),
+            ]),
+          ]),
+          { base: { width: px(200), queryWidth: true } },
+        ),
+      ),
+      { width: 390, ...(centre && { centre }) },
+      async p => {
+        const got = await p.evaluate<Record<string, unknown>>(
+          `Object.fromEntries([...document.querySelectorAll('.s-site p')].map(e => [e.textContent.split(' ')[0], [Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)), getComputedStyle(e).textOverflow]]))`,
+        )
+        assert.deepEqual(
+          got,
+          Object.fromEntries(
+            Object.entries(cases).map(([k, [, w]]) => [k, [w, 1, 'ellipsis']]),
+          ),
+        )
+      },
+    )
+})
+
+test('a text that truncates only where an entry holds keeps its longest word whole elsewhere', () =>
+  openDoc(
+    browser,
+    [
+      styled(
+        node('q', 'box', [
+          node('r', 'row', [
+            text('t', file('long'), {
+              style: {
+                base: { overflowWrap: 'anywhere' },
+                atWidth: [{ min: 500, decl: { truncate: true } }],
+                phone: { overflowWrap: 'normal' },
+              },
+            }),
+            text('u', file('beside')),
+          ]),
+        ]),
+        { base: { width: px(200), queryWidth: true } },
+      ),
+    ],
+    { width: 390, centre: true },
+    async p =>
+      assert.deepEqual(
+        await p.evaluate(
+          `(e => [e.scrollWidth <= e.clientWidth, e.getBoundingClientRect().width > 300, getComputedStyle(e).textOverflow])(${find(file('long'))})`,
+        ),
+        [true, true, 'clip'],
+      ),
+  ))
