@@ -213,14 +213,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         wipe((by = e), polling && row && c.load.every ? items.length : 0)
         if (row)
           e._d = items.map((o, i) => {
-            // A row that now shows other data is drawn anew where a visitor may have typed or opened something in it: that belongs to the data that was there.
-            const old: J = polling && e._d?.[i],
-              x: J =
-                old &&
-                (JSON.stringify(old._R) == JSON.stringify(o) ||
-                  !old.querySelector('[data-key],details'))
-                  ? old
-                  : row.cloneNode(true)
+            const x = (polling && e._d?.[i]) || (row.cloneNode(true) as Element)
             // the rows script reads the row its parts follow
             ;(x as J)._R = o
             ;[x, ...x.querySelectorAll('*')].forEach(a => {
@@ -250,7 +243,6 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
             })
             // The rows script sees new rows on insertion. Tell it when a row was reused.
             if (polling && x.parentNode) (x as J)._dress?.(x, o)
-            else if (old) old.replaceWith(x)
             else t.before(x)
             return x
           })
