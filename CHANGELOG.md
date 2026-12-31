@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- The default [`appScripts`](docs/overview.md#budgets) of a page is 12,202 bytes, up from 12,073, so a page with a list that loads `every` few seconds, an island and all the list tools still builds. It is also the lowest value a site may set: remove a `limits.appScripts` from 12,073 to 12,201 in `culm.json`, or raise it.
 - `client.js` of `@culmjs/surface` may now be up to 180,000 bytes with Brotli ([limits](docs/app/limits.md)); the ceiling was 175,000. The file itself got smaller, because it no longer holds the id patterns and addresses of the embed providers.
 - The head of a page with [live data](docs/app/live-data.md) names the live script, so a phone on a slow connection asks for the data about 0.2 seconds earlier on a page of usual length ([#85](https://github.com/Culmjs/core/issues/85)).
 
