@@ -168,12 +168,7 @@ export async function readFolder(dir: string): Promise<Scan> {
       rel => !attributes(rel) && (rel.endsWith('.json') || isMarkdown(rel)),
     )
     // islands/<name>.js is the module text: read as text for its hash, never run; kept inside islands/ to match islandHashes
-    islandsWalked = await walkFiles(
-      dir,
-      ['islands'],
-      rel => !attributes(rel) && islandFile(rel),
-      true,
-    )
+    islandsWalked = await walkFiles(dir, ['islands'], islandFile, true)
   } catch (e) {
     return {
       files: new Map(),

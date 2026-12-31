@@ -5,6 +5,7 @@ import http from 'node:http'
 import { createHash } from 'node:crypto'
 import { networkInterfaces, tmpdir } from 'node:os'
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -344,6 +345,27 @@ test('a culm.schema.json that cannot be written does not stop the site, and the 
     },
     dir => writeFile(join(dir, 'culm.schema.json'), 'stale', { mode: 0o444 }),
   )
+})
+
+test('a site in a folder that cannot be written is served', async t => {
+  if (process.platform === 'win32')
+    return t.skip('a folder has no read-only mode on Windows')
+  let at = ''
+  try {
+    await withDev(
+      async ({ dev }) => {
+        assert.equal((await get(dev, '/')).status, 200)
+        assert.match(dev.notice!, /^culm\.schema\.json is out of date: EACCES/)
+      },
+      async dir => {
+        at = dir
+        await writeFile(join(dir, 'culm.schema.json'), 'stale')
+        await chmod(dir, 0o555)
+      },
+    )
+  } finally {
+    await chmod(at, 0o755)
+  }
 })
 
 test('a Host header other than 127.0.0.1:<port> or localhost:<port> is refused with 403', async () => {

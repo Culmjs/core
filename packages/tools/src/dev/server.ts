@@ -154,12 +154,12 @@ export async function startDev(
         !linked &&
         (await readFile(schemaFile, 'utf8').catch(() => '')) !== schema
       )
+        // only an editor reads the schema: the site is served without it, also from a folder that takes no lock
         await withFolderLock(root, () =>
-          // only an editor reads the schema: the site is served without it
-          writeAtomic(root, 'culm.schema.json', schema).catch(e => {
-            unwritten = `culm.schema.json is out of date: ${e instanceof Error ? e.message : String(e)}`
-          }),
-        )
+          writeAtomic(root, 'culm.schema.json', schema),
+        ).catch(e => {
+          unwritten = `culm.schema.json is out of date: ${e instanceof Error ? e.message : String(e)}`
+        })
       const { loaded } = project
       notice =
         [

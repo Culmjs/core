@@ -20,6 +20,7 @@ import {
 } from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { derivedId } from '../../src/folder/ids.ts'
+import { islandHashes } from '../../src/folder/islands.ts'
 import { parseFile } from '../../src/folder/jsonc.ts'
 import { loadFiles, loadFolder, readProject } from '../../src/folder/load.ts'
 import { loadPlugins } from '../../src/folder/plugins.ts'
@@ -349,12 +350,18 @@ test('a missing page file', async () => {
 
 test('the files macOS puts beside others on an exFAT or FAT disk are no part of the site', async () => {
   const dir = await copyFixture('site-basic')
-  const before = await readProject(dir)
   mkdirSync(join(dir, 'islands'), { recursive: true })
+  writeFileSync(join(dir, 'islands/home.js'), 'export default {}')
+  const state = async () => [
+    await readProject(dir),
+    await islandHashes(dir, registry),
+  ]
+  const before = await state()
   for (const at of ['', 'pages/', 'data/', 'islands/'])
     for (const name of ['_home.json', '_home.md', '_home.js'])
       writeFileSync(join(dir, `${at}.${name}`), Buffer.from([0, 5, 22, 7, 255]))
-  assert.deepEqual(await readProject(dir), before)
+  assert.deepEqual(await state(), before)
+  rmSync(join(dir, 'islands/home.js'))
   assert.deepEqual((await loadFolder(dir, registry)).problems, [])
 })
 
