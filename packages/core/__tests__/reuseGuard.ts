@@ -1,4 +1,5 @@
 import { sectionsNamed } from '../src/document/sections.ts'
+import { drawsPages, TOLD } from '../src/compile/reuse.ts'
 import type { KeptPage, PageReuse } from '../src/index.ts'
 
 /** What the key of a page holds of the registry (compile/reuse.ts), and the same by one name. */
@@ -18,7 +19,7 @@ const REGISTRY = new Set<PropertyKey>([
 ])
 
 /**
- * Compiles every page with what its key leaves out taken away: the blocks and the row of every other page, the rows of a source it does
+ * Compiles every page with what its key leaves out taken away: the blocks and the row of every other page, its title and all else it says of itself when the page has nothing that draws it, the rows of a source it does
  * not name, a source's sample, what else the registry answers, and whether another page has a part that nothing in the key names. A read of one throws, so the page fails, and is in `reads`.
  *
  * A failure here means that a kept page would go stale after an edit. Put what is read into the key in `pageKeys`, as an answer where the
@@ -49,26 +50,29 @@ export function guarded(): PageReuse & { reads: string[]; pages: number } {
         doc.footer,
         doc.components,
       ])
+      const draws = drawsPages(
+        JSON.stringify([
+          page,
+          doc.header,
+          doc.footer,
+          doc.components,
+          doc.languages,
+        ]),
+      )
       const pages = doc.pages.map(p =>
         p === page
           ? p
-          : Object.defineProperties(
-              { ...p },
-              {
-                root: {
-                  enumerable: true,
-                  get: () =>
-                    /* pages made from rows share one tree */ p.root ===
-                    page.root
-                      ? p.root
-                      : no(`"${page.id}": the blocks of "${p.id}"`),
-                },
-                row: {
-                  enumerable: 'row' in p,
-                  get: () => no(`"${page.id}": the row of "${p.id}"`),
-                },
+          : new Proxy(p, {
+              get(_, k) {
+                // pages made from rows share one tree
+                if (k === 'root' && p.root === page.root) return p.root
+                if (k === 'root') no(`"${page.id}": the blocks of "${p.id}"`)
+                if (k === 'row') no(`"${page.id}": the row of "${p.id}"`)
+                if (!draws && !(TOLD as readonly PropertyKey[]).includes(k))
+                  no(`"${page.id}": the ${String(k)} of "${p.id}"`)
+                return Reflect.get(p, k) as unknown
               },
-            ),
+            }),
       )
       const given = options.data?.rows ?? {}
       const rows = Object.defineProperties(

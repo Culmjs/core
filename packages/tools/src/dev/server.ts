@@ -1,9 +1,16 @@
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
-import { createReadStream, existsSync, watch } from 'node:fs'
+import { constants, createReadStream, existsSync, watch } from 'node:fs'
 import type { FSWatcher, Stats } from 'node:fs'
-import { lstat, readdir, readFile, readlink, stat } from 'node:fs/promises'
+import {
+  lstat,
+  open,
+  readdir,
+  readFile,
+  readlink,
+  stat,
+} from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { compileSite, policyHeader, policyMeta } from '@culmjs/core'
@@ -17,7 +24,7 @@ import {
 } from '../build/bundle.ts'
 import { pagesInMemory } from '../build/pageCache.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
-import { linkedHistory } from '../folder/links.ts'
+import { linkedHistory, NO_LINK } from '../folder/links.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
 import { withFolderLock, writeAtomic } from '../folder/store.ts'
@@ -253,7 +260,6 @@ export async function startDev(
       chain = chain.then(reload, reload)
     }, PAUSE_MS)
   }
-  await reload() // the first load; its event goes to nobody
   const ignored = (name: string) => {
     const p = resolve(root, name)
     const top = name.split(/[\\/]/)[0]
@@ -265,10 +271,13 @@ export async function startDev(
       inside(outDir, p)
     )
   }
+  /** When the watcher last saw a change. */
+  let seen = 0
   let watcher: FSWatcher | undefined = watch(
     root,
     { recursive: true },
     (_e, name) => {
+      seen = performance.now()
       if (name && !ignored(name.toString())) schedule()
     },
   )
@@ -283,6 +292,31 @@ export async function startDev(
           schedule()
       }).on('error', () => {}),
     )
+  // macOS: `watch` returns before the file events begin, and a save in between is never reported. So the first load waits (2 s at most) until
+  // the watcher has seen a change, the mode of culm.json set to what it is, and the events of that are over.
+  if (process.platform === 'darwin') {
+    // one handle, no link followed: the mode read and the mode set are those of one file of the project
+    const file = await open(
+      join(root, 'culm.json'),
+      NO_LINK | constants.O_NONBLOCK,
+    ).catch(() => undefined)
+    try {
+      const at = await file?.stat()
+      const from = performance.now()
+      for (let now = from; at?.isFile() && now < from + 2000;) {
+        if (!seen) await file!.chmod(at.mode & 0o7777).catch(() => {})
+        else if (now > seen + 100) break
+        await new Promise(r => setTimeout(r, 20))
+        now = performance.now()
+      }
+    } finally {
+      await file?.close()
+    }
+    clearTimeout(timer)
+  }
+  // the first load, once every later save is seen; its event goes to nobody
+  chain = chain.then(reload)
+  await chain
 
   const page = (html: string) => {
     const at = html.lastIndexOf('</body>')

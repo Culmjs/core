@@ -4,10 +4,13 @@ export { searchOf } from '../document/search.ts'
 export {
   projectOps,
   planSurface,
+  planTwice,
   OP_NAMES,
   MAX_OPS,
   MAX_REQUEST_CHARS,
+  type Ahead,
 } from './plan.ts'
+export { reworded } from './reworded.ts'
 export { PLACEMENT_EDGES, PLACEMENT_MODES } from '../layout/placement.ts'
 export { json } from './cap.ts'
 export { choices, shown } from '../document/rules.ts'

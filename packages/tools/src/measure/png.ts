@@ -50,37 +50,41 @@ export function decodePng(png: Uint8Array): Image {
   const expected = height * (stride + 1)
   const raw = inflateSync(Buffer.concat(idat), { maxOutputLength: expected })
   if (raw.length < expected) throw new Error('Truncated PNG pixel data.')
-  const rgba = new Uint8Array(width * height * 4)
-  let prev = Buffer.alloc(stride)
+  // undone in place: a row needs only the one above it, undone already
   for (let y = 0; y < height; y++) {
-    const kind = raw[y * (stride + 1)]!
+    const at = y * (stride + 1)
+    const kind = raw[at]!
     if (kind > 4) throw new Error(`Row ${y} has the unknown filter ${kind}.`)
-    const row = Buffer.from(
-      raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)),
-    )
-    for (let i = 0; i < stride; i++) {
-      const a = i >= channels ? row[i - channels]! : 0
-      const up = prev[i]!
-      const c = i >= channels ? prev[i - channels]! : 0
-      const guess =
-        kind === 1
+    if (!kind) continue
+    const from = at + 1
+    const up = stride + 1
+    for (let i = from; i < from + stride; i++) {
+      const a = i - from >= channels ? raw[i - channels]! : 0
+      const b = y ? raw[i - up]! : 0
+      const c = y && i - from >= channels ? raw[i - up - channels]! : 0
+      raw[i] =
+        raw[i]! +
+        (kind === 1
           ? a
           : kind === 2
-            ? up
+            ? b
             : kind === 3
-              ? (a + up) >> 1
-              : kind === 4
-                ? paeth(a, up, c)
-                : 0
-      row[i] = (row[i]! + guess) & 255
+              ? (a + b) >> 1
+              : paeth(a, b, c))
     }
-    for (let x = 0; x < width; x++) {
-      const o = (y * width + x) * 4
-      for (let k = 0; k < 3; k++) rgba[o + k] = row[x * channels + k]!
-      rgba[o + 3] = channels === 4 ? row[x * 4 + 3]! : 255
-    }
-    prev = row
   }
+  const rgba = new Uint8Array(width * height * 4)
+  for (let y = 0, o = 0; y < height; y++)
+    for (
+      let x = 0, i = y * (stride + 1) + 1;
+      x < width;
+      x++, i += channels, o += 4
+    ) {
+      rgba[o] = raw[i]!
+      rgba[o + 1] = raw[i + 1]!
+      rgba[o + 2] = raw[i + 2]!
+      rgba[o + 3] = channels === 4 ? raw[i + 3]! : 255
+    }
   return { width, height, rgba }
 }
 

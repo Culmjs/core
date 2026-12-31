@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { createHash } from 'node:crypto'
 import { networkInterfaces, tmpdir } from 'node:os'
@@ -83,7 +84,8 @@ function listen(port: number) {
     req.on('error', bad)
   })
   const wait = async (event: string, from = 0) => {
-    for (let t = 0; t < 100; t++) {
+    // up to 15 s: a busy computer takes longer than an idle one
+    for (let t = 0; t < 300; t++) {
       const i = log.findIndex((e, k) => k >= from && e.event === event)
       if (i >= 0) return i
       await new Promise(r => setTimeout(r, 50))
@@ -476,6 +478,28 @@ test('CLIENT_MARKER is absent from every file buildSite writes', async () => {
     )
   }
   assert.equal(CLIENT_MARKER, 'culm-dev-client')
+})
+
+test('a save made while dev starts, after it read the pages, is shown', async () => {
+  const dir = await copyFixture('site-basic')
+  const p = join(dir, 'pages/about.json')
+  const t = await readFile(p, 'utf8')
+  const starting = startDev(dir, { port: 0 })
+  // the first load writes the schema once it has read the pages
+  while (!existsSync(join(dir, 'culm.schema.json')))
+    await new Promise(r => setImmediate(r))
+  writeFileSync(p, t.replace(/"title": "[^"]*"/, '"title": "Saved early"'))
+  const dev = await starting
+  try {
+    let body = ''
+    for (let i = 0; i < 300 && !body.includes('Saved early'); i++) {
+      body = (await get(dev, '/about')).body
+      await sleep(50)
+    }
+    assert.match(body, /Saved early/)
+  } finally {
+    await dev.close()
+  }
 })
 
 test('a file truncated mid-write then completed gives problems then reload, and no crash', async () => {

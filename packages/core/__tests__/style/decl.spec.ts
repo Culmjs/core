@@ -1405,3 +1405,11 @@ test('checkStyle tracks same-length in-place edits to linked spec.styles and its
     ['style.base.fit does not apply to linked-alias'],
   )
 })
+
+test('the CSS of a declaration has one order, whatever the order of its keys, and leaves out a key Culm does not know', () => {
+  const d = { scale: 1.1, color: 'brand', padding: 16, rotate: 4, gap: 8 }
+  const css = declCss(d as never, ctx)
+  const turned = Object.fromEntries(Object.entries(d).toReversed())
+  assert.equal(declCss({ nope: 1, ...turned } as never, ctx), css)
+  assert.equal(css.match(/transform:/g)?.length, 1)
+})

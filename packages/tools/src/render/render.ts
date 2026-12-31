@@ -138,6 +138,8 @@ export type RenderEnv = {
   assets?(path: string): Promise<Uint8Array | undefined>
   browser?: Browser
   executable?: string
+  /** Ends the Chrome opened for the picture (`OpenOptions.signal`). */
+  signal?: AbortSignal
   images?: ImageConfig
   imageProvider?: ImageProvider
   /** The compact profile: a scratch path outside the project, a missing `out`, or svg for a page renders and checks without writing, and says so in `note`. */
@@ -894,6 +896,7 @@ export async function renderImage(
     const opened = await openBrowser({
       addArgs: SEALED,
       executable: env.executable,
+      signal: env.signal,
     })
     if (!opened.ok) return { ok: false, problems: opened.problems }
     browser = opened.browser

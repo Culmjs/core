@@ -295,6 +295,7 @@ export function checkedInput(
   doc: SiteDocument,
   options: CompileOptions,
   surface?: SurfaceProfile,
+  known?: ReturnType<typeof checkedCore>,
 ) {
   // site-only, like `SITE`: a surface never reaches this function, so the sentences stay out of its client
   const analytics = analyticsProblems(options.analytics)
@@ -303,7 +304,7 @@ export function checkedInput(
     options,
     surface,
     SITE,
-    surface ? undefined : judgedAlready(doc, options.registry),
+    surface ? undefined : (known ?? judgedAlready(doc, options.registry)),
     {
       problems: [
         ...optionProblems(options),

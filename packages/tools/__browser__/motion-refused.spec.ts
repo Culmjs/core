@@ -239,3 +239,27 @@ test('culm check says why a text is not split: joined letters, or words that run
       /^text that splits \| Text ".*" is not split, so it does not move: /,
     )
 })
+
+test('culm check names a refused text far below the fold, which is split only once it is on screen', async () => {
+  const later = (id: string): Node => ({
+    ...text(id, 'مرحبا'),
+    motion: { trigger: 'enter-view', steps: [letters] },
+  })
+  const gap = (id: string): Node => ({
+    ...node(id, 'box', []),
+    style: { base: { height: px(2000) } },
+  })
+  const found = await check(
+    [gap('one'), later('low'), gap('two'), later('lowest'), gap('three')],
+    [1280, 390],
+  )
+  assert.deepEqual(
+    found.map(f => `${f.nodes[0]} ${f.width} ${f.observed}`),
+    [
+      'low 1280 joined',
+      'lowest 1280 joined',
+      'low 390 joined',
+      'lowest 390 joined',
+    ],
+  )
+})

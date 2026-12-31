@@ -2102,7 +2102,10 @@ function valueProblems(at: string, k: keyof Decl, v: unknown): string[] {
   return said.length && !wrong.includes('transition') ? said : whole
 }
 
-const KEYS = Object.keys(PROPS) as (keyof Decl)[]
+/** Where each property stands in the CSS. */
+const PLACE = new Map(
+  Object.keys(PROPS).map((k, i) => [k as keyof Decl, i] as const),
+)
 
 const TRANSFORMS: (keyof Decl)[] = ['move', 'rotate', 'scale', 'skew', 'flip']
 /** One `transform` from whichever of move, rotate, scale and skew are set, in that order. */
@@ -2163,8 +2166,10 @@ export const propsOf = (k: keyof Decl, v: unknown): string[] => {
 export function declCss(d: Decl, ctx: StyleCtx, later = false): string {
   const out: string[] = []
   let moved = false
-  for (const k of KEYS) {
-    if (d[k] === undefined) continue
+  const set = (Object.keys(d) as (keyof Decl)[])
+    .filter(k => d[k] !== undefined && PLACE.has(k))
+    .sort((a, b) => PLACE.get(a)! - PLACE.get(b)!)
+  for (const k of set) {
     if (TRANSFORMS.includes(k)) {
       if (!moved) out.push(transformCss(d))
       moved = true

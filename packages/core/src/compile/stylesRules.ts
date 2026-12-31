@@ -307,10 +307,11 @@ export const hasOwnBox = (st: Style): boolean =>
 export const pick = (
   d: Decl | undefined,
   keys: readonly (keyof Decl)[],
-): Decl =>
-  Object.fromEntries(
-    keys.filter(k => d?.[k] !== undefined).map(k => [k, d![k]]),
-  )
+): Decl => {
+  const out: Record<string, unknown> = {}
+  if (d) for (const k of keys) if (d[k] !== undefined) out[k] = d[k]
+  return out
+}
 export const TF = STYLE_GROUPS.TRANSFORM
 /** A number that is safe to write: finite, else the fallback. */
 export const fin = (v: unknown, d = 0): number =>

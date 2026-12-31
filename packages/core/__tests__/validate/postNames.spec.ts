@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { validateSite } from '../../src/validate/index.ts'
-import { strayPosts } from '../../src/validate/origins.ts'
+import { compose, strayPosts } from '../../src/validate/origins.ts'
 import type { Node } from '../../src/document/index.ts'
 import { comp, fs, n, put, reg } from './helpers.ts'
 
@@ -117,7 +117,7 @@ test('a post name on a field in a live form, or in no form, is refused; in a sta
     ),
   )
   assert.deepEqual(
-    strayPosts(bare as never, reg, 'home').map(w => w.id),
+    strayPosts(compose(bare as never, reg, 'home')).map(w => w.id),
     ['u'],
   )
   assert.deepEqual(stray({ ...put(form(use)), components: [part] }), [])

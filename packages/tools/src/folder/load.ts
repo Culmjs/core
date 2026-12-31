@@ -1557,6 +1557,21 @@ const folderCache = new Map<
   }
 >()
 
+/** Keeps what a commit loaded to check the files it then wrote, which it gives away: the next `loadFolder` that reads these very files takes it. */
+export function keepFolder(
+  dir: string,
+  registry: Registry,
+  files: ReadonlyMap<string, string>,
+  loaded: Loaded,
+) {
+  folderCache.set(resolve(dir), {
+    fp: folderFingerprint(files),
+    registry,
+    alreadyReported: false,
+    loaded,
+  })
+}
+
 export async function loadFolder(
   dir: string,
   registry: Registry,

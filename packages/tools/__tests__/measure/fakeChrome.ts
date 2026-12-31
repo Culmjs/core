@@ -8,10 +8,13 @@ import { join } from 'node:path'
 export async function fakeChrome(folder: string, body = '') {
   const dir = await mkdtemp(join(folder, 'culm-fake-'))
   const log = join(dir, 'log')
+  const pids = join(dir, 'pids')
   await writeFile(log, '')
+  await writeFile(pids, '')
   await writeFile(
     join(dir, 'chrome.cjs'),
     `const fs = require('node:fs')
+fs.appendFileSync(${JSON.stringify(pids)}, process.pid + '\\n')
 const out = fs.createWriteStream(null, { fd: 4 })
 const send = m => out.write(JSON.stringify(m) + '\\0')
 const answer = (m, result = {}) => send({ id: m.id, sessionId: m.sessionId, result })
@@ -51,6 +54,18 @@ fs.createReadStream(null, { fd: 3 }).on('data', d => {
     async sent(method: string) {
       const lines = (await readFile(log, 'utf8')).split('\n')
       return lines.filter(l => l === method).length
+    },
+    /** How many were started, and how many of them still run. */
+    async count() {
+      const all = (await readFile(pids, 'utf8')).split('\n').filter(Boolean)
+      const open = all.filter(pid => {
+        try {
+          return process.kill(+pid, 0)
+        } catch {
+          return false
+        }
+      })
+      return { started: all.length, open: open.length }
     },
   }
 }
