@@ -306,7 +306,7 @@ function lastOf(parts: string[]): string[] {
     .flatMap(part => {
       if (!part) return [part]
       const own = part
-        .split(/;(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+        .split(part.includes('"') ? /;(?=(?:[^"]*"[^"]*")*[^"]*$)/ : ';')
         .toReversed()
         .filter(d => !later.has(d) && later.add(d))
       return own.length ? [own.toReversed().join(';')] : []
@@ -496,10 +496,11 @@ export function prepareStyles(
     sum?: Record<Variant, string>,
     opens?: string,
   ) => {
-    for (const v of VARIANTS) rules[v] = lastOf(rules[v])
-    const r = Object.fromEntries(
-      VARIANTS.map(v => [v, rules[v].join(';')]),
-    ) as Record<Variant, string>
+    const r = {} as Record<Variant, string>
+    for (const v of VARIANTS) {
+      if (rules[v].length) rules[v] = lastOf(rules[v])
+      r[v] = rules[v].join(';')
+    }
     const defaults = Object.hasOwn(KIND_CSS, kind)
     if (!defaults && !extra && !sum && VARIANTS.every(v => !r[v])) return
     // Kind is part of the key so each class gets one kind's defaults.
@@ -1028,7 +1029,7 @@ export function prepareStyles(
         ? `display:grid;grid-template-columns:minmax(0,max-content);justify-content:${list.align};align-items:start`
         : 'display:flex;align-items:' + list.align
     for (const v of VARIANTS) {
-      if (!OWN(spec, v)) continue
+      if (!st[v] || !OWN(spec, v)) continue
       const d = pick(st[v], keysOf)
       // The three layouts write z-index themselves, below.
       if (v === 'base' || (WIDTH_LAYERS as readonly string[]).includes(v))
