@@ -566,6 +566,7 @@ async function measurePage(
       )
     for (const width of widths) {
       await page.setViewport(width, HEIGHT)
+      let scheme = probeTheme
       if (probeTheme) {
         await page.setScheme(probeTheme)
         await page.evaluate(SETTLE)
@@ -575,8 +576,11 @@ async function measurePage(
       for (const theme of themes) {
         // what the pictures of a page tell, contrast and what is painted over, is class 2
         if (classes.includes(2)) {
-          await page.setScheme(theme)
-          await page.evaluate(SETTLE)
+          if (theme !== scheme) {
+            await page.setScheme(theme)
+            await page.evaluate(SETTLE)
+            scheme = theme
+          }
           const seen = await contrastOf(page, theme, width)
           contrast.push(...seen.contrast)
           covered.push(...seen.covered)
