@@ -134,7 +134,7 @@ It is taken over only when all of these hold; otherwise the browser does an ordi
 
 **The list tools after a change of page.** The scheme a visitor chose stays, on every page with a scheme button; a page with none shows as it was built. A filter is in the address, so the back button finds it again. The rows that `more` had shown are not kept. With storage blocked the scheme is not kept either.
 
-The back and forward buttons swap too, and each page opens where the visitor left it, also after a reload. In a browser without the `scrollend` event, Forward opens the page at the top. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
+The back and forward buttons swap too, and each page opens where the visitor left it, also after a reload. Two pages open at the top: one that is only tall once its live rows are there, and one that this step loads in full. In a browser without the `scrollend` event, Forward opens the page at the top. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
 
 Cost: the navigation script is 2,499 bytes.
 
