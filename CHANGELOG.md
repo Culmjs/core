@@ -39,6 +39,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - When a browser refuses the page a `bitmaprenderer` context, a region with a [shader](docs/folder-sites.md) keeps its still background. The GPU script used to stop with an uncaught error ([#63](https://github.com/Culmjs/core/issues/63)).
 - [`culm init`](docs/folder-sites.md) could hang when creating a folder on Windows. It now finishes and lists files with the same slashes on every platform.
 - Culm recovers quickly from an empty folder lock and tells you when it is waiting for another writer, even on disks without hard links ([#44](https://github.com/Culmjs/core/issues/44)).
+- A write to a [folder site](docs/folder-sites.md) that was paused for over a minute, for example by a sleeping laptop, now stops when another writer has taken its place, and says that nothing was saved. It used to go on, which could undo the other write or make the whole history unreadable ([#38](https://github.com/Culmjs/core/issues/38)).
 
 ## In short
 

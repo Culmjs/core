@@ -1,6 +1,6 @@
 import test, { after, mock } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import type { PathLike } from 'node:fs'
 import {
@@ -2974,4 +2974,146 @@ test('a data file that is not UTF-8 is put right by a write of the whole file, a
   assert.ok(r.ok, JSON.stringify(r))
   assert.deepEqual(readFileSync(join(dir, r.replaced!.kept)), old)
   assert.deepEqual((await openProject(dir)).loaded.problems, [])
+})
+
+/** Leaves the lock of `dir` as one whose holder last touched it long ago. */
+const age = (dir: string) => {
+  const lock = join(dir, '.culm/lock')
+  const was = JSON.parse(readFileSync(lock, 'utf8'))
+  writeFileSync(lock, JSON.stringify({ ...was, time: 0 }))
+  utimesSync(lock, new Date(0), new Date(0))
+}
+/** A write in a process of its own, which stops as a whole at `step` of its commit. The function returned lets it go on and gives its answer. */
+async function stalledWrite(dir: string, base: number, step: number, env = {}) {
+  const at = (p: string) => JSON.stringify(new URL(p, import.meta.url).href)
+  const go = `${dir}.go`
+  made.push(go)
+  const child = spawn(
+    process.execPath,
+    [
+      '--conditions=@culmjs/source',
+      '--import',
+      'tsx',
+      '--input-type=module',
+      '-e',
+      `
+      import { existsSync, writeSync } from 'node:fs'
+      import { apply } from '@culmjs/core/ops'
+      import { fileStore } from ${at('../../src/folder/store.ts')}
+      import { loadPlugins } from ${at('../../src/folder/plugins.ts')}
+      import { readProject } from ${at('../../src/folder/load.ts')}
+      const dir = ${JSON.stringify(dir)}
+      const { registry } = await loadPlugins(dir, await readProject(dir))
+      const store = await fileStore(dir, registry, {
+        after(step) {
+          if (step !== ${step}) return
+          writeSync(1, 'stopped\\n')
+          while (!existsSync(${JSON.stringify(go)}))
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+        },
+      })
+      console.log(JSON.stringify(await apply(store, registry, ${JSON.stringify(both(base, 'stalled'))})))`,
+    ],
+    {
+      cwd: fileURLToPath(new URL('../../../..', import.meta.url)),
+      env: { ...process.env, ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  )
+  let out = ''
+  let err = ''
+  const ended = new Promise<void>(done => child.once('close', () => done()))
+  child.stderr.on('data', d => (err += d))
+  await new Promise<void>((done, fail) => {
+    child.stdout.on('data', d => {
+      out += d
+      if (out.startsWith('stopped')) done()
+    })
+    child.once('close', () => fail(new Error(err || out)))
+  })
+  return async () => {
+    writeFileSync(go, '')
+    await ended
+    assert.equal(err, '')
+    return JSON.parse(out.replace('stopped\n', '')) as Awaited<
+      ReturnType<typeof apply>
+    >
+  }
+}
+
+for (const step of [2, 4, 5, 6, 7, 8])
+  test(`a writer stopped at step ${step} until another one took its lock and committed changes nothing more`, async () => {
+    const { dir, registry, store } = await open(two())
+    const n = (await headOf(store)).revision
+    assert.ok((await apply(store, registry, req(n, 'a', [set('t1', 'A0')]))).ok)
+    const go = await stalledWrite(dir, n + 1, step)
+    age(dir)
+    const other = await fileStore(dir, registry)
+    const base = (await headOf(other)).revision
+    // at step 8 its head is written: that write is saved, and the other one goes on top of it
+    assert.equal(base, step === 8 ? n + 2 : n + 1)
+    const theirs = await apply(
+      other,
+      registry,
+      req(base, 'other', [set('t1', 'Other')]),
+    )
+    assert.ok(theirs.ok, JSON.stringify(theirs))
+    const files = snap(dir)
+    const r = await go()
+    assert.equal(r.ok, step === 8, JSON.stringify(r))
+    if (!r.ok) assert.match(r.problems[0].message, /Nothing was saved/)
+    assert.deepEqual(snap(dir), files)
+    const again = await fileStore(dir, registry)
+    assert.equal((await headOf(again)).revision, theirs.revision)
+    for (const f of readdirSync(join(dir, '.culm/revisions')))
+      assert.ok(await again.get(SITE, Number.parseInt(f, 10)), f)
+  })
+
+for (const home of ['a key', 'no key'])
+  test(
+    `a writer stopped halfway undoes its own write when the next holder of the lock did not, with ${home} to sign with`,
+    { skip: process.platform === 'win32' && 'HOME is not the home folder' },
+    async () => {
+      const { dir, registry, store } = await open(two())
+      const n = (await headOf(store)).revision
+      assert.ok(
+        (await apply(store, registry, req(n, 'a', [set('t1', 'A0')]))).ok,
+      )
+      const old = await readProject(dir)
+      const go = await stalledWrite(
+        dir,
+        n + 1,
+        6,
+        home === 'no key' ? { HOME: '/dev/null' } : {},
+      )
+      age(dir)
+      // a build takes the lock and leaves the history alone
+      await withFolderLock(dir, async () => {})
+      assert.notDeepEqual(await readProject(dir), old)
+      const r = await go()
+      assert.ok(!r.ok)
+      assert.match(r.problems[0].message, /Nothing was saved/)
+      assert.deepEqual(await readProject(dir), old)
+      assert.ok(!existsSync(journalFile(dir)))
+      assert.equal((await headOf(store)).revision, n + 1)
+    },
+  )
+
+test('taking a stale lock over removes the temporary files its holder could still rename into place, and nothing else', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const tmp = join(dir, '.culm/tmp')
+  const id = 'c25a89eb-b496-4cf6-933d-7459b1c54407'
+  await mkdir(join(tmp, 'add-abc123'), { recursive: true })
+  for (const name of [id, `${id}.old`, 'notes'])
+    await writeFile(join(tmp, name), 'x')
+  await writeFile(join(dir, '.culm/lock'), JSON.stringify({ pid: process.pid }))
+  age(dir)
+  await withFolderLock(dir, async () =>
+    assert.deepEqual(readdirSync(tmp).sort(), [
+      'add-abc123',
+      `${id}.old`,
+      'notes',
+    ]),
+  )
 })
