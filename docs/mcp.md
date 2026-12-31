@@ -18,7 +18,7 @@ culm mcp --sections         # five tools; each write replies with a short receip
 
 `culm mcp` is the only command that loads the MCP SDK. It speaks the protocol on standard input and output, and writes nothing else to standard output. Run it from the project folder. A host that starts it as a child process, such as an editor or an agent runner, needs no port.
 
-`--port n` also opens the SDK's HTTP transport on `127.0.0.1:n`. The server then runs until standard input ends (or it gets SIGINT or SIGTERM), so a host that closes the pipe stops it, port included. `--chrome` and `CULM_CHROME` name the Chrome that `measure` opens.
+`--port n` also opens the SDK's HTTP transport on `127.0.0.1:n`. The server runs until standard input ends or it gets SIGINT, SIGTERM or SIGHUP, so a host that closes the pipe stops it, port included. A `measure` or `render` under way is then cancelled and a write is finished; a second signal ends the server at once. `--chrome` and `CULM_CHROME` name the Chrome that `measure` opens.
 
 `culm mcp` refuses to start (exit 1, problems on standard error) when `culm.json`, any file in `blocks/` (including a nested one) or any file in `data/` (a field declaration or a row) has a problem, because no registry can be built. Any other problem in the files does not stop it: every tool answers with the located problems as a refusal until the files load again.
 

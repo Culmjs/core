@@ -1,8 +1,10 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { openProject } from '../../src/folder/project.ts'
@@ -142,5 +144,143 @@ test(
     const found = await start('find', { id: 'abouttitle' }).ended
     assert.equal(found.revision, revision + 1)
     await client.close()
+  },
+)
+
+/** `culm mcp` as its own process, spoken to in lines of JSON, with a temporary folder of its own. */
+async function served(
+  executable: string,
+  { load, env }: { load?: string; env?: object } = {},
+) {
+  const dir = await copyFixture('site-basic')
+  const tmp = await mkdtemp(join(own, 'tmp-'))
+  const p = spawn(
+    process.execPath,
+    [
+      '--conditions=@culmjs/source',
+      '--import',
+      import.meta.resolve('tsx'),
+      ...(load ? ['--import', new URL(load, import.meta.url).href] : []),
+      fileURLToPath(new URL('../cli/culm.ts', import.meta.url)),
+      'mcp',
+      '--chrome',
+      executable,
+    ],
+    { cwd: dir, env: { ...process.env, TMPDIR: tmp, ...env } },
+  )
+  let out = ''
+  let err = ''
+  p.stdout.on('data', d => (out += d))
+  p.stderr.on('data', d => (err += d))
+  p.stdin.on('error', () => {})
+  const exit = new Promise<unknown>(r =>
+    p.on('close', (code, signal) => r(signal ?? code)),
+  )
+  const send = (m: object) =>
+    p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`)
+  /** Sends a call; its answer is waited for with `answer`. */
+  const call = (id: number, name: string, args = {}) =>
+    send({ id, method: 'tools/call', params: { name, arguments: args } })
+  const answer = async (id: number) => {
+    const line = () =>
+      out.split('\n').find(l => l.endsWith('}') && JSON.parse(l).id === id)
+    await until(`answer ${id}`, async () => !!line())
+    return JSON.parse(line()!).result
+  }
+  send({
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 't', version: '0' },
+    },
+  })
+  await answer(1)
+  send({ method: 'notifications/initialized' })
+  return { dir, tmp, p, exit, call, answer, err: () => err }
+}
+/** The Chrome profiles in a temporary folder. */
+const left = async (tmp: string) =>
+  (await readdir(tmp)).filter(d => d.startsWith('culm-chrome-'))
+type P = ChildProcessWithoutNullStreams
+
+for (const [how, leave] of [
+  ['standard input ends', p => p.stdin.end()],
+  ['it gets SIGINT', p => p.kill('SIGINT')],
+  ['it gets SIGTERM', p => p.kill('SIGTERM')],
+  ['it gets SIGHUP', p => p.kill('SIGHUP')],
+] as [string, (p: P) => void][])
+  test(
+    `culm mcp ends with its measure when ${how}, and leaves no Chrome and no profile`,
+    {
+      skip,
+    },
+    async () => {
+      const chrome = await stuck()
+      const s = await served(chrome.executable)
+      s.call(2, 'measure')
+      await until(
+        'Chrome is loading a page',
+        async () => (await chrome.sent('Page.navigate')) > 0,
+      )
+      const from = performance.now()
+      leave(s.p)
+      assert.equal(await s.exit, 0, s.err())
+      // the measure alone takes 45 s: each of its three pages is waited for 15 s
+      assert.ok(performance.now() - from < 10_000)
+      assert.equal((await chrome.count()).open, 0)
+      assert.deepEqual(await left(s.tmp), [])
+    },
+  )
+
+/** A write whose commit gets SIGTERM halfway, and is held there for `ms`. */
+async function halfway(executable: string, ms: number) {
+  const s = await served(executable, {
+    load: './signal-in-commit.mjs',
+    env: { CULM_HOLD: String(ms) },
+  })
+  s.call(2, 'describe')
+  const { revision } = JSON.parse((await s.answer(2)).content[0].text)
+  return { ...s, write: () => s.call(3, 'write', write(revision)) }
+}
+
+test(
+  'culm mcp finishes the commit under way when its client leaves and SIGTERM follows',
+  {
+    skip,
+  },
+  async () => {
+    const s = await halfway('/nonexistent/chrome', 500)
+    s.write()
+    s.p.stdin.end()
+    assert.equal(await s.exit, 0, s.err())
+    assert.equal(await written(s.dir), true)
+    assert.ok(!(await readdir(join(s.dir, '.culm'))).includes('lock'))
+    assert.deepEqual((await openProject(s.dir)).loaded.problems, [])
+  },
+)
+
+test(
+  'a second signal ends culm mcp at once, and leaves no Chrome and no profile',
+  {
+    skip,
+  },
+  async () => {
+    const chrome = await stuck()
+    const s = await halfway(chrome.executable, 60_000)
+    s.call(4, 'measure')
+    await until(
+      'Chrome is loading a page',
+      async () => (await chrome.sent('Page.navigate')) > 0,
+    )
+    s.write()
+    // the first signal came: the measure is over, the commit is not
+    await until('Chrome is gone', async () => !(await chrome.count()).open)
+    const from = performance.now()
+    s.p.kill('SIGHUP')
+    assert.equal(await s.exit, 129, s.err())
+    assert.ok(performance.now() - from < 10_000)
+    assert.deepEqual(await left(s.tmp), [])
   },
 )
