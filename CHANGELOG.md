@@ -43,6 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Compiling pages takes about half the time, and the output is the same ([#70](https://github.com/Culmjs/core/issues/70)).
 - An edit takes half the time or less in Culm itself. It no longer copies and checks parts of the site that it did not touch ([#69](https://github.com/Culmjs/core/issues/69)).
 - A site whose components with motions are nested past the limit is refused in milliseconds, not seconds ([#81](https://github.com/Culmjs/core/issues/81)).
+- A new title or description of a page no longer compiles every page again. Only the pages that can show it are compiled: those with a menu or a search list, and all of them when the header, the footer or a component has one ([#71](https://github.com/Culmjs/core/issues/71)).
 
 ## In short
 
