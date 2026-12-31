@@ -1003,6 +1003,7 @@ export function prepareStyles(
     const limits = (['minWidth', 'maxWidth'] as const).filter(
       k => cuts && declsOf(st).some(d => d[k] !== undefined),
     )
+    const floors = cuts && declsOf(st).some(d => d.overflowWrap === 'normal')
     // which layers and entries hold at once is known only in the browser, so on a text that truncates in any of them none may undo another:
     // `balance` and `hyphens` set how lines break and not whether they do, and `truncate` reads the limits the others set
     const ownCss = (d: Decl, over: boolean) => {
@@ -1013,6 +1014,9 @@ export function prepareStyles(
         (_, at: string, v: string) =>
           `${at}text-wrap-style:${v === 'wrap' ? 'auto' : v}`,
       )
+      // the floor that `overflowWrap: "normal"` brings back (`beside`) is none while the text is cut
+      if (floors && d.truncate !== undefined)
+        css += `;--s-ww:${d.truncate ? '0px' : 'initial'}`
       for (const k of limits) {
         const [name, none, held] =
           k === 'minWidth'
@@ -1074,6 +1078,7 @@ export function prepareStyles(
           : d,
         true,
       )
+    const floor = (v: string) => `min-width:${floors ? `var(--s-ww,${v})` : v}`
     // what a layer or an entry of the block writes beside its declarations; `under` is what it inherits, and base has none
     const beside = (d: Decl | undefined, under?: Decl): string[] => {
       const ta = w.kind === 'button' ? d?.textAlign : undefined
@@ -1083,8 +1088,7 @@ export function prepareStyles(
         !isCode &&
         under.minWidth === undefined &&
         d?.minWidth === undefined &&
-        !(d?.truncate ?? under.truncate) &&
-        !(cuts && d?.overflowWrap === 'normal')
+        !(d?.truncate ?? under.truncate)
           ? d?.overflowWrap
           : undefined
       return [
@@ -1105,11 +1109,11 @@ export function prepareStyles(
           (ctx.centre && p && FLEX.has(p.kind)
             ? wrap === 'anywhere'
               ? 'min-width:0'
-              : 'min-width:min-content'
+              : floor('min-content')
             : p?.kind === 'grid'
               ? wrap === 'anywhere'
                 ? 'min-width:0'
-                : 'min-width:auto'
+                : floor('auto')
               : undefined),
       ].filter(x => typeof x === 'string')
     }

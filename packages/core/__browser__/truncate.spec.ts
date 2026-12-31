@@ -163,6 +163,14 @@ test('truncate holds on one line within the limits, whichever layers and entries
       { atWidth: [at(130, on)], phone: { overflowWrap: 'normal' } },
       200,
     ],
+    entrywrap2: [
+      {
+        base: { overflowWrap: 'anywhere' },
+        atWidth: [at(130, on)],
+        phone: { overflowWrap: 'normal' },
+      },
+      200,
+    ],
     basebal: [{ base: { ...on, balance: true } }, 200],
     entries: [{ atWidth: [at(150, max), at(130, on)] }, 120],
     phonecut: [{ atWidth: [at(150, max)], phone: on }, 120],
@@ -196,3 +204,33 @@ test('truncate holds on one line within the limits, whichever layers and entries
       },
     )
 })
+
+test('a text that truncates only where an entry holds keeps its longest word whole elsewhere', () =>
+  openDoc(
+    browser,
+    [
+      styled(
+        node('q', 'box', [
+          node('r', 'row', [
+            text('t', file('long'), {
+              style: {
+                base: { overflowWrap: 'anywhere' },
+                atWidth: [{ min: 500, decl: { truncate: true } }],
+                phone: { overflowWrap: 'normal' },
+              },
+            }),
+            text('u', file('beside')),
+          ]),
+        ]),
+        { base: { width: px(200), queryWidth: true } },
+      ),
+    ],
+    { width: 390, centre: true },
+    async p =>
+      assert.deepEqual(
+        await p.evaluate(
+          `(e => [e.scrollWidth <= e.clientWidth, e.getBoundingClientRect().width > 300, getComputedStyle(e).textOverflow])(${find(file('long'))})`,
+        ),
+        [true, true, 'clip'],
+      ),
+  ))
