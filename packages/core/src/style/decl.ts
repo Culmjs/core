@@ -1709,6 +1709,10 @@ export const PROPS = {
     check: bool,
     css: (v: boolean) => `--s-hq:${v ? '0px' : 'auto'}`,
   },
+  overflowWrap: map('overflow-wrap', {
+    anywhere: 'anywhere',
+    normal: 'normal',
+  }),
   indent: {
     forms: 'a number from 0 to 8, in em, for the first line',
     example: 1.5,

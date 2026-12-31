@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- `overflowWrap` (`"anywhere"` or `"normal"`) on a `text` opts that text into breaking overlong words such as long URLs (`overflow-wrap: anywhere`) and shrinking under `centreMaxWidth` min-content constraints, including linked and styled runs inside it, without changing other blocks or defaults ([nodes.md](docs/nodes.md#text-and-links), part of [#123](https://github.com/Culmjs/core/issues/123)).
 - Culm now colours GLSL and WGSL in [code blocks](docs/overview.md#code-with-colours) ([#29](https://github.com/Culmjs/core/issues/29)).
 - `culm build` and `culm check` now give one line of advice listing [JSON pages](docs/folder-sites.md) that the header menu leaves out because they omit `inMenu` ([#55](https://github.com/Culmjs/core/issues/55)).
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.

@@ -423,6 +423,7 @@ export function prepareStyles(
   const grainy: string[] = [],
     filled: string[] = [],
     capped: string[] = [],
+    wrapped: string[] = [],
     // the textFill blocks that have a fill of their own on any layer, or clip it (bgClip)
     boxed: string[] = [],
     fitted: string[] = []
@@ -736,11 +737,13 @@ export function prepareStyles(
       } else if (!w.hide?.phone) r.phone.push('display:none')
     } else if (p && FLEX.has(p.kind)) {
       const f = w.slot as FlowSlot
-      // under `centreMaxWidth` a text item never shrinks below its longest word
+      // under `centreMaxWidth` a text item never shrinks below its longest word, unless it opts into breaking them
       // (a code text under `centreMaxWidth` has its min width from the rule above)
       if (!(ctx.centre && isCode))
         r.base.push(
-          ctx.centre && w.kind === 'text'
+          ctx.centre &&
+            w.kind === 'text' &&
+            st.base?.overflowWrap !== 'anywhere'
             ? 'min-width:min-content'
             : 'min-width:0',
         )
@@ -812,8 +815,12 @@ export function prepareStyles(
       const [gc, gr] = [posInt(g.cols), posInt(g.rows)]
       // an `fr` track is as wide as its content at least, and a height the row stretches makes one through the ratio
       if (
-        (w.style?.base?.aspect !== undefined || scrolls(w, ctx.centre)) &&
-        !w.style?.base?.minWidth
+        (w.style?.base?.aspect !== undefined ||
+          scrolls(w, ctx.centre) ||
+          (w.kind === 'text' &&
+            !isCode &&
+            st.base?.overflowWrap === 'anywhere')) &&
+        !st.base?.minWidth
       )
         r.base.push('min-width:0')
       if (gc) r.base.push(`grid-column:span ${gc}`)
@@ -1008,9 +1015,27 @@ export function prepareStyles(
         '$1border:0;border-top:',
       )
     }
+    const hasMinAt = (v: Variant): boolean =>
+      v === 'base' ||
+      (v === 'print'
+        ? [st.base, st.tablet, st.md]
+        : (WIDTH_LAYERS as readonly string[]).includes(v)
+          ? [
+              st.base,
+              ...WIDTH_LAYERS.slice(
+                0,
+                WIDTH_LAYERS.indexOf(v as WidthLayer),
+              ).map(l => st[l]),
+            ]
+          : [st.base]
+      ).some(x => x?.minWidth !== undefined)
     // what a layer or an entry of the block writes beside its declarations
-    const beside = (d: Decl | undefined): string[] => {
+    const beside = (d: Decl | undefined, keepMin = false): string[] => {
       const ta = w.kind === 'button' ? d?.textAlign : undefined
+      const wrap =
+        w.kind === 'text' && !isCode && !keepMin && d?.minWidth === undefined
+          ? d?.overflowWrap
+          : undefined
       return [
         // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
         w.kind === 'menu' &&
@@ -1024,6 +1049,17 @@ export function prepareStyles(
         ta &&
           d?.justify === undefined &&
           `justify-content:${ta === 'center' ? 'center' : ta === 'end' ? 'flex-end' : 'flex-start'}`,
+        // a text that opts into breaking overlong words in a later layer also drops the flex/grid min-content floor unless it sets a minWidth of its own
+        wrap &&
+          (ctx.centre && p && FLEX.has(p.kind)
+            ? wrap === 'anywhere'
+              ? 'min-width:0'
+              : 'min-width:min-content'
+            : p?.kind === 'grid'
+              ? wrap === 'anywhere'
+                ? 'min-width:0'
+                : 'min-width:auto'
+              : undefined),
       ].filter(x => typeof x === 'string')
     }
     const aligns = (d: Decl | undefined) =>
@@ -1061,7 +1097,7 @@ export function prepareStyles(
           declStyle,
           v !== 'base',
         )
-      r[v].push(...beside(st[v]))
+      r[v].push(...beside(st[v], hasMinAt(v)))
     }
     if (resetAt >= 0) {
       // only what the author leaves unset: a full `border:` shorthand or a `font-weight:` of the author's own would be doubled
@@ -1321,7 +1357,10 @@ export function prepareStyles(
         // the base's `justify` places the label, as a width layer's own would
         ...(placed
           ? []
-          : beside({ ...d, justify: d.justify ?? under?.justify })),
+          : beside(
+              { ...d, justify: d.justify ?? under?.justify },
+              under?.minWidth !== undefined,
+            )),
       ]
         .filter(Boolean)
         .join(';')
@@ -2126,6 +2165,7 @@ export function prepareStyles(
     if (decls.some(d => d.edgeFade)) edgeFaded = true
     if (decls.some(d => d.hyphens)) hyphenated = true
     if (decls.some(d => d.dropCap)) capped.push(w.id)
+    if (decls.some(d => d.overflowWrap !== undefined)) wrapped.push(w.id)
     hung ||= decls.some(d => d.hangQuotes !== undefined)
     if (st.base?.textFill) (hasBox ? boxed : filled).push(w.id)
     if (ctx.parts && ctx.mode === 'live') {
@@ -2732,6 +2772,10 @@ export function prepareStyles(
         .join(',')
       css += dropCapCss(c)
     }
+    // inner links and spans of a text that sets `overflowWrap` inherit it over the zero-weight site default
+    const ws = clsOf(wrapped)
+    if (ws.length)
+      css += `${ws.map(c => `.${c} :where(a,span)`).join(',')}{overflow-wrap:inherit}`
     // the base sheet gives every button the hand; no weight, so a cursor the author chooses wins (the editor disables every button)
     if (offKinds.has('button') && ctx.mode !== 'edit')
       css += ':where(.s-site button:disabled){cursor:default}'
