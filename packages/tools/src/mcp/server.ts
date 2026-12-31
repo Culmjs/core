@@ -63,6 +63,7 @@ import { lostLists, writeLosses } from './replaced.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { buildFiles, unheldFonts } from '../build/bundle.ts'
+import { pagesInMemory } from '../build/pageCache.ts'
 import { checkNotices } from '../folder/load.ts'
 import { lookUp } from './lookup.ts'
 import { nameHint } from '../cli/blank.ts'
@@ -934,8 +935,10 @@ export function createMcpServer(o: McpOptions): Server {
   /**
    * The pages of a written document that pass a ceiling, which `culm build` refuses: a write is kept, so its reply says it. Judged by the
    * limits of revision `n`, without the project's files: the fonts and icons a write fetches are held by then. The pages `ops` write come
-   * first; three are said whole and the rest named, so a site with many does not fill every reply.
+   * first; three are said whole and the rest named, so a site with many does not fill every reply. A page that is as the last write left
+   * it is not compiled again.
    */
+  const keptPages = pagesInMemory()
   const overLimits = async (
     doc: SiteDocument | undefined,
     n: number,
@@ -945,12 +948,17 @@ export function createMcpServer(o: McpOptions): Server {
     const limits = await limitsOf(n)
     const held = o.held ? await o.held() : undefined
     const pages = new Map<string, Problem[]>()
-    for (const p of compileSite(doc, {
-      registry,
-      data: o.data,
-      ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
-      ...(limits ? { limits } : {}),
-    }).problems) {
+    for (const p of compileSite(
+      doc,
+      {
+        registry,
+        data: o.data,
+        ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
+        ...(limits ? { limits } : {}),
+      },
+      // no links are given, and the plug-ins of a session are fixed
+      { reuse: keptPages({ config: {}, plugins: { loaded: [] } }) },
+    ).problems) {
       const page = /^pages\.([^.]+)\./.exec(p.path ?? '')?.[1]
       if (p.code !== 'RESOURCE_LIMIT_EXCEEDED' || !page) continue
       pages.set(page, [
@@ -1542,7 +1550,10 @@ export function createMcpServer(o: McpOptions): Server {
                 }
                 const receiptFor = ordered
                   ? (revision: number) =>
-                      ordered.response(c.doc, revision, passed).content[0]!.text
+                      revision === c.expected + 1
+                        ? receipt!.text
+                        : ordered.response(c.doc, revision, passed).content[0]!
+                            .text
                   : undefined
                 return store.commit(
                   s,
