@@ -533,3 +533,126 @@ test('catalogue keeps dir unlisted in one-line kind summaries and exposes ltr/rt
     )
   }
 })
+
+test('mixed-direction divided containers pin dividers to the parent side across responsive and state turns without changing uniform output or cache keys', () => {
+  const clsOf = (html: string, id: string) =>
+    /\bclass="([^"]+)"/.exec(tagOf(html, id))![1]!.split(' ')[0]!
+  const divCss = (css: string, cls: string) =>
+    [
+      ...css.matchAll(
+        new RegExp(`\\.${cls}(?::where\\([^)]*\\))?>[^{}]*\\{[^}]*\\}`, 'g'),
+      ),
+    ]
+      .map(m => m[0])
+      .join('')
+  const pair = (p: string, childDir?: 'ltr' | 'rtl') => [
+    boxOf(`${p}0`, 'box', undefined, [text(`${p}0t`, 'A')]),
+    boxOf(`${p}1`, 'box', childDir ? { dir: childDir } : undefined, [
+      text(`${p}1t`, 'B'),
+    ]),
+  ]
+  const turnStyle: Style = {
+    base: { direction: 'column' },
+    tablet: { direction: 'row' },
+    phone: { direction: 'column' },
+    when: [{ state: 'wide', is: 'on', decl: { direction: 'row' } }],
+  }
+  const r = compile(
+    [
+      boxOf(
+        'host',
+        'column',
+        undefined,
+        [
+          // Uniform divided LTR row & grid keep logical border-inline-start-width
+          boxOf('ulrow', 'row', { dir: 'ltr', divide: true }, pair('ulr')),
+          boxOf(
+            'ulgrd',
+            'grid',
+            { cols: 2, tabletCols: 3, phoneCols: 1, dir: 'ltr', divide: true },
+            pair('ulg'),
+          ),
+          // Mixed LTR parent + RTL child pins dividers to border-left-width
+          boxOf(
+            'mlrow',
+            'row',
+            { dir: 'ltr', divide: true },
+            pair('mlr', 'rtl'),
+          ),
+          boxOf(
+            'mlgrd',
+            'grid',
+            { cols: 2, tabletCols: 3, phoneCols: 1, dir: 'ltr', divide: true },
+            pair('mlg', 'rtl'),
+          ),
+          boxOf(
+            'mlcol',
+            'column',
+            { dir: 'ltr', divide: true },
+            pair('mlc', 'rtl'),
+            { style: turnStyle },
+          ),
+          // Mixed RTL parent (page RTL) + LTR child pins dividers to border-right-width
+          boxOf('mrrow', 'row', { divide: true }, pair('mrr', 'ltr')),
+          boxOf(
+            'mrgrd',
+            'grid',
+            { cols: 2, tabletCols: 3, phoneCols: 1, divide: true },
+            pair('mrg', 'ltr'),
+          ),
+          boxOf('mrcol', 'column', { divide: true }, pair('mrc', 'ltr'), {
+            style: turnStyle,
+          }),
+        ],
+        { state: [{ name: 'wide', values: 'on-off', initial: 'off' }] },
+      ),
+    ],
+    { languages: RTL },
+  )
+
+  // Uniform and mixed twins on the same page never share a CSS class
+  const ulr = clsOf(r.html, 'ulrow')
+  const mlr = clsOf(r.html, 'mlrow')
+  const mrr = clsOf(r.html, 'mrrow')
+  assert.notEqual(ulr, mlr)
+  assert.notEqual(mlr, mrr)
+  assert.notEqual(clsOf(r.html, 'ulgrd'), clsOf(r.html, 'mlgrd'))
+  assert.notEqual(clsOf(r.html, 'mlgrd'), clsOf(r.html, 'mrgrd'))
+
+  // Uniform containers keep byte-identical border-inline-start-width
+  for (const id of ['ulrow', 'ulgrd']) {
+    const s = divCss(r.css, clsOf(r.html, id))
+    assert.match(s, /border-inline-start-width:1px/, id)
+    assert.doesNotMatch(s, /border-(left|right)-width:1px/, id)
+  }
+
+  // Mixed LTR -> border-left-width; mixed RTL -> border-right-width (including responsive + state turns)
+  for (const [ids, side] of [
+    [['mlrow', 'mlgrd', 'mlcol'], 'left'],
+    [['mrrow', 'mrgrd', 'mrcol'], 'right'],
+  ] as const)
+    for (const id of ids) {
+      const s = divCss(r.css, clsOf(r.html, id))
+      assert.match(s, new RegExp(`border-${side}-width:1px`), id)
+      assert.doesNotMatch(s, /border-inline-start-width/, id)
+    }
+  // Responsive tablet/grid and state turns use the pinned side too
+  const turn = (cls: string, side: 'left' | 'right') =>
+    `@media (max-width:1024px){.${cls}>:not([data-cm-m])+:not([data-cm-m]){border-width:0}.${cls}>:not([data-cm-m])+:not([data-cm-m]){border-${side}-width:1px}}`
+  const gridTurn = (cls: string, side: 'left' | 'right') =>
+    `@media (max-width:1024px){.${cls}>:not([data-cm-m])+:not([data-cm-m]){border-width:0}.${cls}>:nth-child(n+4 of :not([data-cm-m])){border-top-width:1px}.${cls}>:not(:nth-child(3n+1 of :not([data-cm-m]))){border-${side}-width:1px}}`
+  const whenTurn = (cls: string, side: 'left' | 'right') =>
+    `.${cls}:where([data-s-wide="on"])>:not([data-cm-m])+:not([data-cm-m]){border-${side}-width:1px}`
+  for (const [colId, gridId, side] of [
+    ['mlcol', 'mlgrd', 'left'],
+    ['mrcol', 'mrgrd', 'right'],
+  ] as const) {
+    const c = clsOf(r.html, colId)
+    assert.ok(r.css.includes(turn(c, side)), `${colId} tablet`)
+    assert.ok(r.css.includes(whenTurn(c, side)), `${colId} when`)
+    assert.ok(
+      r.css.includes(gridTurn(clsOf(r.html, gridId), side)),
+      `${gridId} tablet`,
+    )
+  }
+})

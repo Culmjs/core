@@ -269,6 +269,27 @@ test('nested overrides, inherited direction and CSS logical sides resolve agains
       [text(`${p}0`, 'Jan'), text(`${p}1`, 'Feb')],
       { base: { width: px(200) } },
     )
+  const mixDiv = (
+    id: string,
+    kind: 'row' | 'grid',
+    childDir: 'ltr' | 'rtl',
+    p: string,
+  ) =>
+    container(
+      id,
+      kind,
+      kind === 'grid' ? { cols: 2, divide: true } : { divide: true },
+      [
+        container(`${p}0`, 'box', undefined, [text(`${p}0t`, 'A')]),
+        container(`${p}1`, 'box', { dir: childDir }, [
+          container(`${p}1r`, 'row', undefined, [
+            text(`${p}1a`, 'Jan'),
+            text(`${p}1b`, 'Feb'),
+          ]),
+        ]),
+      ],
+      { base: { width: px(240) } },
+    )
   return openDoc(
     browser,
     [
@@ -289,6 +310,8 @@ test('nested overrides, inherited direction and CSS logical sides resolve agains
           }),
           fadeBox('inhfade'),
           divRow('inhdiv', 'id'),
+          mixDiv('mixlr', 'row', 'rtl', 'mlr'),
+          mixDiv('mixlg', 'grid', 'rtl', 'mlg'),
           container(
             'nestedrtl',
             'column',
@@ -300,6 +323,8 @@ test('nested overrides, inherited direction and CSS logical sides resolve agains
               insetBox('nestinset'),
               fadeBox('nestfade'),
               divRow('nestdiv', 'nd'),
+              mixDiv('mixrr', 'row', 'ltr', 'mrr'),
+              mixDiv('mixrg', 'grid', 'ltr', 'mrg'),
               container(
                 'deepltr',
                 'grid',
@@ -366,6 +391,31 @@ test('nested overrides, inherited direction and CSS logical sides resolve agains
         { borderLeftWidth: '0px', borderRightWidth: '1px' },
       )
       await checkOrder(p, 'deepltr', 'dl', 'ltr')
+
+      // Mixed-direction divided row & grid draw the divider on the parent's start edge while nested contents follow their own direction
+      for (const [prefix, border, childDir] of [
+        ['mlr', { borderLeftWidth: '1px', borderRightWidth: '0px' }, 'rtl'],
+        ['mlg', { borderLeftWidth: '1px', borderRightWidth: '0px' }, 'rtl'],
+        ['mrr', { borderLeftWidth: '0px', borderRightWidth: '1px' }, 'ltr'],
+        ['mrg', { borderLeftWidth: '0px', borderRightWidth: '1px' }, 'ltr'],
+      ] as const) {
+        assert.deepEqual(
+          await css(p, byId(`${prefix}1`), [
+            'borderLeftWidth',
+            'borderRightWidth',
+          ]),
+          border,
+          prefix,
+        )
+        assert.deepEqual(await css(p, byId(`${prefix}1r`), ['direction']), {
+          direction: childDir,
+        })
+        const [a, b] = await Promise.all([
+          box(p, byId(`${prefix}1a`)),
+          box(p, byId(`${prefix}1b`)),
+        ])
+        assert.ok(childDir === 'ltr' ? a.x < b.x : a.x > b.x, prefix)
+      }
     },
   )
 })

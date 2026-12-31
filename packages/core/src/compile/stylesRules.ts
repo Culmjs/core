@@ -599,25 +599,33 @@ export const dropdownRules =
       : '')
 /** An item of a divided block that is no motion mark. */
 const ITEM = ':not([data-cm-m])'
-/** The lines of a divided block for one layout: `x` (side by side), `y` (stacked) or `gN` (a grid of N columns). */
-const lines = (sel: string, g: string) =>
-  g === 'x'
-    ? `${sel}>${ITEM}+${ITEM}{border-inline-start-width:1px}`
+/** The lines of a divided block for one layout: `x` (side by side), `y` (stacked) or `gN` (a grid of N columns). `side` pins the inline divider to the container's start edge when a child overrides direction. */
+const lines = (sel: string, g: string, side?: 'left' | 'right') => {
+  const edge = side ? `border-${side}-width` : 'border-inline-start-width'
+  return g === 'x'
+    ? `${sel}>${ITEM}+${ITEM}{${edge}:1px}`
     : g === 'y'
       ? `${sel}>${ITEM}+${ITEM}{border-top-width:1px}`
-      : `${sel}>:nth-child(n+${+g.slice(1) + 1} of ${ITEM}){border-top-width:1px}${g === 'g1' ? '' : `${sel}>:not(:nth-child(${g.slice(1)}n+1 of ${ITEM})){border-inline-start-width:1px}`}`
+      : `${sel}>:nth-child(n+${+g.slice(1) + 1} of ${ITEM}){border-top-width:1px}${g === 'g1' ? '' : `${sel}>:not(:nth-child(${g.slice(1)}n+1 of ${ITEM})){${edge}:1px}`}`
+}
 /** The lines of a layer that lays a divided block out another way: the ones written before go first, at the weight they were written with (the first item has none). */
-export const turnedLines = (sel: string, g: string) =>
-  `${sel}>${ITEM}+${ITEM}{border-width:0}${lines(sel, g)}`
+export const turnedLines = (sel: string, g: string, side?: 'left' | 'right') =>
+  `${sel}>${ITEM}+${ITEM}{border-width:0}${lines(sel, g, side)}`
 /** The same, in the media block of a width layer. */
-export const turnedAt = (v: keyof typeof ENDS, sel: string, g: string) =>
-  `@media (max-width:${ENDS[v]}px){${turnedLines(sel, g)}}`
+export const turnedAt = (
+  v: keyof typeof ENDS,
+  sel: string,
+  g: string,
+  side?: 'left' | 'right',
+) => `@media (max-width:${ENDS[v]}px){${turnedLines(sel, g, side)}}`
 /** `divide`: a thin line where the items of a row, a column, a list or a grid touch. `sigs` is the layout of each layer, widest first (base, tablet, md, sm, phone), as `lines` takes it; a layer is written only where it differs from the one before. */
 export const divideRules =
-  (sigs: [string, string, string, string, string]) => (cls: string) => {
-    let css = `.${cls}>${ITEM}{border:0 solid var(--s-line)}${lines(`.${cls}`, sigs[0])}`
+  (sigs: [string, string, string, string, string], side?: 'left' | 'right') =>
+  (cls: string) => {
+    let css = `.${cls}>${ITEM}{border:0 solid var(--s-line)}${lines(`.${cls}`, sigs[0], side)}`
     for (const [i, v] of WIDTH_LAYERS.entries())
-      if (sigs[i + 1] !== sigs[i]) css += turnedAt(v, `.${cls}`, sigs[i + 1]!)
+      if (sigs[i + 1] !== sigs[i])
+        css += turnedAt(v, `.${cls}`, sigs[i + 1]!, side)
     return css
   }
 /** The links of a menu answering a pointer or focus (style `linkHover`; the layers write the --s-lh-* values this reads). Radius and room are on every link, so nothing shifts on hover. */

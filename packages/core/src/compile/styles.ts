@@ -1412,6 +1412,35 @@ export function prepareStyles(
       ]
         .filter(Boolean)
         .join(';')
+    const divided =
+      props.divide === true &&
+      ['row', 'column', 'grid', 'list'].includes(w.kind)
+    // A direct child whose explicit direction opposes this container's resolves border-inline-start on its outer edge; pin to the parent's start edge only when mixed.
+    const divideSide: 'left' | 'right' | undefined =
+      divided &&
+      (w.children ?? []).some(c => {
+        const cd = containerDir(c)
+        if (cd) return (cd === 'rtl') !== rtl
+        if (
+          ctx.parts &&
+          c.kind === 'text' &&
+          (c.props?.dir === 'ltr' ||
+            c.props?.dir === 'rtl' ||
+            c.props?.dir === 'auto')
+        )
+          return c.props.dir === 'auto' || (c.props.dir === 'rtl') !== rtl
+        if (c.kind === 'shape') {
+          const g = c.props?.geometry as
+            { type?: unknown; dir?: unknown } | undefined
+          if (g?.type === 'chart' && (g.dir === 'ltr' || g.dir === 'rtl'))
+            return (g.dir === 'rtl') !== rtl
+        }
+        return false
+      })
+        ? rtl
+          ? 'right'
+          : 'left'
+        : undefined
     // the side a divided block's lines take where an entry turns it
     const turnOf = (d: Decl) =>
       props.divide === true && w.kind !== 'grid' && d.direction
@@ -1595,7 +1624,7 @@ export function prepareStyles(
             list
               .map(
                 x =>
-                  `@container s-q (min-width:${x.min}px){.${cls}${x.on ? ON[x.on] : ''}{${x.css}}${x.turn ? turnedLines(`.${cls}`, x.turn) : ''}}`,
+                  `@container s-q (min-width:${x.min}px){.${cls}${x.on ? ON[x.on] : ''}{${x.css}}${x.turn ? turnedLines(`.${cls}`, x.turn, divideSide) : ''}}`,
               )
               .join('')
         : undefined
@@ -1693,7 +1722,7 @@ export function prepareStyles(
                   whenSels(x.at, !!x.site, cls, x.part),
                   x.on ? ON[x.on] : '',
                   at =>
-                    `${at.join(',')}{${css}}${x.turn ? at.map(a => turnedLines(a, x.turn!)).join('') : ''}`,
+                    `${at.join(',')}{${css}}${x.turn ? at.map(a => turnedLines(a, x.turn!, divideSide)).join('') : ''}`,
                 )
               })
               .join('')
@@ -1899,10 +1928,7 @@ export function prepareStyles(
       })
     }
     // `divide`: a line where the items touch, laid out as each layer lays the container out
-    if (
-      props.divide === true &&
-      ['row', 'column', 'grid', 'list'].includes(w.kind)
-    ) {
+    if (divided) {
       type Down = 'base' | (typeof WIDTH_LAYERS)[number]
       const dir = (v: Down) =>
         (v === 'base'
@@ -1937,8 +1963,8 @@ export function prepareStyles(
         sig('phone'),
       ]
       more.push({
-        key: `divide|${sigs.join(',')}`,
-        rules: divideRules(sigs),
+        key: `divide|${sigs.join(',')}${divideSide ? `|${divideSide}` : ''}`,
+        rules: divideRules(sigs, divideSide),
       })
       // the lines of an entry that turns the block come later, so a width layer that lays it out writes its own again after them
       if (entries.some(turnOf))
@@ -1946,13 +1972,13 @@ export function prepareStyles(
           WIDTH_LAYERS.map((v, i) =>
             st[v]?.direction ||
             (v === 'phone' && (folds || sigs[i + 1] !== sigs[i]))
-              ? turnedAt(v, `.${cls}`, sigs[i + 1]!)
+              ? turnedAt(v, `.${cls}`, sigs[i + 1]!, divideSide)
               : '',
           ).join('') +
           refold
             .map(x =>
               x.turn
-                ? `@media (max-width:600px){@container s-q (min-width:${x.min}px){${turnedLines(`.${cls}`, x.turn)}}}`
+                ? `@media (max-width:600px){@container s-q (min-width:${x.min}px){${turnedLines(`.${cls}`, x.turn, divideSide)}}}`
                 : '',
             )
             .join('')
