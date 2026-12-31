@@ -40,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - [`culm init`](docs/folder-sites.md) could hang when creating a folder on Windows. It now finishes and lists files with the same slashes on every platform.
 - Culm recovers quickly from an empty folder lock and tells you when it is waiting for another writer, even on disks without hard links ([#44](https://github.com/Culmjs/core/issues/44)).
 - On a site with [`navigation: "swap"`](docs/app/live-data.md#changing-pages-in-place), Back, Forward and a reload now find the place where the visitor left each page. After the first change of page, a step back within the page and a reload used to lose it, and Forward went to the top ([#58](https://github.com/Culmjs/core/issues/58)).
+- On the same sites, when a step back ends at an error page of the host, the next Back or Forward now loads its page. It used to change the address alone and leave the error page on screen ([#61](https://github.com/Culmjs/core/issues/61)).
 
 ## In short
 

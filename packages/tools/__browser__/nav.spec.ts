@@ -1133,6 +1133,37 @@ test('scroll_place: after a swap, Back within the page, a reload and Forward eac
   assert.deepEqual(p.errors, [])
 })
 
+test('back_after_host_error: a step back that ends at an error page of the host, and the next steps show the right pages', async t => {
+  let down = false
+  const { p } = await open(
+    t,
+    site(),
+    '/',
+    registry,
+    undefined,
+    undefined,
+    path => (down && path === '/about/index.html' ? 'fail' : undefined),
+  )
+  await visit(p, '/about/', 'About page')
+  await visit(p, '/states/', 'Flip')
+  const step = (by: number) => leave(p, `history.go(${by})`)
+  const failed = `location.pathname==='/about/'&&!document.querySelector('main')`
+  const home = `location.pathname==='/'&&document.querySelector('main')?.textContent.includes('Home page')`
+  down = true
+  await step(-1)
+  await until(p, failed)
+  await step(-1)
+  await until(p, home, 'the page before the error page')
+  await step(1)
+  await until(p, failed)
+  await step(1)
+  await until(
+    p,
+    `location.pathname==='/states/'&&document.querySelector('main')?.textContent.includes('Flip')`,
+    'the page after the error page',
+  )
+})
+
 test('relative_addresses: a swap to a page two levels deeper loads what the page names by a relative address from its own address', async t => {
   const doc = site()
   doc.pages.push(page('deep', '/a/b', 'Deep', [text('deeptext', 'Deep page')]))

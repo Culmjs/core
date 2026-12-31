@@ -47,8 +47,9 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 // beta.11: nav.js may add the agents' tool scripts and asks again for a file that failed (2,485 to 2,497 bytes); with the old integrity put back the page is still 7b8379a78d48ed16c85bf8fdb1f99b3725d929a2dd7c8388aae89e129cc90d11
 // beta.11: nav.js keeps the state of the history entry (2,497 to 2,499 bytes); with the old integrity put back the page is still a7992f0c43d6a92498abcd9e97d207009f9b0bcac2ad0c1ebf7f9b3c6b6b56c6
 // beta.11: the two lines above meet in one nav.js (2,496 bytes); with the old integrity put back the page is still 018f0c8adea2291570bb6dcaf8b224720937dea03bb9409ebe9b97a5905adb45
+// nav.js keeps the scroll place and loads the page after a failed step (2,496 to 2,499 bytes); with the old integrity put back the page is still 98dffc38999544d9ab0659760cc01b76d17e29f46081cad9e78087019d9f010a
 const PLAIN_SWAP_SHA =
-  '98dffc38999544d9ab0659760cc01b76d17e29f46081cad9e78087019d9f010a'
+  '61e073b4a02e2eabf70656e22ce78b66b4ccc8860b959c719b440fdb6704e06d'
 
 test('a page that loads in full (a tracked container) loads no nav.js', () => {
   const r = page(swap([tracked('b')]))
@@ -64,7 +65,7 @@ test('a plain page of a swap site still loads nav.js, and its HTML is the parent
   assert.match(r.html, /<html[^>]* data-n="1"/)
   assert.ok(r.html.includes(NAV))
   // with the names of the agents' scripts and the second try of a file that failed
-  assert.equal(r.stats.scriptBytes.nav, 2496)
+  assert.equal(r.stats.scriptBytes.nav, 2499)
   assert.equal(sha(withPattern(r.html)), PLAIN_SWAP_SHA)
 })
 

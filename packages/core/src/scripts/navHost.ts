@@ -171,7 +171,12 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
     } catch {
       if (id == k)
         if (push) L.assign(u)
-        else L.replace(u)
+        else {
+          // a replacement by the address the entry already has is a reload to the browser: it goes on taking the entry for one of this document,
+          // and a later step from an error page of the host would change the address alone. So the entry first gets the address of the page on screen
+          put(null, '', cur)
+          L.replace(u)
+        }
     }
   }
   d.addEventListener('click', (e: J) => {
