@@ -237,7 +237,7 @@ export function createRegistry({
 }: {
   gpu?: GpuOptions
   packages?: PackageEntry[]
-  /** Raises the depth (12 to 32) or app-script (12,282 to 48,000 bytes) ceiling of every page built with this registry. */
+  /** Raises the depth (12 to 32) or app-script (12,202 to 48,000 bytes) ceiling of every page built with this registry. */
   limits?: HostLimits
 } = {}): Registry {
   const limits = hostLimits(given)

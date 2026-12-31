@@ -213,7 +213,7 @@ test('the manifest prices the frame script, and the page counts the runtime and 
   )
   const p = over.problems.find(x => x.path === 'appScripts')!
   assert.equal(p.code, 'RESOURCE_LIMIT_EXCEEDED')
-  assert.equal(BUDGETS.appScripts, 12_282)
+  assert.equal(BUDGETS.appScripts, 12_202)
 })
 
 test('the page gets the grants of the frames it draws in culm-live, and the live script with them; a frame with none gets none', () => {

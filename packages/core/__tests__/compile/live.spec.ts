@@ -614,12 +614,12 @@ test('over_ceiling', () => {
   }
   const at = (scriptBytes: Partial<PageStats['scriptBytes']>) =>
     checkBudgets({ ...ok, scriptBytes: { ...ok.scriptBytes, ...scriptBytes } })
-  assert.deepEqual(BUDGETS.appScripts, 12_282)
+  assert.deepEqual(BUDGETS.appScripts, 12_202)
   // live, nav and islands are held to appScripts together; the shared scripts never count in it
   assert.deepEqual(at({ live: 6000, nav: 2500, islands: 3500 }), [])
-  assert.deepEqual(at({ live: 12_282 }), [])
+  assert.deepEqual(at({ live: 12_202 }), [])
   assert.deepEqual(
-    at({ live: 12_282, nav: 1 }).map(p => [p.code, p.path]),
+    at({ live: 12_202, nav: 1 }).map(p => [p.code, p.path]),
     [['RESOURCE_LIMIT_EXCEEDED', 'appScripts']],
   )
   assert.deepEqual(

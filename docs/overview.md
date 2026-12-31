@@ -856,7 +856,7 @@ registry.limits // { depth: 17, appScripts: 21000 }
 | Limit        | Default | Allowed                                |
 | ------------ | ------- | -------------------------------------- |
 | `depth`      | 12      | a whole number, 12 to 32               |
-| `appScripts` | 12,282  | a whole number, 12,282 to 48,000 bytes |
+| `appScripts` | 12,202  | a whole number, 12,202 to 48,000 bytes |
 
 Any other value, or another key, makes `createRegistry` throw (`Registry refused: limits.depth must be a whole number from 12 to 32.`). A limit can only be raised: the defaults are the lowest values. The validator, `compilePage`, `compileSite` and `compileSurface` all read the registry's limits, so a node nested deeper than 12 is checked like any other. `CompileOptions.limits` and the MCP `limits` op take `css` only. A folder's `culm.json` `limits` may also set `depth` and `appScripts`, which go to the registry it makes; an agent cannot write either. A registry made with no `limits` behaves as in 0.0.1-beta.2.
 
@@ -1294,7 +1294,7 @@ The inline scripts and the opt-in script files are built with esbuild's `es2017`
 | CSS per page (a site can change it: `limits.css` in `culm.json`)                        | 40,000 bytes                |
 | Elements per page (the skip link and the cookie prompt are not counted)                 | 2,000                       |
 | Nesting depth                                                                           | 12                          |
-| Live, navigation, islands, pointer and tools scripts, island modules and frame runtimes | 12,282 bytes (`appScripts`) |
+| Live, navigation, islands, pointer and tools scripts, island modules and frame runtimes | 12,202 bytes (`appScripts`) |
 | Tool script (`toolScript`), checked when its plug-in registers                          | 3,456 bytes                 |
 
 A host can raise the nesting depth and `appScripts` for every page it builds ([Plug-ins](#plug-ins)); the table gives the defaults.
@@ -1313,9 +1313,9 @@ The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm
 | `_culm/list-tools.js` | 2,574 |
 | `_culm/tools.js`      | 3,693 |
 
-On a site with a list that loads `every` few seconds, `_culm/live.js` is 5,319 bytes on each page, 275 more. A page has one of the three files of list tools, with 275 bytes more when it has a scheme button. A frame's runtime is 714 bytes for each frame on a page.
+On a site with a list that loads `every` few seconds, `_culm/live.js` is 5,239 bytes on each page, 195 more. A page has one of the three files of list tools, with 275 bytes more when it has a scheme button. A frame's runtime is 714 bytes for each frame on a page.
 
-- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 10,395, so a page with them passes the default `appScripts` of 12,282 until its island modules and frames add 1,888 bytes. Live, islands, pointer and `tools.js` are 12,625 (12,900 with a scheme button), over 12,282 before any module or frame; with `page.js` they are 10,412.
+- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 10,395, so a page with them passes the default `appScripts` of 12,202 until its island modules and frames add 1,808 bytes. Live, islands, pointer and `tools.js` are 12,625 (12,900 with a scheme button), over 12,202 before any module or frame; with `page.js` they are 10,412.
 - A host raises `limits.appScripts` ([Plug-ins](#plug-ins)); a folder site sets it in `culm.json`. See [app/live-data.md](app/live-data.md).
 
 The tool script (`_culm/agent.js`) is also a separate file with an integrity hash; its bytes are reported and are not counted against `appScripts`, and it is held to 3,456 bytes when its plug-in registers.

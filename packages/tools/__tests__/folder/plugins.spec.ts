@@ -1084,7 +1084,7 @@ test('limits.depth and limits.appScripts reach the registry; a value out of rang
     const mixed = await read('{ "css": 20000, "depth": 12 }')
     assert.deepEqual(mixed.problems, [])
     assert.deepEqual(mixed.config.limits, { css: 20000 })
-    assert.deepEqual(mixed.registry.limits, { depth: 12, appScripts: 12282 })
+    assert.deepEqual(mixed.registry.limits, { depth: 12, appScripts: 12202 })
     const raise = (from: number) =>
       `A limit can only be raised: raise it to at least ${from} or remove it.`
     const inRange = 'Use a whole number in that range or remove it.'
@@ -1093,9 +1093,9 @@ test('limits.depth and limits.appScripts reach the registry; a value out of rang
       ['{ "depth": 11 }', 'depth', 12, 32, raise(12)],
       ['{ "depth": 12.5 }', 'depth', 12, 32, inRange],
       ['{ "depth": "18" }', 'depth', 12, 32, inRange],
-      ['{ "appScripts": 50000 }', 'appScripts', 12282, 48000, inRange],
-      ['{ "appScripts": 12281 }', 'appScripts', 12282, 48000, raise(12282)],
-      ['{ "appScripts": 12000 }', 'appScripts', 12282, 48000, raise(12282)],
+      ['{ "appScripts": 50000 }', 'appScripts', 12202, 48000, inRange],
+      ['{ "appScripts": 12201 }', 'appScripts', 12202, 48000, raise(12202)],
+      ['{ "appScripts": 12000 }', 'appScripts', 12202, 48000, raise(12202)],
     ] as const) {
       const r = await read(text)
       assert.equal(r.problems.length, 1, text)
