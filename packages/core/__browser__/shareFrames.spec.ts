@@ -179,6 +179,8 @@ const PLAYED = `(async () => {
   for (const at of [0, 0.5, 1])
     for (const y of [0, 300, 700]) {
       scrollTo(0, y)
+      // a pulse that comes back into view starts again by itself (offScreen), which must be over before it is held
+      await frame()
       seek(at)
       await frame()
       for (const e of els) out.styles[e.dataset.id + '@' + at + '/' + y] = style(e)
