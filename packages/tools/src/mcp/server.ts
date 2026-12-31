@@ -4,6 +4,7 @@
 //   InMemoryTransport             from '@modelcontextprotocol/sdk/inMemory.js'
 //   StreamableHTTPServerTransport from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { isDeepStrictEqual } from 'node:util'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import {
   CallToolRequestSchema,
@@ -57,7 +58,12 @@ import { FILE_CHARS, type FileWritten } from '../folder/writeFile.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
 import { measureReply, said } from './measureReply.ts'
 import { createHash } from 'node:crypto'
-import { canonicalJson, choices, json } from '@culmjs/core/internal/projection'
+import {
+  canonicalJson,
+  choices,
+  json,
+  type Ahead,
+} from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
 import { lostLists, writeLosses } from './replaced.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
@@ -943,6 +949,7 @@ export function createMcpServer(o: McpOptions): Server {
     doc: SiteDocument | undefined,
     n: number,
     ops: unknown = [],
+    checked?: Ahead['checked'],
   ): Promise<Problem[]> => {
     if (!doc) return []
     const limits = await limitsOf(n)
@@ -957,7 +964,10 @@ export function createMcpServer(o: McpOptions): Server {
         ...(limits ? { limits } : {}),
       },
       // no links are given, and the plug-ins of a session are fixed
-      { reuse: keptPages({ config: {}, plugins: { loaded: [] } }) },
+      {
+        reuse: keptPages({ config: {}, plugins: { loaded: [] } }),
+        ...(checked && { checked }),
+      },
     ).problems) {
       const page = /^pages\.([^.]+)\./.exec(p.path ?? '')?.[1]
       if (p.code !== 'RESOURCE_LIMIT_EXCEEDED' || !page) continue
@@ -1157,6 +1167,8 @@ export function createMcpServer(o: McpOptions): Server {
       ordered?: OrderedWrite,
       /** The operations come from a write that has checked them itself. */
       checked?: boolean,
+      /** The plan that check made, of the head it read. */
+      ahead?: Ahead,
     ) => Promise<Result>
   > = {
     async describe(a) {
@@ -1484,7 +1496,7 @@ export function createMcpServer(o: McpOptions): Server {
         : reply(summary(r, r.doc, { revision: h.revision }))
     },
 
-    async apply(a, snapshot, ordered, checked) {
+    async apply(a, snapshot, ordered, checked, made) {
       const badRev = badBase(a)
       if (badRev) return badRev
       const h = snapshot ?? (await headOf())
@@ -1521,6 +1533,9 @@ export function createMcpServer(o: McpOptions): Server {
       if (lists.length) return fail(lists)
       const f = offline && !offline.refusal ? offline : await fetched(a, h.doc)
       if (f.refusal) return f.refusal
+      // the head was read again, so the plan stands only for a document that is the same all through
+      const ahead =
+        made && isDeepStrictEqual(made.from, h.doc) ? made : undefined
       // Keep the same optimistic source read through fetch, compact projection
       // and core's plan. Even another head read on this server cannot replace it.
       // once the commit has been tried the snapshot has served: a refused commit reads the head as it is now
@@ -1533,7 +1548,7 @@ export function createMcpServer(o: McpOptions): Server {
               head: s =>
                 tried || (h.readStamp === undefined && !ordered)
                   ? store.head(s)
-                  : Promise.resolve(h),
+                  : Promise.resolve(ahead ? { ...h, doc: ahead.from } : h),
               replay: (s, k) => store.replay(s, k),
               get: (s, n) => store.get(s, n),
               commit: async (s, c) => {
@@ -1541,7 +1556,14 @@ export function createMcpServer(o: McpOptions): Server {
                 const problems = await f.publish?.()
                 if (problems?.length) throw new AssetRefusal(problems)
                 const passed = ordered
-                  ? (over = await overLimits(c.doc, c.expected, f.ops))
+                  ? (over = await overLimits(
+                      c.doc,
+                      c.expected,
+                      f.ops,
+                      ahead && c.doc === ahead.plan.doc
+                        ? ahead.checked
+                        : undefined,
+                    ))
                   : []
                 const receipt = ordered && {
                   identity: ordered.identity,
@@ -1570,6 +1592,7 @@ export function createMcpServer(o: McpOptions): Server {
         registry,
         request(a, f.ops),
         allow,
+        ahead,
       ).catch((e: unknown) => {
         if (e instanceof AssetRefusal)
           return { ok: false as const, problems: e.problems }
@@ -1841,6 +1864,7 @@ export function createMcpServer(o: McpOptions): Server {
             },
           }
         : undefined
+      let ahead: Ahead | undefined
       // every problem in the JSX at once, before anything is saved or fetched
       if (!seen) {
         // a page write has said it already, at the element
@@ -1849,7 +1873,7 @@ export function createMcpServer(o: McpOptions): Server {
         )
         const found = [
           ...lists.map(p => locateJsx(b, p)),
-          ...diagnose(b, doc, registry, allow),
+          ...diagnose(b, doc, registry, allow, made => (ahead = made)),
         ]
         if (found.length) return rejected(found)
       }
@@ -1869,6 +1893,7 @@ export function createMcpServer(o: McpOptions): Server {
           h.readStamp === undefined ? undefined : h,
           ordered,
           true,
+          ahead,
         )
         const j = JSON.parse(res.content[0]!.text) as Obj
         if (res.isError) {

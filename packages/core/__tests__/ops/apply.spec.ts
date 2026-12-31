@@ -5,6 +5,7 @@ import { SCHEMA_VERSION } from '../../src/document/migrate.ts'
 import { apply, restore } from '../../src/ops/apply.ts'
 import { diffSites, type SiteDiff } from '../../src/ops/diff.ts'
 import { memoryStore } from '../../src/ops/memoryStore.ts'
+import { planTwice, type Ahead } from '../../src/ops/plan.ts'
 import type { Allow, SiteStore } from '../../src/ops/types.ts'
 import { createRegistry } from '../../src/registry/index.ts'
 import { kitRegistry, siteWith, text, twoPages } from '../kit.ts'
@@ -495,4 +496,67 @@ test('apply migrates an older head before it plans', async () => {
   const h = await store.head('s')
   assert.ok('doc' in h)
   assert.equal(h.doc.schemaVersion, SCHEMA_VERSION)
+})
+
+test('a plan made just before saves only the check: the operations run, allow is asked, and another document or batch is planned anew', async () => {
+  const doc = base()
+  type Ops = Parameters<typeof planTwice>[2]
+  let asked = 0
+  const allow: Allow = () => void asked++
+  const before = (sent: unknown[], from = doc) => {
+    let made: Ahead | undefined
+    planTwice(from, reg, A(sent) as Ops, allow, { told: a => (made = a) })
+    return made
+  }
+  const run = async (sent: unknown[], ahead?: Ahead, may: Allow = allow) => {
+    asked = 0
+    let written: SiteDocument | undefined
+    const store: SiteStore = {
+      ...memoryStore({ s: doc }),
+      head: async () => ({ revision: 0, doc }),
+      commit: async (_, c) => {
+        written = c.doc
+        return { ok: true, revision: 1, result: c.result }
+      },
+    }
+    const r = await apply(store, reg, A(sent), may, ahead)
+    return { asked, r, doc: written, text: JSON.stringify(written) }
+  }
+  const ops = [set('t1', 'Ahead')]
+  const ahead = before(ops)!
+  const plain = await run(ops)
+  const same = await run(ops, ahead)
+  assert.equal(same.doc, ahead.plan.doc, 'the plan is taken')
+  assert.equal(same.asked, 1)
+  assert.deepEqual(same.r, plain.r)
+  assert.equal(same.text, plain.text)
+  const veto = await run(ops, ahead, () => ({
+    code: 'POLICY_VIOLATION',
+    message: 'Locked',
+  }))
+  assert.equal(veto.r.ok, false)
+  // apply sorts the keys of what it is sent, so a plan whose text has another order is not what it writes
+  const styled = (style: object) => [
+    {
+      op: 'add',
+      index: 0,
+      tree: T,
+      parent: doc.pages[0]!.root.id,
+      node: { ...text('n', 'N'), style },
+    },
+  ]
+  for (const [sent, made] of [
+    [[set('t1', 'Other')], ahead],
+    [ops, before(ops, base())],
+    [ops, { ...ahead, plan: { ...ahead.plan, doc: base() } }],
+    [styled({ base: { weight: 700, align: 'center' } }), undefined],
+  ] as [unknown[], Ahead | undefined][]) {
+    const from = made ?? before(sent)
+    const [a, b] = [await run(sent), await run(sent, from)]
+    assert.ok(a.r.ok, JSON.stringify(a.r))
+    assert.notEqual(b.doc, from!.plan.doc)
+    assert.deepEqual(b.r, a.r)
+    assert.equal(b.text, a.text)
+  }
+  assert.equal(before([set('nope', 'x')]), undefined)
 })
