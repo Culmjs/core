@@ -535,8 +535,13 @@ async function acquireLock(culm: string, now: () => number): Promise<Lock> {
       })
       for (const n of names) {
         const path = join(tmp, n)
-        if (!TEMPORARY.test(n) || n.endsWith('.old') || !(await isPlain(path)))
-          continue
+        if (!TEMPORARY.test(n) || n.endsWith('.old')) continue
+        // not `isPlain`: a file that cannot be looked at may still be there
+        const at = await lstat(path).catch(e => {
+          if (code(e) === 'ENOENT') return undefined
+          throw e
+        })
+        if (!at?.isFile()) continue
         if (!(await lock.held())) break
         await rm(path, { force: true })
       }
