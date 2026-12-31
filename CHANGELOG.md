@@ -41,6 +41,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Culm recovers quickly from an empty folder lock and tells you when it is waiting for another writer, even on disks without hard links ([#44](https://github.com/Culmjs/core/issues/44)).
 - Checking a site takes about two thirds of the time or less ([#68](https://github.com/Culmjs/core/issues/68)).
 - Compiling pages takes about half the time, and the output is the same ([#70](https://github.com/Culmjs/core/issues/70)).
+- An edit takes half the time or less in Culm itself. It no longer copies and checks parts of the site that it did not touch ([#69](https://github.com/Culmjs/core/issues/69)).
 
 ## In short
 

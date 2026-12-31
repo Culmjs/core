@@ -91,38 +91,48 @@ export function count(root: Node): number {
   return n
 }
 
-// Each change clones the tree once, then edits the clone, so the input is never touched.
-function edit(root: Node, fn: (copy: Node) => void): Node {
-  const copy = structuredClone(root)
-  fn(copy)
-  return copy
+/** The tree with `next` in place of its node `at`. Only the nodes on the way to it are new: the others are those of `root`, which is not touched. */
+function swap(root: Node, at: Node, next: Node): Node | undefined {
+  if (root === at) return next
+  for (const [i, c] of (root.children ?? []).entries()) {
+    const kid = swap(c, at, next)
+    if (kid) return { ...root, children: root.children!.with(i, kid) }
+  }
+  return undefined
+}
+/** The tree with other children in its node `p`. */
+const within = (root: Node, p: Node, children: Node[]): Node =>
+  swap(root, p, { ...p, children })!
+
+export const replace = (root: Node, id: string, w: Node): Node => {
+  if (root.id === id) return structuredClone(w)
+  const p = parentOf(root, id)!
+  const i = p.children!.findIndex(x => x.id === id)
+  return within(root, p, p.children!.with(i, structuredClone(w)))
 }
 
-export const replace = (root: Node, id: string, w: Node): Node =>
-  root.id === id
-    ? structuredClone(w)
-    : edit(root, c => {
-        const p = parentOf(c, id)!
-        p.children![p.children!.findIndex(x => x.id === id)] =
-          structuredClone(w)
-      })
+export const remove = (root: Node, id: string): Node => {
+  const p = parentOf(root, id)
+  return p
+    ? within(
+        root,
+        p,
+        p.children!.filter(x => x.id !== id),
+      )
+    : root
+}
 
-export const remove = (root: Node, id: string): Node =>
-  edit(root, c => {
-    const p = parentOf(c, id)
-    if (p) p.children = p.children!.filter(x => x.id !== id)
-  })
+const put = (root: Node, parentId: string, index: number, w: Node): Node => {
+  const p = find(root, parentId)!
+  return within(root, p, (p.children ?? []).toSpliced(index, 0, w))
+}
 
 export const insert = (
   root: Node,
   parentId: string,
   index: number,
   w: Node,
-): Node =>
-  edit(root, c => {
-    const p = find(c, parentId)!
-    ;(p.children ??= []).splice(index, 0, structuredClone(w))
-  })
+): Node => put(root, parentId, index, structuredClone(w))
 
 export function move(
   root: Node,
@@ -144,12 +154,7 @@ export function move(
         : slotIn(parent.kind, w),
   }
   // Index counts positions after the node leaves its old place.
-  return edit(root, copy => {
-    const old = parentOf(copy, id)
-    if (old) old.children = old.children!.filter(x => x.id !== id)
-    const next = find(copy, parentId)!
-    ;(next.children ??= []).splice(index, 0, moved)
-  })
+  return put(remove(root, id), parentId, index, moved)
 }
 
 const FLOW = ['grow', 'basis', 'align']
