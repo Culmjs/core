@@ -544,7 +544,7 @@ The build with `features.llms` on; `md` is the twin file.
 
 ## 0.0.1-beta.3: host ceilings
 
-A host may raise two ceilings when it makes its registry: `createRegistry({ limits: { depth, appScripts } })`. `depth` is a whole number from 12 to 32 and `appScripts` a whole number from 12,202 to 48,000; anything else, or another key, makes `createRegistry` throw. The defaults are the lowest values, so a ceiling can only be raised, and a registry made without `limits` builds the same pages as 0.0.1-beta.2. `registry.limits` holds the values in use, frozen. A folder site sets them in `culm.json` as `limits.depth` and `limits.appScripts`, with the same ranges; the folder loader passes them to `createRegistry`. `limits.css` stays the site's ceiling for CSS. `CompileOptions.limits` cannot move `depth` or `appScripts`, and `culm mcp` changes only `css`.
+A host may raise two ceilings when it makes its registry: `createRegistry({ limits: { depth, appScripts } })`. `depth` is a whole number from 12 to 32 and `appScripts` a whole number from 12,282 to 48,000; anything else, or another key, makes `createRegistry` throw. The defaults are the lowest values, so a ceiling can only be raised, and a registry made without `limits` builds the same pages as 0.0.1-beta.2. `registry.limits` holds the values in use, frozen. A folder site sets them in `culm.json` as `limits.depth` and `limits.appScripts`, with the same ranges; the folder loader passes them to `createRegistry`. `limits.css` stays the site's ceiling for CSS. `CompileOptions.limits` cannot move `depth` or `appScripts`, and `culm mcp` changes only `css`.
 
 What reads the registry's limits:
 
@@ -607,7 +607,7 @@ The consent prompt (Ruling 29, [policy.md](policy.md#consent)) is the reason `_c
 
 ## After 0.0.1-beta.11: `appScripts`
 
-The default `appScripts` is raised from 12,073 to 12,202, which is also the lowest value `createRegistry` and `culm.json` accept. The live script of a list that loads `every` few seconds is 195 bytes larger than the plain one, since it keeps keyboard focus on a row's link. The new default is the size of the fullest page of that kind: live 5,239, islands 2,852, `tools.js` 3,693, the scheme's restore 275 and an island module of 143. It fitted in 0.0.1-beta.11 and still does.
+The default `appScripts` is raised from 12,073 to 12,282, which is also the lowest value `createRegistry` and `culm.json` accept. The live script of a list that loads `every` few seconds is 275 bytes larger than the plain one, since it keeps keyboard focus on a row's link and never hands what was typed in one row to another. The new default is the size of the fullest page of that kind: live 5,319, islands 2,852, `tools.js` 3,693, the scheme's restore 275 and an island module of 143. It fitted in 0.0.1-beta.11 and still does.
 
 ## A drawing an agent writes
 

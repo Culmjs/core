@@ -327,6 +327,58 @@ test('every keeps focus on a row link as its text changes', async t => {
   )
 })
 
+test('every never moves what a visitor typed or opened in a row to another row', async t => {
+  const list = feed('queue', 'queue', {
+    live: { source: 'queue', load: { every: 5 }, rows: 'rows' },
+  })
+  list.children![0]!.children!.push(
+    {
+      ...field('note', 'note'),
+      on: [{ on: 'change', do: { value: 'q', from: 'note' } }],
+    },
+    {
+      id: 'more',
+      kind: 'details',
+      name: 'more',
+      slot: {},
+      props: { summary: 'More' },
+      children: [text('body', 'Body')],
+    },
+  )
+  const r = await open(t, [list], {
+    liveSources: [{ name: 'queue', backend: 'api', path: '/queue' }],
+  })
+  const rows = `[...${live('queue')}.querySelectorAll('li')]`
+  const seen = () =>
+    r.p.evaluate(
+      `${rows}.map(x => [x.querySelector('p').textContent, x.querySelector('input').value, x.querySelector('details').open])`,
+    )
+  await until(r.p, `${rows}.length === 2`)
+  await r.p.evaluate(
+    `(x => { x.querySelector('details').open = true; x = x.querySelector('input'); x.focus(); x.value = 'for a' })(${rows}[0])`,
+  )
+  // the same rows again: nothing is lost
+  await when(() => r.calls('/queue').length === 2, 'the second answer')
+  await r.p.evaluate('new Promise(f => setTimeout(f, 300))')
+  assert.deepEqual(await seen(), [
+    ['a', 'for a', true],
+    ['b', '', false],
+  ])
+  assert.equal(
+    await r.p.evaluate(
+      `document.activeElement === ${rows}[0].querySelector('input')`,
+    ),
+    true,
+  )
+  // a new row on top: its fields are its own
+  await until(r.p, `${rows}.length === 3`)
+  assert.deepEqual(await seen(), [
+    ['c', '', false],
+    ['a', '', false],
+    ['b', '', false],
+  ])
+})
+
 test('every shows the rows even when the answer takes longer than the interval', async t => {
   const r = await open(
     t,

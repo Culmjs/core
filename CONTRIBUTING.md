@@ -51,7 +51,7 @@ npm run check:layers
 npm run check:terms
 ```
 
-CI runs the unit tests with Node 22.18 and Node 24, and the browser suite, all on Linux. Nothing is tested on macOS or Windows in CI. If you are on one of them, say so in the pull request.
+CI runs the unit tests with Node 22.18 and Node 24, and the browser suite, on Linux. The unit tests also run on macOS, where they must pass, and on Windows, which only reports for now ([#22](https://github.com/Culmjs/core/issues/22)). The browser suite runs on neither, so if you tried a change there, say so in the pull request.
 
 Keep a pull request to one change. Describe what changed and how you checked it.
 

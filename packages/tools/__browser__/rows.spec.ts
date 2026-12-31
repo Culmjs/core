@@ -2416,6 +2416,38 @@ test('what was typed in the form of a sheet for one row is gone when another row
   }
 })
 
+test('a sheet keeps what was typed for a row with no key that moves down a timed list', async t => {
+  const rows = ['Wien', 'Oslo', 'Bern'].map(to => ({ to }))
+  const answers: Record<string, unknown> = { '/trains': rows }
+  const { p } = await open(
+    t,
+    [
+      trains(
+        [details()],
+        {},
+        { live: { source: 'trains', load: { every: 5 } } },
+      ),
+      sheet([heading, asks({})]),
+    ],
+    { answers },
+  )
+  await three(p)
+  const typed = async (row: number) => {
+    await p.evaluate(`document.querySelector('dialog').close()`)
+    await click(p, inRow(row, 'Details'))
+    return p.evaluate(`document.querySelector('dialog [name=why]').value`)
+  }
+  await typed(1)
+  await write(p, 'dialog [name=why]', 'For Oslo')
+  answers['/trains'] = [{ to: 'Rome' }, ...rows]
+  await p.evaluate(
+    `new Promise(ok => { const look = () => ${ROW}.length == 4 ? ok(1) : setTimeout(look, 20); look() })`,
+  )
+  assert.equal(await typed(2), 'For Oslo')
+  assert.equal(await typed(1), '')
+  assert.deepEqual(p.errors, [])
+})
+
 test('a popover that is open for one row opens for another at the first press, and closes at the second', async t => {
   for (const layer of ['popover-manual', 'popover-auto']) {
     const { p } = await open(t, [
