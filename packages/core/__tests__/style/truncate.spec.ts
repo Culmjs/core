@@ -98,6 +98,73 @@ test('compilePage keeps DOM text, shrinks flex/grid, supports span, preserves de
   assert.doesNotMatch(plain.css, /text-overflow:ellipsis|-webkit-line-clamp/)
 })
 
+test('a later layer or entry keeps the line, the limits and the choices beside truncate', () => {
+  const queried = (n: Node): Node => ({
+    ...node('q', 'box', [n]),
+    style: { base: { queryWidth: true } },
+  })
+  const css = (style: object) => {
+    const doc = siteWith([queried(tr('t', style))], {
+      centreMaxWidth: true,
+      print: true,
+    })
+    assert.deepEqual(validateSite(doc, reg), [])
+    const out = compilePage(doc, 'home', { registry: reg, mode: 'live' })
+    assert.ok(out.ok, JSON.stringify(!out.ok && out.problems))
+    return out.css
+  }
+  const on = { base: { truncate: true } } as const
+  for (const more of [{ balance: true }, { hyphens: 'auto' }] as const) {
+    assert.match(
+      css({ ...on, phone: more }),
+      /text-wrap:(balance|pretty);white-space:nowrap/,
+    )
+    assert.match(
+      css({ ...on, atWidth: [{ min: 300, decl: more }] }),
+      /text-wrap:(balance|pretty);white-space:nowrap/,
+    )
+    assert.doesNotMatch(
+      css({ ...on, phone: { ...more, truncate: false } }),
+      /text-wrap:(balance|pretty);white-space:nowrap/,
+    )
+  }
+  // the limits of an earlier layer stay
+  assert.match(
+    css({
+      base: { minWidth: px(80), maxWidth: px(180) },
+      phone: { truncate: true },
+    }),
+    /text-overflow:ellipsis}/,
+  )
+  // turned off beside a choice of its own, or over one it inherits
+  for (const s of [
+    { ...on, phone: { truncate: false, nowrap: true } },
+    { base: { truncate: true, nowrap: true }, phone: { truncate: false } },
+  ] as const)
+    assert.match(
+      css(s),
+      /white-space:nowrap;overflow:visible;text-overflow:clip/,
+    )
+  assert.doesNotMatch(
+    css({ ...on, phone: { truncate: false, overflow: 'scroll-x' } }),
+    /overflow:visible;text-overflow:clip/,
+  )
+  // a later `overflowWrap` does not widen the line to its words
+  assert.doesNotMatch(
+    css({ ...on, phone: { overflowWrap: 'normal' } }),
+    /min-width:min-content/,
+  )
+  // what the print layer sets is not reset
+  assert.doesNotMatch(
+    css({ ...on, print: { nowrap: true } }),
+    /white-space:normal!important/,
+  )
+  assert.match(
+    css({ ...on, print: { overflow: 'clip' } }),
+    /overflow:clip;white-space:normal!important;text-overflow:clip!important/,
+  )
+})
+
 test('validateSite refuses conflicts and sentValues rejects truncated text as visible consent', () => {
   const errs = (n: Node) =>
     validateSite(siteWith([n]), reg).map(p => `${p.path}: ${p.message}`)

@@ -131,7 +131,9 @@ export function sitePrint(
         )
       if (declsOf(st).some(d => d.truncate === true) && !st.print?.truncate)
         rules.push(
-          'white-space:normal!important;overflow:visible!important;text-overflow:clip!important',
+          ...(st.print?.nowrap ? [] : ['white-space:normal!important']),
+          ...(st.print?.overflow ? [] : ['overflow:visible!important']),
+          'text-overflow:clip!important',
         )
       if (declsOf(st).some(scrollsBy) && !st.print?.overflow)
         rules.push(

@@ -1028,25 +1028,54 @@ export function prepareStyles(
         '$1border:0;border-top:',
       )
     }
-    const hasMinAt = (v: Variant): boolean =>
-      v === 'base' ||
-      (v === 'print'
-        ? [st.base, st.tablet, st.md]
-        : (WIDTH_LAYERS as readonly string[]).includes(v)
-          ? [
-              st.base,
-              ...WIDTH_LAYERS.slice(
-                0,
-                WIDTH_LAYERS.indexOf(v as WidthLayer),
-              ).map(l => st[l]),
-            ]
-          : [st.base]
-      ).some(x => x?.minWidth !== undefined)
-    // what a layer or an entry of the block writes beside its declarations
-    const beside = (d: Decl | undefined, keepMin = false): string[] => {
+    // what a layer after base inherits
+    const underOf = (v: Variant): Decl =>
+      Object.assign(
+        {},
+        st.base,
+        ...(v === 'print'
+          ? [st.tablet, st.md]
+          : WIDTH_LAYERS.slice(
+              0,
+              Math.max(0, (WIDTH_LAYERS as readonly string[]).indexOf(v)),
+            ).map(l => st[l])),
+      )
+    // the css of a layer after base or an entry, which keeps what it inherits beside `truncate`
+    const overCss = (d: Decl, under: Decl = {}) => {
+      if (w.kind !== 'text') return layerCss(d, true)
+      // without the ellipsis, the block's own `nowrap` and `overflow` hold again
+      let css = layerCss(
+        d.truncate === false
+          ? { ...pick(under, ['nowrap', 'overflow']), ...d }
+          : d,
+        true,
+      )
+      if (d.truncate) {
+        if (d.minWidth === undefined && under.minWidth !== undefined)
+          css = css.replace(';min-width:0', '')
+        if (d.maxWidth === undefined && under.maxWidth !== undefined)
+          css = css.replace(';max-width:100%', '')
+      }
+      // the `text-wrap` of these would let an inherited single line break again
+      if (
+        under.truncate &&
+        d.truncate === undefined &&
+        d.nowrap !== false &&
+        (d.hyphens || d.balance)
+      )
+        css += ';white-space:nowrap'
+      return css
+    }
+    // what a layer or an entry of the block writes beside its declarations; `under` is what it inherits, and base has none
+    const beside = (d: Decl | undefined, under?: Decl): string[] => {
       const ta = w.kind === 'button' ? d?.textAlign : undefined
       const wrap =
-        w.kind === 'text' && !isCode && !keepMin && d?.minWidth === undefined
+        under &&
+        w.kind === 'text' &&
+        !isCode &&
+        under.minWidth === undefined &&
+        d?.minWidth === undefined &&
+        !(d?.truncate ?? under.truncate)
           ? d?.overflowWrap
           : undefined
       return [
@@ -1100,7 +1129,8 @@ export function prepareStyles(
         ]
         Object.assign(d, ...from.map(x => pick(x, TF)), pick(st[v], TF))
       }
-      let s = layerCss(d, v !== 'base')
+      const under = v === 'base' ? undefined : underOf(v)
+      let s = under ? overCss(d, under) : layerCss(d, false)
       if (print) s = print.mark(w.id, s, d, v)
       if (v !== 'base' && ownList(d) && holds) s = holds(s)
       if (s) r[v].push(s)
@@ -1110,7 +1140,7 @@ export function prepareStyles(
           declStyle,
           v !== 'base',
         )
-      r[v].push(...beside(st[v], hasMinAt(v)))
+      r[v].push(...beside(st[v], under))
     }
     if (resetAt >= 0) {
       // only what the author leaves unset: a full `border:` shorthand or a `font-weight:` of the author's own would be doubled
@@ -1370,10 +1400,7 @@ export function prepareStyles(
         // the base's `justify` places the label, as a width layer's own would
         ...(placed
           ? []
-          : beside(
-              { ...d, justify: d.justify ?? under?.justify },
-              under?.minWidth !== undefined,
-            )),
+          : beside({ ...d, justify: d.justify ?? under?.justify }, under)),
       ]
         .filter(Boolean)
         .join(';')
@@ -1414,7 +1441,7 @@ export function prepareStyles(
         // Like a state layer, a layer that sets part of a transform restates the parts it inherits from base.
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(under, TF), pick(x.d, TF))
-        let css = layerCss(d, true)
+        let css = overCss(d, under)
         if (ownList(d) && holds) css = holds(css)
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)
@@ -1532,7 +1559,7 @@ export function prepareStyles(
         // an entry that sets part of a transform restates the parts it inherits
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(underAt(i), TF), pick(x.decl, TF))
-        let css = layerCss(d, true)
+        let css = overCss(d, underAt(i))
         if (ownList(d) && holds) css = holds(css)
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)
