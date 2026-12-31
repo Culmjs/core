@@ -178,6 +178,7 @@ Everything a live form can do, and what it refuses, is in [live-data.md](app/liv
 | `number`                             | A number                          | `min`, `max`, `step`, and `value` as text: `"2"`                              |
 | `range`                              | A number, on a slider             | `min`, `max`, `step`, and `value` as a number: `2`                            |
 | `date`                               | A day                             | `min` and `max` as `YYYY-MM-DD` or `"today"`, `step` in days, `days`, `value` |
+| `time`                               | A time of day                     | `min` and `max` as `HH:MM` (or `HH:MM:SS`), `step` in seconds, `value`        |
 | `select`, `radio`                    | One of a list                     | `options`, `value`                                                            |
 | `checkbox`, `switch`                 | Yes or no                         | `checked`                                                                     |
 
@@ -211,6 +212,8 @@ There is no field for a file.
 Another day is refused with "Choose Tuesday, Wednesday, or Sunday.": the browser names the days in the page's language, and the [label](folder-sites.md#sitejson) `wrongDay` is the sentence, with `{days}` where they go. The browser's calendar cannot grey out a day of the week, so the visitor hears of it on choosing one. Both need a script: the server checks the day too, which it must for a page with scripts off.
 
 `"calendar": "persian"` on a `date` puts three lists in place of the browser's control: day, month and year, with the names and digits of the page's language. The form still sends `YYYY-MM-DD`. The years run from `min` to `max`, or from 100 years back to 10 ahead, and a day outside `min`, `max`, `days` and `step` cannot be chosen. With scripts off, or in a browser that does not know the calendar, the browser's own control stays.
+
+A `time` field uses the browser's native `<input type="time">` with 24-hour times from `00:00` to `23:59` (optional `:SS` and `.sss`; invalid times such as `24:00` are refused). `"today"`, `days` and `calendar` apply to `date` fields only, so a `time` field never loads the date calendar or days script.
 
 ## A field that starts from data
 
@@ -317,11 +320,11 @@ While the question is hidden its answer is not sent and not checked, even one th
 
 **With scripts off** the question still shows and hides by CSS after a radio, a select, a checkbox or a switch. The browser then sends the hidden field too:
 
-| The hidden control                        | Before anyone answers it                            | After an answer that was then hidden |
-| ----------------------------------------- | --------------------------------------------------- | ------------------------------------ |
-| A checkbox, a switch or a radio           | Nothing                                             | What was ticked or chosen            |
-| A text, message, number or date; a select | An empty value                                      | What was typed or picked             |
-| `"input": "range"`                        | A number: its `value`, else the middle of its range | The number it was moved to           |
+| The hidden control                              | Before anyone answers it                            | After an answer that was then hidden |
+| ----------------------------------------------- | --------------------------------------------------- | ------------------------------------ |
+| A checkbox, a switch or a radio                 | Nothing                                             | What was ticked or chosen            |
+| A text, message, number, date or time; a select | An empty value                                      | What was typed or picked             |
+| `"input": "range"`                              | A number: its `value`, else the middle of its range | The number it was moved to           |
 
 A `value` or `checked` on such a field is not in the page's HTML, or a ticked box would be sent as an agreement nobody gave. The script sets it when the question first shows; with scripts off the question starts empty. A range cannot be empty, so it keeps its `value`. A state that follows such a field therefore starts at "none chosen", or at `off`.
 
