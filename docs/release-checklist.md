@@ -7,15 +7,7 @@ Run the standing evaluation before each minor release. Check the npm tags after 
 While Culm has no stable release, keep `latest` and `beta` together. The release workflow sets `latest` on the `culmjs` launcher, but publishes the four scoped packages under `beta`. An untagged install can then pick a package that requires a different version of `@culmjs/core`.
 
 1. Wait for all five packages to publish. From the release checkout, run `npm view @culmjs/core dist-tags` and repeat for `@culmjs/tools`, `@culmjs/surface` and `@culmjs/webmcp`. Stop if any `beta` differs from the release version, a newer release is out, or a stable line exists.
-2. As an npm maintainer, move `latest` to that exact version for each of the four packages. For example, from the tagged checkout in a POSIX shell:
-
-   ```sh
-   version=$(node -p "require('./packages/core/package.json').version")
-   for name in core tools surface webmcp; do
-     npm dist-tag add "@culmjs/$name@$version" latest || exit 1
-   done
-   ```
-
+2. As an npm maintainer, replace `VERSION` in `npm dist-tag add @culmjs/core@VERSION latest` with the exact version you verified. Run it for `core`, then repeat for `tools`, `surface` and `webmcp`, keeping the `@culmjs/` scope. Stop if a command fails.
 3. Check all four sets of tags again. In a fresh temporary folder, run `npm init -y`, then `npm install --ignore-scripts @culmjs/core @culmjs/webmcp`. Check with `npm ls @culmjs/core @culmjs/webmcp` that both resolved to the release version.
 
 ## Standing evaluation
