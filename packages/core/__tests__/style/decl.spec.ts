@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { KINDS, type KindSpec } from '../../src/document/index.ts'
+import { specFor } from '../../src/document/kinds.ts'
 import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import {
   checkStyle,
@@ -1355,4 +1356,52 @@ test('checkStyle keeps separate registries with the same plug-in kind isolated',
       ],
     )
   }
+})
+
+test('checkStyle tracks same-length in-place edits to linked spec.styles and its aliases', () => {
+  const linkedBox = specFor('box', true)
+  assert.ok(linkedBox)
+  const { styles } = linkedBox
+  const i = styles.indexOf('outline')
+  assert.ok(i >= 0)
+  const original = styles[i]
+  const alias = new Map<string, KindSpec>([
+    ['linked-alias', { ...linkedBox, styles }],
+  ])
+  const input = {
+    base: { fit: 'cover' },
+    focus: { outline: { color: 'brand' } },
+  }
+
+  assert.deepEqual(
+    checkStyle('box', input, undefined, undefined, true).problems,
+    ['style.base.fit does not apply to box'],
+  )
+  assert.deepEqual(
+    checkStyle('linked-alias', input, undefined, alias).problems,
+    ['style.base.fit does not apply to linked-alias'],
+  )
+
+  try {
+    styles[i] = 'fit'
+    assert.deepEqual(
+      checkStyle('box', input, undefined, undefined, true).problems,
+      ['style.focus.outline does not apply to box'],
+    )
+    assert.deepEqual(
+      checkStyle('linked-alias', input, undefined, alias).problems,
+      ['style.focus.outline does not apply to linked-alias'],
+    )
+  } finally {
+    styles[i] = original
+  }
+
+  assert.deepEqual(
+    checkStyle('box', input, undefined, undefined, true).problems,
+    ['style.base.fit does not apply to box'],
+  )
+  assert.deepEqual(
+    checkStyle('linked-alias', input, undefined, alias).problems,
+    ['style.base.fit does not apply to linked-alias'],
+  )
 })

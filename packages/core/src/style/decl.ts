@@ -5,7 +5,6 @@ import {
   KINDS,
   kindSpec,
   type AssetId,
-  type CoreKind,
   type Decl,
   type Ease,
   type Edge,
@@ -2321,14 +2320,11 @@ const BASE_ONLY: ReadonlySet<string> = new Set([
 ])
 
 const CORE_ALLOWED = new Map<readonly string[], ReadonlySet<string>>()
-for (const kind of Object.keys(KINDS) as CoreKind[]) {
-  const plain = KINDS[kind]
-  CORE_ALLOWED.set(plain.styles, new Set<string>(plain.styles))
-  const linked = LINKABLE.includes(kind) ? specFor(kind, true) : undefined
-  if (linked) CORE_ALLOWED.set(linked.styles, new Set<string>(linked.styles))
-}
+for (const spec of Object.values(KINDS))
+  if (Object.isFrozen(spec.styles))
+    CORE_ALLOWED.set(spec.styles, new Set<string>(spec.styles))
 
-const CUSTOM_ALLOWED = new WeakMap<
+const MUTABLE_ALLOWED = new WeakMap<
   readonly string[],
   { snapshot: string[]; set: ReadonlySet<string> }
 >()
@@ -2344,11 +2340,11 @@ function allowedStyles(spec: KindSpec): ReadonlySet<string> {
   const core = CORE_ALLOWED.get(styles)
   if (core) return core
   if (!Array.isArray(styles)) return new Set<string>(styles)
-  const cached = CUSTOM_ALLOWED.get(styles)
+  const cached = MUTABLE_ALLOWED.get(styles)
   if (cached && sameStyles(styles, cached.snapshot)) return cached.set
   const snapshot = [...styles]
   const set = new Set<string>(snapshot)
-  CUSTOM_ALLOWED.set(styles, { snapshot, set })
+  MUTABLE_ALLOWED.set(styles, { snapshot, set })
   return set
 }
 
