@@ -317,6 +317,18 @@ test('every shows the rows even when the answer takes longer than the interval',
   await until(r.p, `${live('orders')}.textContent.includes('order 1')`)
 })
 
+test('live_script_early: the head names the live script, which the page policy lets through and which is fetched once', async t => {
+  const r = await open(t, [feed('items', 'items')])
+  assert.deepEqual(
+    await r.p.evaluate(
+      `performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/_culm/live.js')).map(e=>e.initiatorType)`,
+    ),
+    ['link'],
+  )
+  assert.deepEqual(r.p.errors, [])
+  await when(() => r.calls('/items').length, 'the live script did not run')
+})
+
 test('save_shows_result: the form posts JSON and the then state shows', async t => {
   const r = await open(t, [
     {

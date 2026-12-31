@@ -171,6 +171,14 @@ test('live_page_adds_one_script', () => {
     ),
   )
   assert.deepEqual(r.assets, [{ path: LIVE_PATH, content: LIVE_SCRIPT }])
+  // the head names it too, so the browser need not read to the end of the page to find it
+  assert.ok(
+    r.html
+      .slice(0, r.html.indexOf('<style>'))
+      .includes(
+        `<link rel="preload" as="script" href="/${LIVE_PATH}" integrity="${LIVE_INTEGRITY}">`,
+      ),
+  )
   assert.equal(r.stats.scriptBytes.live, byteLength(LIVE_SCRIPT))
   // the inline script stays what it was: no live code in it
   assert.equal(r.html.match(/<script>/g)?.length, 1)
@@ -782,9 +790,11 @@ test('live node: a goTo to a page that is off has no address in the config', () 
 })
 
 test('a page with a tool table leaves its live lists two elements fewer', () => {
-  const doc = withApp([liveList(), pressTool('go')], {
-    agents: { tools: true },
-  })
+  // the two boxes bring the page to where two elements more take a row
+  const doc = withApp(
+    [liveList(), pressTool('go'), node('x', 'box'), node('y', 'box')],
+    { agents: { tools: true } },
+  )
   const [without, withTools] = [undefined, 'void 0'].map(code => {
     const r = agentRegistry(code)
     r.use(DEMO_PLUGIN)
@@ -794,8 +804,8 @@ test('a page with a tool table leaves its live lists two elements fewer', () => 
   })
   assert.equal(withTools!.stats.elements, without!.stats.elements + 2)
   // a row of this list is three elements (li, p, span): two fewer elements are one row fewer here
-  assert.deepEqual(attr(without!.html, 'data-l-max'), ['661'])
-  assert.deepEqual(attr(withTools!.html, 'data-l-max'), ['660'])
+  assert.deepEqual(attr(without!.html, 'data-l-max'), ['660'])
+  assert.deepEqual(attr(withTools!.html, 'data-l-max'), ['659'])
 })
 
 test('a live table whose template row is omitted by showIf keeps its header row outside template', () => {

@@ -1491,15 +1491,16 @@ export function build(
             Number(vendors) +
             Number(!!toolFile) +
             Number(search) +
-            Number(rows) +
+            // the rows script and its preload
+            (rows ? 2 : 0) +
             Number(scheme) +
             // the tool table and the tag of each tool script
             (tools ? 1 : 0) +
             agentFiles.length +
             // the islands script, the import map and a module tag for each island
             (hasIslands ? islands.length + (islands.length ? 2 : 1) : 0) +
-            // the config and the script tag
-            2,
+            // the config, the script tag and its preload
+            3,
           {
             used: liveUsed,
             sources: islandSources,
@@ -1792,6 +1793,21 @@ export function build(
               href: doc.url ? new URL(a.href, doc.url).href : a.href,
             },
           })),
+          // found at the end of the page otherwise, and the first request of a live page waits for them; they run in the order of their tags
+          ...(live?.used
+            ? [
+                ...(rows ? [[ROWS_PATH, ROWS_INTEGRITY]] : []),
+                [LIVE_PATH, LIVE_INTEGRITY],
+              ].map(([path, integrity]) => ({
+                tag: 'link',
+                attrs: {
+                  rel: 'preload',
+                  as: 'script',
+                  href: `/${path}`,
+                  integrity,
+                },
+              }))
+            : []),
           { tag: 'style', raw: { kind: 'style', content: css } },
         ],
       },
