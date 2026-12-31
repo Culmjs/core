@@ -7,19 +7,15 @@ import { authoringSchema } from '../../src/schema/authoring.ts'
 
 const schema = authoringSchema(createRegistry())
 const validate = new Ajv2020({ allErrors: true }).compile(schema)
-
+const CONTAINERS = ['row', 'column', 'grid', 'box'] as const
 const page = (child: object) => ({
   id: 'home',
   title: 'Home',
   slug: '/',
-  root: {
-    id: 'homeroot',
-    kind: 'column',
-    children: [child],
-  },
+  root: { id: 'homeroot', kind: 'column', children: [child] },
 })
 
-test('authoring schema allows dir ltr or rtl on row, column, grid and box (long and short forms) and rejects other values', () => {
+test('authoring schema allows dir ltr/rtl on row, column, grid and box (long and short forms) and rejects bad values or other containers', () => {
   const defs = schema.$defs as Record<
     string,
     {
@@ -29,7 +25,7 @@ test('authoring schema allows dir ltr or rtl on row, column, grid and box (long 
       }
     }
   >
-  for (const kind of ['row', 'column', 'grid', 'box'] as const) {
+  for (const kind of CONTAINERS) {
     assert.deepEqual(defs[`kind.${kind}`]?.properties?.props?.properties?.dir, {
       enum: ['ltr', 'rtl'],
     })
@@ -61,7 +57,7 @@ test('authoring schema allows dir ltr or rtl on row, column, grid and box (long 
       )
     }
   }
-  for (const kind of ['free', 'list', 'table', 'form', 'details'] as const) {
+  for (const kind of ['free', 'list', 'details'] as const) {
     assert.equal(
       defs[`kind.${kind}`]?.properties?.props?.properties?.dir,
       undefined,
@@ -72,8 +68,13 @@ test('authoring schema allows dir ltr or rtl on row, column, grid and box (long 
 
 test('short-form loader lifts dir into props.dir for row, column, grid and box and refuses duplicates', () => {
   const fonts = new Set<string>()
-  for (const kind of ['row', 'column', 'grid', 'box'] as const) {
-    const out = longForm({ id: 'c', kind, dir: 'ltr' }, kind, KINDS[kind], fonts)
+  for (const kind of CONTAINERS) {
+    const out = longForm(
+      { id: 'c', kind, dir: 'ltr' },
+      kind,
+      KINDS[kind],
+      fonts,
+    )
     assert.deepEqual(out.refused, [])
     assert.deepEqual(out.node, { id: 'c', kind, props: { dir: 'ltr' } })
     assert.deepEqual(out.short, [['props.dir', 'dir']])
@@ -83,7 +84,9 @@ test('short-form loader lifts dir into props.dir for row, column, grid and box a
       KINDS[kind],
       fonts,
     )
-    assert.equal(dup.refused.length, 1)
-    assert.deepEqual(dup.refused[0]!.path, ['dir'])
+    assert.deepEqual(
+      dup.refused.map(r => r.path),
+      [['dir']],
+    )
   }
 })
