@@ -39,6 +39,7 @@ export const fitsExactly = (w: Node, st: Style): boolean => {
     !wordings(w).length &&
     !base.indent &&
     !base.clampLines &&
+    !base.truncate &&
     !base.spotlight &&
     !base.unitHover &&
     !declPaths(st).some(

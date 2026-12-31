@@ -252,6 +252,11 @@ const scrolls = (w: Node, centre: Centre | undefined): boolean =>
   (!centre && w.kind === 'text' && w.props?.level === 'code') ||
   !!w.children?.some(c => scrolls(c, centre))
 
+/** Whether a block, or one inside it, truncates a single line with an ellipsis. */
+const truncates = (w: Node): boolean =>
+  declsOf(w.style ?? {}).some(d => d.truncate === true) ||
+  !!w.children?.some(truncates)
+
 /** What lets go of the edges a dialog or a popover is held to (the browser centres it with a margin on every side and holds it to every edge): the side across from a place or an edge the author names. */
 const letGo = (d: Decl | undefined, base: Decl | undefined): string[] => {
   const { place: at, margin, inset } = d ?? {}
@@ -601,8 +606,8 @@ export function prepareStyles(
       }
     }
     if (w.kind === 'grid') {
-      // a column that holds a sideways scroller may be narrower than its content, or nothing would scroll
-      const whole = ctx.centre && !scrolls(w, true)
+      // a column that holds a sideways scroller or a truncated text may be narrower than its content, or nothing would scroll or truncate
+      const whole = ctx.centre && !scrolls(w, true) && !truncates(w)
       r.base.push(cols(n(props.cols, 1), whole))
       // the same count keeps the widths the author gave the columns
       const same = (n: unknown) => !!st.base?.columns && n === props.cols
@@ -698,6 +703,13 @@ export function prepareStyles(
         resetAt = r.base.length
     }
     const isCode = w.kind === 'text' && props.level === 'code'
+    // an inline span ignores overflow and text-overflow until it is a box of its own
+    if (
+      w.kind === 'text' &&
+      props.level === 'span' &&
+      declsOf(st).some(d => d.truncate === true)
+    )
+      r.base.push('display:inline-block;vertical-align:bottom')
     // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
     const entries = [
       ...(Array.isArray(st.when) ? st.when : []).flatMap(x =>
@@ -737,8 +749,8 @@ export function prepareStyles(
     } else if (p && FLEX.has(p.kind)) {
       const f = w.slot as FlowSlot
       // under `centreMaxWidth` a text item never shrinks below its longest word
-      // (a code text under `centreMaxWidth` has its min width from the rule above)
-      if (!(ctx.centre && isCode))
+      // (a code text under `centreMaxWidth` and a truncated text set their own min-width)
+      if (!(ctx.centre && isCode) && !st.base?.truncate)
         r.base.push(
           ctx.centre && w.kind === 'text'
             ? 'min-width:min-content'
@@ -812,7 +824,9 @@ export function prepareStyles(
       const [gc, gr] = [posInt(g.cols), posInt(g.rows)]
       // an `fr` track is as wide as its content at least, and a height the row stretches makes one through the ratio
       if (
-        (w.style?.base?.aspect !== undefined || scrolls(w, ctx.centre)) &&
+        (w.style?.base?.aspect !== undefined ||
+          scrolls(w, ctx.centre) ||
+          (truncates(w) && !st.base?.truncate)) &&
         !w.style?.base?.minWidth
       )
         r.base.push('min-width:0')

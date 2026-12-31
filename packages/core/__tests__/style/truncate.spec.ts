@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { compilePage, validateSite, type Node } from '../../src/index.ts'
+import { checkStyle, declCss } from '../../src/style/decl.ts'
+import { unseenValues } from '../../src/validate/sentValues.ts'
+import { node, sampleRegistry, siteWith, text } from '../kit.ts'
+
+const reg = sampleRegistry()
+const ctx = { fileUrl: () => '/f', fontFamily: () => 'sans-serif' }
+const px = (n: number) => ({ n, unit: 'px' }) as const
+const FILE = 'quarterly_budget_reconciliation_2026_final_approved.pdf'
+const tr = (id: string, style: object, props: object = {}): Node =>
+  text(id, FILE, {
+    props: { level: 'p', runs: [{ text: FILE }], ...props },
+    style: style as never,
+  })
+
+test('truncate emits ellipsis CSS, preserves explicit widths, undoes on later layers and is text-only', () => {
+  assert.equal(
+    declCss({ truncate: true }, ctx),
+    'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%',
+  )
+  assert.equal(
+    declCss({ truncate: true, minWidth: px(80), maxWidth: px(180) }, ctx),
+    'min-width:80px;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis',
+  )
+  assert.equal(declCss({ truncate: false }, ctx), '')
+  assert.equal(
+    declCss({ truncate: false }, ctx, true),
+    'white-space:normal;overflow:visible;text-overflow:clip',
+  )
+  assert.match(
+    checkStyle('box', { base: { truncate: true } }).problems.join(),
+    /does not apply to box/,
+  )
+  assert.match(
+    checkStyle('text', { base: { truncate: 'yes' } }).problems.join(),
+    /truncate/,
+  )
+})
+
+test('compilePage keeps DOM text, shrinks flex/grid, supports span, preserves default/clampLines and print', () => {
+  const row = node('r', 'row', [tr('t1', { base: { truncate: true } })])
+  const grid = {
+    ...node('g', 'grid', [
+      node('c', 'column', [tr('t2', { base: { truncate: true } })]),
+    ]),
+    props: { cols: 2 },
+  } as Node
+  const sp = tr('t3', { base: { truncate: true } }, { level: 'span' })
+  const cl = text('cl', 'one two three', { style: { base: { clampLines: 2 } } })
+  const out = compilePage(
+    siteWith([row, grid, sp, cl], { centreMaxWidth: true, print: true }),
+    'home',
+    { registry: reg, mode: 'live' },
+  )
+  assert.ok(out.ok, JSON.stringify(!out.ok && out.problems))
+  assert.equal(out.html.split(FILE).length - 1, 3)
+  assert.match(
+    out.css,
+    /white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%/,
+  )
+  assert.match(out.css, /display:inline-block;vertical-align:bottom/)
+  assert.match(out.css, /grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
+  assert.match(out.css, /-webkit-line-clamp:2/)
+  assert.match(
+    out.css.slice(out.css.lastIndexOf('@media print')),
+    /white-space:normal!important;overflow:visible!important;text-overflow:clip!important/,
+  )
+  const kept = compilePage(
+    siteWith(
+      [tr('k', { base: { truncate: true }, print: { truncate: true } })],
+      { centreMaxWidth: true, print: true },
+    ),
+    'home',
+    { registry: reg, mode: 'live' },
+  )
+  assert.ok(kept.ok)
+  assert.doesNotMatch(
+    kept.css,
+    /white-space:normal!important|min-width:min-content/,
+  )
+  const plain = compilePage(siteWith([text('p', 'Plain')]), 'home', {
+    registry: reg,
+    mode: 'live',
+  })
+  assert.ok(plain.ok)
+  assert.doesNotMatch(plain.css, /text-overflow:ellipsis|-webkit-line-clamp/)
+})
+
+test('validateSite refuses conflicts and sentValues rejects truncated text as visible consent', () => {
+  const errs = (n: Node) =>
+    validateSite(siteWith([n]), reg).map(p => `${p.path}: ${p.message}`)
+  for (const [n, re] of [
+    [
+      tr('t', { base: { truncate: true, fitWidth: true } }),
+      /^style\.base\.truncate: .*fitWidth/,
+    ],
+    [
+      tr('t', { base: { fitWidth: true }, phone: { truncate: true } }),
+      /^style\.phone\.truncate: .*fitWidth/,
+    ],
+    [
+      tr('t', { base: { truncate: true, clampLines: 2 } }),
+      /^style\.base\.truncate: .*clampLines/,
+    ],
+    [
+      tr('t', { base: { truncate: true, dropCap: { lines: 3 } } }),
+      /^style\.base\.dropCap: .*truncate/,
+    ],
+    [
+      tr('t', { base: { truncate: true } }, { level: 'code' }),
+      /^style\.base\.truncate: .*level "code"/,
+    ],
+  ] as const)
+    assert.match(errs(n).join('\n'), re)
+  assert.deepEqual(
+    errs(tr('t', { base: { fitWidth: true, truncate: false } })),
+    [],
+  )
+  const consent = (style?: object) => {
+    const v = text('v', '', {
+      props: {
+        level: 'p',
+        runs: [{ text: '', bind: { from: 'value', field: 'code' } }],
+      },
+      ...(style ? { style: style as never } : {}),
+    })
+    const doc = siteWith([
+      {
+        ...node('f', 'form', [
+          v,
+          { ...node('b', 'button'), props: { label: 'Send', type: 'submit' } },
+        ]),
+        tool: { name: 'send', description: 'Send.', confirm: 'visitor' },
+        live: {
+          source: 'api',
+          load: 'submit',
+          send: { code: { value: 'code' } },
+        },
+      } as Node,
+    ])
+    return unseenValues(doc, reg, doc.styles).length > 0
+  }
+  assert.deepEqual(
+    [
+      consent(),
+      consent({ base: { truncate: false } }),
+      consent({ base: { truncate: true } }),
+      consent({ phone: { truncate: true } }),
+    ],
+    [false, false, true, true],
+  )
+})

@@ -380,6 +380,7 @@ export const DECL_SCHEMAS = {
   indent: num(0, 8),
   hyphens: word('hyphens'),
   clampLines: num(1, 10),
+  truncate: bool,
   balance: bool,
   grain: num(0, 1),
   pulse: obj({ kind: oneOf(['ping', 'beat']), ms: num(600, 4000) }),

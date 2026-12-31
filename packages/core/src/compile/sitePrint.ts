@@ -129,6 +129,10 @@ export function sitePrint(
         rules.push(
           '-webkit-line-clamp:none!important;overflow:visible!important',
         )
+      if (declsOf(st).some(d => d.truncate === true) && !st.print?.truncate)
+        rules.push(
+          'white-space:normal!important;overflow:visible!important;text-overflow:clip!important',
+        )
       if (declsOf(st).some(scrollsBy) && !st.print?.overflow)
         rules.push(
           'overflow:visible!important;height:auto!important;max-height:none!important;flex-wrap:wrap!important',

@@ -1677,6 +1677,10 @@ export const PROPS = {
     css: (v: number) =>
       `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${v};overflow:hidden`,
   },
+  // Single-line ellipsis: keeps text on one line, clips overflow with an ellipsis and lets the box shrink.
+  truncate: flag(
+    'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%',
+  ),
   // Custom properties only: the text's own `::first-letter` rule (styles.ts) reads them, and `initial` leaves each at the browser's value.
   dropCap: {
     forms: `{"lines":2 to 6,"color"?:${COLOR_FORMS},"font"?:the forms of font}, or "none"`,
@@ -2132,6 +2136,7 @@ const FLAG_OFF: Partial<Record<keyof Decl, string>> = {
   upper: 'text-transform:none',
   snap: 'scroll-snap-type:none',
   edgeFade: '-webkit-mask-image:none;mask-image:none;animation:none',
+  truncate: 'white-space:normal;overflow:visible;text-overflow:clip',
   balance: 'text-wrap-style:auto',
 }
 
@@ -2189,6 +2194,10 @@ export function declCss(d: Decl, ctx: StyleCtx, later = false): string {
     if (k === 'borderWidth' && !d.border && !SIDE_PROPS.some(x => d[x]))
       s += ';border-style:solid'
     if (k === 'filter' && d.flip?.blur) s += ` blur(${d.flip.blur}px)`
+    if (k === 'truncate' && d.truncate === true) {
+      if (d.minWidth !== undefined) s = s.replace(';min-width:0', '')
+      if (d.maxWidth !== undefined) s = s.replace(';max-width:100%', '')
+    }
     if (!s && later && d[k] === false && FLAG_OFF[k]) s = FLAG_OFF[k]!
     if (s) out.push(s)
   }
