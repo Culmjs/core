@@ -15,12 +15,14 @@ import { node, sampleRegistry, siteWith } from '../kit.ts'
 import { PROFILE, surfaceDoc } from '../surfaceKit.ts'
 
 const registry = sampleRegistry()
-const field = (id: string, props: object, style?: object) =>
+const rawField = (id: string, props: object, style?: object) =>
   ({
     ...node(id, 'field'),
-    props: { input: 'time', label: 'Start', post: id, ...props },
+    props: { input: 'time', label: 'Start', ...props },
     ...(style && { style }),
   }) as Node
+const field = (id: string, props: object, style?: object) =>
+  rawField(id, { post: id, ...props }, style)
 const form = (fields: Node[], more: object = {}) =>
   ({
     ...node('fm', 'form', [
@@ -67,14 +69,17 @@ test('a labelled time field compiles to a native time input with its bounds, val
   assert.ok(!page.includes('document._K'))
   assert.ok(!page.includes('.s-cal'))
 
-  // empty optional field emits no value or required attribute
+  // empty optional field emits no value or required attribute on this input
   const optional = html({ label: 'Optional time' })
-  assert.match(
-    optional,
-    /<label[^>]*>Optional time<input name="at"[^>]* type="time"><\/label>/,
+  const match = optional.match(
+    /<label[^>]*>Optional time(<input\b[^>]*>)<\/label>/,
   )
-  assert.doesNotMatch(optional, / required=/)
-  assert.doesNotMatch(optional, / value=/)
+  assert.ok(match, optional)
+  const inputTag = match[1]!
+  assert.match(inputTag, /\bname="at"/)
+  assert.match(inputTag, /\btype="time"/)
+  assert.doesNotMatch(inputTag, /\brequired=/)
+  assert.doesNotMatch(inputTag, /\bvalue=/)
 })
 
 test('time values accept valid 24-hour times and empty optional text, and refuse invalid ones such as 24:00', () => {
@@ -188,9 +193,14 @@ test('time bounds and steps validate strictly without breaking existing number a
 })
 
 test('a message field with input time emits an input, not a textarea, and styles match date', () => {
-  const page = html({ name: 'message', post: undefined, min: '09:00' })
-  assert.match(page, /<input name="message"[^>]* type="time" min="09:00">/)
-  assert.doesNotMatch(page, /<textarea/)
+  const r = compilePage(
+    siteWith([form([rawField('at', { name: 'message', min: '09:00' })])]),
+    'home',
+    { registry },
+  )
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.match(r.html, /<input name="message"[^>]* type="time" min="09:00">/)
+  assert.doesNotMatch(r.html, /<textarea/)
 
   // accepted control styles
   assert.deepEqual(
@@ -267,7 +277,7 @@ test('a time field participates in browser validation and respects validate: ser
 test('a live form keeps data-key on a time field and strips its name', () => {
   const doc = siteWith(
     [
-      form([field('at', { key: 'start', post: undefined, value: '09:05' })], {
+      form([rawField('at', { key: 'start', value: '09:05' })], {
         live: {
           source: 'save',
           load: 'submit',
@@ -402,8 +412,7 @@ test('a surface compiles a native time field with bounds and refuses date-only p
     surfaceDoc(
       form(
         [
-          field('at', {
-            post: undefined,
+          rawField('at', {
             key: 'at',
             min: '09:05',
             max: '23:59',
@@ -424,16 +433,15 @@ test('a surface compiles a native time field with bounds and refuses date-only p
 
   const bad = compileSurface(
     surfaceDoc(
-      form([
-        field('at', {
-          post: undefined,
-          key: 'at',
-          calendar: 'persian',
-          min: 'today',
-        }),
-      ]),
+      form([rawField('at', { key: 'at', calendar: 'persian', min: 'today' })]),
     ),
     { registry, profile: PROFILE },
   )
   assert.ok(!bad.ok)
+  assert.ok(
+    bad.problems.every(
+      p => p.path === 'props.calendar' || p.path === 'props.min',
+    ),
+    JSON.stringify(bad.problems),
+  )
 })
