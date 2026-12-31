@@ -1291,6 +1291,31 @@ test('trap field: a filled website field sends nothing', () => {
   assert.equal(r.calls.length, 1)
 })
 
+test('a timed list reuses its rows, clears stale fields and grows again after an empty answer', async () => {
+  const ul = list({ source: 'items', load: { every: 5 }, rows: 'rows' })
+  const r = rig({ config: cfg(), html: [ul] })
+  r.calls[0]!.ok({ rows: [{ title: 'old', url: '/old', img: '/old.png' }] })
+  await flush()
+  const first = rowsOf(ul)[0]!
+  assert.ok(first.kids[1]!.getAttribute('href'))
+  assert.ok(first.kids[2]!.getAttribute('src'))
+  await r.tick(5000)
+  r.calls[1]!.ok({ rows: [{ url: 'javascript:alert(1)' }, { title: 'new' }] })
+  await flush()
+  assert.equal(rowsOf(ul)[0], first)
+  assert.deepEqual(titles(ul), ['', 'new'])
+  assert.equal(first.kids[1]!.getAttribute('href'), null)
+  assert.equal(first.kids[2]!.getAttribute('src'), null)
+  await r.tick(5000)
+  r.calls[2]!.ok({ rows: [] })
+  await flush()
+  assert.equal(rowsOf(ul).length, 0)
+  await r.tick(5000)
+  r.calls[3]!.ok({ rows: [{ title: 'back' }] })
+  await flush()
+  assert.deepEqual(titles(ul), ['back'])
+})
+
 test('every reloads on its interval (never faster than 5 s) and stops when the node leaves the page', async () => {
   const ul = list({ source: 'items', load: { every: 1 }, rows: 'rows' })
   const r = rig({ config: cfg(), html: [ul] })

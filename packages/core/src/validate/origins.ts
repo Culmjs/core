@@ -212,6 +212,7 @@ export function compose(doc: SiteDocument, registry: Registry, pageId: string) {
   if (!page) return
   const ids = new Map(doc.components.map(c => [c.root, c.id]))
   const calls = new Map<string, number>()
+  const marked = new Map<Node, Node>()
   const dropped: Spot[] = []
   const spots: Spot[] = []
   const visit = (node: Node, up: Spot | null, into: Spot[], uses = false) => {
@@ -226,8 +227,13 @@ export function compose(doc: SiteDocument, registry: Registry, pageId: string) {
       // a use written inside a master loses its own declaration the same way; reported once, however often the master is used
       if (!calls.has(id)) visit(root, null, dropped, true)
       calls.set(id, (calls.get(id) ?? 0) + 1)
-      const copy = structuredClone(root)
-      walk(copy, n => void Object.assign(n, { [FROM]: id }))
+      let copy = marked.get(root)
+      if (!copy) {
+        copy = structuredClone(root)
+        walk(copy, n => void Object.assign(n, { [FROM]: id }))
+        marked.set(root, copy)
+      }
+      // the unroll copies it for each use
       return copy
     },
     // it repeats as often as the component the use is in, and not as the part's
@@ -251,13 +257,10 @@ export function compose(doc: SiteDocument, registry: Registry, pageId: string) {
   return { spots, dropped, uses }
 }
 
+type Composed = ReturnType<typeof compose>
+
 /** Each checkbox or radio of a static form, as composed (a component part has the id `<use>.<part>`), that posts under a name another field of its form posts under too (a form holds no list, so no field of it repeats). A tick box hidden on every layout can never be ticked, so it posts nothing. A text field hidden by its style still posts. */
-export function sharedPostNames(
-  doc: SiteDocument,
-  registry: Registry,
-  pageId: string,
-): Node[] {
-  const page = compose(doc, registry, pageId)
+export function sharedPostNames(page: Composed): Node[] {
   if (!page) return []
   const tick = (n: Node) =>
     n.props?.input === 'checkbox' ||
@@ -285,12 +288,7 @@ export function sharedPostNames(
 }
 
 /** Each field of a page, as composed (component uses unrolled, with their overrides, variants and set values), that has a `post` name. */
-export function postedFields(
-  doc: SiteDocument,
-  registry: Registry,
-  pageId: string,
-): Node[] {
-  const page = compose(doc, registry, pageId)
+export function postedFields(page: Composed): Node[] {
   return page
     ? page.spots
         .filter(
@@ -301,12 +299,7 @@ export function postedFields(
 }
 
 /** Each field of a page, as composed, that has a `post` name but is in a live form or in no form: only a static form posts to an address, so the name would do nothing. */
-export function strayPosts(
-  doc: SiteDocument,
-  registry: Registry,
-  pageId: string,
-): Node[] {
-  const page = compose(doc, registry, pageId)
+export function strayPosts(page: Composed): Node[] {
   if (!page) return []
   return page.spots
     .filter(s => s.node.kind === 'field' && s.node.props?.post !== undefined)

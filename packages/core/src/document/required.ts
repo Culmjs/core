@@ -107,7 +107,11 @@ export function walkWithAncestors(
     if (active.has(n)) return
     active.add(n)
     fn(n, up)
-    for (const c of arr(n.children)) if (isObj(c)) go(c as Node, [...up, n])
+    const kids = arr(n.children)
+    if (kids.length) {
+      const below = [...up, n]
+      for (const c of kids) if (isObj(c)) go(c as Node, below)
+    }
     active.delete(n)
   }
   if (isObj(root)) go(root, [])
@@ -217,32 +221,20 @@ function* sizesOf(
 
 /** The `size` and `fluidSize.min` of a node's style layers (including `when`, `atWidth` and `has`) and of the styles of its runs; `path` is relative to the node. */
 export function* nodeSizes(n: Node): Iterable<{ size: number; path: string }> {
-  const style: Record<string, unknown> = isObj(n.style) ? n.style : {}
-  const decls: [string, unknown][] = [
-    ...STATES.map(k => [`style.${k}`, style[k]] as [string, unknown]),
-    ...arr(style.when).flatMap((w, i) =>
-      whenDecls(w).map(([k, d]): [string, unknown] => [
-        `style.when.${i}.${k}`,
-        d,
-      ]),
-    ),
-    ...(['atWidth', 'has'] as const).flatMap(k =>
-      arr(style[k]).map(
-        (w, i) =>
-          [`style.${k}.${i}.decl`, isObj(w) ? w.decl : undefined] as [
-            string,
-            unknown,
-          ],
-      ),
-    ),
-    ...runLists(n).flatMap(([at, runs]) =>
-      runs.map((r, i): [string, unknown] => [
-        `${at}.${i}.style`,
-        isObj(r) ? r.style : undefined,
-      ]),
-    ),
-  ]
-  for (const [at, d] of decls) yield* sizesOf(d, at)
+  if (isObj(n.style)) {
+    const { style } = n as { style: Record<string, unknown> }
+    for (const k of STATES)
+      if (style[k] !== undefined) yield* sizesOf(style[k], `style.${k}`)
+    for (const [i, w] of arr(style.when).entries())
+      for (const [k, d] of whenDecls(w))
+        yield* sizesOf(d, `style.when.${i}.${k}`)
+    for (const k of ['atWidth', 'has'] as const)
+      for (const [i, w] of arr(style[k]).entries())
+        if (isObj(w)) yield* sizesOf(w.decl, `style.${k}.${i}.decl`)
+  }
+  for (const [at, runs] of runLists(n))
+    for (const [i, r] of runs.entries())
+      if (isObj(r)) yield* sizesOf(r.style, `${at}.${i}.style`)
 }
 
 /**

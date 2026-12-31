@@ -18,6 +18,7 @@ import {
   canonicalJson,
   MAX_OPS,
   planSurface,
+  reworded,
 } from '@culmjs/core/internal/projection'
 import { changed, cssEdits, entries, forMounts, isState } from './patch.ts'
 import { nodeOf } from './nodeOf.ts'
@@ -407,11 +408,22 @@ export function createSurface(
     ) => {
       // first: it refuses a `blocks` that is not a list of texts before anything reads it
       const lit = dark ? { ...doc, look: { ...doc.look, dark } } : doc
+      /** Each question to the product's links, and its answer. */
+      const asked: [() => unknown, unknown][] = []
+      const ask = <T>(question: () => T) => {
+        const answer = question()
+        asked.push([question, answer])
+        return answer
+      }
+      const plugins = registry.plugins().length
       const compiled = compileSurface(withPieces(lit), {
         registry,
         profile: using,
         data: rows,
-        links,
+        links: links && {
+          page: slug => ask(() => links.page(slug)),
+          file: id => ask(() => links.file(id)),
+        },
         icons,
         fonts,
         fontBase,
@@ -438,6 +450,8 @@ export function createSurface(
         actions: compiled.actions,
         size: { elements: compiled.elements, depth: compiled.depth },
         notices: compiled.notices,
+        asked,
+        plugins,
       }
     }
 
@@ -463,6 +477,33 @@ export function createSurface(
         return !heard.has(key) && heard.add(key)
       })
       return fresh.length ? { notices: refused(fresh).problems } : {}
+    }
+    /** The drawn state with the new words in it, when `doc` differs from the document held in the words of one plain text and what the product gives to a compile is as it was. */
+    const reword = (doc: SiteDocument): typeof drawn | undefined => {
+      const { drawn, document } = held
+      const words = reworded(withPieces(document), doc)
+      const text = words && drawn.nodes.get(words.id)
+      if (
+        !text ||
+        registry.plugins().length !== drawn.plugins ||
+        // the functions of a plug-in may read the words
+        registry.rules().length ||
+        registry.kinds().size
+      )
+        return undefined
+      const e = JSON.parse(text) as PatchElement
+      if (e.content.length !== 1 || e.content[0] !== words.from)
+        return undefined
+      try {
+        if (!drawn.asked.every(([question, was]) => question() === was))
+          return undefined
+      } catch {
+        // the compile says what was thrown
+        return undefined
+      }
+      const nodes = new Map(drawn.nodes)
+      nodes.set(words.id, JSON.stringify({ ...e, content: [words.to] }))
+      return { ...drawn, nodes }
     }
     /** What the `reset`s of a batch put back in the state it drew, or why one cannot. */
     const toReset = (
@@ -645,6 +686,7 @@ export function createSurface(
           for (const op of parsed)
             if (isPlain(op) && !Object.hasOwn(op, 'tree'))
               (op as { tree: unknown }).tree = { page: 'home' }
+        let quick: typeof drawn | undefined
         const planned = planSurface(
           withPieces(held.document),
           registry,
@@ -656,6 +698,7 @@ export function createSurface(
           },
           undefined,
           profile,
+          doc => !!(quick = reword(doc)),
         )
         if (!planned.ok)
           return refused(
@@ -671,7 +714,7 @@ export function createSurface(
           )
         // a piece is never held: the product passes it again
         const doc = { ...planned.doc, components: [] }
-        const next = draw(doc, held.rows)
+        const next = quick ?? draw(doc, held.rows)
         if (!next.ok) return next
 
         const revision = held.revision + 1

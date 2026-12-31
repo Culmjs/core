@@ -19,6 +19,7 @@ import { add, addComposed, type Ctx, type Tree } from './common.ts'
 import { unseenValues } from './sentValues.ts'
 import {
   originsOf,
+  compose,
   postedFields,
   sharedPostNames,
   storedBy,
@@ -358,7 +359,8 @@ function postNameProblems(doc: SiteDocument, registry: Registry, say: Say) {
   const strayTold = new Set<string>()
   const ownTold = new Set<string>()
   for (const { doc: d, pageId } of pagesOf(doc)) {
-    for (const w of postedFields(d, registry, pageId))
+    const page = compose(d, registry, pageId)
+    for (const w of postedFields(page))
       if (FORM_OWN.has(w.props?.post as string) && !ownTold.has(w.id)) {
         ownTold.add(w.id)
         say(
@@ -367,7 +369,7 @@ function postNameProblems(doc: SiteDocument, registry: Registry, say: Say) {
           'props.post',
         )
       }
-    for (const w of strayPosts(d, registry, pageId))
+    for (const w of strayPosts(page))
       if (!strayTold.has(w.id)) {
         strayTold.add(w.id)
         say(
@@ -376,7 +378,7 @@ function postNameProblems(doc: SiteDocument, registry: Registry, say: Say) {
           'props.post',
         )
       }
-    for (const w of sharedPostNames(d, registry, pageId))
+    for (const w of sharedPostNames(page))
       if (!told.has(w.id)) {
         told.add(w.id)
         say(

@@ -67,9 +67,23 @@ const written = (v: unknown): string =>
               : x,
   ) ?? ''
 
+/** What a page is always told of the others: which there are, and where. */
+export const TOLD = [
+  'id',
+  'slug',
+  'on',
+  'notFound',
+  'each',
+  'translationOf',
+  'lang',
+] as const
+/** Whether blocks, as `written` puts them, may draw more of the pages than that: a menu and a search list show their words. */
+export const drawsPages = (blocks: string): boolean =>
+  /"kind":"menu"|"search":\{/.test(blocks)
+
 /**
  * The key of each page of a site: a SHA-256 of the page, the rows of every source it can name, the rest of the site without the other
- * pages' blocks, the options, the plug-ins and this version of Culm. Two answers come from the blocks of other pages, so they are in it
+ * pages' blocks, the options, the plug-ins and this version of Culm. What other pages say of themselves, as a title, is in it only when the page can draw it (`drawsPages`). Two answers come from the blocks of other pages, so they are in it
  * as answers: which parts of this page others link to, and whether the parts this one links to are there.
  */
 export function pageKeys(
@@ -106,11 +120,7 @@ export function pageKeys(
       more.also,
       strips,
       site,
-      // a menu, a breadcrumb or a search row draws what other pages say of themselves
-      pages.map((p: BuiltPage) => [
-        { ...p, root: undefined, row: undefined },
-        links.page(p.slug),
-      ]),
+      pages.map(p => [TOLD.map(k => p[k]), links.page(p.slug)]),
       links.form?.(),
       given,
       rest,
@@ -132,6 +142,12 @@ export function pageKeys(
       ],
     ]),
   )
+  const everyPage = drawsPages(strips)
+  const words = hash(
+    written(
+      pages.map((p: BuiltPage) => ({ ...p, root: undefined, row: undefined })),
+    ),
+  )
   const sources = Object.entries(rows).map(([name, list]) => ({
     name: JSON.stringify(name),
     rows: hash(written(list)),
@@ -142,6 +158,7 @@ export function pageKeys(
       written([
         shared,
         own,
+        (everyPage || drawsPages(own)) && words,
         answers(page.root),
         [...(more.asked.get(page.slug) ?? [])].sort(),
         sources.filter(s => own.includes(s.name) || strips.includes(s.name)),

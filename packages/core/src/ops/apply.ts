@@ -6,7 +6,7 @@ import type { Registry } from '../registry/index.ts'
 import { validateSite } from '../validate/index.ts'
 import { conditionedRequired } from '../validate/conditioned.ts'
 import { affected, diffAll } from './diff.ts'
-import { plan, vetoProblem, why } from './plan.ts'
+import { planTwice, vetoProblem, why, type Ahead } from './plan.ts'
 import {
   refuse,
   type Allow,
@@ -113,13 +113,15 @@ async function finish(
  * Plans the batch against the head and commits it under the contract's four steps (replay the key, check the revision, plan, commit).
  * A bad request (not an object, no `site` or `key`, `baseRevision` not a whole number, `ops` not a list, a request that cannot be
  * serialised) is returned as INVALID_OPERATION before the store is called. An exception thrown by the STORE is not caught:
- * the returned promise rejects with it.
+ * the returned promise rejects with it. `ahead` is Culm's own (`planTwice`): a plan the caller has just made of
+ * this batch, whose check is not made again when it is of the very document the store gives as its head.
  */
 export async function apply(
   store: SiteStore,
   registry: Registry,
   request: ChangeRequest,
   allow?: Allow,
+  ahead?: Ahead,
 ): Promise<ApplyResult> {
   let snap: ChangeRequest
   let text: string
@@ -148,7 +150,7 @@ export async function apply(
     if (!m.ok) return { ok: false, problems: [m.problem] }
     head = m.doc
   }
-  const p = plan(head, registry, snap, allow)
+  const p = planTwice(head, registry, snap, allow, { ahead })
   if (!p.ok) return p
   const { doc, ...made } = p
   return finish(store, site, baseRevision, doc, key, text, made, b.readStamp)

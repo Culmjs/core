@@ -18,4 +18,7 @@ export type {
 export { silentLosses } from './silent.ts'
 export { unrolledTrees } from './unrolled.ts'
 // a measure fills the live lists of a page with the scripts a published page runs
-export { LIVE_SCRIPT, ROWS_SCRIPT } from '../scripts/scriptsMin.ts'
+export {
+  POLLING_SCRIPT as LIVE_SCRIPT,
+  ROWS_SCRIPT,
+} from '../scripts/scriptsMin.ts'

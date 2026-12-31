@@ -986,3 +986,44 @@ test("a blur entrance on a use is judged by the part as composed: the use's over
   assert.deepEqual(blurred(2), ['mark'])
   assert.deepEqual(blurred(), ['mark'])
 })
+
+test('the motions of a composition are refused from the first part over the limit', () => {
+  const comp = (id: string, root: Node) => ({ ...master(root), id })
+  const leaf = (n: number) =>
+    node(
+      'leaf',
+      'box',
+      Array.from({ length: n - 1 }, (_, i) => text(`t${i}`, 'x')),
+    )
+  const tooLarge = (doc: SiteDocument) =>
+    validateSite(doc, reg)
+      .filter(p => p.message.startsWith('The composed tree is too large'))
+      .map(p => [p.code, p.nodeId])
+  const twice = (id: string) => [use('a', id), use('b', id)]
+  // 1 + 2 x 999 + 1 parts fit, one more does not; the page's own blocks do not count
+  for (const [more, out] of [
+    [1, []],
+    [2, [['RESOURCE_LIMIT_EXCEEDED', 'root']]],
+  ] as const) {
+    const root = node('root', 'box', [...twice('big'), use('c', 'small')])
+    root.motion = motion(step())
+    const doc = siteWith([hero()])
+    doc.components = [
+      comp('top', root),
+      comp('big', leaf(999)),
+      comp('small', leaf(more)),
+    ]
+    assert.deepEqual(tooLarge(doc), out)
+  }
+  const doc = siteWith([hero()])
+  doc.components = Array.from({ length: 12 }, (_, i) => {
+    const root = node(`r${i}`, 'box', i === 11 ? [] : twice(`c${i + 1}`))
+    root.motion = motion(step())
+    return comp(`c${i}`, root)
+  })
+  // 2 ** 12 - 1 parts in the first, 2 ** 11 - 1 in the second, and 1023 in the third
+  assert.deepEqual(
+    tooLarge(doc).map(x => x[1]),
+    ['r0', 'r1'],
+  )
+})

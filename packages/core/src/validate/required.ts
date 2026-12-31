@@ -85,6 +85,8 @@ export function* views(
   doc: SiteDocument,
   registry: Registry,
   explicitOnly: boolean,
+  /** Trees to pass over, by `where`. */
+  skip?: ReadonlySet<string>,
 ) {
   const env = unrollEnv(doc, registry.kinds(), registry.styles())
   const byId = new Map<string, Component>(doc.components.map(c => [c.id, c]))
@@ -96,6 +98,7 @@ export function* views(
     ['footer', doc.footer, false],
   ]
   for (const [where, root, off] of roots) {
+    if (skip?.has(where)) continue
     const own = new Map<string, Node>()
     walkWithAncestors(root, x => void own.set(x.id, x))
     const state = { n: 0, over: false }
@@ -315,10 +318,11 @@ function liveRequired(
   doc: SiteDocument,
   registry: Registry,
   explicitOnly: boolean,
+  skip: ReadonlySet<string>,
 ) {
   const required = new Map<string, { l: Loc; text: boolean }>()
   const kept = new Set<string>()
-  for (const v of views(doc, registry, explicitOnly)) {
+  for (const v of views(doc, registry, explicitOnly, skip)) {
     // a cut tree is refused by `checkShown` when it holds required content
     if (v.over) continue
     const mine = new Set<string>()
@@ -351,8 +355,24 @@ export function droppedRequired(
   let was: Set<string>
   let now: ReturnType<typeof liveRequired>
   try {
-    was = liveRequired(before, registry, explicitOnly).kept
-    now = liveRequired(after, registry, explicitOnly)
+    // a tree the change did not touch keeps what it kept, when what it is unrolled with is the same too
+    const same = (['components', 'styles', 'look', 'fonts'] as const).every(
+      k => before[k] === after[k],
+    )
+    const roots = (d: SiteDocument) =>
+      new Map([
+        ...d.pages.map(p => [`pages.${p.id}`, p.root] as const),
+        ['header', d.header],
+        ['footer', d.footer],
+      ])
+    const had = roots(before)
+    const skip = new Set<string>()
+    if (same)
+      for (const [where, root] of roots(after))
+        if (had.get(where) === root) skip.add(where)
+    was = liveRequired(before, registry, explicitOnly, skip).kept
+    if (!was.size) return undefined
+    now = liveRequired(after, registry, explicitOnly, skip)
   } catch {
     // a document that cannot be unrolled is not the expected shape: validation reports it, and there is nothing to compare
     return undefined

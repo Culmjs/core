@@ -119,6 +119,7 @@ function outside(seq: number[]): Set<number> {
 }
 
 function treeRows(t: Tree, a: Tree | undefined, b: Tree | undefined): Row[] {
+  if (a && a.root === b?.root) return []
   const ia = a ? index(a.root) : new Map<string, Entry>()
   const ib = b ? index(b.root) : new Map<string, Entry>()
   const row = (kind: Row['kind'], id: string, p?: string[]): Row => ({
@@ -397,7 +398,7 @@ export function diffAll(
     return [...m].some(x => uses(x, seen))
   }
   const touches = (t: Tree | undefined) =>
-    !!t && [...direct(t.root)].some(c => uses(c))
+    !!t && changedComp.size > 0 && [...direct(t.root)].some(c => uses(c))
   const shared =
     relabelled ||
     dirty.has('header') ||

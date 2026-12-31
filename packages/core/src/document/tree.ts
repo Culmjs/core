@@ -91,38 +91,48 @@ export function count(root: Node): number {
   return n
 }
 
-// Each change clones the tree once, then edits the clone, so the input is never touched.
-function edit(root: Node, fn: (copy: Node) => void): Node {
-  const copy = structuredClone(root)
-  fn(copy)
-  return copy
+/** The tree with `next` in place of its node `at`. Only the nodes on the way to it are new: the others are those of `root`, which is not touched. */
+function swap(root: Node, at: Node, next: Node): Node | undefined {
+  if (root === at) return next
+  for (const [i, c] of (root.children ?? []).entries()) {
+    const kid = swap(c, at, next)
+    if (kid) return { ...root, children: root.children!.with(i, kid) }
+  }
+  return undefined
+}
+/** The tree with other children in its node `p`. */
+const within = (root: Node, p: Node, children: Node[]): Node =>
+  swap(root, p, { ...p, children })!
+
+export const replace = (root: Node, id: string, w: Node): Node => {
+  if (root.id === id) return structuredClone(w)
+  const p = parentOf(root, id)!
+  const i = p.children!.findIndex(x => x.id === id)
+  return within(root, p, p.children!.with(i, structuredClone(w)))
 }
 
-export const replace = (root: Node, id: string, w: Node): Node =>
-  root.id === id
-    ? structuredClone(w)
-    : edit(root, c => {
-        const p = parentOf(c, id)!
-        p.children![p.children!.findIndex(x => x.id === id)] =
-          structuredClone(w)
-      })
+export const remove = (root: Node, id: string): Node => {
+  const p = parentOf(root, id)
+  return p
+    ? within(
+        root,
+        p,
+        p.children!.filter(x => x.id !== id),
+      )
+    : root
+}
 
-export const remove = (root: Node, id: string): Node =>
-  edit(root, c => {
-    const p = parentOf(c, id)
-    if (p) p.children = p.children!.filter(x => x.id !== id)
-  })
+const put = (root: Node, parentId: string, index: number, w: Node): Node => {
+  const p = find(root, parentId)!
+  return within(root, p, (p.children ?? []).toSpliced(index, 0, w))
+}
 
 export const insert = (
   root: Node,
   parentId: string,
   index: number,
   w: Node,
-): Node =>
-  edit(root, c => {
-    const p = find(c, parentId)!
-    ;(p.children ??= []).splice(index, 0, structuredClone(w))
-  })
+): Node => put(root, parentId, index, structuredClone(w))
 
 export function move(
   root: Node,
@@ -144,12 +154,7 @@ export function move(
         : slotIn(parent.kind, w),
   }
   // Index counts positions after the node leaves its old place.
-  return edit(root, copy => {
-    const old = parentOf(copy, id)
-    if (old) old.children = old.children!.filter(x => x.id !== id)
-    const next = find(copy, parentId)!
-    ;(next.children ??= []).splice(index, 0, moved)
-  })
+  return put(remove(root, id), parentId, index, moved)
 }
 
 const FLOW = ['grow', 'basis', 'align']
@@ -195,11 +200,31 @@ export const drawsItems = (w: Node): boolean =>
   w.kind === 'list' ||
   (w.kind === 'grid' && (w.repeat !== undefined || w.repeated !== undefined))
 
+/** A copy of plain JSON that shares nothing, not even an object `v` holds twice, and leaves undefined values out as JSON does. */
+export function copyJson<T>(v: T): T {
+  if (typeof v !== 'object' || v === null) return v
+  if (Array.isArray(v)) return v.map(copyJson) as T
+  const out: Record<string, unknown> = {}
+  for (const [k, x] of Object.entries(v)) {
+    if (x === undefined) continue
+    // a plain write of this name would set the prototype
+    if (k === '__proto__')
+      Object.defineProperty(out, k, {
+        value: copyJson(x),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      })
+    else out[k] = copyJson(x)
+  }
+  return out as T
+}
+
 /** Names every descendant `<rootId>.<localId>`, gives the root `rootId`, and rewrites internal references. */
 export function blockIds(rootId: string, w: Node): Node {
-  // A JSON copy, not structuredClone: structuredClone keeps a style object that several nodes share as one object,
-  // so a hide switch written through one node would hide them all. Nodes are plain JSON.
-  const copy: Node = JSON.parse(JSON.stringify(w))
+  // Not structuredClone: it keeps a style object that several nodes share as one object, so a hide switch written through
+  // one node would hide them all. Nodes are plain JSON.
+  const copy = copyJson(w)
   const local = new Map<string, string>([[w.id, rootId]])
   walk(copy, (x, p) => {
     if (p) local.set(x.id, `${rootId}.${x.id}`)
