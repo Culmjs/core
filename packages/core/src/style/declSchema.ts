@@ -377,6 +377,7 @@ export const DECL_SCHEMAS = {
     obj({ lines: num(2, 6), color, font: matches(FONT_RE) }, ['lines']),
   ),
   hangQuotes: bool,
+  overflowWrap: word('overflowWrap'),
   indent: num(0, 8),
   hyphens: word('hyphens'),
   clampLines: num(1, 10),

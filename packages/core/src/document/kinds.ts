@@ -698,6 +698,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'unitHover',
       'dropCap',
       'hangQuotes',
+      'overflowWrap',
     ],
     states: ['current', 'disabled'],
     bindable: ['text', 'link'],

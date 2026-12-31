@@ -451,6 +451,8 @@ export type Decl = Partial<{
   dropCap: { lines: number; color?: Color; font?: FontRef } | 'none'
   // Text only. An opening quote mark at the start stands outside the edge, so the first word starts at it.
   hangQuotes: boolean
+  // Text only. `anywhere` breaks an overlong word (such as a URL) that would overflow its line, also under `centreMaxWidth`; `normal` keeps words whole.
+  overflowWrap: 'anywhere' | 'normal'
   balance: boolean
   transition: {
     what: 'colour' | 'transform' | 'opacity' | 'size' | 'all'
