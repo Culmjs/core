@@ -43,7 +43,7 @@ const labels = (p: string, float = false) =>
         })
       : text(`${p}${i}`, m),
   )
-const barChart = (id: string, dir?: 'ltr' | 'rtl'): Node => ({
+const barChart = (id: string): Node => ({
   ...node(id, 'shape'),
   props: {
     label: `Sales ${id}`,
@@ -54,7 +54,6 @@ const barChart = (id: string, dir?: 'ltr' | 'rtl'): Node => ({
       grid: false,
       labels: ['Jan', 'Feb', 'Mar'],
       series: [{ values: [10, 20, 30] }],
-      ...(dir ? { dir } : {}),
     },
   },
   style: { base: { width: px(366) } },
@@ -182,7 +181,7 @@ test('on an RTL page month labels stay aligned in row, column, grid, box and und
         'column',
         { dir: 'ltr' },
         [
-          barChart('bar', 'ltr'),
+          barChart('bar'),
           container(
             'chartmonths',
             'grid',
@@ -211,6 +210,9 @@ test('on an RTL page month labels stay aligned in row, column, grid, box and und
       await checkEdges(p, 'boxps', 'bps', undefined, 'rtl')
 
       // Each external month label center must match its corresponding chart bar and equal-width slot
+      assert.deepEqual(await css(p, byId('bar'), ['direction']), {
+        direction: 'ltr',
+      })
       assert.deepEqual(await css(p, byId('chartmonths'), ['direction']), {
         direction: 'ltr',
       })

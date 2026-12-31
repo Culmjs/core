@@ -15,6 +15,7 @@ import { toElements } from '../../src/compile/elements.ts'
 import type { ElementCtx } from '../../src/compile/elementsBase.ts'
 import { writeHtml } from '../../src/compile/html.ts'
 import { SITE_PARTS } from '../../src/compile/siteParts.ts'
+import type { FieldOption } from '../../src/document/types.ts'
 import { catalogue } from '../../src/ops/catalogue.ts'
 import { focusMarkProblems } from '../../src/validate/focusMark.ts'
 import { node, ruleBodies, sampleRegistry, siteWith, text } from '../kit.ts'
@@ -361,6 +362,7 @@ test('nested overrides govern logical-to-physical CSS, mirroring, focusMarkProbl
 })
 
 test('list markers, select arrows and motion follow container direction overrides', () => {
+  const options: FieldOption[] = [{ value: 'jan', label: 'Jan' }]
   const mk = (p: string, xPx: number): Node[] => [
     boxOf(`${p}lst`, 'list', { marker: 'disc' }, [
       boxOf(`${p}li`, 'box', undefined, [text(`${p}lw`, 'Item')]),
@@ -370,7 +372,7 @@ test('list markers, select arrows and motion follow container direction override
         name: 'name',
         label: 'Month',
         input: 'select',
-        options: [{ value: 'jan', label: 'Jan' }],
+        options,
       }),
       boxOf(`${p}ok`, 'button', { label: 'Go', type: 'submit' }),
     ]),
