@@ -24,6 +24,7 @@ import {
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
+  POLLING_SCRIPT,
   BACK_SCRIPT,
 } from '../../src/scripts/scriptsMin.ts'
 import {
@@ -145,6 +146,31 @@ test('no_feature_page_is_unchanged: a page with no live node has the same script
   )
   // declared values and sources alone write nothing
   assert.deepEqual(names(withApp([text('a', 'Hello')])), [])
+})
+
+test('a timed list on the next page chooses one live script for the whole site', () => {
+  const timed: Node = {
+    ...projectsList('timed'),
+    live: { source: 'items', load: { every: 5 }, rows: 'rows' },
+  }
+  const doc = twoPages([liveList()], [timed], {
+    navigation: 'swap',
+    backends: [API],
+    liveSources: [ITEMS],
+  })
+  const s = compileSite(doc, { registry, links })
+  assert.deepEqual(s.problems, [])
+  assert.deepEqual(
+    s.files.filter(f => f.path === LIVE_PATH).map(f => f.content),
+    [POLLING_SCRIPT],
+  )
+  const hash =
+    'sha256-' + createHash('sha256').update(POLLING_SCRIPT).digest('base64')
+  for (const path of ['index.html', 'about/index.html'])
+    assert.ok(s.files.find(f => f.path === path)!.content.includes(hash))
+  assert.equal(compile(doc).stats.scriptBytes.live, byteLength(POLLING_SCRIPT))
+  assert.ok(byteLength(POLLING_SCRIPT) <= 6000)
+  assert.ok(byteLength(LIVE_SCRIPT) < byteLength(POLLING_SCRIPT))
 })
 
 test('live_page_adds_one_script', () => {
