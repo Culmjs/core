@@ -3132,33 +3132,36 @@ async function leftover() {
   return { dir, tmp, file: join(tmp, ID), lock: join(dir, '.culm/lock') }
 }
 
-test('a temporary file of an earlier holder that cannot be removed refuses the lock to each writer, and leaves it free', async () => {
-  const { dir, file, lock } = await leftover()
-  await writeFile(lock, JSON.stringify({ pid: process.pid }))
-  age(dir)
-  const real = fsp.rm
-  const fails = mock.method(fsp, 'rm', (async (
-    ...a: Parameters<typeof real>
-  ) => {
-    if (a[0] === file) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
-    return real(...a)
-  }) as typeof real)
-  syncBuiltinESMExports()
-  try {
-    // the first takes a stale lock over, the second finds none
-    for (let i = 0; i < 2; i++) {
-      await assert.rejects(
-        withFolderLock(dir, async () => assert.fail('entered')),
-        /busy/,
-      )
-      assert.ok(!existsSync(lock))
-    }
-  } finally {
-    fails.mock.restore()
+for (const [what, name] of [
+  ['removed', 'rm'],
+  ['looked at', 'lstat'],
+] as const)
+  test(`a temporary file of an earlier holder that cannot be ${what} refuses the lock to each writer, and leaves it free`, async () => {
+    const { dir, file, lock } = await leftover()
+    await writeFile(lock, JSON.stringify({ pid: process.pid }))
+    age(dir)
+    const real = fsp[name] as (...a: unknown[]) => Promise<unknown>
+    const fails = mock.method(fsp, name, (async (...a: unknown[]) => {
+      if (a[0] === file)
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+      return real(...a)
+    }) as never)
     syncBuiltinESMExports()
-  }
-  await withFolderLock(dir, async () => assert.ok(!existsSync(file)))
-})
+    try {
+      // the first takes a stale lock over, the second finds none
+      for (let i = 0; i < 2; i++) {
+        await assert.rejects(
+          withFolderLock(dir, async () => assert.fail('entered')),
+          /busy/,
+        )
+        assert.ok(!existsSync(lock))
+      }
+    } finally {
+      fails.mock.restore()
+      syncBuiltinESMExports()
+    }
+    await withFolderLock(dir, async () => assert.ok(!existsSync(file)))
+  })
 
 test('a writer that loses the lock while it cleans up leaves the files of the next holder, and waits its turn', async () => {
   const { dir, tmp, file, lock } = await leftover()
