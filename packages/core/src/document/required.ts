@@ -259,6 +259,11 @@ export function* textSizes(
       for (const s of nodeSizes(n))
         yield { size: s.size, path: s.path, nodeId: n.id }
   }
+  yield* namedTextSizes(doc)
+}
+
+/** Named styles live outside the node trees. */
+export function* namedTextSizes(doc: SiteDocument) {
   for (const [i, t] of arr(doc.styles?.text).entries())
     for (const s of sizesOf(
       isObj(t) ? t.decl : undefined,
