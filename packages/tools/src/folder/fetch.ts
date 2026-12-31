@@ -961,44 +961,46 @@ export async function fetchFor(
         },
       ],
     }
-  // latin always; the other subsets only where the text of the site or of this batch touches them (text written later is for `culm check`)
-  const said: string[] = []
   const data = { rows: await readRows(dir) }
   const base = doc.styles ?? defaultSiteStyles(doc.look)
   const styles = o.registry ? withPluginStyles(base, o.registry.styles()) : base
-  for (const r of [
-    ...doc.pages.map(p => p.root),
-    ...chromeRoots(doc),
-    ...(doc.components ?? []).map(c => c.root),
-  ]) {
-    // the page as the compiler draws it: a bound value, a repeat's rows and an instance's parts included, and, as a published page does, a live list's template
-    for (const lower of [false, true]) {
-      const { tree } = expand(r, {
-        data,
-        components: doc.components ?? [],
-        fonts: doc.fonts,
-        styles,
-        kinds: o.registry?.kinds(),
-        values: doc.values,
-        lower,
-      })
-      walk(tree, n => said.push(textOf(n)))
+  const need = new Set(['latin'])
+  if (families.size) {
+    // latin always; the other subsets only where the text of the site or of this batch touches them (text written later is for `culm check`)
+    const said: string[] = []
+    for (const r of [
+      ...doc.pages.map(p => p.root),
+      ...chromeRoots(doc),
+      ...(doc.components ?? []).map(c => c.root),
+    ]) {
+      // the page as the compiler draws it: a bound value, a repeat's rows and an instance's parts included, and, as a published page does, a live list's template
+      for (const lower of [false, true]) {
+        const { tree } = expand(r, {
+          data,
+          components: doc.components ?? [],
+          fonts: doc.fonts,
+          styles,
+          kinds: o.registry?.kinds(),
+          values: doc.values,
+          lower,
+        })
+        walk(tree, n => said.push(textOf(n)))
+      }
+      // and the tree as stored: expansion drops a block behind an empty `showIf`, which this batch may clear
+      walk(r, n => said.push(textOf(n)))
     }
-    // and the tree as stored: expansion drops a block behind an empty `showIf`, which this batch may clear
-    walk(r, n => said.push(textOf(n)))
+    // a menu draws each page's label, or its title, and its group
+    for (const p of doc.pages) {
+      said.push(p.title ?? '', p.navLabel ?? '', p.group ?? '')
+      // a page made from each row draws the words of every row
+      if (p.each !== undefined)
+        said.push(JSON.stringify(data.rows[p.each] ?? []))
+    }
+    // the batch's own words too (a first batch sets the fonts and adds the pages together); any string in it, so a recipe's copy counts
+    said.push(JSON.stringify(ops))
+    // a replay (offline) asks only what its commit asked: text written since does not make it fetch
+    if (!o.offline) for (const s of scriptsIn(said.join(' '))) need.add(s)
   }
-  // a menu draws each page's label, or its title, and its group
-  for (const p of doc.pages) {
-    said.push(p.title ?? '', p.navLabel ?? '', p.group ?? '')
-    // a page made from each row draws the words of every row
-    if (p.each !== undefined) said.push(JSON.stringify(data.rows[p.each] ?? []))
-  }
-  // the batch's own words too (a first batch sets the fonts and adds the pages together); any string in it, so a recipe's copy counts
-  said.push(JSON.stringify(ops))
-  // a replay (offline) asks only what its commit asked: text written since does not make it fetch
-  const need = new Set(
-    o.offline ? ['latin'] : ['latin', ...scriptsIn(said.join(' '))],
-  )
   // a part shown only for some data, or once for each row, is drawn as well
   const pieces = (doc.components ?? []).map(c => {
     const root = structuredClone(c.root)
