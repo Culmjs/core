@@ -9,7 +9,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   compileSite,
@@ -1715,7 +1715,10 @@ async function lattice(): Promise<Record<string, string>> {
   assert.equal(names.length, 14)
   return Object.fromEntries(
     await Promise.all(
-      names.map(async n => [n, await readFile(join(FIXTURES, n), 'utf8')]),
+      names.map(async n => [
+        n.split(sep).join('/'),
+        await readFile(join(FIXTURES, n), 'utf8'),
+      ]),
     ),
   )
 }
