@@ -192,3 +192,36 @@ test('removeAt finds its comma past a comment or a line break and changes no oth
   assert.equal(removeAt('[1\n, 2]', [0]), '[2]')
   assert.equal(removeAt('[1, 2 /* c */, 3]', [1]), '[1, 3]')
 })
+
+test('plain JSON reads as the same text with a comment after it: values, key order, errors and places', () => {
+  const nested = (n: number) => '['.repeat(n) + ']'.repeat(n)
+  const paths = [[], ['a'], ['a', 0], ['a', 'b'], ['__proto__'], ['b', 1]]
+  for (const text of [
+    '{"a":1,"b":[1,\n2],"a":{"b":2}}',
+    '\ufeff{\r\n"a": [1]}',
+    '{"__proto__":{"a":1},"constructor":2}',
+    '{"2":1,"b":[],"1":2}',
+    '[1e999,-0,12345678901234567890]',
+    '{"a":"\\\\","b":["\\"[","{\\\\\\"[{"]}',
+    `["${'['.repeat(300)}"]`,
+    nested(200),
+    nested(201),
+    `{"a":${nested(300)},"a":1}`,
+    nested(50_000),
+  ]) {
+    const [plain, other] = [text, `${text}//`].map(t => {
+      const f = parseFile(t)
+      return { ...f, at: paths.map(f.at) }
+    })
+    assert.deepStrictEqual(plain, other, text.slice(0, 60))
+    assert.equal(
+      JSON.stringify(plain!.value),
+      JSON.stringify(other!.value),
+      'key order',
+    )
+  }
+  assert.equal(parseFile(nested(201)).errors.length, 1)
+  const own = parseFile('{"__proto__":{"a":1}}').value as object
+  assert.equal(Object.getPrototypeOf(own), Object.prototype)
+  assert.ok(Object.hasOwn(own, '__proto__'))
+})

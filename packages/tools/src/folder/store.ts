@@ -21,7 +21,7 @@ import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Limits, Registry, SiteDocument } from '@culmjs/core'
 import type { ApplyResult, SiteStore } from '@culmjs/core/ops'
-import { loadFiles, loadFolder, readFolder } from './load.ts'
+import { keepFolder, loadFiles, loadFolder, readFolder } from './load.ts'
 import type { Loaded } from './load.ts'
 import { readLimits, type Located } from './plugins.ts'
 import { parseFile } from './jsonc.ts'
@@ -1792,6 +1792,7 @@ export async function fileStore(
         // 9. journal, pruning, lock
         await stillHeld(lock)
         await rm(journalPath, { force: true })
+        keepFolder(dir, registry, verifyMap, verified)
         await prune(lock, revision, records)
         await sweep(lock)
         return end(saved)

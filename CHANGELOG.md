@@ -43,6 +43,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A write to a [folder site](docs/folder-sites.md) that was paused for over a minute, for example by a sleeping laptop, now stops when another writer has taken its place, and says that nothing was saved. It used to go on, which could undo the other write or make the whole history unreadable ([#38](https://github.com/Culmjs/core/issues/38)).
 - A dev container and its host, or two computers on one network folder, now wait for each other's writes to a [folder site](docs/folder-sites.md). Each used to take the other's lock at once, which lost edits and could make the history unreadable. All of them need this version ([#39](https://github.com/Culmjs/core/issues/39)).
 - `culm build` and `culm check` no longer mix two edits when an agent writes at the same moment: they read the [folder](docs/folder-sites.md) again. When a write stopped halfway, for example in a crash, both now refuse and say what to do. `culm build` used to publish half of the edit and exit with 0 ([#40](https://github.com/Culmjs/core/issues/40)).
+- Culm reads the files of a [folder site](docs/folder-sites.md) faster, and `culm mcp` keeps less than half as much of a large site in memory. Files with comments or trailing commas are read as before ([#72](https://github.com/Culmjs/core/issues/72)).
+- One small [MCP](docs/mcp.md) `write` no longer checks and compiles the whole site several times, so an edit on a large site takes a fraction of the time ([#73](https://github.com/Culmjs/core/issues/73)).
+- Writing many edits to one large page of a [folder site](docs/folder-sites.md) takes less time, because Culm parses the page less often ([#89](https://github.com/Culmjs/core/issues/89)).
 
 ## In short
 

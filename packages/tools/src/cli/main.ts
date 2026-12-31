@@ -854,7 +854,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
 
     const opened = await (
       command === 'build' || command === 'check' ? openWhole : openProject
-    )(cwd, { plugins })
+    )(cwd, {
+      plugins,
+      // only a session opens the folder again: another command would copy the site for nothing
+      cache: command === 'mcp',
+    })
     if ('problems' in opened) return (show(opened.problems), 1)
     const project: Project = opened
     const { loaded } = project
