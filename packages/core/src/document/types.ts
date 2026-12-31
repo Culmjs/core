@@ -1053,7 +1053,7 @@ export type ToolField = {
   label: string
   description?: string
   /** Absent: `text`. */
-  input?: 'text' | 'email' | 'number' | 'date' | 'select' | 'switch'
+  input?: 'text' | 'email' | 'number' | 'date' | 'time' | 'select' | 'switch'
   required?: boolean
   options?: FieldOption[]
   min?: number | string

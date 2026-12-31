@@ -1962,7 +1962,9 @@ export function propBad(
       return null
     }
     case 'bound':
-      return boundOk(v) ? null : bad('is not a number or a YYYY-MM-DD date.')
+      return boundOk(v)
+        ? null
+        : bad('is not a number, a YYYY-MM-DD date or an HH:MM time.')
     case 'days': {
       const list = Array.isArray(v) ? (v as unknown[]) : []
       if (list.some(d => !oneOf(d, WEEKDAYS)))
@@ -1992,13 +1994,28 @@ export function propBad(
 }
 
 const boundOk = (v: unknown) =>
-  typeof v === 'number' ? Number.isFinite(v) : v === 'today' || isDay(v)
+  typeof v === 'number'
+    ? Number.isFinite(v)
+    : v === 'today' || isDay(v) || isTime(v)
 /** A day of the calendar, written YYYY-MM-DD. */
-const isDay = (v: unknown) =>
+const isDay = (v: unknown): v is string =>
   typeof v === 'string' &&
   /^\d{4}-\d\d-\d\d$/.test(v) &&
   // `toJSON` is null for a month or day no date has, where `toISOString` throws
   !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
+/** A time of day, written HH:MM, HH:MM:SS or HH:MM:SS.sss (24-hour, 00:00 to 23:59:59.999). */
+const isTime = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?$/.test(v)
+/** Milliseconds since midnight for a valid time string. */
+const timeMs = (v: string): number => {
+  const [hms, frac = ''] = v.split('.')
+  const [h, m, s = '0'] = hms!.split(':')
+  return (
+    ((Number(h) * 60 + Number(m)) * 60 + Number(s)) * 1000 +
+    Number(frac.padEnd(3, '0'))
+  )
+}
 
 const TICK_MARK =
   'Its mark is drawn only when the control is: set style.base.appearance to "none", or make the input a switch.'
@@ -2095,10 +2112,10 @@ function checkTickStyle(
         'legend styles the question of a radio: on this field use size.',
         `${at}.legend`,
       )
-    // a select, a date, a tick box and a slider show no placeholder
+    // a select, a date, a time, a tick box and a slider show no placeholder
     if (
       d.placeholder !== undefined &&
-      (tick || range || pick || p.input === 'date')
+      (tick || range || pick || p.input === 'date' || p.input === 'time')
     )
       say(PLACEHOLDER_ONLY, `${at}.placeholder`)
     // a switch's thumb is its track's height less 4 px
@@ -2165,7 +2182,7 @@ function checkFieldDirection(
   }
 }
 
-/** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number (for a date, a whole number of days). The names a static form posts are checked on the composed page (`postNameProblems`). */
+/** What a field's `input` allows beside it: choices for a select or radio, min and max for a number, date or time, and a step for a number (for a date, a whole number of days; for a time, seconds). The names a static form posts are checked on the composed page (`postNameProblems`). */
 function checkField(e: Entry, say: (message: string, path?: string) => void) {
   const w = e.w
   const p = isObj(w.props) ? w.props : {}
@@ -2186,17 +2203,22 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       'Only a select groups its options: remove the group from the options of a radio field.',
       'props.options',
     )
-  const want = (k: string) =>
+  const fitsBound = (k: string, v: unknown) =>
     p.input === 'number' || p.input === 'range'
-      ? 'number'
+      ? typeof v === 'number' && Number.isFinite(v)
       : p.input === 'date'
         ? k === 'step'
-          ? 'number'
-          : 'string'
-        : ''
-  const today = p.input !== 'date' && [p.min, p.max].indexOf('today')
-  if (today === 0 || today === 1)
-    say('Only a date field can start today.', `props.${['min', 'max'][today]}`)
+          ? typeof v === 'number' && Number.isFinite(v)
+          : isDay(v)
+        : p.input === 'time'
+          ? k === 'step'
+            ? typeof v === 'number' && Number.isFinite(v)
+            : isTime(v)
+          : false
+  if (p.input !== 'date')
+    for (const k of ['min', 'max'] as const)
+      if (p[k] === 'today')
+        say('Only a date field can start today.', `props.${k}`)
   if (p.calendar !== undefined && p.input !== 'date')
     say('Only a date field takes a calendar.', 'props.calendar')
   if (p.days !== undefined && p.input !== 'date')
@@ -2208,13 +2230,14 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
   }
   for (const k of ['min', 'max', 'step'])
     if (p[k] === 'today' && k !== 'step') continue
-    else if (boundOk(p[k]) && typeof p[k] !== want(k))
+    else if (boundOk(p[k]) && !fitsBound(k, p[k]))
       say(`Its ${k} does not fit its input.`, `props.${k}`)
   if (
-    typeof p.min === typeof p.max &&
-    p.min !== 'today' &&
-    p.max !== 'today' &&
-    p.min! > p.max!
+    fitsBound('min', p.min) &&
+    fitsBound('max', p.max) &&
+    (p.input === 'time'
+      ? timeMs(p.min as string) > timeMs(p.max as string)
+      : (p.min as number | string) > (p.max as number | string))
   )
     say('Its min is above its max.', 'props.min')
   // a range with one bound runs to the other's default, 0 or 100
@@ -2363,6 +2386,16 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
         'Its value is not a day: a date field starts on a day written YYYY-MM-DD, for example "2026-12-17".',
         'props.value',
       )
+    else if (
+      p.input === 'time' &&
+      typeof p.value === 'string' &&
+      p.value !== '' &&
+      !isTime(p.value)
+    )
+      say(
+        'Its value is not a time: a time field starts at a time written HH:MM, for example "09:05".',
+        'props.value',
+      )
     else if (typeof p.value === 'string' && Array.isArray(p.options)) {
       const values = (p.options as unknown[]).flatMap(o =>
         isObj(o) && typeof o.value === 'string' ? [o.value] : [],
@@ -2381,7 +2414,15 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
   }
 }
 
-const QUESTION_INPUTS = ['text', 'email', 'number', 'date', 'select', 'switch']
+const QUESTION_INPUTS = [
+  'text',
+  'email',
+  'number',
+  'date',
+  'time',
+  'select',
+  'switch',
+]
 const QUESTION_KEYS =
   'key label description input required options min max step'.split(' ')
 
