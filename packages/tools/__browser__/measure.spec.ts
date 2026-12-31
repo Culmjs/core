@@ -1006,6 +1006,47 @@ test('contrast reads 1:1 where a gradient text fill passes through the colour be
   assert.ok(r.above! > 7.5, JSON.stringify(r))
 })
 
+test('contrast samples each text of a page taller than one picture at its own place, and takes full-width bands and no whole page', async () => {
+  const page = await browser.newPage()
+  try {
+    await page.setViewport(600, 900)
+    const p = (id: string, top: number, bg: string) =>
+      `<p data-id=${id} style="position:absolute;top:${top}px;left:40px;margin:0;font-size:24px;color:#000;background-image:linear-gradient(${bg},${bg})">Field notes</p>`
+    await page.answer(async () => ({
+      type: 'text/html',
+      body: `<!doctype html><body style="margin:0;height:33000px">${p('light', 3000, '#fff')}${p('dark', 3400, '#333')}${p('split', 15990, '#808080')}${p('last', 32900, '#ccc')}`,
+    }))
+    await page.goto('https://site.culm.invalid/', 9000)
+    const clips: { x: number; y: number; w: number; h: number }[] = []
+    const { contrast } = await contrastOf(
+      {
+        ...page,
+        screenshot: clip => (clips.push(clip!), page.screenshot(clip)),
+      },
+      'light',
+      600,
+    )
+    assert.deepEqual(
+      contrast.map(c => [c.id, c.sampled, c.ratio.toFixed(1)]),
+      [
+        ['light', true, '21.0'],
+        ['dark', true, '1.7'],
+        ['split', true, '5.3'],
+        ['last', true, '13.1'],
+      ],
+    )
+    assert.equal(clips.length, 3)
+    assert.ok(
+      clips.every(c => c.x === 0 && c.w === 600),
+      JSON.stringify(clips),
+    )
+    // the first holds what lies between its first text and the end of the picture; the others only a line of text
+    assert.ok(clips[0]!.y >= 3000 && clips[1]!.h < 40 && clips[2]!.h < 40)
+  } finally {
+    await page.close()
+  }
+})
+
 test('contrast lays translucent stops over the colour the same element paints in the letters, which is no backdrop', async () => {
   const faint = (around: string) =>
     clipped(
@@ -1214,3 +1255,39 @@ test('a page made from each row is measured on its first row, and one with no ro
     1,
   )
 })
+
+/** Makes the intro 600 px wide on a phone, as an island that answers a resize may. */
+const LATE = `const fit=()=>{const e=document.querySelector('[data-id=intro]');if(e)e.style.cssText=innerWidth<500?'width:600px;max-width:none':''}`
+for (const [when, script] of [
+  [
+    'a ResizeObserver',
+    `addEventListener('DOMContentLoaded',()=>new ResizeObserver(fit).observe(document.body))`,
+  ],
+  [
+    'one animation frame',
+    `addEventListener('resize',()=>requestAnimationFrame(fit))`,
+  ],
+  [
+    'two animation frames',
+    `addEventListener('resize',()=>requestAnimationFrame(()=>requestAnimationFrame(fit)))`,
+  ],
+] as const)
+  test(`a block that a script makes too wide after a change of width, in ${when}, is found`, async () => {
+    const o = await openBrowser({ initScript: `{${LATE};${script}}` })
+    assert.ok(o.ok)
+    try {
+      for (let i = 0; i < 5; i++) {
+        const r = await runMeasure(
+          input({ browser: o.browser, pages: ['home'], widths: [1280, 390] }),
+        )
+        assert.deepEqual(r.incomplete, [])
+        const found = r.findings.filter(f => f.nodes.includes('intro'))
+        assert.ok(
+          found.some(f => f.width === 390 && f.class <= 2 && !f.advice),
+          `run ${i}: ${JSON.stringify(r.findings.map(f => [f.check, f.width, f.nodes]))}`,
+        )
+      }
+    } finally {
+      await o.browser.close()
+    }
+  })

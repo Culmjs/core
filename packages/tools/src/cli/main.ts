@@ -153,8 +153,8 @@ const closedPipe = (e: NodeJS.ErrnoException) => {
   if (e.code !== 'EPIPE') throw e
 }
 
-/** Resolves on the first of SIGINT, SIGTERM and `also`. */
-const untilStopped = (also: Promise<unknown> = new Promise(() => {})) =>
+/** Resolves on the first of SIGINT and SIGTERM. */
+const untilStopped = () =>
   new Promise<void>(done => {
     const stop = () => {
       process.off('SIGINT', stop)
@@ -163,18 +163,18 @@ const untilStopped = (also: Promise<unknown> = new Promise(() => {})) =>
     }
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
-    void also.then(stop)
   })
+
+/** The signals that end a command that has Chrome open, with the exit code of each. */
+const SIGNALS = [
+  ['SIGHUP', 129],
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+] as const
 
 /** Runs work that opens Chrome. A signal meanwhile ends the process with 128 + its number through `process.exit`, so the browser's `exit` handler removes its temporary profile; a signal's default action would skip it. */
 async function interruptible<T>(work: () => Promise<T>): Promise<T> {
-  const on = (
-    [
-      ['SIGHUP', 129],
-      ['SIGINT', 130],
-      ['SIGTERM', 143],
-    ] as const
-  ).map(([signal, code]) => {
+  const on = SIGNALS.map(([signal, code]) => {
     const exit = () => process.exit(code)
     process.once(signal, exit)
     return [signal, exit] as const
@@ -1099,6 +1099,14 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     let closed = false
     let tooLarge = false
     const stopped = new Promise<void>(resolve => {
+      // These handlers stay after `main` returns: the process ends once what is under way, such as a commit, is done. A second signal does not
+      // wait for that; it goes through `process.exit`, so Chrome and its profile are removed even then.
+      let signals = 0
+      for (const [signal, code] of SIGNALS)
+        process.on(signal, () => {
+          if (signals++) process.exit(code)
+          resolve()
+        })
       process.stdin.once('end', resolve)
       server.onerror = error => {
         tooLarge = error.message.startsWith('ReadBuffer exceeded maximum size')
@@ -1110,7 +1118,8 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       }
     })
     await server.connect(new StdioServerTransport())
-    await untilStopped(stopped)
+    await stopped
+    // the calls under way are cancelled with the connection: a measure or a render ends its Chrome
     if (!closed) await server.close()
     await local?.close()
     if (tooLarge) {
