@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, validateSite, type Node } from '../../src/index.ts'
 import { checkStyle, declCss } from '../../src/style/decl.ts'
+import { defaultSiteStyles } from '../../src/style/siteStyles.ts'
 import { unseenValues } from '../../src/validate/sentValues.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 
@@ -9,6 +10,8 @@ const reg = sampleRegistry()
 const ctx = { fileUrl: () => '/f', fontFamily: () => 'sans-serif' }
 const px = (n: number) => ({ n, unit: 'px' }) as const
 const FILE = 'quarterly_budget_reconciliation_2026_final_approved.pdf'
+const PRINT = /@media print\{(\.c[\s\S]*?\})\}/g
+const paper = (s: string) => [...s.matchAll(PRINT)].map(m => m[1]).join('')
 const tr = (id: string, style: object, props: object = {}): Node =>
   text(id, FILE, {
     props: { level: 'p', runs: [{ text: FILE }], ...props },
@@ -64,7 +67,7 @@ test('compilePage keeps DOM text, shrinks flex/grid, supports span, preserves de
   assert.match(out.css, /grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
   assert.match(out.css, /-webkit-line-clamp:2/)
   assert.match(
-    out.css.slice(out.css.lastIndexOf('@media print')),
+    paper(out.css),
     /white-space:normal!important;overflow:visible!important;text-overflow:clip!important/,
   )
   const kept = compilePage(
@@ -76,6 +79,7 @@ test('compilePage keeps DOM text, shrinks flex/grid, supports span, preserves de
     { registry: reg, mode: 'live' },
   )
   assert.ok(kept.ok)
+  assert.match(paper(kept.css), /text-overflow:ellipsis/)
   assert.doesNotMatch(
     kept.css,
     /white-space:normal!important|min-width:min-content/,
@@ -140,7 +144,7 @@ test('validateSite refuses conflicts and sentValues rejects truncated text as vi
         },
       } as Node,
     ])
-    return unseenValues(doc, reg, doc.styles).length > 0
+    return unseenValues(doc, reg, defaultSiteStyles(doc.look)).length > 0
   }
   assert.deepEqual(
     [
