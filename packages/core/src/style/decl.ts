@@ -2,8 +2,10 @@ import {
   BAND_REFUSED,
   DARK_STATE_STYLES,
   DISABLED_STYLES,
+  KINDS,
   kindSpec,
   type AssetId,
+  type CoreKind,
   type Decl,
   type Ease,
   type Edge,
@@ -2305,6 +2307,51 @@ export const styleNamed = (
   const k = name.replace(/-/g, '').toLowerCase()
   return styles.find(x => x.toLowerCase() === (CSS_NAMES[k] ?? k))
 }
+/** Declarations that apply on `style.base` only. */
+const BASE_ONLY: ReadonlySet<string> = new Set([
+  'appearance',
+  'backdrop',
+  'animate',
+  'appearAfter',
+  'reveal',
+  'side',
+  'fitWidth',
+  'unitHover',
+  'queryWidth',
+])
+
+const CORE_ALLOWED = new Map<readonly string[], ReadonlySet<string>>()
+for (const kind of Object.keys(KINDS) as CoreKind[]) {
+  const plain = KINDS[kind]
+  CORE_ALLOWED.set(plain.styles, new Set<string>(plain.styles))
+  const linked = LINKABLE.includes(kind) ? specFor(kind, true) : undefined
+  if (linked) CORE_ALLOWED.set(linked.styles, new Set<string>(linked.styles))
+}
+
+const CUSTOM_ALLOWED = new WeakMap<
+  readonly string[],
+  { snapshot: string[]; set: ReadonlySet<string> }
+>()
+
+const sameStyles = (a: readonly string[], b: readonly string[]): boolean => {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+function allowedStyles(spec: KindSpec): ReadonlySet<string> {
+  const { styles } = spec
+  const core = CORE_ALLOWED.get(styles)
+  if (core) return core
+  if (!Array.isArray(styles)) return new Set<string>(styles)
+  const cached = CUSTOM_ALLOWED.get(styles)
+  if (cached && sameStyles(styles, cached.snapshot)) return cached.set
+  const snapshot = [...styles]
+  const set = new Set<string>(snapshot)
+  CUSTOM_ALLOWED.set(styles, { snapshot, set })
+  return set
+}
+
 /** With `styles`, a reference to a site colour or shadow it does not hold is a problem; without, only the shape is checked. `extraKinds` are the kinds a registry's plug-ins add. */
 export function checkStyle(
   kind: Kind,
@@ -2319,7 +2366,7 @@ export function checkStyle(
   if (!isObj(s)) return { problems: ['style must be an object'] }
   const spec = specFor(kind, linked, extraKinds)
   if (!spec) return { problems: [`${kind} is not a known kind`] }
-  const allowed = new Set<string>(spec.styles)
+  const allowed = allowedStyles(spec)
   for (const key of Object.keys(s))
     if (
       key !== 'when' &&
@@ -2328,17 +2375,6 @@ export function checkStyle(
       !(STATES as readonly string[]).includes(key)
     )
       problems.push(`style.${key.slice(0, 40)} is not a style state`)
-  const BASE_ONLY = new Set([
-    'appearance',
-    'backdrop',
-    'animate',
-    'appearAfter',
-    'reveal',
-    'side',
-    'fitWidth',
-    'unitHover',
-    'queryWidth',
-  ])
   /** One layer's declarations: only properties the kind has, each held to its own check. */
   const layer = (label: string, d: Record<string, unknown>): Decl => {
     const clean: Record<string, unknown> = {}
