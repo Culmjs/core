@@ -655,4 +655,36 @@ test('mixed-direction divided containers pin dividers to the parent side across 
       `${gridId} tablet`,
     )
   }
+
+  // Omission preservation: legacy text dir ("auto" | "rtl") and chart geometry.dir without any container props.dir keep border-inline-start-width and share the uniform divide class
+  const legacy = compile([
+    boxOf('lplain', 'row', { divide: true }, [
+      text('lp0', 'A'),
+      text('lp1', 'B'),
+    ]),
+    boxOf('lauto', 'row', { divide: true }, [
+      text('la0', 'A'),
+      text('la1', 'B', {
+        props: { level: 'p', runs: [{ text: 'B' }], dir: 'auto' },
+      }),
+    ]),
+    boxOf('lrtl', 'row', { divide: true }, [
+      text('lr0', 'A'),
+      text('lr1', 'B', {
+        props: { level: 'p', runs: [{ text: 'B' }], dir: 'rtl' },
+      }),
+    ]),
+    boxOf('lchart', 'row', { divide: true }, [
+      text('lc0', 'A'),
+      chart('lc1', { dir: 'rtl' }),
+    ]),
+  ])
+  const plainCls = clsOf(legacy.html, 'lplain')
+  for (const id of ['lplain', 'lauto', 'lrtl', 'lchart']) {
+    const c = clsOf(legacy.html, id)
+    assert.equal(c, plainCls, id)
+    const s = divCss(legacy.css, c)
+    assert.match(s, /border-inline-start-width:1px/, id)
+    assert.doesNotMatch(s, /border-(left|right)-width:1px/, id)
+  }
 })

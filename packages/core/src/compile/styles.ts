@@ -1415,27 +1415,12 @@ export function prepareStyles(
     const divided =
       props.divide === true &&
       ['row', 'column', 'grid', 'list'].includes(w.kind)
-    // A direct child whose explicit direction opposes this container's resolves border-inline-start on its outer edge; pin to the parent's start edge only when mixed.
+    // A direct container child whose explicit props.dir opposes this container's resolves border-inline-start on its outer edge; pin to the parent's start edge only when mixed.
     const divideSide: 'left' | 'right' | undefined =
       divided &&
       (w.children ?? []).some(c => {
         const cd = containerDir(c)
-        if (cd) return (cd === 'rtl') !== rtl
-        if (
-          ctx.parts &&
-          c.kind === 'text' &&
-          (c.props?.dir === 'ltr' ||
-            c.props?.dir === 'rtl' ||
-            c.props?.dir === 'auto')
-        )
-          return c.props.dir === 'auto' || (c.props.dir === 'rtl') !== rtl
-        if (c.kind === 'shape') {
-          const g = c.props?.geometry as
-            { type?: unknown; dir?: unknown } | undefined
-          if (g?.type === 'chart' && (g.dir === 'ltr' || g.dir === 'rtl'))
-            return (g.dir === 'rtl') !== rtl
-        }
-        return false
+        return cd !== undefined && (cd === 'rtl') !== rtl
       })
         ? rtl
           ? 'right'
