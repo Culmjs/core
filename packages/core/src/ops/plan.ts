@@ -491,7 +491,7 @@ export type Ahead = {
 }
 
 /** Whether two values are written as the same JSON text, the order of the keys included. */
-const sameText = (a: unknown, b: unknown): boolean => {
+export const sameText = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true
   if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false
   if (Array.isArray(a) !== Array.isArray(b)) return false
@@ -548,13 +548,14 @@ export function planTwice(
   return p
 }
 
-/** `plan` for a runtime surface, without the site's operations and checks and the diff, so the surface client leaves them out: a surface compares what it draws. */
+/** `plan` for a runtime surface, without the site's operations and checks and the diff, so the surface client leaves them out: a surface compares what it draws. `passes` is told the result and says whether it needs no check. */
 export function planSurface(
   doc: SiteDocument,
   registry: Registry,
   request: SurfaceRequest,
   allow: Allow | undefined,
   profile: SurfaceProfile,
+  passes?: (work: SiteDocument) => boolean,
 ): { ok: true; doc: SiteDocument } | Extract<PlanResult, { ok: false }> {
   return planWith(
     SURFACE_TABLE,
@@ -567,6 +568,12 @@ export function planSurface(
     request,
     allow,
     profile,
+    {
+      known: doc =>
+        passes?.(doc)
+          ? { ok: true, doc, created: [], changed: [], pages: [], notes: [] }
+          : undefined,
+    },
   )
 }
 
@@ -583,7 +590,7 @@ function planWith(
   surface?: SurfaceProfile,
   twice?: {
     known(work: SiteDocument): Ahead['plan'] | undefined
-    told(checked: Ahead['checked']): void
+    told?(checked: Ahead['checked']): void
   },
 ): PlanResult {
   try {
@@ -632,7 +639,7 @@ function planWith(
     const dropped0 = droppedValue?.(doc, work)
     if (dropped0) return { ok: false, problems: [dropped0] }
     const checked = checkedCore(work, registry, surface, checks)
-    twice?.told(checked)
+    twice?.told?.(checked)
     const first = checked.problems
     const problems =
       first.length && !surface && checks?.allProblems
