@@ -687,7 +687,10 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     ms.forEach(m =>
       m.addedNodes.forEach((x: J) => {
         // a live row, as the live script put it in
-        if ('_R' in x && ga(x, 'data-r') == '') dress(x, x._R)
+        if ('_R' in x && ga(x, 'data-r') == '') {
+          x._dress = dress
+          dress(x, x._R)
+        }
         if (x.nodeType == 1) wire(x)
       }),
     )

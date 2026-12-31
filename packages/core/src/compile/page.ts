@@ -102,6 +102,8 @@ import {
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
+  POLLING_SCRIPT,
+  POLLING_INTEGRITY,
   ROWS_INTEGRITY,
   ROWS_PATH,
   ROWS_SCRIPT,
@@ -982,12 +984,15 @@ export type SiteStates = {
   held: ReadonlySet<string>
   /** A button that a `when` hides or shows, itself or with the block around it, may hide itself. */
   swaps: boolean
+  /** All pages use the same live.js, also when a swap brings in the first timed list. */
+  polling: boolean
 }
 export function statesOf(doc: SiteDocument): SiteStates {
   const held = new Set<string>()
   const pressable = (w: Node): boolean =>
     (w.kind === 'button' && !!w.on?.length) || !!w.children?.some(pressable)
-  let swaps = false
+  let swaps = false,
+    polling = false
   // pages made from rows share one tree
   for (const t of new Set([
     ...chromeRoots(doc),
@@ -995,6 +1000,7 @@ export function statesOf(doc: SiteDocument): SiteStates {
     ...doc.components.map(x => x.root),
   ]))
     walk(t, w => {
+      polling ||= typeof w.live?.load === 'object'
       swaps ||=
         Array.isArray(w.style?.when) &&
         w.style.when.some(x =>
@@ -1004,7 +1010,7 @@ export function statesOf(doc: SiteDocument): SiteStates {
       for (const x of Array.isArray(w.state) ? w.state : [])
         if (isObj(x) && typeof x.name === 'string') held.add(x.name)
     })
-  return { held, swaps }
+  return { held, swaps, polling }
 }
 
 /**
@@ -1518,6 +1524,10 @@ export function build(
   const moduleBytes =
     islands.reduce((n, u) => n + (u.def.surface ? 0 : u.file.bytes), 0) +
     frames.reduce((n, f) => n + f.script.module, 0)
+  const liveScript = others.states.polling ? POLLING_SCRIPT : LIVE_SCRIPT
+  const liveIntegrity = others.states.polling
+    ? POLLING_INTEGRITY
+    : LIVE_INTEGRITY
   const roomForNav =
     !(toolFile || search || tools) ||
     siteCount + islands.length + 12 < BUDGETS.elements
@@ -1529,7 +1539,7 @@ export function build(
       (search ? byteLength(SEARCH_SCRIPT) : 0) +
       moduleBytes +
       byteLength(NAV_SCRIPT) +
-      (live?.used ? byteLength(LIVE_SCRIPT) : 0) +
+      (live?.used ? byteLength(liveScript) : 0) +
       (hasIslands ? byteLength(ISLANDS_SCRIPT) : 0) +
       frames.length * byteLength(FRAME_SCRIPT) <=
       options.registry.limits.appScripts
@@ -1543,7 +1553,7 @@ export function build(
     scripts.push({
       name: 'live',
       src: `/${LIVE_PATH}`,
-      integrity: LIVE_INTEGRITY,
+      integrity: liveIntegrity,
     })
   if (swaps)
     scripts.push({
@@ -1662,7 +1672,7 @@ export function build(
         attrs: {
           defer: true,
           src: `/${LIVE_PATH}`,
-          integrity: LIVE_INTEGRITY,
+          integrity: liveIntegrity,
         },
         raw: { kind: 'script', content: '' },
       },
@@ -1868,7 +1878,7 @@ export function build(
         gpuLoader: byteLength(GPU_LOADER_SCRIPT) + Number(inline.length > 1),
         gpuHost: byteLength(GPU_HOST_SCRIPT),
       }),
-      ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
+      ...(live?.used && { live: byteLength(liveScript) }),
       ...(rows && { rows: byteLength(ROWS_SCRIPT) }),
       ...(swaps && { nav: byteLength(NAV_SCRIPT) }),
       ...(pointer && { pointer: byteLength(POINTER_SCRIPT) }),
@@ -1940,7 +1950,7 @@ export function build(
       assets: [
         ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
         ...(rows ? [{ path: ROWS_PATH, content: ROWS_SCRIPT }] : []),
-        ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
+        ...(live?.used ? [{ path: LIVE_PATH, content: liveScript }] : []),
         ...(swaps ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
         ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
         ...(beacon ? [{ path: BEACON_PATH, content: BEACON_SCRIPT }] : []),

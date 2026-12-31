@@ -11,6 +11,7 @@ import {
   buildSite,
   everyProblem,
   lossNotices,
+  openWhole,
 } from '../build/bundle.ts'
 import { readAsset } from '../folder/files.ts'
 import { parseFile } from '../folder/jsonc.ts'
@@ -851,11 +852,15 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       return 0
     }
 
-    // only a session opens the folder again: another command would copy the site for nothing
-    const project: Project = await openProject(cwd, {
+    const opened = await (
+      command === 'build' || command === 'check' ? openWhole : openProject
+    )(cwd, {
       plugins,
+      // only a session opens the folder again: another command would copy the site for nothing
       cache: command === 'mcp',
     })
+    if ('problems' in opened) return (show(opened.problems), 1)
+    const project: Project = opened
     const { loaded } = project
     // a plug-in, a block file or a data field that fails leaves no registry to serve; any other problem is the agent's to see, located
     const registryProblem = (p: Located) =>
