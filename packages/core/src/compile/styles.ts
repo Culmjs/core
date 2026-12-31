@@ -24,6 +24,7 @@ import { checkIconSize } from '../document/icons.ts'
 import {
   LAYERS,
   STYLE_GROUPS,
+  containerDir,
   isLinked,
   isOff,
   openedBy,
@@ -359,9 +360,10 @@ export function prepareStyles(
   const prefix = classStart(ctx.prefix ?? '')
   // A class rule names a look font by the look's variable, which holds the same stack; the look block itself keeps `ctx.style`, or it would write `--s-head:var(--s-head)`.
   const { headingFont, bodyFont, labelFont } = ctx.look
-  const declStyle: StyleCtx = {
+  const pageRtl = ctx.dir === 'rtl'
+  const pageDeclStyle: StyleCtx = {
     ...ctx.style,
-    rtl: ctx.dir === 'rtl',
+    rtl: pageRtl,
     fontFamily: ref => {
       const stack = ctx.style.fontFamily(ref)
       return stack === undefined
@@ -375,7 +377,12 @@ export function prepareStyles(
               : stack
     },
   }
-  const rtl = ctx.dir === 'rtl'
+  const rtlDeclStyle: StyleCtx = pageRtl
+    ? pageDeclStyle
+    : { ...pageDeclStyle, rtl: true }
+  const ltrDeclStyle: StyleCtx = pageRtl
+    ? { ...pageDeclStyle, rtl: false }
+    : pageDeclStyle
   // Stored values are checked again here, as at save: a site's styles that fail fall back to the defaults, and a block's style that fails writes nothing.
   const pluginStyles = ctx.plugin ?? { colors: [], shadows: [] }
   const pluginColors = new Set(pluginStyles.colors.map(c => c.id))
@@ -398,7 +405,7 @@ export function prepareStyles(
   const textStyles = siteStyles.text
   const print =
     ctx.print && ctx.mode === 'live'
-      ? ctx.parts?.sitePrint(t, ctx.look, siteStyles, declStyle, ctx.moved)
+      ? ctx.parts?.sitePrint(t, ctx.look, siteStyles, pageDeclStyle, ctx.moved)
       : undefined
   // `extra` writes more base rules for the class, right after its own; its `key` puts what they depend on in the dedup key.
   const classes = new Map<
@@ -547,7 +554,8 @@ export function prepareStyles(
     classOf.set(id, e.cls)
   }
 
-  walk(t, (w, p) => {
+  const styleNode = (w: Node, p: Node | null, rtl: boolean) => {
+    const declStyle = rtl ? rtlDeclStyle : ltrDeclStyle
     const link = isLinked(w)
     const spec = specFor(w.kind, link, ctx.kinds)
     // a kind the core does not know (a plug-in's) has no defaults here: it writes no rules
@@ -2402,7 +2410,13 @@ export function prepareStyles(
         control,
         cw.length || ca.length || cs
           ? {
-              key: JSON.stringify([cw, ca, cs ?? '', arrowed]),
+              key: JSON.stringify([
+                cw,
+                ca,
+                cs ?? '',
+                arrowed,
+                ...(arrowed && rtl !== pageRtl ? [rtl] : []),
+              ]),
               when: (cls: string) => {
                 const css =
                   (whenFn(cw, false)?.(cls) ?? '') +
@@ -2701,7 +2715,14 @@ export function prepareStyles(
           )
       })
     }
-  })
+  }
+  const visit = (w: Node, p: Node | null, inheritedRtl: boolean) => {
+    const ownDir = containerDir(w)
+    const rtl = ownDir ? ownDir === 'rtl' : inheritedRtl
+    styleNode(w, p, rtl)
+    for (const c of w.children ?? []) visit(c, w, rtl)
+  }
+  visit(t, null, pageRtl)
 
   const all = [...classes.values()]
   const clsOf = (ids: string[]) => [
