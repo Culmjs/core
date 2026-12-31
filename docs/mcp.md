@@ -47,6 +47,8 @@ const server = createMcpServer({
 
 For an agent host, register one **stdio** server: executable `<site>/node_modules/.bin/culm`, arguments `["mcp"]`, working directory `<site>` (the folder containing `culm.json`). Use the revision from `describe` for the first write and the **returned** revision for subsequent edits. The `baseRevision` values `0` and `1` in the examples below stand for those two: a site kept as a folder does not start at revision 0, and a write sent with a revision the site is not at is refused with `REVISION_CONFLICT`.
 
+Keep each request on standard input within the SDK's 10 MiB buffer, including the final newline. If the buffer fills beyond that limit, `culm mcp` writes the reason to standard error, closes any local HTTP listener and exits with status 1. Restart the server and send smaller requests.
+
 ### Write in a familiar format
 
 In `--full` mode `write` can also import existing page source. For example, this replaces the content of the home page with a custom responsive section:
