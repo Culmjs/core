@@ -23,6 +23,7 @@ const hosts = [
  * - `_N` on a row: the rows script's filters leave it out; `_V` on the document: the list tools' draw, which that script calls for a list they
  *   work on (`_b`), with the tag it is filtered by (`_D`)
  * - `_R`: the data of a row, which `liveHost` puts on the row it draws and `rowsHost` reads; on the document the run-once mark of the reading part of `base`
+ * - `_dress`: the hook `rowsHost` puts on a live row so `liveHost` can refresh its controls when the row stays in place
  * - `_a`, `_c`, `_d`, `_L` on a live node: its request, its setting, the rows drawn and whether a write is on its way, by which `rowsHost` empties
  *   a live node of a sheet that another row opens; by `_L` `agentTools` knows that a second press sends nothing
  * - `_L`, `_k`: on the document the run-once marks of the layer and keys parts of `base`, on an element a write on its way and the tools
@@ -56,6 +57,7 @@ const shared: Record<string, string[]> = {
   _culmTool: ['agentHost.ts', 'agentTools.ts'],
   _Q: ['base.ts', 'agentTools.ts'],
   _R: ['liveHost.ts', 'rowsHost.ts', 'base.ts'],
+  _dress: ['liveHost.ts', 'rowsHost.ts'],
   _L: ['liveHost.ts', 'rowsHost.ts', 'base.ts', 'agentTools.ts'],
   _k: ['toolsHost.ts', 'base.ts'],
   _W: ['base.ts', 'rowsHost.ts'],
