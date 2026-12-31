@@ -961,13 +961,13 @@ export async function fetchFor(
         },
       ],
     }
+  const data = { rows: await readRows(dir) }
   const base = doc.styles ?? defaultSiteStyles(doc.look)
   const styles = o.registry ? withPluginStyles(base, o.registry.styles()) : base
   const need = new Set(['latin'])
   if (families.size) {
     // latin always; the other subsets only where the text of the site or of this batch touches them (text written later is for `culm check`)
     const said: string[] = []
-    const data = { rows: await readRows(dir) }
     for (const r of [
       ...doc.pages.map(p => p.root),
       ...chromeRoots(doc),

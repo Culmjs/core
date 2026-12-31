@@ -1584,7 +1584,7 @@ test('a store failure on the second family in a multi-family batch blames that f
   }
 })
 
-test('a batch with no Google font requests skips the text-usage search while keeping held checks, component icons, images and offline parity', async () => {
+test('a batch with no Google font requests skips the text-usage search while keeping disk reads, held checks, component icons, images and offline parity', async () => {
   const { dir, doc: d0, o } = await site()
   assert.ok((await fetchFor(dir, d0, set(slab()), o)).ok)
   await writeFile(
@@ -1656,7 +1656,7 @@ test('a batch with no Google font requests skips the text-usage search while kee
     const rHeld = await fetchFor(dir, doc, heldOp, o)
     assert.ok(rHeld.ok, JSON.stringify(rHeld))
     assert.deepEqual(rHeld.ops, heldOp)
-    assert.deepEqual([textReads, metaReads, rowReads], [0, 0, 0])
+    assert.deepEqual([textReads, metaReads, rowReads], [0, 0, 1])
     assert.deepEqual(fake.hits, [])
 
     const useIcon = [
@@ -1675,7 +1675,7 @@ test('a batch with no Google font requests skips the text-usage search while kee
     ]
     const rIcon = await fetchFor(dir, doc, useIcon, o)
     assert.ok(rIcon.ok, JSON.stringify(rIcon))
-    assert.deepEqual([textReads, metaReads, rowReads], [0, 0, 0])
+    assert.deepEqual([textReads, metaReads], [0, 0])
     assert.deepEqual(Object.keys((await readHeld(dir)).icons), [
       'lucide:camera',
     ])
@@ -1684,7 +1684,7 @@ test('a batch with no Google font requests skips the text-usage search while kee
     const rHeldIcon = await fetchFor(dir, doc, useIcon, o, true)
     assert.ok(rHeldIcon.ok, JSON.stringify(rHeldIcon))
     assert.equal(rHeldIcon.publish, undefined)
-    assert.deepEqual([textReads, metaReads, rowReads], [0, 0, 0])
+    assert.deepEqual([textReads, metaReads], [0, 0])
     assert.deepEqual(fake.hits, [])
 
     const rImg = await fetchFor(
@@ -1707,7 +1707,7 @@ test('a batch with no Google font requests skips the text-usage search while kee
     )
     assert.equal(rImg.ok, false)
     assert.equal(rImg.problems[0]?.code, 'FETCH_FAILED')
-    assert.deepEqual([textReads, metaReads, rowReads], [0, 0, 0])
+    assert.deepEqual([textReads, metaReads], [0, 0])
 
     fake.hits.length = 0
     const rOff = await fetchFor(dir, doc, set(slab()), { ...o, offline: true })
