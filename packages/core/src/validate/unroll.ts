@@ -27,7 +27,7 @@ import {
   slotOf,
   runChange,
 } from '../document/components.ts'
-import { blockIds, resolvePart } from '../document/tree.ts'
+import { blockIds, copyJson, resolvePart } from '../document/tree.ts'
 import { touched } from '../document/samples.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import { checkSiteStyles, stylesOf } from '../style/siteStyles.ts'
@@ -184,7 +184,7 @@ export function unrollInstances(
     if (deep) return ((state.over = true), null)
     if (state.n + size > MAX_NODES) return ((state.over = true), null)
     state.n += size
-    const tree = structuredClone(env.masterRoot?.(c.root) ?? c.root)
+    const tree = copyJson(env.masterRoot?.(c.root) ?? c.root)
     const parts = new Map<string, Node>()
     walk(tree, x => void parts.set(x.id, x))
     const props = Array.isArray(c.props) ? c.props : []

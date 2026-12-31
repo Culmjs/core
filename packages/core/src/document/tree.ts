@@ -195,11 +195,31 @@ export const drawsItems = (w: Node): boolean =>
   w.kind === 'list' ||
   (w.kind === 'grid' && (w.repeat !== undefined || w.repeated !== undefined))
 
+/** A copy of plain JSON that shares nothing, not even an object `v` holds twice, and leaves undefined values out as JSON does. */
+export function copyJson<T>(v: T): T {
+  if (typeof v !== 'object' || v === null) return v
+  if (Array.isArray(v)) return v.map(copyJson) as T
+  const out: Record<string, unknown> = {}
+  for (const [k, x] of Object.entries(v)) {
+    if (x === undefined) continue
+    // a plain write of this name would set the prototype
+    if (k === '__proto__')
+      Object.defineProperty(out, k, {
+        value: copyJson(x),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      })
+    else out[k] = copyJson(x)
+  }
+  return out as T
+}
+
 /** Names every descendant `<rootId>.<localId>`, gives the root `rootId`, and rewrites internal references. */
 export function blockIds(rootId: string, w: Node): Node {
-  // A JSON copy, not structuredClone: structuredClone keeps a style object that several nodes share as one object,
-  // so a hide switch written through one node would hide them all. Nodes are plain JSON.
-  const copy: Node = JSON.parse(JSON.stringify(w))
+  // Not structuredClone: it keeps a style object that several nodes share as one object, so a hide switch written through
+  // one node would hide them all. Nodes are plain JSON.
+  const copy = copyJson(w)
   const local = new Map<string, string>([[w.id, rootId]])
   walk(copy, (x, p) => {
     if (p) local.set(x.id, `${rootId}.${x.id}`)

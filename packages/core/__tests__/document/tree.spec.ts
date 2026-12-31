@@ -12,6 +12,7 @@ import {
 } from '../../src/document/index.ts'
 import {
   blockIds,
+  copyJson,
   localTarget,
   orderedChildren,
   refsTo,
@@ -99,6 +100,16 @@ test('a copied block never shares a style object between nodes', () => {
   copy.children![0].style!.base!.hidden = true
   assert.equal(copy.children![1].style!.base!.hidden, undefined)
   assert.equal(Object.hasOwn(shared.base, 'hidden'), false)
+})
+
+test('copyJson copies as JSON does and shares nothing', () => {
+  const x: unknown = JSON.parse('{"__proto__":{"a":1},"b":[null,{"c":""}]}')
+  assert.equal(JSON.stringify(copyJson(x)), JSON.stringify(x))
+  assert.equal(Object.getPrototypeOf(copyJson(x)), Object.prototype)
+  const twice = { a: 1 }
+  const copy = copyJson({ x: twice, y: twice, z: undefined })
+  assert.notEqual(copy.x, copy.y)
+  assert.deepEqual(Object.keys(copy), ['x', 'y'])
 })
 
 test('insert, remove, replace and parentOf leave the input alone', () => {
