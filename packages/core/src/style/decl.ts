@@ -1678,10 +1678,6 @@ export const PROPS = {
     css: (v: number) =>
       `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${v};overflow:hidden`,
   },
-  // Single-line ellipsis: keeps text on one line, clips overflow with an ellipsis and lets the box shrink.
-  truncate: flag(
-    'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%',
-  ),
   // Custom properties only: the text's own `::first-letter` rule (styles.ts) reads them, and `initial` leaves each at the browser's value.
   dropCap: {
     forms: `{"lines":2 to 6,"color"?:${COLOR_FORMS},"font"?:the forms of font}, or "none"`,
@@ -1732,6 +1728,11 @@ export const PROPS = {
       `-webkit-hyphens:${v};hyphens:${v};text-wrap:${v === 'auto' ? 'pretty' : 'wrap'}`,
   },
   balance: flag('text-wrap:balance'),
+  // Single-line ellipsis: keeps text on one line, clips overflow with an ellipsis and lets the box shrink.
+  // After `hyphens` and `balance`, whose `text-wrap` would let the line break again.
+  truncate: flag(
+    'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%',
+  ),
   // Only the strength is written here; compile.ts draws the noise in one shared rule per page (a ::before under the content).
   grain: {
     forms: '0 to 1 in steps of 0.05',

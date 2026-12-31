@@ -27,6 +27,12 @@ test('truncate emits ellipsis CSS, preserves explicit widths, undoes on later la
     declCss({ truncate: true, minWidth: px(80), maxWidth: px(180) }, ctx),
     'min-width:80px;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis',
   )
+  // the one line wins over what sets `text-wrap`
+  for (const more of [{ balance: true }, { hyphens: 'auto' }] as const)
+    assert.match(
+      declCss({ truncate: true, ...more }, ctx),
+      /text-wrap:.*;white-space:nowrap/,
+    )
   assert.equal(declCss({ truncate: false }, ctx), '')
   assert.equal(
     declCss({ truncate: false }, ctx, true),
