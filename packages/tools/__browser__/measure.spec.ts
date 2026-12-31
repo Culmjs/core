@@ -1214,3 +1214,39 @@ test('a page made from each row is measured on its first row, and one with no ro
     1,
   )
 })
+
+/** Makes the intro 600 px wide on a phone, as an island that answers a resize may. */
+const LATE = `const fit=()=>{const e=document.querySelector('[data-id=intro]');if(e)e.style.cssText=innerWidth<500?'width:600px;max-width:none':''}`
+for (const [when, script] of [
+  [
+    'a ResizeObserver',
+    `addEventListener('DOMContentLoaded',()=>new ResizeObserver(fit).observe(document.body))`,
+  ],
+  [
+    'one animation frame',
+    `addEventListener('resize',()=>requestAnimationFrame(fit))`,
+  ],
+  [
+    'two animation frames',
+    `addEventListener('resize',()=>requestAnimationFrame(()=>requestAnimationFrame(fit)))`,
+  ],
+] as const)
+  test(`a block that a script makes too wide after a change of width, in ${when}, is found`, async () => {
+    const o = await openBrowser({ initScript: `{${LATE};${script}}` })
+    assert.ok(o.ok)
+    try {
+      for (let i = 0; i < 5; i++) {
+        const r = await runMeasure(
+          input({ browser: o.browser, pages: ['home'], widths: [1280, 390] }),
+        )
+        assert.deepEqual(r.incomplete, [])
+        const found = r.findings.filter(f => f.nodes.includes('intro'))
+        assert.ok(
+          found.some(f => f.width === 390 && f.class <= 2 && !f.advice),
+          `run ${i}: ${JSON.stringify(r.findings.map(f => [f.check, f.width, f.nodes]))}`,
+        )
+      }
+    } finally {
+      await o.browser.close()
+    }
+  })
