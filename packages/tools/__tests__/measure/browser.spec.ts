@@ -205,6 +205,9 @@ test('a frozen Chrome is asked for a page once, and the pages after it are not w
     revision: 0,
     browser: o.browser,
   }).then(r => (report = r))
+  // the clock starts once Chrome was asked: the run may take long to get there on a busy machine
+  while (!(await chrome.sent('Target.createTarget')))
+    await new Promise(r => setImmediate(r))
   const waited = await pass(() => !!report, 5000)
   mock.timers.reset()
   assert.ok(waited <= 130_000, `waited ${waited} ms`)
@@ -212,8 +215,6 @@ test('a frozen Chrome is asked for a page once, and the pages after it are not w
   assert.equal(said.length, 3)
   assert.match(said[0]!, /Target\.createTarget did not answer/)
   for (const m of said.slice(1)) assert.match(m, /Chrome stopped answering/)
-  while (!(await chrome.sent('Target.createTarget')))
-    await new Promise(r => setTimeout(r, 20))
   assert.equal(await chrome.sent('Target.createTarget'), 1)
 })
 
