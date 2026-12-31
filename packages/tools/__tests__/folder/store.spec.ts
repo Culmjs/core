@@ -3117,3 +3117,33 @@ test('taking a stale lock over removes the temporary files its holder could stil
     ]),
   )
 })
+
+test('a lock whose process is not found here is taken over at once, unless it names another host: that one is waited for until it is old', async () => {
+  const gone = { pid: 99_999_999, token: 'x' }
+  const enter = async (lock: object, ms: number, old = false) => {
+    const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+    made.push(dir)
+    const path = join(dir, '.culm/lock')
+    await mkdir(dirname(path))
+    await writeFile(path, JSON.stringify({ ...lock, time: Date.now() }))
+    if (old) age(dir)
+    let inside = false
+    const held = withFolderLock(dir, async () => {
+      inside = true
+      return JSON.parse(readFileSync(path, 'utf8'))
+    })
+    for (const end = Date.now() + ms; !inside && Date.now() < end;)
+      await new Promise(r => setTimeout(r, 20))
+    const waited = !inside
+    if (waited) rmSync(path)
+    return { waited, ours: await held }
+  }
+  // the locks of beta.11 and before name no host
+  const { waited, ours } = await enter(gone, 5000)
+  assert.equal(waited, false)
+  assert.equal(ours.pid, process.pid)
+  assert.equal((await enter({ ...gone, host: ours.host }, 5000)).waited, false)
+  const other = { ...gone, host: `${ours.host}-container` }
+  assert.equal((await enter(other, 300)).waited, true)
+  assert.equal((await enter(other, 5000, true)).waited, false)
+})

@@ -16,6 +16,7 @@ import {
   stat,
   utimes,
 } from 'node:fs/promises'
+import { hostname } from 'node:os'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Limits, Registry, SiteDocument } from '@culmjs/core'
@@ -300,6 +301,9 @@ async function putAtomic(
   }
 }
 
+/** Where a process id means something: a container, or Linux inside Windows (which has the host name of Windows), has ids of its own. */
+const host = () => `${process.platform} ${hostname()}`
+
 /** If writing fails, remove only the file we opened. Another writer may have taken over. */
 async function createLockFile(path: string, payload: string) {
   const fh = await open(path, 'wx')
@@ -339,7 +343,12 @@ async function writeLock(
   mode: 'create' | 'replace',
 ) {
   const tmp = join(dirname(path), `lock.${token}`)
-  const payload = JSON.stringify({ pid: process.pid, time: now(), token })
+  const payload = JSON.stringify({
+    pid: process.pid,
+    host: host(),
+    time: now(),
+    token,
+  })
   await createLockFile(tmp, payload)
   try {
     if (mode === 'replace') await rename(tmp, path)
@@ -357,7 +366,7 @@ function lockStale(
 ) {
   // Older writers and disks without hard links open the lock before filling it.
   if (cur === '') return unchanged >= EMPTY_LOCK_GRACE_MS
-  let info: { pid?: unknown; time?: number }
+  let info: { pid?: unknown; host?: unknown; time?: number }
   try {
     info = JSON.parse(cur)
   } catch {
@@ -367,7 +376,8 @@ function lockStale(
   return (
     now - time > LOCK_STALE_MS ||
     unchanged >= LOCK_STALE_MS ||
-    !processAlive(info?.pid)
+    // a process that is not found here may live on another host; a lock of an older Culm names none and is taken for one of ours
+    ((info?.host ?? host()) === host() && !processAlive(info?.pid))
   )
 }
 
