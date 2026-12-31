@@ -46,6 +46,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Culm reads the files of a [folder site](docs/folder-sites.md) faster, and `culm mcp` keeps less than half as much of a large site in memory. Files with comments or trailing commas are read as before ([#72](https://github.com/Culmjs/core/issues/72)).
 - One small [MCP](docs/mcp.md) `write` no longer checks and compiles the whole site several times, so an edit on a large site takes a fraction of the time ([#73](https://github.com/Culmjs/core/issues/73)).
 - Writing many edits to one large page of a [folder site](docs/folder-sites.md) takes less time, because Culm parses the page less often ([#89](https://github.com/Culmjs/core/issues/89)).
+- Checking a site takes about two thirds of the time or less ([#68](https://github.com/Culmjs/core/issues/68)).
+- Compiling pages takes about half the time, and the output is the same ([#70](https://github.com/Culmjs/core/issues/70)).
+- An edit takes half the time or less in Culm itself. It no longer copies and checks parts of the site that it did not touch ([#69](https://github.com/Culmjs/core/issues/69)).
+- A site whose components with motions are nested past the limit is refused in milliseconds, not seconds ([#81](https://github.com/Culmjs/core/issues/81)).
+- A new title or description of a page no longer compiles every page again. Only the pages that can show it are compiled: those with a menu or a search list, and all of them when the header, the footer or a component has one ([#71](https://github.com/Culmjs/core/issues/71)).
 
 ## In short
 

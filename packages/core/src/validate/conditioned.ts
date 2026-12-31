@@ -1,5 +1,6 @@
 import type { Node, Problem, SiteDocument } from '../document/index.ts'
 import { walkWithAncestors } from '../document/required.ts'
+import { walk } from '../document/tree.ts'
 import type { Registry } from '../registry/index.ts'
 import {
   eachHeld,
@@ -12,6 +13,14 @@ import {
 
 /** A site's check on a change: a required form or field stays out of conditions. A surface refuses it in the document itself (`surfaceProblems`). */
 
+const mayHold = (root: Node) => {
+  let any = false
+  walk(root, w => {
+    any ||= w.kind === 'form' || w.kind === 'field' || w.kind === 'instance'
+  })
+  return any
+}
+
 /** Every form and every field of the trees the page is built from, in document order, and whether it can be left out: repeated rows or a show condition on it or an ancestor, or a page that is off. */
 function heldOf(doc: SiteDocument, registry: Registry) {
   const out: {
@@ -23,7 +32,11 @@ function heldOf(doc: SiteDocument, registry: Registry) {
     field: boolean
   }[] = []
   // each form or field of a copy carries its name, which the unroll copies along: every use of a component's form says which it is
-  const copy = structuredClone(doc)
+  // a page with neither, nor a component that may bring one, has nothing to list
+  const copy = structuredClone({
+    ...doc,
+    pages: doc.pages.filter(p => mayHold(p.root)),
+  })
   eachHeld(copy, (n, source) => {
     ;(n as Node & { $source?: string }).$source = source
   })
@@ -74,6 +87,8 @@ export function conditionedRequired(
   try {
     // which form or field of `before` each name stands for now; a name with no entry is a new one
     const ids = new Map([...sourcesOf(before)].map(s => [s, s]))
+    // none that could have been put under a condition
+    if (!ids.size) return undefined
     const unconditioned = (forms: Held) =>
       new Set(
         forms

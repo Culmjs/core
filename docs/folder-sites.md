@@ -824,7 +824,7 @@ The reload and overlay code is added by the server to what it serves. It is in n
 
 A page whose sources did not change since the last build is taken from that build, and is the same byte for byte. `culm build` then prints how many: `Reused 199 of 200 pages.`
 
-- A word, or a row of `data/`, compiles the pages that use it. A change of the header, the footer, a piece, the look, a font, an icon, a language, a limit, `assets/`, or the title or address of a page compiles every page, as every page may show it.
+- A word, or a row of `data/`, compiles the pages that use it. A change of the header, the footer, a piece, the look, a font, an icon, a language, a limit, `assets/`, or the address of a page compiles every page, as every page may show it. A new title, description or menu word of a page compiles that page and the pages with a menu or a search list; a menu or a search list in the header, the footer or a piece is on every page.
 - A page that is added, taken away or moved in the `pages` list compiles every page too, also when no menu shows it. So does a row that is added to a list pages are made from, and any other setting of a page beside its blocks, such as its description.
 - The checks of the whole site always run, so a link to a part you removed is reported on a page that was not compiled.
 - The pages are kept in `node_modules/.cache/culm/`. A site with no `node_modules` folder keeps none. Nor does one with a code plug-in, whose code can change with no new version, or one where `.cache` or a folder in it is a symbolic link (`node_modules` itself may be one).

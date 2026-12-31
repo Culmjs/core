@@ -107,12 +107,20 @@ const scrollsAt = ({ style: st }: Node, width: View['width']) =>
  * The pictures near the top in one view: the header's, the page's first, and a few of its first section, of which a block that scrolls
  * shows one.
  */
-function nearTop(root: Node, header: Node, view: View, site: Opening): Node[] {
+function nearTop(
+  root: Node,
+  header: Node,
+  view: View,
+  site: Opening,
+  /** The blocks with a picture somewhere in them: no other is looked into. */
+  holds: ReadonlySet<Node>,
+): Node[] {
   // those of a block that scrolls after its first: they count, and wait
   const behind = new Set<Node>()
   const kids = (w: Node, opening: Opening) =>
     orderedChildren(w).filter(c => showsAtOnce(c, view, openingOf(c, opening)))
   const pictures = (w: Node, above: Opening): Node[] => {
+    if (!holds.has(w)) return []
     const opening = openingOf(w, above)
     // a live row's picture has no file until the answer comes
     if (w.kind === 'image') return w.bind?.src ? [] : [w]
@@ -124,7 +132,7 @@ function nearTop(root: Node, header: Node, view: View, site: Opening): Node[] {
   const all = openingOf(header, site)
   const inRoot = openingOf(root, all)
   const shown = (w: Node) => showsAtOnce(w, view, openingOf(w, all))
-  const sections = shown(root) ? kids(root, inRoot) : []
+  const sections = holds.has(root) && shown(root) ? kids(root, inRoot) : []
   const [first] = sections
   return [
     ...(shown(header) ? pictures(header, site) : []),
@@ -298,7 +306,18 @@ export function planPictures(
       v => `site.${v.name}=${v.secret ? 'unset' : String(v.initial)}`,
     ),
   )
-  const now = new Set(VIEWS.flatMap(view => nearTop(root, header, view, site)))
+  const holds = new Set<Node>()
+  const seek = (w: Node): boolean => {
+    let any = w.kind === 'image'
+    for (const c of w.children ?? []) if (seek(c)) any = true
+    if (any) holds.add(w)
+    return any
+  }
+  seek(header)
+  seek(root)
+  const now = new Set(
+    VIEWS.flatMap(view => nearTop(root, header, view, site, holds)),
+  )
   const trees = [header, root, footer]
   const moved = movedIn(trees)
   const sudden = unannounced(trees)

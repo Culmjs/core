@@ -36,28 +36,23 @@ export const whenDecls = (x: unknown): [WhenPart, Decl][] =>
     : []
 
 /** Every declaration a style holds with its path: its layers, then the layers that react to a state, then the `atWidth` and `has` entries. */
-export const declPaths = (s: Style | undefined): [string, Decl][] =>
-  isObj(s)
-    ? [
-        ...STATES.flatMap(k =>
-          isObj(s[k]) ? [[`style.${k}`, s[k] as Decl] as [string, Decl]] : [],
-        ),
-        ...(Array.isArray(s.when) ? s.when : []).flatMap((x, i) =>
-          whenDecls(x).map(([k, d]): [string, Decl] => [
-            `style.when[${i}].${k}`,
-            d,
-          ]),
-        ),
-        ...(['atWidth', 'has'] as const).flatMap(k =>
-          (Array.isArray(s[k]) ? (s[k] as { decl?: unknown }[]) : []).flatMap(
-            (x, i) =>
-              isObj(x) && isObj(x.decl)
-                ? [[`style.${k}[${i}].decl`, x.decl as Decl] as [string, Decl]]
-                : [],
-          ),
-        ),
-      ]
-    : []
+export function declPaths(s: Style | undefined): [string, Decl][] {
+  const out: [string, Decl][] = []
+  if (!isObj(s)) return out
+  for (const k of STATES)
+    if (isObj(s[k])) out.push([`style.${k}`, s[k] as Decl])
+  if (Array.isArray(s.when))
+    s.when.forEach((x, i) => {
+      for (const [k, d] of whenDecls(x)) out.push([`style.when[${i}].${k}`, d])
+    })
+  for (const k of ['atWidth', 'has'] as const)
+    if (Array.isArray(s[k]))
+      (s[k] as { decl?: unknown }[]).forEach((x, i) => {
+        if (isObj(x) && isObj(x.decl))
+          out.push([`style.${k}[${i}].decl`, x.decl as Decl])
+      })
+  return out
+}
 
 /** Every declaration a style holds: its layers, the layers that react to a state, and the `atWidth` and `has` entries. */
 export const declsOf = (s: Style | undefined): Decl[] =>
