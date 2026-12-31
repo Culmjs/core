@@ -142,18 +142,19 @@ Cost: the navigation script is 2,499 bytes.
 
 A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, measured from the build:
 
-| Script                                                    | Bytes |
-| --------------------------------------------------------- | ----: |
-| live                                                      | 5,107 |
-| navigation                                                | 2,496 |
-| islands (+broker)                                         | 2,852 |
-| pointer (`track`)                                         | 1,036 |
-| `page.js`: copy, progress, scheme                         | 1,480 |
-| `list-tools.js`: filter, more, turn                       | 2,574 |
-| `tools.js`: a page with some of both, in place of the two | 3,693 |
-| `rows.js`: rows and lists by their data                   | 9,997 |
-| the scheme's restore, on a page with a scheme button      |   275 |
-| a frame's runtime                                         |   714 |
+| Script                                                    |  Bytes |
+| --------------------------------------------------------- | -----: |
+| live                                                      |  5,044 |
+| live, on a site with a list that loads `every`            |  5,239 |
+| navigation                                                |  2,499 |
+| islands (+broker)                                         |  2,852 |
+| pointer (`track`)                                         |  1,036 |
+| `page.js`: copy, progress, scheme                         |  1,480 |
+| `list-tools.js`: filter, more, turn                       |  2,574 |
+| `tools.js`: a page with some of both, in place of the two |  3,693 |
+| `rows.js`: rows and lists by their data                   | 10,011 |
+| the scheme's restore, on a page with a scheme button      |    275 |
+| a frame's runtime                                         |    714 |
 
 `rows.js` ([lists and rows](../lists.md)) is outside `appScripts`, as the states script is.
 
