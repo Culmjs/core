@@ -347,11 +347,12 @@ test('live_script_early: the head names the live script, which the page policy l
     const r = await open(t, [
       feed('items', 'items', { live: { source: 'items', load, rows: 'rows' } }),
     ])
+    // once, whichever of the two tags Chrome counts it for; a link that names another integrity is fetched beside the script
     assert.deepEqual(
       await r.p.evaluate(
-        `performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/_culm/live.js')).map(e=>e.initiatorType)`,
+        `[performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/_culm/live.js')).length, document.head.querySelector('link[rel=preload][href="/_culm/live.js"]')?.integrity === document.querySelector('script[src="/_culm/live.js"]').integrity]`,
       ),
-      ['link'],
+      [1, true],
     )
     // Chrome reports the 401 that /items gives without a key, and nothing of a policy or a hash
     assert.deepEqual(
