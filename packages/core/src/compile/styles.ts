@@ -999,6 +999,32 @@ export function prepareStyles(
       plays && declsOf(st).some(d => d !== st.base && ownList(d))
     const hasBox = !!st.base?.textFill && hasOwnBox(st)
     if (print?.bare(w.id)) r.base.push('--s-pf:0px')
+    const cuts = w.kind === 'text' && truncates(w)
+    const limits = (['minWidth', 'maxWidth'] as const).filter(
+      k => cuts && declsOf(st).some(d => d[k] !== undefined),
+    )
+    // which layers and entries hold at once is known only in the browser, so on a text that truncates in any of them none may undo another:
+    // `balance` and `hyphens` set how lines break and not whether they do, and `truncate` reads the limits the others set
+    const ownCss = (d: Decl, over: boolean) => {
+      let css = declCss(d, declStyle, over)
+      if (!cuts) return css
+      css = css.replace(
+        /(^|;)text-wrap:(\w+)/g,
+        (_, at: string, v: string) =>
+          `${at}text-wrap-style:${v === 'wrap' ? 'auto' : v}`,
+      )
+      for (const k of limits) {
+        const [name, none, held] =
+          k === 'minWidth'
+            ? ['min-width', '0', '--s-tn']
+            : ['max-width', '100%', '--s-tx']
+        if (d[k] !== undefined)
+          css += `;${held}:${declCss({ [k]: d[k] }, declStyle).slice(name.length + 1)}`
+        else if (d.truncate)
+          css = css.replace(`;${name}:${none}`, `;${name}:var(${held},${none})`)
+      }
+      return css
+    }
     // the css of a layer or an entry, with a divider's border kept to its top edge (an hr draws it twice as thick, and a `sides` list has no meaning there)
     const layerCss = (d: Decl, over: boolean) => {
       // a textFill block's own picture and clip are handed to its shared rule (below), which draws them under the letters' gradient
@@ -1013,7 +1039,7 @@ export function prepareStyles(
               ? 'currentcolor'
               : from && colorCss(isClear(from) ? to! : from)
         return [
-          declCss(d, declStyle, over)
+          ownCss(d, over)
             .replace(/(^|;)background-image:/, '$1--s-fi:')
             .replace(/(^|;)background-clip:/, '$1--s-bc:'),
           plain && `--s-tc:${plain}`,
@@ -1021,7 +1047,7 @@ export function prepareStyles(
           .filter(Boolean)
           .join(';')
       }
-      if (w.kind !== 'divider') return declCss(d, declStyle, over)
+      if (w.kind !== 'divider') return ownCss(d, over)
       const border = d.border && { ...d.border, sides: undefined }
       return declCss(border ? { ...d, border } : d, declStyle, over).replace(
         /(^|;)border:/,
@@ -1040,32 +1066,14 @@ export function prepareStyles(
               Math.max(0, (WIDTH_LAYERS as readonly string[]).indexOf(v)),
             ).map(l => st[l])),
       )
-    // the css of a layer after base or an entry, which keeps what it inherits beside `truncate`
-    const overCss = (d: Decl, under: Decl = {}) => {
-      if (w.kind !== 'text') return layerCss(d, true)
-      // without the ellipsis, the block's own `nowrap` and `overflow` hold again
-      let css = layerCss(
-        d.truncate === false
+    // the css of a layer after base or an entry: without the ellipsis, the block's own `nowrap` and `overflow` hold again
+    const overCss = (d: Decl, under: Decl = {}) =>
+      layerCss(
+        w.kind === 'text' && d.truncate === false
           ? { ...pick(under, ['nowrap', 'overflow']), ...d }
           : d,
         true,
       )
-      if (d.truncate) {
-        if (d.minWidth === undefined && under.minWidth !== undefined)
-          css = css.replace(';min-width:0', '')
-        if (d.maxWidth === undefined && under.maxWidth !== undefined)
-          css = css.replace(';max-width:100%', '')
-      }
-      // the `text-wrap` of these would let an inherited single line break again
-      if (
-        under.truncate &&
-        d.truncate === undefined &&
-        d.nowrap !== false &&
-        (d.hyphens || d.balance)
-      )
-        css += ';white-space:nowrap'
-      return css
-    }
     // what a layer or an entry of the block writes beside its declarations; `under` is what it inherits, and base has none
     const beside = (d: Decl | undefined, under?: Decl): string[] => {
       const ta = w.kind === 'button' ? d?.textAlign : undefined
@@ -1075,7 +1083,8 @@ export function prepareStyles(
         !isCode &&
         under.minWidth === undefined &&
         d?.minWidth === undefined &&
-        !(d?.truncate ?? under.truncate)
+        !(d?.truncate ?? under.truncate) &&
+        !(cuts && d?.overflowWrap === 'normal')
           ? d?.overflowWrap
           : undefined
       return [
