@@ -28,7 +28,23 @@ import {
 
 const dir = new URL('../packages/core/src/scripts/', import.meta.url)
 
-/** A self-contained typed entry, minified to ES2017 syntax (a syntax target: no missing API is added) and invoked with fixed arguments. */
+/** `let` for each `const`: two bytes less, and the minifier joins more of them. The type check has already held each to one value. */
+function lets(js: string): string {
+  const file = ts.createSourceFile('host.js', js, ts.ScriptTarget.Latest, true)
+  const at: number[] = []
+  const visit = (n: ts.Node): void => {
+    if (ts.isVariableDeclarationList(n) && n.flags & ts.NodeFlags.Const)
+      at.push(n.getStart(file))
+    ts.forEachChild(n, visit)
+  }
+  visit(file)
+  return at.reduceRight(
+    (out, i) => out.slice(0, i) + 'let' + out.slice(i + 'const'.length),
+    js,
+  )
+}
+
+/** A self-contained typed entry, minified to ES2017 syntax (a syntax target: no missing API is added) and invoked with fixed arguments. `short`: with `lets`, for a script that is near its limit. */
 function shipHost(
   file = 'statesHost',
   name = 'hostStates',
@@ -36,6 +52,7 @@ function shipHost(
   arrow = false,
   target = 'es2017',
   polling?: boolean,
+  short = false,
 ): string {
   let src = readFileSync(new URL(`${file}.ts`, dir), 'utf8')
   // Leave the directly imported host fully functional, as with renderTimeline.
@@ -45,6 +62,7 @@ function shipHost(
       throw Error('Missing or ambiguous polling declaration')
     src = src.replace(declaration, '')
   }
+  if (short) src = lets(transformSync(src, { loader: 'ts', target }).code)
   const code = transformSync(src, {
     loader: 'ts',
     minify: true,
@@ -200,7 +218,15 @@ export function render(): string {
     false,
     'es2020',
   )
-  const NAV_SCRIPT = shipHost('navHost', 'hostNav')
+  const NAV_SCRIPT = shipHost(
+    'navHost',
+    'hostNav',
+    'document,window',
+    true,
+    'es2017',
+    undefined,
+    true,
+  )
   const ISLANDS_SCRIPT = shipHost('islandsHost', 'hostIslands')
   const POINTER_SCRIPT = shipHost('pointerHost', 'hostPointer')
   // a file of its own on every page of a site that names Plausible or Umami: its own reported row (`beacon`), outside `appScripts`
@@ -453,22 +479,6 @@ const agentDir = new URL('../packages/webmcp/src/', import.meta.url)
 
 // only a browser with `document.modelContext` runs it, and each of those (Chrome 156 and later) has this syntax
 const AGENT_TARGET = 'es2022'
-
-/** `let` for each `const`: two bytes less, and the minifier joins more of them. The type check has already held each to one value. */
-function lets(js: string): string {
-  const file = ts.createSourceFile('host.js', js, ts.ScriptTarget.Latest, true)
-  const at: number[] = []
-  const visit = (n: ts.Node): void => {
-    if (ts.isVariableDeclarationList(n) && n.flags & ts.NodeFlags.Const)
-      at.push(n.getStart(file))
-    ts.forEachChild(n, visit)
-  }
-  visit(file)
-  return at.reduceRight(
-    (out, i) => out.slice(0, i) + 'let' + out.slice(i + 'const'.length),
-    js,
-  )
-}
 
 /** A tool script (hostAgent in agentHost.ts, hostMore in agentTools.ts) minified, before key sharing: finished text that calls itself with `document` and `window`. */
 export function plainAgentCode(

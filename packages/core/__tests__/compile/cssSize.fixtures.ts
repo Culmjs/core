@@ -43,6 +43,8 @@ export function sameTree(a: string, b: string): void {
       // beta.10: a form's trap takes no focus
       .replaceAll('aria-hidden="true" inert>', 'aria-hidden="true">')
       .replace(/<style>[\s\S]*?<\/style>/, '')
+      // the head names the live script since the release after beta.11
+      .replace(/<link rel="preload" as="script"[^>]*>/, '')
       // A16 (R15 exception): the live script now reads a checkbox, radio and select, so its hash moved from beta.3's
       .replaceAll(BETA3_LIVE, LIVE_INTEGRITY)
       .replace(/class="[^"]*"/g, 'class=""')

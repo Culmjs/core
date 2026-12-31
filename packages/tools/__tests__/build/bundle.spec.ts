@@ -1193,6 +1193,7 @@ async function built(culm?: string) {
 // The live polling fix changes the scripts digest and only `build` in the manifest.
 // The GPU script checks for a refused canvas context; with the digest of before, the hash is the one of before.
 // The live row focus change moves only the manifest's build field through the scripts digest.
+// The navigation and live scripts changed; with the scripts of before, the hash is the one of before.
 const BEFORE = JSON.parse(
   readFileSync(
     new URL('./fixtures/site-basic.hashes.json', import.meta.url),

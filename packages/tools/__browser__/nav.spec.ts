@@ -202,6 +202,7 @@ async function open(
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows',
+      '--js-flags=--expose-gc',
       ...GPU_BROWSER.addArgs,
     ],
     initScript: `if(location.pathname==='/gpu/'){${GPU_BROWSER.initScript}}`,
@@ -328,6 +329,51 @@ test('address_gives_value: the first request has the value of the address, once,
   assert.deepEqual(await asked(2), ['?n=PW-4471', '?n=PW-2085'])
   assert.ok((await p.goto(origin + '/about/?n=PW-1<b>', 10000)).ok)
   assert.deepEqual(await asked(1), ['?n=PW-2085'])
+})
+
+test('live_blocks_leave: the lists of the pages left behind are let go, also one whose answer has come before its minute is over', async t => {
+  const reg = createRegistry({ gpu: { enabled: true } })
+  reg.use({
+    name: 'feed',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    sources: [{ name: 'feed', fields: { title: 'text' }, sample: [] }],
+  } as never)
+  const api = await startBackend()
+  t.after(() => api.close())
+  const doc = site({
+    backends: [{ name: 'api', url: api.url }],
+    liveSources: [{ name: 'orders', backend: 'api', path: '/orders' }],
+  })
+  doc.pages[1]!.root.children!.push({
+    ...node('orders', 'list', [node('order', 'box', [text('ordertext', 'x')])]),
+    repeat: { source: 'feed' },
+    live: { source: 'orders', load: 'view', rows: 'rows' },
+  } as Node)
+  const { p } = await open(t, doc, '/', reg)
+  await mark(p)
+  await p.evaluate(`window.__lists=[]`)
+  for (let i = 0; i < 25; i++) {
+    await visit(p, '/about/', 'About page')
+    await until(p, `document.querySelector('main [data-s-live=ready]')`)
+    await p.evaluate(
+      `__lists.push(new WeakRef(document.querySelector('main [data-l]')))`,
+    )
+    await visit(p, '/', 'Home page')
+  }
+  assert.ok(await same(p))
+  let kept = 25
+  // the browser may hold the last page or two for a while, whatever the scripts do
+  for (const from = performance.now(); kept > 2; await sleep(100)) {
+    kept = await p.evaluate<number>(
+      `gc({type:'major',execution:'async'}).then(()=>__lists.filter(x=>x.deref()).length)`,
+    )
+    if (performance.now() - from > 15_000) break
+  }
+  assert.ok(kept < 3, `${kept} of 25 lists are still in memory`)
+  assert.deepEqual(p.errors, [])
 })
 
 test('go_to_keeps_view_value: a sign-in that stores a view key and goes to a page arrives signed in, with no new document', async t => {
@@ -1073,6 +1119,95 @@ test('focus_and_scroll: a swap puts focus on the new main and the scroll at the 
   )
   assert.equal(await p.evaluate(`scrollY`), 0)
   assert.deepEqual(p.errors, [])
+})
+
+test('scroll_place: after a swap, Back within the page, a reload and Forward each find the place the visitor left', async t => {
+  const { p } = await open(t, site())
+  const at = (path: string, y: number) =>
+    until(p, `location.pathname==='${path}'&&Math.round(scrollY)===${y}`)
+  const step = (by: number) => p.evaluate(`history.go(${by})`)
+  // resolves once the browser has told the page that the scroll is over, as it does before a visitor can press Back
+  const scrollTo = (y: number) =>
+    p.evaluate(
+      `new Promise(r=>{addEventListener('scrollend',r,{once:true});scrollTo(0,${y})})`,
+    )
+  await mark(p)
+  await scrollTo(500)
+  await visit(p, '/about/', 'About page')
+  await p.evaluate(
+    `document.querySelector('main').insertAdjacentHTML('beforeend','<p id="sec">Section</p><div style="height:1500px"></div><a href="#sec" id="go"></a>')`,
+  )
+  await scrollTo(300)
+  await p.evaluate(`document.getElementById('go').click()`)
+  await until(p, `location.hash==='#sec'&&scrollY>600`)
+  const down = await p.evaluate<number>(`Math.round(scrollY)`)
+  await step(-1)
+  await until(p, `!location.hash`)
+  await at('/about/', 300)
+  await step(1)
+  await at('/about/', down)
+  // a place the visitor scrolled to after the link counts more than what the link names
+  await scrollTo(600)
+  await visit(p, '/states/', 'Flip')
+  await step(-1)
+  await at('/about/', 600)
+  await step(-1)
+  await at('/about/', 300)
+  // forward to a page that was left by a step back; scrolling is no entry of the history, which a tag manager would count as a view
+  await p.evaluate(
+    `window.__wrote=0;for(const k of ['pushState','replaceState']){const f=history[k];history[k]=function(...a){window.__wrote++;return f.apply(this,a)}}`,
+  )
+  await scrollTo(700)
+  assert.equal(await p.evaluate(`window.__wrote`), 0)
+  await step(-1)
+  await at('/', 500)
+  await step(1)
+  await at('/about/', 700)
+  assert.ok(await same(p))
+  await leave(p, `location.reload()`)
+  await until(p, `!window.__same&&document.readyState==='complete'`)
+  await at('/about/', 700)
+  // the places outlive the document
+  await step(-1)
+  await at('/', 500)
+  await scrollTo(400)
+  await leave(p, `window.__same=1;location.reload()`)
+  await until(p, `!window.__same&&document.readyState==='complete'`)
+  await at('/', 400)
+  await step(1)
+  await at('/about/', 700)
+  assert.deepEqual(p.errors, [])
+})
+
+test('back_after_host_error: a step back that ends at an error page of the host, and the next steps show the right pages', async t => {
+  let down = false
+  const { p } = await open(
+    t,
+    site(),
+    '/',
+    registry,
+    undefined,
+    undefined,
+    path => (down && path === '/about/index.html' ? 'fail' : undefined),
+  )
+  await visit(p, '/about/', 'About page')
+  await visit(p, '/states/', 'Flip')
+  const step = (by: number) => leave(p, `history.go(${by})`)
+  const failed = `location.pathname==='/about/'&&!document.querySelector('main')`
+  const home = `location.pathname==='/'&&document.querySelector('main')?.textContent.includes('Home page')`
+  down = true
+  await step(-1)
+  await until(p, failed)
+  await step(-1)
+  await until(p, home, 'the page before the error page')
+  await step(1)
+  await until(p, failed)
+  await step(1)
+  await until(
+    p,
+    `location.pathname==='/states/'&&document.querySelector('main')?.textContent.includes('Flip')`,
+    'the page after the error page',
+  )
 })
 
 test('relative_addresses: a swap to a page two levels deeper loads what the page names by a relative address from its own address', async t => {

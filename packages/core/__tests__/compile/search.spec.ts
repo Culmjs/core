@@ -389,7 +389,9 @@ test('a page with live data, a search and the page and list tools fits, and chan
     doc.liveSources = [{ name: 'things', backend: 'api', path: '/things' }]
     const r = compilePage(doc, 'home', { registry, mode: 'live' })
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
-    return [...r.html.matchAll(/_culm\/([a-z-]+)\.js/g)].map(x => x[1]).sort()
+    return [...r.html.matchAll(/ src="\/_culm\/([a-z-]+)\.js/g)]
+      .map(x => x[1])
+      .sort()
   }
   assert.deepEqual(scripts(more, copy), ['live', 'search', 'tools'])
   assert.deepEqual(scripts(more, scheme), ['live', 'search', 'tools'])

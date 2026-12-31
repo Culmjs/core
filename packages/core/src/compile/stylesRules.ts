@@ -459,6 +459,12 @@ export const LOOPS = {
     anim: 'background-image:linear-gradient(110deg,currentColor calc(50% - 3ch - 40px),color-mix(in oklab,currentColor 60%,transparent) calc(50% - 1.5ch - 20px),color-mix(in oklab,currentColor 20%,transparent) 50%,color-mix(in oklab,currentColor 60%,transparent) calc(50% + 1.5ch + 20px),currentColor calc(50% + 3ch + 40px));background-size:calc(200% + 6ch + 80px) 100%;background-repeat:no-repeat;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:s-lp-shimmer 2s linear infinite',
   },
 }
+/**
+ * Pauses the animations of `loops` while they are away from the window, in a browser with animation triggers; another plays them all the time.
+ * A view timeline goes by the place in the page, which says nothing of a block that is held to the window or in a layer: in there (`held`) they always play.
+ */
+export const offScreen = (loops: string[], held: string[]) =>
+  `@supports (timeline-trigger:--s-iv view()){${loops.map(c => `.${c}`).join(',')}{timeline-trigger:--s-iv view(block -50%);animation-trigger:var(--s-tr,--s-iv play pause)}${['dialog', '[popover]', ...held.map(c => `.${c}`)].join(',')}{--s-tr:none}}`
 /** A shimmer's band in the dark scheme: shadcn's brighter centre (the letters' colour lifted to at least .8 lightness and 0.4 more opaque) in the same stops as the light band. */
 const DARK_HI =
   'oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4))'

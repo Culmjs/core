@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Changed
 
 - `client.js` of `@culmjs/surface` may now be up to 180,000 bytes with Brotli ([limits](docs/app/limits.md)); the ceiling was 175,000. The file itself got smaller, because it no longer holds the id patterns and addresses of the embed providers.
+- The head of a page with [live data](docs/app/live-data.md) names the live script, so a phone on a slow connection asks for the data about 0.2 seconds earlier on a page of usual length ([#85](https://github.com/Culmjs/core/issues/85)).
 
 ### Fixed
 
@@ -44,6 +45,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - When a browser refuses the page a `bitmaprenderer` context, a region with a [shader](docs/folder-sites.md) keeps its still background. The GPU script used to stop with an uncaught error ([#63](https://github.com/Culmjs/core/issues/63)).
 - [`culm init`](docs/folder-sites.md) could hang when creating a folder on Windows. It now finishes and lists files with the same slashes on every platform.
 - Culm recovers quickly from an empty folder lock and tells you when it is waiting for another writer, even on disks without hard links ([#44](https://github.com/Culmjs/core/issues/44)).
+- On a site with [`navigation: "swap"`](docs/app/live-data.md#changing-pages-in-place), Back, Forward and a reload now find the place where the visitor left each page. After the first change of page, a step back within the page and a reload used to lose it, and Forward went to the top ([#58](https://github.com/Culmjs/core/issues/58)).
+- On the same sites, when a step back ends at an error page of the host, the next Back or Forward now loads its page. It used to change the address alone and leave the error page on screen ([#61](https://github.com/Culmjs/core/issues/61)).
+- On the same sites, the [live](docs/app/live-data.md) lists and forms of pages the visitor left are let go. They used to stay in memory until a site value changed ([#60](https://github.com/Culmjs/core/issues/60)).
+- A [shimmer](docs/overview.md#animate-far), a ping and a drifting pattern no longer use the processor while they are far from the visible part of a site's page, in browsers with CSS animation triggers ([#80](https://github.com/Culmjs/core/issues/80)).
 - A write to a [folder site](docs/folder-sites.md) that was paused for over a minute, for example by a sleeping laptop, now stops when another writer has taken its place, and says that nothing was saved. It used to go on, which could undo the other write or make the whole history unreadable ([#38](https://github.com/Culmjs/core/issues/38)).
 - A dev container and its host, or two computers on one network folder, now wait for each other's writes to a [folder site](docs/folder-sites.md). Each used to take the other's lock at once, which lost edits and could make the history unreadable. All of them need this version ([#39](https://github.com/Culmjs/core/issues/39)).
 - `culm build` and `culm check` no longer mix two edits when an agent writes at the same moment: they read the [folder](docs/folder-sites.md) again. When a write stopped halfway, for example in a crash, both now refuse and say what to do. `culm build` used to publish half of the edit and exit with 0 ([#40](https://github.com/Culmjs/core/issues/40)).
