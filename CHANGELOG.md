@@ -42,6 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - On a site with [`navigation: "swap"`](docs/app/live-data.md#changing-pages-in-place), Back, Forward and a reload now find the place where the visitor left each page. After the first change of page, a step back within the page and a reload used to lose it, and Forward went to the top ([#58](https://github.com/Culmjs/core/issues/58)).
 - On the same sites, when a step back ends at an error page of the host, the next Back or Forward now loads its page. It used to change the address alone and leave the error page on screen ([#61](https://github.com/Culmjs/core/issues/61)).
 - On the same sites, the [live](docs/app/live-data.md) lists and forms of pages the visitor left are let go. They used to stay in memory until a site value changed ([#60](https://github.com/Culmjs/core/issues/60)).
+- A [shimmer](docs/overview.md#animate-far), a ping and a drifting pattern no longer use the processor while they are far from the visible part of a site's page, in browsers with CSS animation triggers ([#80](https://github.com/Culmjs/core/issues/80)).
 
 ## In short
 

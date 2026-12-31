@@ -1332,3 +1332,32 @@ test('an icon named loader-circle with animate spin compiles its playing rule, o
   // the block is a box the turn can use: inline-flex, so it has a centre of its own
   assert.ok(r.html.includes('.c1{display:inline-flex;'), r.html)
 })
+
+test('on a site a shimmer waits far from the window, and never in a layer or a fixed block; a surface has no such rule', () => {
+  const fixed = n('f', 'box', {
+    style: { base: { position: 'fixed' } },
+    children: [words('t', base('shimmer'))],
+  })
+  const r = compilePage(siteWith([fixed]), 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.match(
+    r.html,
+    /@supports \(timeline-trigger:--s-iv view\(\)\)\{\.\w+\{timeline-trigger:--s-iv view\(block -50%\);animation-trigger:var\(--s-tr,--s-iv play pause\)\}dialog,\[popover\],\.\w+\{--s-tr:none\}\}/,
+  )
+  const surface = sheet(
+    'live',
+    { parts: undefined },
+    words('t', base('shimmer')),
+  )
+  assert.ok(surface.rules.includes('s-lp-shimmer'))
+  assert.doesNotMatch(surface.rules, /trigger/)
+  // a spin moves without a repaint, so it needs no pause
+  const spin = compilePage(siteWith([words('t', base('spin'))]), 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(spin.ok && !spin.html.includes('timeline-trigger'))
+})

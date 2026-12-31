@@ -730,3 +730,69 @@ test('a split-unit motion on a shimmering text is refused, a pulse beside it sho
     assert.ok(kept > plain * 0.9, `${unit} ${kept} of ${plain}`)
   }
 })
+
+const PATTERN = { tile: 'dots', color: 'brand', strength: 40, drift: 'x' }
+/** The loops that repaint in every frame: a shimmer, a ping and a drift. */
+const painted = (): Node[] => [
+  title('shimmer', { animate: 'shimmer' }),
+  box('ping', { pulse: { kind: 'ping', ms: 1800 } }),
+  { ...box('drift', {}), props: { pattern: PATTERN } } as Node,
+]
+const tall = (id: string) => box(id, { height: px(1900) })
+/** Whether each loop of the page plays, once every one that has begun has settled. */
+const PLAYS = `new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(
+  document.getAnimations().filter(a => /^s-(lp|ping|dr)/.test(a.animationName)).map(a => a.playState)))))`
+
+test('a loop that repaints waits while it is far from the window, and plays as it comes near', async () => {
+  await open([tall('a'), ...painted(), tall('z')], async p => {
+    const plays = (y: number) =>
+      p.evaluate<string[]>(`(scrollTo(0, ${y}), ${PLAYS})`)
+    const all = (s: string) => [s, s, s]
+    assert.deepEqual(await plays(0), all('paused'), 'far below')
+    assert.deepEqual(await plays(1450), all('running'), 'just below')
+    assert.deepEqual(await plays(1700), all('running'), 'on screen')
+    assert.deepEqual(await plays(3000), all('paused'), 'far above')
+    assert.deepEqual(await plays(1700), all('running'), 'on screen again')
+  })
+})
+
+test('a loop in a block held to the window, or in a layer, plays wherever the page is scrolled', async () => {
+  const held = (id: string, style: object, more: object = {}): Node => ({
+    ...node(id, 'box', painted().map(c => ({ ...c, id: id + c.id })) as Node[]),
+    style: { base: style },
+    ...more,
+  })
+  await open(
+    [
+      held('fixed', { position: 'fixed', inset: { top: px(0) } }),
+      held('pinned', { pin: 'bottom' }),
+      held('layer', {}, { props: { layer: 'popover-manual' } }),
+      tall('a'),
+      tall('z'),
+    ],
+    async p => {
+      await p.evaluate(`document.querySelector('[popover]').showPopover()`)
+      for (const y of [0, 1500, 3000])
+        assert.deepEqual(
+          await p.evaluate(`(scrollTo(0, ${y}), ${PLAYS})`),
+          Array(9).fill('running'),
+          `at ${y}`,
+        )
+    },
+  )
+})
+
+test('a ping that begins under the pointer plays', async () => {
+  const at = {
+    ...node('a', 'box'),
+    style: { base: SIZE, hover: { pulse: { kind: 'ping', ms: 1800 } } },
+  } as Node
+  await open([at], async p => {
+    const r = await p.evaluate<{ x: number; y: number }>(
+      `${EL(0)}.getBoundingClientRect().toJSON()`,
+    )
+    assert.deepEqual(await p.evaluate(PLAYS), [])
+    await p.pointer(r.x + 5, r.y + 5)
+    assert.deepEqual(await p.evaluate(PLAYS), ['running'])
+  })
+})

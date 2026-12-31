@@ -114,6 +114,7 @@ import {
   STATE_SEL,
   TF,
   LOOPS,
+  offScreen,
   SHIMMER_DARK,
   PULSES,
   TIP_CSS,
@@ -479,6 +480,9 @@ export function prepareStyles(
     pulseKinds = new Set<'ping' | 'beat'>()
   // the blocks that loop (`animate`), by loop: written once per page like the pulses
   const looping = new Map<keyof typeof LOOPS, string[]>()
+  // the drifting patterns, and the blocks held to the window
+  const drifts: string[] = [],
+    fixtures: string[] = []
   // a scheme action on any node: the visitor can switch a light-look page to dark
   let schemed = false
   const boxes = new Map<string, Map<string, Box>>()
@@ -2144,6 +2148,7 @@ export function prepareStyles(
     )
       tips = true
     if (decls.some(d => d.spotlight)) spotty.push(w.id)
+    if (decls.some(d => d.pin || d.position === 'fixed')) fixtures.push(w.id)
     const pulses = decls.flatMap(d => d.pulse ?? [])
     if (pulses.length && moves) {
       pulsing.push(w.id)
@@ -2559,7 +2564,10 @@ export function prepareStyles(
       const drift = moves
         ? drifting(pattern, ctx.look.brand, ctx.look.ink)
         : undefined
-      if (drift) base[1] = `background:${drift.bg}`
+      if (drift) {
+        base[1] = `background:${drift.bg}`
+        drifts.push(`${w.id}:pattern`)
+      }
       const ms = driftMs(pattern)
       add(
         `${w.id}:pattern`,
@@ -2963,6 +2971,15 @@ export function prepareStyles(
           : ''
       }}}}`
     }
+    // these loops repaint in every frame, so on a site they wait while they are more than half a window away. `appearAfter` puts a second animation on its block, which must not wait.
+    const late = new Set([...appearing.values()].flat())
+    const waits = [
+      ...drifts,
+      ...(looping.get('shimmer') ?? []),
+      ...pulsing.filter(id => !late.has(id)),
+    ]
+    if (ctx.parts && waits.length)
+      css += offScreen(clsOf(waits), clsOf(fixtures))
     // forced colours: a drawn control gives the browser's own, system-coloured one back (its paint is overridden there, and a mark painted as a background can vanish); a switch is a plain box again
     if (drawnTicks.length) {
       const all = clsOf(drawnTicks.map(t => `${t.id}:control`))
