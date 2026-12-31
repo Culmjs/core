@@ -304,6 +304,7 @@ export const DECL_SCHEMAS = {
   overflow: word('overflow'),
   snap: bool,
   scrollbar: word('scrollbar'),
+  scrollbarGutter: word('scrollbarGutter'),
   scrollPadding: num(0, 200),
   overscroll: word('overscroll'),
   edgeFade: bool,
