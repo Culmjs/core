@@ -67,16 +67,23 @@ export const journalFile = (dir: string) => join(dir, '.culm', 'journal.json')
  * What a reader takes before and after its reads to know that no commit touched the folder between them, or undefined while a commit's
  * journal is present. A commit writes its journal before it renames a file, writes the head (`.culm/head`, which a first commit
  * creates) before it removes the journal, and holds the lock throughout: a commit that began or ended between two marks left the
- * journal at one of them or changed the head. shortcut: a commit that failed after some renames and was rolled back, entirely between
- * two marks, leaves the same mark and is not seen.
+ * journal at one of them or changed the head. A commit that is rolled back writes the same head again, as a new file, so the mark
+ * holds which file it is too.
  */
-export const commitMark = async (dir: string) =>
-  (await access(journalFile(dir)).then(
+export const commitMark = async (dir: string) => {
+  const there = await access(journalFile(dir)).then(
     () => true,
     () => false,
-  ))
-    ? undefined
-    : await plainText(join(dir, '.culm', 'head')).catch(() => '')
+  )
+  if (there) return undefined
+  const head = join(dir, '.culm', 'head')
+  try {
+    const { ino, mtimeNs } = await lstat(head, { bigint: true })
+    return `${ino} ${mtimeNs} ${await plainText(head)}`
+  } catch {
+    return ''
+  }
+}
 
 /** Whether `.culm/journal.json` is there and is not a journal: not JSON, or not an object that lists `paths`. A commit writes its journal whole, so this is damage, not a commit under way; recovery does not guess at it and a commit's next journal replaces it. */
 export const journalDamaged = async (dir: string) => {
@@ -512,12 +519,42 @@ async function acquireLock(culm: string, now: () => number): Promise<Lock> {
     }
     return { held, release }
   }
+  /**
+   * The lock just taken, once no temporary file of an earlier holder is left: that holder may only be stopped, about to rename one,
+   * and without the file it can put nothing over what is written from here on. Not the `.old` files and staging folders, which can be
+   * the only copy of something. Undefined when this process was itself stopped meanwhile and lost the lock: the files are then the
+   * next holder's. A file that cannot be removed refuses the lock, now and to whoever asks next.
+   */
+  const enter = async (token: string): Promise<Lock | undefined> => {
+    const lock = hold(token)
+    const tmp = join(culm, 'tmp')
+    try {
+      const names = await readdir(tmp).catch(e => {
+        if (code(e) === 'ENOENT' || code(e) === 'ENOTDIR') return [] as string[]
+        throw e
+      })
+      for (const n of names) {
+        const path = join(tmp, n)
+        if (!TEMPORARY.test(n) || n.endsWith('.old') || !(await isPlain(path)))
+          continue
+        if (!(await lock.held())) break
+        await rm(path, { force: true })
+      }
+      if (await lock.held()) return lock
+    } catch (e) {
+      await lock.release().catch(() => {})
+      throw e
+    }
+    await lock.release()
+    return undefined
+  }
   let missed = 0
   for (;;) {
     const token = randomUUID()
+    let made = false
     try {
       await writeLock(lockPath, now, token, 'create')
-      return hold(token)
+      made = true
     } catch (e) {
       if (code(e) !== 'EEXIST') {
         // a holder that made `.culm` removes it on release; a waiter's open fails while it goes (ENOENT, or EINVAL on macOS).
@@ -537,6 +574,11 @@ async function acquireLock(culm: string, now: () => number): Promise<Lock> {
         await makeCulm(culm)
         continue
       }
+    }
+    if (made) {
+      const lock = await enter(token)
+      if (lock) return lock
+      continue
     }
     missed = 0
     const cur = await stale(20)
@@ -563,13 +605,8 @@ async function acquireLock(culm: string, now: () => number): Promise<Lock> {
       { missingOk: true },
     )
     if (taken) {
-      // The last holder may only be stopped, with a temporary file ready to rename: without the file it can put nothing over what
-      // is written from here on. Not the `.old` files and staging folders, which can be the only copy of something.
-      const tmp = join(culm, 'tmp')
-      for (const n of await readdir(tmp).catch(() => [] as string[]))
-        if (TEMPORARY.test(n) && !n.endsWith('.old'))
-          await rm(join(tmp, n), { force: true }).catch(() => {})
-      return hold(token)
+      const lock = await enter(token)
+      if (lock) return lock
     }
   }
 }
@@ -1174,6 +1211,9 @@ export async function fileStore(
           } Check that these files are as you want them, then delete .culm/journal.json. If the write was yours, a restore of revision ${now2.revision} after that brings back what was there before it.`,
         }
       }
+      // a reader that began before this write and ends after it must see that files changed meanwhile (`commitMark`)
+      const head = join(culm, 'head')
+      await put(lock, head, await plainText(head))
       await stillHeld(lock)
       await rm(journalPath, { force: true })
     }

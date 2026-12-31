@@ -1558,6 +1558,43 @@ test('a build or a check beside a writer reads the pages of one write, also when
   }
 })
 
+test('a build or a check reads again when a write failed and was rolled back during the read', async () => {
+  const { dir, write, files, words } = await halfway()
+  const old = await files()
+  let half: typeof old = []
+  const fail = () =>
+    assert.rejects(
+      write('new', step => {
+        if (step !== 6) return
+        half = old.map(o => ({ ...o, text: readFileSync(o.file, 'utf8') }))
+        throw new Error('stopped')
+      }),
+      /stopped/,
+    )
+  await fail()
+  assert.deepEqual(await files(), old)
+  const changed = half.find((h, i) => h.text !== old[i]!.text)!
+  const real = fsp.readFile
+  let begun = false
+  const reads = mock.method(fsp, 'readFile', (async (
+    ...a: Parameters<typeof real>
+  ) => {
+    if (begun || a[0] !== changed.file) return real(...a)
+    begun = true
+    await fail()
+    // what this read would have seen halfway through that write
+    return a[1] ? changed.text : Buffer.from(changed.text)
+  }) as typeof real)
+  syncBuiltinESMExports()
+  try {
+    assert.deepEqual(words(await openWhole(dir)), ['old', 'old'])
+    assert.ok(begun)
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
 test('a write that stopped halfway is never built or checked: both wait for it, then refuse, until it is undone or finished', async () => {
   const { dir, write, files, words, registry } = await halfway()
   const journal = join(dir, '.culm/journal.json')

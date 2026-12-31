@@ -43,7 +43,9 @@ import {
 } from '../../src/folder/store.ts'
 
 const made: string[] = []
+const children: ReturnType<typeof spawn>[] = []
 after(async () => {
+  for (const c of children) c.kill('SIGKILL')
   for (const d of made.splice(0)) await rm(d, { recursive: true, force: true })
 })
 
@@ -3020,6 +3022,7 @@ async function stalledWrite(dir: string, base: number, step: number, env = {}) {
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   )
+  children.push(child)
   let out = ''
   let err = ''
   const ended = new Promise<void>(done => child.once('close', () => done()))
@@ -3116,6 +3119,78 @@ test('taking a stale lock over removes the temporary files its holder could stil
       'notes',
     ]),
   )
+})
+
+const ID = 'c25a89eb-b496-4cf6-933d-7459b1c54407'
+/** A folder with a temporary file that a stopped holder of the lock could still rename. */
+async function leftover() {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const tmp = join(dir, '.culm/tmp')
+  await mkdir(tmp, { recursive: true })
+  await writeFile(join(tmp, ID), 'x')
+  return { dir, tmp, file: join(tmp, ID), lock: join(dir, '.culm/lock') }
+}
+
+test('a temporary file of an earlier holder that cannot be removed refuses the lock to each writer, and leaves it free', async () => {
+  const { dir, file, lock } = await leftover()
+  await writeFile(lock, JSON.stringify({ pid: process.pid }))
+  age(dir)
+  const real = fsp.rm
+  const fails = mock.method(fsp, 'rm', (async (
+    ...a: Parameters<typeof real>
+  ) => {
+    if (a[0] === file) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    return real(...a)
+  }) as typeof real)
+  syncBuiltinESMExports()
+  try {
+    // the first takes a stale lock over, the second finds none
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(
+        withFolderLock(dir, async () => assert.fail('entered')),
+        /busy/,
+      )
+      assert.ok(!existsSync(lock))
+    }
+  } finally {
+    fails.mock.restore()
+    syncBuiltinESMExports()
+  }
+  await withFolderLock(dir, async () => assert.ok(!existsSync(file)))
+})
+
+test('a writer that loses the lock while it cleans up leaves the files of the next holder, and waits its turn', async () => {
+  const { dir, tmp, file, lock } = await leftover()
+  const real = fsp.readdir
+  let lost = false
+  const reads = mock.method(fsp, 'readdir', (async (
+    ...a: Parameters<typeof real>
+  ) => {
+    if (!lost && a[0] === tmp) {
+      lost = true
+      writeFileSync(
+        lock,
+        JSON.stringify({ pid: process.pid, time: Date.now(), token: 'next' }),
+      )
+    }
+    return real(...a)
+  }) as typeof real)
+  syncBuiltinESMExports()
+  let inside = false
+  try {
+    const held = withFolderLock(dir, async () => void (inside = true))
+    await new Promise(r => setTimeout(r, 300))
+    assert.ok(lost)
+    assert.ok(!inside)
+    assert.ok(existsSync(file))
+    rmSync(lock)
+    await held
+    assert.ok(inside)
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
 })
 
 test('a lock whose process is not found here is taken over at once, unless it names another host: that one is waited for until it is old', async () => {
