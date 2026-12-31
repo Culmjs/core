@@ -1305,7 +1305,7 @@ The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm
 
 | File                  | Bytes |
 | --------------------- | ----- |
-| `_culm/live.js`       | 5,099 |
+| `_culm/live.js`       | 5,044 |
 | `_culm/nav.js`        | 2,499 |
 | `_culm/islands.js`    | 2,852 |
 | `_culm/pointer.js`    | 1,036 |
@@ -1313,9 +1313,9 @@ The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm
 | `_culm/list-tools.js` | 2,574 |
 | `_culm/tools.js`      | 3,693 |
 
-A page has one of the three files of list tools, with 275 bytes more when it has a scheme button. A frame's runtime is 714 bytes for each frame on a page.
+On a site with a list that loads `every` few seconds, `_culm/live.js` is 5,239 bytes on each page, 195 more. A page has one of the three files of list tools, with 275 bytes more when it has a scheme button. A frame's runtime is 714 bytes for each frame on a page.
 
-- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 10,450, so a page with them passes the default `appScripts` of 12,073 until its island modules and frames add 1,624 bytes. Live, islands, pointer and `tools.js` are 12,680 (12,955 with a scheme button), over 12,073 before any module or frame; with `page.js` they are 10,467.
+- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 10,395, so a page with them passes the default `appScripts` of 12,073 until its island modules and frames add 1,679 bytes. Live, islands, pointer and `tools.js` are 12,625 (12,900 with a scheme button), over 12,073 before any module or frame; with `page.js` they are 10,412.
 - A host raises `limits.appScripts` ([Plug-ins](#plug-ins)); a folder site sets it in `culm.json`. See [app/live-data.md](app/live-data.md).
 
 The tool script (`_culm/agent.js`) is also a separate file with an integrity hash; its bytes are reported and are not counted against `appScripts`, and it is held to 3,456 bytes when its plug-in registers.

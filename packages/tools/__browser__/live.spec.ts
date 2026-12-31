@@ -303,6 +303,30 @@ test('search_and_paging: typing sets the value, one request follows the pause, n
   assert.equal(calls[2]!.auth, 'Bearer t-1')
 })
 
+test('every keeps focus on a row link as its text changes', async t => {
+  const r = await open(
+    t,
+    [
+      feed('updates', 'updates', {
+        live: { source: 'updates', load: { every: 5 }, rows: 'rows' },
+      }),
+    ],
+    { liveSources: [{ name: 'updates', backend: 'api', path: '/updates' }] },
+  )
+  const list = live('updates')
+  await until(r.p, `${list}.textContent.includes('before')`)
+  await r.p.evaluate(`${list}.querySelector('li a').focus()`)
+  const focused = `document.activeElement === ${list}.querySelector('li a')`
+  assert.equal(await r.p.evaluate(focused), true)
+  await until(r.p, `${list}.textContent.includes('after')`)
+  assert.equal(await r.p.evaluate(focused), true)
+  assert.equal(await r.p.evaluate(`${list}.querySelectorAll('li').length`), 2)
+  assert.equal(
+    await r.p.evaluate(`${list}.querySelectorAll('li a[href]').length`),
+    1,
+  )
+})
+
 test('every shows the rows even when the answer takes longer than the interval', async t => {
   const r = await open(
     t,

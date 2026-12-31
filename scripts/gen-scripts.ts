@@ -51,13 +51,24 @@ function shipHost(
   args = 'document,window',
   arrow = false,
   target = 'es2017',
+  polling?: boolean,
   short = false,
 ): string {
-  const src = readFileSync(new URL(`${file}.ts`, dir), 'utf8')
-  const code = transformSync(
-    short ? lets(transformSync(src, { loader: 'ts', target }).code) : src,
-    { loader: 'ts', minify: true, target },
-  ).code.trim()
+  let src = readFileSync(new URL(`${file}.ts`, dir), 'utf8')
+  // Leave the directly imported host fully functional, as with renderTimeline.
+  if (polling !== undefined) {
+    const declaration = 'const polling = true'
+    if (src.split(declaration).length !== 2)
+      throw Error('Missing or ambiguous polling declaration')
+    src = src.replace(declaration, '')
+  }
+  if (short) src = lets(transformSync(src, { loader: 'ts', target }).code)
+  const code = transformSync(src, {
+    loader: 'ts',
+    minify: true,
+    define: polling === undefined ? undefined : { polling: String(polling) },
+    target,
+  }).code.trim()
   const fn = arrow
     ? code.replace(
         new RegExp(`^export function ${name}\\(([^)]*)\\)\\{`),
@@ -195,14 +206,10 @@ export function render(): string {
   )
   // an external script with its own integrity, like the GPU host: not one of the inline hashes
   // it calls Object.hasOwn, so no browser that runs it lacks the syntax of ES2020
-  const LIVE_SCRIPT = shipHost(
-    'liveHost',
-    'hostLive',
-    'document,window',
-    true,
-    'es2020',
-    true,
-  )
+  const live = (polling: boolean) =>
+    shipHost('liveHost', 'hostLive', 'document,window', true, 'es2020', polling)
+  const LIVE_SCRIPT = live(false)
+  const POLLING_SCRIPT = live(true)
   // one more file of its own, on a page whose rows follow their data in the page: its own reported row (`rows`), outside `appScripts`
   const ROWS_SCRIPT = shipHost(
     'rowsHost',
@@ -217,6 +224,7 @@ export function render(): string {
     'document,window',
     true,
     'es2017',
+    undefined,
     true,
   )
   const ISLANDS_SCRIPT = shipHost('islandsHost', 'hostIslands')
@@ -285,6 +293,8 @@ export function render(): string {
     LIVE_PATH: '_culm/live.js',
     LIVE_SCRIPT,
     LIVE_INTEGRITY: hash(LIVE_SCRIPT),
+    POLLING_SCRIPT,
+    POLLING_INTEGRITY: hash(POLLING_SCRIPT),
     ROWS_PATH: '_culm/rows.js',
     ROWS_SCRIPT,
     ROWS_INTEGRITY: hash(ROWS_SCRIPT),

@@ -595,7 +595,7 @@ test('the guard notices a read of another page, of rows and of the registry that
   const g = guarded()
   const others = {
     asked: new Set<string>(),
-    states: { held: new Set<string>(), swaps: false },
+    states: { held: new Set<string>(), swaps: false, polling: false },
     partAt: () => 'block' as const,
   }
   const [doc, options, told] = g.watch!(page!, s.doc, s.options, others)
@@ -633,7 +633,7 @@ function key(change: (k: Keys) => void = () => {}, keys = pageKeys): string {
       salt: 's',
       also: [true],
       asked: new Map([['/sync', new Set(['merge'])]]),
-      states: { held: new Set(['a']), swaps: false },
+      states: { held: new Set(['a']), swaps: false, polling: false },
     },
   ]
   change(k)
@@ -667,6 +667,8 @@ test('the key of a page holds each thing its compile reads', () => {
       void (k[3].states = { ...k[3].states, held: new Set() }),
     'a state that swaps': k =>
       void (k[3].states = { ...k[3].states, swaps: true }),
+    'a timed load on another page': k =>
+      void (k[3].states = { ...k[3].states, polling: true }),
     'whatever else is said of the states of the site': k =>
       void (k[3].states = { ...k[3].states, more: 1 } as never),
     'a site value': k => void (k[1].data!.values = { open: 'no' }),

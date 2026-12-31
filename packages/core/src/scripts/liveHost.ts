@@ -1,5 +1,6 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page config and the answers are parsed JSON, read through own-property checks
 type J = any
+
 type H = HTMLElement & {
   /** The live setting, the latest request (an AbortController, with `<value>0` set for each value it sent that changed since), the rows drawn; the reload timer, set from the moment a value that was sent changes until the next request (-1: it does not ask by itself). */
   _c?: J
@@ -27,6 +28,8 @@ type H = HTMLElement & {
 export function hostLive(d: Document, w: Window & typeof globalThis): void {
   // a second run (or a page that already has the script) leaves the first one in charge
   if ((w as J).__culm) return
+  // The generator omits polling on sites without timed loads.
+  const polling = true
   const C: J = { b: {}, s: {}, v: {}, pages: {} }
   const V = new Map<string, J>()
   const isA = Array.isArray,
@@ -116,7 +119,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     })
   }
 
-  const wipe = (e: H) => (e._d = e._d?.map(r => r.remove() as J) && [])
+  const wipe = (e: H, keep = 0) => e._d?.splice(keep).forEach(r => r.remove())
 
   /** Whether it is a write a visitor starts: a `POST` of a form or a trigger. */
   const writes = (e: H) =>
@@ -203,12 +206,14 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       // a refresh that failed keeps the rows of the last good answer, but not where the visitor may no longer see them;
       // rows for a value that has changed since, perhaps another person's, are not drawn
       if (mx && (bad ? /40[13]/.test(no) : !e._t)) {
-        wipe((by = e))
-        const t = e.querySelector('template'),
+        const items: J[] = (bad ? [] : rs).slice(0, mx),
+          t = e.querySelector('template'),
           row = t?.content.firstElementChild
+        // A timed list has no row keys. Keep its positions in the document so a refresh keeps focus.
+        wipe((by = e), polling && row && c.load.every ? items.length : 0)
         if (row)
-          e._d = (bad ? [] : rs).slice(0, mx).map((o: J) => {
-            const x = row.cloneNode(true) as Element
+          e._d = items.map((o, i) => {
+            const x = (polling && e._d?.[i]) || (row.cloneNode(true) as Element)
             // the rows script reads the row its parts follow
             ;(x as J)._R = o
             ;[x, ...x.querySelectorAll('*')].forEach(a => {
@@ -217,20 +222,28 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
                 if (k != null)
                   try {
                     const v = own(o, k)
-                    if (at > 't') a.textContent = none(v) ? '' : v
-                    else {
+                    if (at > 't') {
+                      const text = none(v) ? '' : '' + v
+                      if (!polling || a.textContent != text)
+                        a.textContent = text
+                    } else {
                       // an address from an answer: a link may be http, https or mailto, an image http or https; anything else is not set.
                       // Anything but a text has no trim to call, and is no address
                       const u = v.trim() && '' + new URL(v, d.URL)
-                      if (u.match('^https?:' + (at < 's' ? '|^mailto:' : '')))
+                      if (!u.match('^https?:' + (at < 's' ? '|^mailto:' : '')))
+                        throw 0
+                      if (!polling || a.getAttribute(at) != u)
                         a.setAttribute(at, u)
                     }
                   } catch {
-                    /* not an address */
+                    // A missing or malformed address must not leave the old one in place.
+                    if (polling) a.removeAttribute(at)
                   }
               })
             })
-            t.before(x)
+            // The rows script sees new rows on insertion. Tell it when a row was reused.
+            if (polling && x.parentNode) (x as J)._dress?.(x, o)
+            else t.before(x)
             return x
           })
         scan(e)
@@ -385,6 +398,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       else if (l != 'trigger') run(e)
       // Only the timer waits for the current request. A visitor can still replace it.
       const t =
+        polling &&
         l.every &&
         w.setInterval(
           () => (cm(e) ? e._a?.p || run(e) : w.clearInterval(t)),

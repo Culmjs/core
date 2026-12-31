@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- A link in a [live list](docs/app/live-data.md) keeps keyboard focus when an `every` refresh updates its row in place ([#86](https://github.com/Culmjs/core/issues/86)).
 - [`culm mcp`](docs/mcp.md) reports a request over the 10 MiB input limit and exits with status 1, including when a local HTTP port is open ([#50](https://github.com/Culmjs/core/issues/50)).
 - A JSON or Markdown file of a [folder site](docs/folder-sites.md) that is not UTF-8 is now refused by name and stays as it is. An edit used to replace its accented letters with `�`, and `culm build` published them so ([#37](https://github.com/Culmjs/core/issues/37)).
 - `restore` now puts back the stored page filename and text after a change in letter case, such as `About.json` to `about.json` ([#45](https://github.com/Culmjs/core/issues/45)).
