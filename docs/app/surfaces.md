@@ -383,6 +383,8 @@ In the `phone` layout a `row` is drawn as a column, whatever its `base` says and
 
 The first entry of the document's `languages` is the surface's language: a chart writes its numbers as that language does, a menu takes its words from the entry's `labels`, and `"dir": "rtl"` lays the surface out from right to left. The other entries do nothing, and numbers in a text stay as the data has them.
 
+A `row`, `column`, `grid` or `box` may also set `props.dir` (`"ltr"` or `"rtl"`) to override the surface's or an outer container's reading direction for that subtree while leaving siblings and omitted output unchanged; a `text`'s `props.dir` remains refused under `surface.dir`.
+
 ## Light and dark
 
 `look.dark` is what a surface starts with: `light`, `dark`, or `auto`, which follows the visitor's system. A page with a switch of its own passes it on in one of two ways.

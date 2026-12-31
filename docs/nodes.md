@@ -8,8 +8,8 @@ A node in a file is `{ "id", "kind", "props"?, "style"?, "children"? }`, and may
 
 | Kind                   | May hold                                                          | Main settings in `props`                                                                                                     |
 | ---------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `column`, `row`, `box` | Anything                                                          | `as`, `link`, `divide` (not on a `box`), `tabs`, `layer`, `labelledBy`                                                       |
-| `grid`                 | Anything                                                          | `cols`, `tabletCols`, `phoneCols`                                                                                            |
+| `column`, `row`, `box` | Anything                                                          | `as`, `dir`, `link`, `divide` (not on a `box`), `tabs`, `layer`, `labelledBy`                                                |
+| `grid`                 | Anything                                                          | `cols`, `tabletCols`, `phoneCols`, `dir`                                                                                     |
 | `free`                 | Anything but a `field`, each with a place of its own              | `cols`, `layer`                                                                                                              |
 | `list`                 | `box`, `row`, `column` or `grid`. Put a text or a button in one   | `marker`, `start`, `reversed`, `divide`, `chunk`, [`search`](folder-sites.md#search)                                         |
 | `table`                | `table-row`                                                       | `header`, `rowHeader`, `caption`                                                                                             |
@@ -30,6 +30,8 @@ A node in a file is `{ "id", "kind", "props"?, "style"?, "children"? }`, and may
 | `island`               | What stands there until its script has loaded                     | `island`, `settings`. See [app/islands.md](app/islands.md)                                                                   |
 
 `culm schema` writes a schema that an editor completes from. `catalogue kinds` in the full MCP profile gives every setting of a kind.
+
+`dir` (`"ltr"` or `"rtl"`) on `row`, `column`, `grid` or `box` sets the reading direction of that container and its subtree, overriding the page's or an outer container's direction while leaving siblings and omitted output unchanged (see [right-to-left pages](overview.md#right-to-left-pages)).
 
 ## Text and links
 
