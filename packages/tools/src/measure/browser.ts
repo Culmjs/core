@@ -109,7 +109,12 @@ export type OpenOptions = {
   addArgs?: string[]
   /** Script every new page runs after the driver's guard and before any script of the page. */
   initScript?: string
+  /** Of a call that may be cancelled, one of many a server gets: Chrome is ended when it fires, and at most `MAX_OPEN` Chromes with a signal are open, so the call may wait here for its turn. */
+  signal?: AbortSignal
 }
+const MAX_OPEN = 2
+let opened = 0
+const waiting: (() => void)[] = []
 
 const incomplete = (message: string): Problem => ({
   code: 'MEASUREMENT_INCOMPLETE',
@@ -280,8 +285,18 @@ export async function openBrowser(
 > {
   const found = findChrome(o)
   if ('problem' in found) return { ok: false, problems: [found.problem] }
+  const { signal } = o
+  // each one woken looks again: with nothing waited for before the count below, no two take one place
+  while (signal && !signal.aborted && opened >= MAX_OPEN)
+    await new Promise<void>(go => {
+      waiting.push(go)
+      signal.addEventListener('abort', () => go(), { once: true })
+    })
+  if (signal?.aborted)
+    return { ok: false, problems: [incomplete('The call was cancelled.')] }
   // sync: a signal during a wait would end the process before the `exit` handler below, which removes the folder, is there
   const profile = mkdtempSync(join(tmpdir(), 'culm-chrome-'))
+  if (signal) opened++
   const args = launchArgs(o, found.path, profile)
   let child: ChildProcess | undefined
   let gone: Promise<void> = Promise.resolve()
@@ -304,13 +319,19 @@ export async function openBrowser(
     } catch {}
   }
   process.once('exit', onExit)
+  signal?.addEventListener('abort', kill)
   const cleanup = async () => {
-    process.off('exit', onExit)
     kill()
     await gone.catch(() => {})
     await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(
       () => {},
     )
+    // last: a process that ends meanwhile still removes the profile
+    process.off('exit', onExit)
+    if (!signal) return
+    signal.removeEventListener('abort', kill)
+    opened--
+    for (const go of waiting.splice(0)) go()
   }
   try {
     child = spawn(found.path, args, {

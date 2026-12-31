@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - When `setStates` removes a button's toggle, the [surface](docs/app/surfaces.md#operations) now removes `aria-expanded` so screen readers stop announcing the button as expandable ([#62](https://github.com/Culmjs/core/issues/62)).
 - The type declarations in `@culmjs/core`, `@culmjs/surface` and `@culmjs/webmcp` no longer repeat the browser scripts ([#30](https://github.com/Culmjs/core/issues/30)).
 - If Chrome closes during a render, `culm render` now exits with 2 and reports the reason, as `culm check` does ([#51](https://github.com/Culmjs/core/issues/51)).
+- A `measure` or `render` that an agent cancels now ends its Chrome at once, and [`culm mcp`](docs/mcp.md#measure) has at most two Chromes open at a time ([#48](https://github.com/Culmjs/core/issues/48)).
 - When a page crashes in Chrome, `culm check` now says so at once and goes on with the other pages, in place of waiting 60 seconds for each step ([#47](https://github.com/Culmjs/core/issues/47)). A Chrome that stops answering ends the check after one wait of two minutes, not one for each page ([#46](https://github.com/Culmjs/core/issues/46)).
 - When [`restore`](docs/mcp.md) is refused because of a required form or field, the message now names what helps: another revision, or a write.
 - When a write to a [folder site](docs/folder-sites.md) is committed, each stored revision is read once instead of five times, so a long history slows writes less ([#77](https://github.com/Culmjs/core/issues/77)).

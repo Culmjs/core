@@ -1044,8 +1044,9 @@ export function createMcpServer(o: McpOptions): Server {
     n: h.revision,
     ...(h.readStamp !== undefined ? { stamp: h.readStamp } : {}),
   })
-  /** The call a reading tool runs in: what was there before it began, and the head it read. */
+  /** The call a tool runs in: its cancellation, which only what opens Chrome looks at (a write is never cut short), and for a reading tool what was there before it began, and the head it read. */
   const calls = new AsyncLocalStorage<{
+    signal: AbortSignal
     before: typeof lastRead
     head?: Head
   }>()
@@ -2213,6 +2214,7 @@ export function createMcpServer(o: McpOptions): Server {
           ),
         ])
       if (a.cursor === undefined) {
+        const signal = calls.getStore()?.signal
         const s = await snapshotOf(h)
         if (s && 'content' in s) return s
         const held = s ? s.held : o.held ? await o.held() : undefined
@@ -2231,6 +2233,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(a.classes ? { classes: a.classes as (1 | 2 | 3)[] } : {}),
           states: a.states !== false,
           until,
+          signal,
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
           // the fonts just read, so the identity is of the fonts measured even when a fetch writes meanwhile
@@ -2264,6 +2267,8 @@ export function createMcpServer(o: McpOptions): Server {
                 // the head read above, before the held fonts: a write committed since adds fonts this one does not name
                 head: h,
               })
+        // a cut-short report is not held for a cursor
+        signal?.throwIfAborted()
         if (!m.ok) return fail(m.problems)
         // folder sites: each finding names its file and line
         const at = (f: Finding): Finding => {
@@ -2468,6 +2473,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(o.assets ? { assets: o.assets } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
+          signal: calls.getStore()?.signal,
           images: o.images,
           imageProvider: o.imageProvider,
         },
@@ -3014,7 +3020,7 @@ export function createMcpServer(o: McpOptions): Server {
 
   server.setRequestHandler(
     CallToolRequestSchema,
-    async (req): Promise<Result> => {
+    async (req, { signal }): Promise<Result> => {
       const { name, arguments: args } = req.params
       const run = Object.hasOwn(tools, name) ? tools[name] : undefined
       if (!run || (profile && !profile.includes(name)))
@@ -3027,9 +3033,11 @@ export function createMcpServer(o: McpOptions): Server {
         ])
       try {
         // a reading tool counts as a read once its reply is not a refusal, and not over a read of a newer head that finished meanwhile. Two reads of one revision keep the first finisher's stamp; a stale stamp only makes a later write ask for a read
-        const call: { before: typeof lastRead; head?: Head } = {
-          before: lastRead,
-        }
+        const call: {
+          signal: AbortSignal
+          before: typeof lastRead
+          head?: Head
+        } = { signal, before: lastRead }
         const r = await calls.run(call, () => run(isObj(args) ? args : {}))
         if (
           !r.isError &&
