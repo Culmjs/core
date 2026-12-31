@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- A link in a [live list](docs/app/live-data.md) keeps keyboard focus when an `every` refresh updates its row in place ([#86](https://github.com/Culmjs/core/issues/86)).
 - [`culm mcp`](docs/mcp.md) reports a request over the 10 MiB input limit and exits with status 1, including when a local HTTP port is open ([#50](https://github.com/Culmjs/core/issues/50)).
 - A JSON or Markdown file of a [folder site](docs/folder-sites.md) that is not UTF-8 is now refused by name and stays as it is. An edit used to replace its accented letters with `�`, and `culm build` published them so ([#37](https://github.com/Culmjs/core/issues/37)).
 - `restore` now puts back the stored page filename and text after a change in letter case, such as `About.json` to `about.json` ([#45](https://github.com/Culmjs/core/issues/45)).
@@ -39,6 +40,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - When a browser refuses the page a `bitmaprenderer` context, a region with a [shader](docs/folder-sites.md) keeps its still background. The GPU script used to stop with an uncaught error ([#63](https://github.com/Culmjs/core/issues/63)).
 - [`culm init`](docs/folder-sites.md) could hang when creating a folder on Windows. It now finishes and lists files with the same slashes on every platform.
 - Culm recovers quickly from an empty folder lock and tells you when it is waiting for another writer, even on disks without hard links ([#44](https://github.com/Culmjs/core/issues/44)).
+- A write to a [folder site](docs/folder-sites.md) that was paused for over a minute, for example by a sleeping laptop, now stops when another writer has taken its place, and says that nothing was saved. It used to go on, which could undo the other write or make the whole history unreadable ([#38](https://github.com/Culmjs/core/issues/38)).
+- A dev container and its host, or two computers on one network folder, now wait for each other's writes to a [folder site](docs/folder-sites.md). Each used to take the other's lock at once, which lost edits and could make the history unreadable. All of them need this version ([#39](https://github.com/Culmjs/core/issues/39)).
+- `culm build` and `culm check` no longer mix two edits when an agent writes at the same moment: they read the [folder](docs/folder-sites.md) again. When a write stopped halfway, for example in a crash, both now refuse and say what to do. `culm build` used to publish half of the edit and exit with 0 ([#40](https://github.com/Culmjs/core/issues/40)).
+- Culm reads the files of a [folder site](docs/folder-sites.md) faster, and `culm mcp` keeps less than half as much of a large site in memory. Files with comments or trailing commas are read as before ([#72](https://github.com/Culmjs/core/issues/72)).
+- One small [MCP](docs/mcp.md) `write` no longer checks and compiles the whole site several times, so an edit on a large site takes a fraction of the time ([#73](https://github.com/Culmjs/core/issues/73)).
+- Writing many edits to one large page of a [folder site](docs/folder-sites.md) takes less time, because Culm parses the page less often ([#89](https://github.com/Culmjs/core/issues/89)).
 - Checking a site takes about two thirds of the time or less ([#68](https://github.com/Culmjs/core/issues/68)).
 - Compiling pages takes about half the time, and the output is the same ([#70](https://github.com/Culmjs/core/issues/70)).
 - An edit takes half the time or less in Culm itself. It no longer copies and checks parts of the site that it did not touch ([#69](https://github.com/Culmjs/core/issues/69)).

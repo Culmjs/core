@@ -12,7 +12,8 @@ import {
   type SiteDocument,
   type SiteStyles,
 } from '@culmjs/core'
-import { plan } from '@culmjs/core/ops'
+import { plan, type Allow } from '@culmjs/core/ops'
+import { planTwice, type Ahead } from '@culmjs/core/internal/projection'
 import { ID_RE, isObj } from '../shared.ts'
 import { LOOK } from '../cli/blank.ts'
 import { rewriteImageOps } from '../image/generate.ts'
@@ -1300,17 +1301,20 @@ export function diagnose(
   b: Extract<Built, { ok: true }>,
   doc: SiteDocument,
   registry: Registry,
-  allow?: Parameters<typeof plan>[3],
+  allow?: Allow,
+  /** Told the plan of a batch core takes. */
+  told?: (made: Ahead) => void,
 ): Problem[] {
   const out = [...b.errors]
   if (b.ops.length) {
     // a Google family is fetched by the server later; core is asked about the name it will get
     const ops = previewOps(b.ops)
-    const r = plan(
+    const r = planTwice(
       doc,
       registry,
       { site: 'x', baseRevision: 0, key: 'x', ops: ops as never },
       allow,
+      { told },
     )
     if (!r.ok)
       out.push(

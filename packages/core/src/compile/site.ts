@@ -170,7 +170,13 @@ export function compileOne(
 export function compileSite(
   doc: SiteDocument,
   options: CompileOptions,
-  more?: { llms?: true; feed?: Feed; reuse?: PageReuse },
+  more?: {
+    llms?: true
+    feed?: Feed
+    reuse?: PageReuse
+    /** Culm's own (`planTwice`): what the check of this very document with this registry gave, so it is not made again. */
+    checked?: Parameters<typeof checkedInput>[3]
+  },
 ): CompiledSite {
   const files: { path: string; content: string }[] = []
   const search: NonNullable<CompiledSite['search']> = []
@@ -186,7 +192,7 @@ export function compileSite(
   let invalid: Problem[]
   let effects: ReturnType<typeof checkedInput>['effects']
   try {
-    const checked = checkedInput(doc, options)
+    const checked = checkedInput(doc, options, undefined, more?.checked)
     doc = checked.doc
     effects = checked.effects
     invalid = checked.problems.length

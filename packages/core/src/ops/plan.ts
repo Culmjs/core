@@ -481,6 +481,73 @@ export function plan(
   )
 }
 
+/** A plan made just before the `apply` of the same batch: what it was made from, and what its check found, which the compile of `plan.doc` takes. */
+export type Ahead = {
+  from: SiteDocument
+  /** The operations as `canonicalJson` writes them. */
+  ops: string
+  plan: Extract<PlanResult, { ok: true }>
+  checked: ReturnType<typeof checkedCore>
+}
+
+/** Whether two values are written as the same JSON text, the order of the keys included. */
+const sameText = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const [x, y] = [Object.keys(a), Object.keys(b)]
+  return (
+    x.length === y.length &&
+    x.every(
+      (k, i) =>
+        k === y[i] &&
+        sameText(
+          (a as Record<string, unknown>)[k],
+          (b as Record<string, unknown>)[k],
+        ),
+    )
+  )
+}
+
+/**
+ * `plan` for a caller that plans one batch twice: to say what is wrong with it, and then in `apply`. `told` gets the first plan when it
+ * stands; given as `ahead` to the second, it saves the check of the document and the diff, and nothing else: the operations run again and
+ * `allow` is asked again, and only a result that is the same text, from the same document and operations, takes the answer.
+ */
+export function planTwice(
+  doc: SiteDocument,
+  registry: Registry,
+  request: ChangeRequest,
+  allow: Allow | undefined,
+  { ahead, told }: { ahead?: Ahead; told?: (made: Ahead) => void },
+): PlanResult {
+  let checked: Ahead['checked'] | undefined
+  const p = planWith(
+    TABLE,
+    SITE,
+    site.droppedValue,
+    siteNotes,
+    changesOf,
+    doc,
+    registry,
+    request,
+    allow,
+    undefined,
+    {
+      known: work =>
+        ahead?.from === doc &&
+        ahead.ops === canonicalJson(request.ops) &&
+        sameText(work, ahead.plan.doc)
+          ? ahead.plan
+          : undefined,
+      told: c => (checked = c),
+    },
+  )
+  if (p.ok && checked && told)
+    told({ from: doc, ops: canonicalJson(request.ops), plan: p, checked })
+  return p
+}
+
 /** `plan` for a runtime surface, without the site's operations and checks and the diff, so the surface client leaves them out: a surface compares what it draws. */
 export function planSurface(
   doc: SiteDocument,
@@ -514,6 +581,10 @@ function planWith(
   request: ChangeRequest | SurfaceRequest,
   allow?: Allow,
   surface?: SurfaceProfile,
+  twice?: {
+    known(work: SiteDocument): Ahead['plan'] | undefined
+    told(checked: Ahead['checked']): void
+  },
 ): PlanResult {
   try {
     const r = runOps(table, doc, registry, request, allow, surface)
@@ -554,10 +625,15 @@ function planWith(
       }
       return opIdx >= 0 ? opIdx : baseOp
     }
+    const known = twice?.known(work)
+    if (known)
+      return { ...known, notes: [...notes, ...(notesOf?.(doc, work) ?? [])] }
     // a surface cannot hold values, so no value can drop
     const dropped0 = droppedValue?.(doc, work)
     if (dropped0) return { ok: false, problems: [dropped0] }
-    const first = checkedCore(work, registry, surface, checks).problems
+    const checked = checkedCore(work, registry, surface, checks)
+    twice?.told(checked)
+    const first = checked.problems
     const problems =
       first.length && !surface && checks?.allProblems
         ? checks.allProblems(work, registry, {}, first).problems

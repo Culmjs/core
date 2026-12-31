@@ -62,6 +62,16 @@ export async function startBackend(o: { delay?: Record<string, number> } = {}) {
         if (url.pathname === '/save') return json(200, body)
         if (url.pathname === '/orders')
           return json(200, { rows: [{ title: 'order 1' }] })
+        if (url.pathname === '/updates') {
+          const first = calls.filter(c => c.path === '/updates').length === 1
+          return json(200, {
+            rows: [
+              { title: first ? 'before' : 'after', url: 'https://example.com/a' },
+              { title: 'other', url: first ? 'https://example.com/b' : '' },
+              ...(first ? [{ title: 'gone' }] : []),
+            ],
+          })
+        }
         if (url.pathname === '/html')
           return void res
             .writeHead(200, { 'content-type': 'text/html' })
