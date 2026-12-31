@@ -30,14 +30,20 @@ const quoted = (s: string) => `"${shown(cut(s, 82))}"`
 const fetchable = (name: string) => name.length <= 80 && ICON_NAME_RE.test(name)
 
 /** Every object inside `v` with its path; a node's children are nodes of their own. */
-function* objects(v: unknown, path: string): Generator<[string, object]> {
+function objects(
+  v: unknown,
+  path: string,
+  out: [string, object][] = [],
+): [string, object][] {
   if (Array.isArray(v))
-    for (const [i, x] of v.entries()) yield* objects(x, `${path}[${i}]`)
+    for (let i = 0; i < v.length; i++) objects(v[i], `${path}[${i}]`, out)
   else if (isObj(v)) {
-    yield [path, v]
-    for (const [k, x] of Object.entries(v))
-      yield* objects(x, path ? `${path}.${k}` : k)
+    out.push([path, v])
+    for (const k of Object.keys(v))
+      if (typeof v[k] === 'object')
+        objects(v[k], path ? `${path}.${k}` : k, out)
   }
+  return out
 }
 /** Whether the words in a block run through columns, at some width or in some state. */
 const columned = (w: Node) =>
