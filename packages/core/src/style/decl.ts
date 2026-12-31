@@ -1305,6 +1305,7 @@ export const PROPS = {
   },
   snap: flag('scroll-snap-type:x mandatory'),
   scrollbar: map('scrollbar-width', { none: 'none', thin: 'thin' }),
+  scrollbarGutter: map('scrollbar-gutter', { stable: 'stable', auto: 'auto' }),
   scrollPadding: px('scroll-padding', 0, 200, 4),
   overscroll: map('overscroll-behavior-x', { contain: 'contain' }),
   // Both ends fade by a length that a scroll timeline animates from 0 to `min(12%,40px)` over the first and last 96px of the scroll; `compileStyles` writes the registered properties and the keyframes once, under `@supports`, so a browser without scroll timelines shows no fade.

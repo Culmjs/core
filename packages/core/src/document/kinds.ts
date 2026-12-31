@@ -50,6 +50,7 @@ export const STYLE_GROUPS: Record<
     'overflow',
     'snap',
     'scrollbar',
+    'scrollbarGutter',
     'scrollPadding',
     'overscroll',
     'edgeFade',

@@ -504,3 +504,147 @@ test('the refusal of an overflow says which value is the auto of CSS', () => {
     ],
   )
 })
+
+test('scrollbarGutter takes stable and auto where overflow applies, and refuses bad values, other kinds and paint-only layers', () => {
+  for (const v of ['stable', 'auto'] as const)
+    for (const l of ['base', 'tablet', 'md', 'sm', 'phone', 'hover', 'dark'])
+      assert.deepEqual(
+        checkStyle('row', { [l]: { scrollbarGutter: v } }).problems,
+        [],
+        `${l} ${v}`,
+      )
+  const hint = NOT(
+    'scrollbarGutter',
+    'one of stable, auto, for example "stable"',
+  ).replace('base', 'phone')
+  for (const bad of ['both-edges', 'stable both-edges', 'none', true])
+    assert.deepEqual(
+      checkStyle('row', { phone: { scrollbarGutter: bad } }).problems,
+      [hint],
+      JSON.stringify(bad),
+    )
+  assert.deepEqual(
+    checkStyle('row', { base: { 'scrollbar-gutter': 'stable' } }).problems,
+    [
+      'style.base.scrollbar-gutter is not a style property; write scrollbarGutter',
+    ],
+  )
+  for (const [kind, spec] of Object.entries(KINDS))
+    assert.equal(
+      spec.styles.includes('scrollbarGutter'),
+      spec.styles.includes('overflow'),
+      kind,
+    )
+  assert.deepEqual(
+    checkStyle('table-row', { base: { scrollbarGutter: 'stable' } }).problems,
+    ['style.base.scrollbarGutter does not apply to table-row'],
+  )
+  const sg = { scrollbarGutter: 'stable' }
+  const paintOnly = [
+    ['row', { darkHover: sg }, 'style.darkHover.scrollbarGutter '],
+    ['button', { darkFocus: sg }, 'style.darkFocus.scrollbarGutter '],
+    ['row', { focusWithin: sg }, 'style.focusWithin.scrollbarGutter '],
+    ['row', { disabled: sg }, 'style.disabled.scrollbarGutter '],
+    [
+      'row',
+      { when: [{ state: 's', is: 'on', decl: {}, darkHover: sg }] },
+      'style.when[0].darkHover.scrollbarGutter ',
+    ],
+  ] as const
+  for (const [kind, style, prefix] of paintOnly) {
+    const p = checkStyle(kind, style).problems
+    assert.equal(p.length, 1, prefix)
+    assert.ok(p[0]!.startsWith(prefix), p[0])
+  }
+})
+
+test('scrollbarGutter compiles across responsive layers, atWidth, has, RTL and surfaces, and writes nothing when omitted', () => {
+  assert.equal(
+    declCss({ scrollbarGutter: 'stable' }, ctx),
+    'scrollbar-gutter:stable',
+  )
+  assert.equal(
+    declCss({ scrollbarGutter: 'auto' }, ctx),
+    'scrollbar-gutter:auto',
+  )
+  assert.equal(declCss({}, ctx), '')
+  assert.deepEqual(propsOf('scrollbarGutter', 'stable'), ['scrollbar-gutter'])
+  assert.ok('scrollbarGutter' in PROPS)
+
+  const pane = n('p', 'box', {
+    style: {
+      base: { overflow: 'scroll-y', scrollbarGutter: 'stable' },
+      tablet: { scrollbarGutter: 'auto' },
+      md: { scrollbarGutter: 'stable' },
+      sm: { scrollbarGutter: 'auto' },
+      phone: { scrollbarGutter: 'stable' },
+    },
+  })
+  const holder = n('q', 'box', {
+    style: { base: { queryWidth: true } },
+    children: [
+      n('t', 'text', { props: { runs: [{ text: 'Hi' }] } }),
+      n('w', 'box', {
+        style: {
+          base: { overflow: 'scroll-y' },
+          atWidth: [{ min: 300, decl: { scrollbarGutter: 'stable' } }],
+        },
+      }),
+      n('h', 'box', {
+        style: {
+          base: { overflow: 'scroll' },
+          has: [{ before: 'text', decl: { scrollbarGutter: 'stable' } }],
+        },
+      }),
+    ],
+  })
+  const doc = siteWith([pane, holder], {
+    languages: [{ code: 'en' }, { code: 'fa', dir: 'rtl' }],
+  })
+  assert.deepEqual(said(pane, holder), [])
+  const { css } = compiled(doc)
+  for (const re of [
+    /overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable/,
+    /overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable/,
+    /@media \(max-width: 1024px\)\{[^}]*scrollbar-gutter:auto/,
+    /@media \(max-width: 767px\)\{[^}]*scrollbar-gutter:stable/,
+    /@media \(max-width: 639px\)\{[^}]*scrollbar-gutter:auto/,
+    /@media \(max-width: 600px\)\{[^}]*scrollbar-gutter:stable/,
+    /@container s-q \(min-width:300px\)\{[^}]*scrollbar-gutter:stable/,
+  ])
+    assert.match(css, re)
+  assert.ok(compiled(doc, 'fa').css.includes('scrollbar-gutter:stable'))
+  assert.ok(
+    !compiled(
+      siteWith([
+        n('plain', 'box', { style: { base: { overflow: 'scroll-y' } } }),
+      ]),
+    ).css.includes('scrollbar-gutter'),
+  )
+  const surf = surfaceDoc(
+    n('s', 'box', {
+      style: {
+        base: { overflow: 'scroll-y', scrollbarGutter: 'stable' },
+        phone: { scrollbarGutter: 'auto' },
+      },
+    }),
+  )
+  assert.deepEqual(validateSite(surf, surfaceRegistry(), PROFILE), [])
+  const links = { page: (s: string) => s, file: () => '' }
+  const desktop = compileSurface(surf, {
+    registry: surfaceRegistry(),
+    profile: PROFILE,
+    links,
+  })
+  const phone = compileSurface(surf, {
+    registry: surfaceRegistry(),
+    profile: { ...PROFILE, layout: 'phone' },
+    links,
+  })
+  assert.ok(desktop.ok && phone.ok)
+  assert.ok(
+    desktop.css.includes('scrollbar-gutter:stable') &&
+      !desktop.css.includes('scrollbar-gutter:auto') &&
+      phone.css.includes('scrollbar-gutter:auto'),
+  )
+})
