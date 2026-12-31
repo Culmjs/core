@@ -136,7 +136,7 @@ It is taken over only when all of these hold; otherwise the browser does an ordi
 
 The back and forward buttons swap too, and each page opens where the visitor left it, also after a reload. In a browser without the `scrollend` event, Forward opens the page at the top. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
 
-Cost: the navigation script is 2,496 bytes.
+Cost: the navigation script is 2,499 bytes.
 
 ## Bytes
 

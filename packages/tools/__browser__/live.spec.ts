@@ -342,15 +342,24 @@ test('every shows the rows even when the answer takes longer than the interval',
 })
 
 test('live_script_early: the head names the live script, which the page policy lets through and which is fetched once', async t => {
-  const r = await open(t, [feed('items', 'items')])
-  assert.deepEqual(
-    await r.p.evaluate(
-      `performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/_culm/live.js')).map(e=>e.initiatorType)`,
-    ),
-    ['link'],
-  )
-  assert.deepEqual(r.p.errors, [])
-  await when(() => r.calls('/items').length, 'the live script did not run')
+  // a site with a timed list ships another live script, with its own integrity
+  for (const load of ['view', { every: 5 }] as const) {
+    const r = await open(t, [
+      feed('items', 'items', { live: { source: 'items', load, rows: 'rows' } }),
+    ])
+    assert.deepEqual(
+      await r.p.evaluate(
+        `performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/_culm/live.js')).map(e=>e.initiatorType)`,
+      ),
+      ['link'],
+    )
+    // Chrome reports the 401 that /items gives without a key, and nothing of a policy or a hash
+    assert.deepEqual(
+      r.p.errors.filter(e => /polic|integrity|preload/i.test(String(e))),
+      [],
+    )
+    await when(() => r.calls('/items').length, 'the live script did not run')
+  }
 })
 
 test('save_shows_result: the form posts JSON and the then state shows', async t => {
