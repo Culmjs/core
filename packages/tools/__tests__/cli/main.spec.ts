@@ -338,6 +338,28 @@ test('mcp defaults to the authoring tools and add_package over stdio, with no ex
   )
 })
 
+test('mcp reports a request over the stdio limit and closes the local server', async () => {
+  const dir = await copyFixture('site-basic')
+  const c = child(dir, 'mcp', '--port', '0')
+  const stop = setTimeout(() => c.p.kill('SIGKILL'), 30_000)
+  try {
+    await c.until('err', /MCP listening/)
+    // The transport can close the pipe before the whole line has been written.
+    c.p.stdin.on('error', (e: NodeJS.ErrnoException) => {
+      if (e.code !== 'EPIPE' && e.code !== 'ECONNRESET' && e.code !== 'EOF')
+        throw e
+    })
+    c.p.stdin.write('x'.repeat(11 * 1024 * 1024) + '\n')
+    assert.equal(await c.exit, 1)
+    assert.match(c.err, /request.*10 MiB/)
+    assert.equal(c.out, '')
+  } finally {
+    clearTimeout(stop)
+    if (c.p.exitCode === null && c.p.signalCode === null) c.p.kill('SIGKILL')
+    await c.exit
+  }
+})
+
 test('mcp --port 0: prints the token on standard error and refuses a request without it', async () => {
   const dir = await copyFixture('site-basic')
   const c = child(dir, 'mcp', '--port', '0')

@@ -1085,10 +1085,29 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       err(`MCP listening on http://127.0.0.1:${local.port}/\n`)
     }
     const server = createMcpServer(options)
+    // The SDK closes the transport on a buffer overflow, even if the
+    // client keeps stdin open. Other errors (such as bad JSON) can recover.
+    let closed = false
+    let tooLarge = false
+    const stopped = new Promise<void>(resolve => {
+      process.stdin.once('end', resolve)
+      server.onerror = error => {
+        tooLarge = error.message.startsWith('ReadBuffer exceeded maximum size')
+      }
+      server.onclose = () => {
+        closed = true
+        process.stdin.off('end', resolve)
+        resolve()
+      }
+    })
     await server.connect(new StdioServerTransport())
-    await untilStopped(new Promise(r => process.stdin.once('end', r)))
-    await server.close()
+    await untilStopped(stopped)
+    if (!closed) await server.close()
     await local?.close()
+    if (tooLarge) {
+      err('An MCP request was larger than 10 MiB. Send smaller requests.\n')
+      return 1
+    }
     return 0
   } catch (e) {
     err(
