@@ -59,6 +59,8 @@ Keep a pull request to one change. Describe what changed and how you checked it.
 
 Pushing a tag such as `v0.0.1-beta.1` to a commit of `main` runs the [release workflow](.github/workflows/release.yml). It runs everything CI runs, the browser suite included, checks that the tag matches every package version, publishes the five packages to npm by trusted publishing, with no npm token stored, and attaches the tarballs to a GitHub release. If a run stops after some packages are published, run it again: it publishes the ones that are missing. The workflows name each action by commit, and no test can tell that a commit exists, so after changing one, see a CI run pass on the branch before you tag.
 
+After a beta release, follow the [npm tag checklist](docs/release-checklist.md#after-publishing-a-beta-to-npm) before announcing it.
+
 ## Security
 
 Do not report a vulnerability in a public issue. [SECURITY.md](SECURITY.md) says how to report one.
