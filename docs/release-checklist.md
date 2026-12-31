@@ -1,6 +1,12 @@
 # Release checklist
 
-Run the standing evaluation before each minor release. Check the npm tags after every beta release.
+Run the standing evaluation before each minor release, and the tests CI skips before every beta. Check the npm tags after every beta release.
+
+## Before a beta
+
+CI has only Chrome's headless shell, which keeps no page for Back, so it skips three tests that Back shows nothing of a visitor who signed out. Run them with a full Chrome or Chromium, by its path, and see that none is skipped:
+
+`CULM_CHROME=<path> node --conditions=@culmjs/source --import tsx --test --test-name-pattern="back:" packages/tools/__browser__/nav.spec.ts`
 
 ## After publishing a beta to npm
 

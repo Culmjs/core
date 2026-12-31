@@ -11,18 +11,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Culm now colours GLSL and WGSL in [code blocks](docs/overview.md#code-with-colours) ([#29](https://github.com/Culmjs/core/issues/29)).
 - `culm build` and `culm check` now give one line of advice listing [JSON pages](docs/folder-sites.md) that the header menu leaves out because they omit `inMenu` ([#55](https://github.com/Culmjs/core/issues/55)).
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
-- `embed` gains the `internet-archive` provider (`https://archive.org/embed/{id}`).
+- `embed` gains the `internet-archive` provider (`https://archive.org/embed/{id}`). The `id` of an embed may now have 200 characters, up from 120.
 
 ### Changed
 
-- The default [`appScripts`](docs/overview.md#budgets) of a page is 12,202 bytes, up from 12,073, so a page with a list that loads `every` few seconds, an island and all the list tools still builds. It is also the lowest value a site may set: remove a `limits.appScripts` from 12,073 to 12,201 in `culm.json`, or raise it.
-- `client.js` of `@culmjs/surface` may now be up to 180,000 bytes with Brotli ([limits](docs/app/limits.md)); the ceiling was 175,000. The file itself got smaller, because it no longer holds the id patterns and addresses of the embed providers.
+- The default [`appScripts`](docs/overview.md#budgets) of a page is 12,282 bytes, up from 12,073, so a page with a list that loads `every` few seconds, an island and all the list tools still builds. It is also the lowest value a site may set: remove a `limits.appScripts` from 12,073 to 12,281 in `culm.json`, or raise it.
+- `client.js` of `@culmjs/surface` may now be up to 180,000 bytes with Brotli ([limits](docs/app/limits.md)); the ceiling was 175,000. It no longer holds the id patterns and addresses of the embed providers.
 - A page with a loop, such as a shimmer, a pulse or a drifting pattern, has up to about 200 bytes more CSS, for the rule that pauses it off screen. If your own `limits.css` leaves less room than that, raise it.
 - The head of a page with [live data](docs/app/live-data.md) names the live script, so a phone on a slow connection asks for the data about 0.2 seconds earlier on a page of usual length ([#85](https://github.com/Culmjs/core/issues/85)).
 
 ### Fixed
 
-- A link in a [live list](docs/app/live-data.md) keeps keyboard focus when an `every` refresh updates its row in place ([#86](https://github.com/Culmjs/core/issues/86)).
+- A link in a [live list](docs/app/live-data.md) keeps keyboard focus when an `every` refresh updates its row in place ([#86](https://github.com/Culmjs/core/issues/86)). What a visitor types in a field of such a row, or opens in a `details`, now stays through a refresh that brings the same data.
 - [`culm mcp`](docs/mcp.md) reports a request over the 10 MiB input limit and exits with status 1, including when a local HTTP port is open ([#50](https://github.com/Culmjs/core/issues/50)).
 - A JSON or Markdown file of a [folder site](docs/folder-sites.md) that is not UTF-8 is now refused by name and stays as it is. An edit used to replace its accented letters with `�`, and `culm build` published them so ([#37](https://github.com/Culmjs/core/issues/37)).
 - `restore` now puts back the stored page filename and text after a change in letter case, such as `About.json` to `about.json` ([#45](https://github.com/Culmjs/core/issues/45)).
@@ -49,7 +49,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - When a browser refuses the page a `bitmaprenderer` context, a region with a [shader](docs/folder-sites.md) keeps its still background. The GPU script used to stop with an uncaught error ([#63](https://github.com/Culmjs/core/issues/63)).
 - [`culm init`](docs/folder-sites.md) could hang when creating a folder on Windows. It now finishes and lists files with the same slashes on every platform.
 - Culm recovers quickly from an empty folder lock and tells you when it is waiting for another writer, even on disks without hard links ([#44](https://github.com/Culmjs/core/issues/44)).
-- On a site with [`navigation: "swap"`](docs/app/live-data.md#changing-pages-in-place), Back, Forward and a reload now find the place where the visitor left each page. After the first change of page, a step back within the page and a reload used to lose it, and Forward went to the top ([#58](https://github.com/Culmjs/core/issues/58)).
+- On a site with [`navigation: "swap"`](docs/app/live-data.md#changing-pages-in-place), Back, Forward and a reload now find the place where the visitor left each page. After the first change of page, a step back within the page and a reload used to lose it, and Forward went to the top ([#58](https://github.com/Culmjs/core/issues/58)). A page that is only tall once its live rows are there, and a step back that loads the page in full, still open at the top.
 - On the same sites, when a step back ends at an error page of the host, the next Back or Forward now loads its page. It used to change the address alone and leave the error page on screen ([#61](https://github.com/Culmjs/core/issues/61)).
 - On the same sites, the [live](docs/app/live-data.md) lists and forms of pages the visitor left are let go. They used to stay in memory until a site value changed ([#60](https://github.com/Culmjs/core/issues/60)).
 - A [shimmer](docs/overview.md#animate-far), a ping and a drifting pattern no longer use the processor while they are far from the visible part of a site's page, in browsers with CSS animation triggers ([#80](https://github.com/Culmjs/core/issues/80)).

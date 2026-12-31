@@ -109,6 +109,10 @@ class El {
   before(k: El) {
     this.parent!.insertBefore(k, this)
   }
+  replaceWith(k: El) {
+    this.before(k)
+    this.remove()
+  }
   querySelector(sel: string) {
     return El.prototype.querySelectorAll.call(this, sel)[0] ?? null
   }

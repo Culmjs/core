@@ -229,8 +229,8 @@ test('the page total counts the module bytes and is RESOURCE_LIMIT_EXCEEDED past
   )
   const p = over.problems.find(x => x.path === 'appScripts')!
   assert.equal(p.code, 'RESOURCE_LIMIT_EXCEEDED')
-  assert.match(p.message, /appScripts is \d+, the ceiling is 12202/)
-  assert.equal(BUDGETS.appScripts, 12_202)
+  assert.match(p.message, /appScripts is \d+, the ceiling is 12282/)
+  assert.equal(BUDGETS.appScripts, 12_282)
 })
 
 test('an island that loads from a source brings the live script and the source; one that does not, neither', () => {
