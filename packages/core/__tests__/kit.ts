@@ -137,8 +137,7 @@ export function sampleRegistry(): Registry {
 }
 
 /** A registry with one source, `items`: a title and a list of theme words. */
-export function itemsRegistry(): Registry {
-  const r = createRegistry()
+export function itemsRegistry(r = createRegistry()): Registry {
   r.use({
     name: 'items',
     version: 1,

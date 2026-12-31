@@ -257,10 +257,9 @@ test('a read-only page refuses the whole edit and keeps its contents', async () 
   const { revision } = await headOf(store)
   await chmod(page, 0o444)
   try {
-    await assert.rejects(
-      apply(store, registry, both(revision, 'k')),
-      /about\.json.*read-only/,
-    )
+    await assert.rejects(apply(store, registry, both(revision, 'k')), {
+      message: 'Cannot overwrite pages/about.json because it is read-only.',
+    })
     assert.deepEqual(await readProject(dir), before)
     assert.equal(statSync(page).mode & 0o777, 0o444)
   } finally {
