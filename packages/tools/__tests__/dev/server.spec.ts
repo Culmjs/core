@@ -329,6 +329,23 @@ test('a change to blocks/ or culm.json rewrites culm.schema.json', async () => {
   })
 })
 
+test('a culm.schema.json that cannot be written does not stop the site, and the notice names it', async () => {
+  await withDev(
+    async ({ dir, dev }) => {
+      assert.equal((await get(dev, '/')).status, 200)
+      assert.equal(
+        dev.notice,
+        'culm.schema.json is out of date: Cannot overwrite culm.schema.json because it is read-only.',
+      )
+      assert.equal(
+        await readFile(join(dir, 'culm.schema.json'), 'utf8'),
+        'stale',
+      )
+    },
+    dir => writeFile(join(dir, 'culm.schema.json'), 'stale', { mode: 0o444 }),
+  )
+})
+
 test('a Host header other than 127.0.0.1:<port> or localhost:<port> is refused with 403', async () => {
   await withDev(async ({ dev }) => {
     for (const h of [

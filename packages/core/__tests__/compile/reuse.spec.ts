@@ -384,6 +384,66 @@ test('a check that crosses pages runs for a kept page too', () => {
   assert.ok(out.problems.some(p => p.nodeId === 'd1'))
 })
 
+test('a tool says that it sends once a block of another page sends what it sets', () => {
+  const hinted = (kept: Map<string, KeptPage>, posts: boolean) => {
+    const go = pressTool('go', {
+      on: [
+        {
+          on: 'click',
+          do: { value: 'chosen', to: { from: 'item', field: 'title' } },
+        },
+      ],
+    } as Partial<Node>)
+    const doc = siteWith(
+      [
+        {
+          ...node('rows', 'list', [node('row', 'column', [go])]),
+          repeat: { source: 'items' },
+        } as Node,
+      ],
+      {
+        agents: { tools: true },
+        backends: [{ name: 'api', url: 'https://api.example' }],
+        liveSources: [
+          { name: 'save', backend: 'api', path: '/s', method: 'POST' },
+        ],
+        values: [{ name: 'chosen', type: 'text', initial: '', keep: 'view' }],
+      } as Partial<SiteDocument>,
+    )
+    const sends = {
+      source: 'save',
+      load: 'view',
+      send: { t: { value: 'chosen' } },
+    }
+    doc.pages.push({
+      ...doc.pages[0]!,
+      id: 'two',
+      slug: '/two',
+      root: {
+        ...node('r2', 'column', [text('t2', 'Two')]),
+        ...(posts && { live: sends }),
+      } as Node,
+    })
+    const { out } = build(
+      {
+        doc,
+        options: {
+          registry: itemsRegistry(agentRegistry('0')),
+          data: { rows: { items: [{ title: 'First', themes: [] }] } },
+        },
+        more: {},
+        salt: '',
+      },
+      kept,
+    )
+    assert.deepEqual(out.problems, [])
+    return out.files[0]!.content.includes('consequentialHint')
+  }
+  const kept = new Map<string, KeptPage>()
+  assert.equal(hinted(kept, false), false)
+  assert.equal(hinted(kept, true), true)
+})
+
 test('the document a loader has just checked is not checked again, and any other is', () => {
   const s = site()
   let read = 0

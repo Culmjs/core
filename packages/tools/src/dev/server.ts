@@ -149,18 +149,28 @@ export async function startDev(
       const schema = `${JSON.stringify(authoringSchema(project.registry), null, 2)}\n`
       const schemaFile = join(root, 'culm.schema.json')
       const linked = await linkedHistory(root)
+      let unwritten: string | undefined
       if (
         !linked &&
         (await readFile(schemaFile, 'utf8').catch(() => '')) !== schema
       )
         await withFolderLock(root, () =>
-          writeAtomic(root, 'culm.schema.json', schema),
+          // only an editor reads the schema: the site is served without it
+          writeAtomic(root, 'culm.schema.json', schema).catch(e => {
+            unwritten = `culm.schema.json is out of date: ${e instanceof Error ? e.message : String(e)}`
+          }),
         )
       const { loaded } = project
-      notice = widenedNotice(
-        project.config.analytics,
-        loaded.doc?.origins?.img !== undefined,
-      )
+      notice =
+        [
+          widenedNotice(
+            project.config.analytics,
+            loaded.doc?.origins?.img !== undefined,
+          ),
+          unwritten,
+        ]
+          .filter(Boolean)
+          .join('\n') || undefined
       let next: Map<string, string> | undefined
       let found: Located[] = [
         ...(linked ? [linked] : []),

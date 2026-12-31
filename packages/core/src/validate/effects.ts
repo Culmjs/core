@@ -51,7 +51,7 @@ export const putsAway = (node: Node, spots: Spot[]) =>
   spots.some(s => waits(s) && chain(s).some(a => a.node === node))
 
 /** The live nodes of the whole site, and the events that load each: a value lives on when its page is left. */
-function lives(doc: SiteDocument) {
+export function lives(doc: SiteDocument) {
   const nodes: (Node & { live: Live })[] = []
   const loads: { id: unknown; on: string }[] = []
   for (const root of [

@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 - The default [`appScripts`](docs/overview.md#budgets) of a page is 12,202 bytes, up from 12,073, so a page with a list that loads `every` few seconds, an island and all the list tools still builds. It is also the lowest value a site may set: remove a `limits.appScripts` from 12,073 to 12,201 in `culm.json`, or raise it.
 - `client.js` of `@culmjs/surface` may now be up to 180,000 bytes with Brotli ([limits](docs/app/limits.md)); the ceiling was 175,000. The file itself got smaller, because it no longer holds the id patterns and addresses of the embed providers.
+- A page with a loop, such as a shimmer, a pulse or a drifting pattern, has up to about 200 bytes more CSS, for the rule that pauses it off screen. If your own `limits.css` leaves less room than that, raise it.
 - The head of a page with [live data](docs/app/live-data.md) names the live script, so a phone on a slow connection asks for the data about 0.2 seconds earlier on a page of usual length ([#85](https://github.com/Culmjs/core/issues/85)).
 
 ### Fixed
@@ -42,6 +43,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A live list with [`every`](docs/app/live-data.md) now shows its rows even when the server takes longer to answer than the interval. Each tick used to cancel the previous request.
 - After publishing, a [build](docs/folder-sites.md) removes staging left by a stopped build, even when the old output had already moved to `previous`. Folder cleanup also removes temporary `<id>.old` files left by interrupted writes.
 - Editing a page now keeps its [file permissions](docs/folder-sites.md). Culm refuses to overwrite a read-only page and names the file in the error.
+- A [folder site](docs/folder-sites.md) on an exFAT or FAT disk keeps working on macOS, which puts files such as `._home.json` beside the pages there. Culm now leaves them out; one of them used to stop every read, write and build.
+- In `culm dev`, the [tool](docs/overview.md) of a button in a list now says that it sends something as soon as a block of another page sends the value it sets. The page of the button used to keep the old answer. `culm build` was right.
 - `culm dev` reloads the page when a replacement asset or font has the same size and modification time as the original.
 - When a browser refuses the page a `bitmaprenderer` context, a region with a [shader](docs/folder-sites.md) keeps its still background. The GPU script used to stop with an uncaught error ([#63](https://github.com/Culmjs/core/issues/63)).
 - [`culm init`](docs/folder-sites.md) could hang when creating a folder on Windows. It now finishes and lists files with the same slashes on every platform.

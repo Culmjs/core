@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -344,6 +345,17 @@ test('a missing page file', async () => {
     ['site.json', lineOf(text('site.json'), '"pages"')],
   )
   assert.match(l.problems[0]!.message, /pages\/about\.json is missing/)
+})
+
+test('the files macOS puts beside others on an exFAT or FAT disk are no part of the site', async () => {
+  const dir = await copyFixture('site-basic')
+  const before = await readProject(dir)
+  mkdirSync(join(dir, 'islands'), { recursive: true })
+  for (const at of ['', 'pages/', 'data/', 'islands/'])
+    for (const name of ['_home.json', '_home.md', '_home.js'])
+      writeFileSync(join(dir, `${at}.${name}`), Buffer.from([0, 5, 22, 7, 255]))
+  assert.deepEqual(await readProject(dir), before)
+  assert.deepEqual((await loadFolder(dir, registry)).problems, [])
 })
 
 test('a page file the list does not name', async () => {

@@ -154,6 +154,9 @@ type Scan = {
   unreadable?: Located
 }
 
+/** Whether macOS made the file: on a disk that keeps no extended attributes (exFAT, FAT) those of `home.json` go in `._home.json`. */
+const attributes = (rel: string) => /(^|\/)\._[^/]*$/.test(rel)
+
 /** Reads project JSON, the Markdown pages and referenced local shader pairs. Refused links are never read. */
 export async function readFolder(dir: string): Promise<Scan> {
   let walked
@@ -162,10 +165,15 @@ export async function readFolder(dir: string): Promise<Scan> {
     walked = await walkFiles(
       dir,
       ['culm.json', 'site.json', 'pages', 'pieces', 'blocks', 'data'],
-      rel => rel.endsWith('.json') || isMarkdown(rel),
+      rel => !attributes(rel) && (rel.endsWith('.json') || isMarkdown(rel)),
     )
     // islands/<name>.js is the module text: read as text for its hash, never run; kept inside islands/ to match islandHashes
-    islandsWalked = await walkFiles(dir, ['islands'], islandFile, true)
+    islandsWalked = await walkFiles(
+      dir,
+      ['islands'],
+      rel => !attributes(rel) && islandFile(rel),
+      true,
+    )
   } catch (e) {
     return {
       files: new Map(),
