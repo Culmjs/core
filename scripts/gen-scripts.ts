@@ -201,6 +201,7 @@ export function render(): string {
     'document,window',
     true,
     'es2020',
+    true,
   )
   // one more file of its own, on a page whose rows follow their data in the page: its own reported row (`rows`), outside `appScripts`
   const ROWS_SCRIPT = shipHost(

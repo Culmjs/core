@@ -29,7 +29,6 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   if ((w as J).__culm) return
   const C: J = { b: {}, s: {}, v: {}, pages: {} }
   const V = new Map<string, J>()
-  let L: H[] = []
   const isA = Array.isArray,
     F = (w as J).HTMLFormElement,
     // call through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods or getters
@@ -61,6 +60,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         e => e.textContent != x && (e.textContent = x),
       )
   }
+  /** The live blocks of the page as it is now: a list of its own would hold those of the pages that were left. */
+  const lives = () => d.querySelectorAll<H>('[data-l]')
   // `by`: the block that sets it by an answer whose rows it has just drawn
   const set = (n: string, x: J, by?: J) => {
     const v = vd(n)
@@ -79,7 +80,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       /* storage refused: the value stays in memory */
     }
     mirror(x, n)
-    ;(L = L.filter(e => cm(e))).forEach(e => {
+    lives().forEach(e => {
       if (
         e._a &&
         (v[3] || Object.values(e._c.send || {}).some((x: J) => x.value == n))
@@ -290,8 +291,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         a.remove()
       }
     }
-    // no answer in a minute is no answer: the form can be sent again
-    w.setTimeout(() => me.abort(), 6e4)
+    // no answer in a minute is no answer: the form can be sent again. Bound, so that the timer holds the request alone and not a block that has left the page
+    w.setTimeout(me.abort.bind(me), 6e4)
     call(c.source, p, me.signal).then(fin, x => fin(x.j, x))
   }
 
@@ -374,7 +375,6 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     all('[data-l]', e => {
       const c = (e._c = JSON.parse(cm(e, 'getAttribute', 'data-l'))),
         l = c.load
-      L.push(e)
       // a form around a live node never submits natively: the page sends what it is told to and nothing else
       const fm = cm(e, 'closest', 'form') as H | null
       if (fm)
@@ -397,7 +397,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   w.addEventListener(
     'click',
     e =>
-      L.some(
+      [...lives()].some(
         x =>
           x._L &&
           (e.target as Element).closest(

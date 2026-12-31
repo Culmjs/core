@@ -202,6 +202,7 @@ async function open(
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows',
+      '--js-flags=--expose-gc',
       ...GPU_BROWSER.addArgs,
     ],
     initScript: `if(location.pathname==='/gpu/'){${GPU_BROWSER.initScript}}`,
@@ -328,6 +329,51 @@ test('address_gives_value: the first request has the value of the address, once,
   assert.deepEqual(await asked(2), ['?n=PW-4471', '?n=PW-2085'])
   assert.ok((await p.goto(origin + '/about/?n=PW-1<b>', 10000)).ok)
   assert.deepEqual(await asked(1), ['?n=PW-2085'])
+})
+
+test('live_blocks_leave: the lists of the pages left behind are let go, also one whose answer has come before its minute is over', async t => {
+  const reg = createRegistry({ gpu: { enabled: true } })
+  reg.use({
+    name: 'feed',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    sources: [{ name: 'feed', fields: { title: 'text' }, sample: [] }],
+  } as never)
+  const api = await startBackend()
+  t.after(() => api.close())
+  const doc = site({
+    backends: [{ name: 'api', url: api.url }],
+    liveSources: [{ name: 'orders', backend: 'api', path: '/orders' }],
+  })
+  doc.pages[1]!.root.children!.push({
+    ...node('orders', 'list', [node('order', 'box', [text('ordertext', 'x')])]),
+    repeat: { source: 'feed' },
+    live: { source: 'orders', load: 'view', rows: 'rows' },
+  } as Node)
+  const { p } = await open(t, doc, '/', reg)
+  await mark(p)
+  await p.evaluate(`window.__lists=[]`)
+  for (let i = 0; i < 25; i++) {
+    await visit(p, '/about/', 'About page')
+    await until(p, `document.querySelector('main [data-s-live=ready]')`)
+    await p.evaluate(
+      `__lists.push(new WeakRef(document.querySelector('main [data-l]')))`,
+    )
+    await visit(p, '/', 'Home page')
+  }
+  assert.ok(await same(p))
+  let kept = 25
+  // the browser may hold the last page or two for a while, whatever the scripts do
+  for (const from = performance.now(); kept > 2; await sleep(100)) {
+    kept = await p.evaluate<number>(
+      `gc({type:'major',execution:'async'}).then(()=>__lists.filter(x=>x.deref()).length)`,
+    )
+    if (performance.now() - from > 15_000) break
+  }
+  assert.ok(kept < 3, `${kept} of 25 lists are still in memory`)
+  assert.deepEqual(p.errors, [])
 })
 
 test('go_to_keeps_view_value: a sign-in that stores a view key and goes to a page arrives signed in, with no new document', async t => {
