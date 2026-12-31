@@ -33,7 +33,9 @@ type Raw = Record<string, unknown>
 /** The value as JSON holds it: no `undefined`, no key order that matters. */
 const norm = (v: unknown): unknown =>
   v === undefined ? undefined : JSON.parse(JSON.stringify(v))
-const eq = (a: unknown, b: unknown) => isDeepStrictEqual(norm(a), norm(b))
+const eq = (a: unknown, b: unknown) =>
+  // most of a site is the same as it is: only what differs is written as JSON to compare
+  isDeepStrictEqual(a, b) || isDeepStrictEqual(norm(a), norm(b))
 const omit = (o: object, ...keys: string[]): Raw =>
   Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)))
 const strip = (n: Node): Raw => omit(n, 'children')
@@ -153,11 +155,18 @@ export function fileEdits(
       column: place?.column ?? 1,
     })
   }
+  /** The value of each file as it was last asked for. */
+  const read = new Map<string, { text: string; value: unknown }>()
   const rawAt = (file: string, path: JsonPath): unknown => {
     const t = texts.get(file)
     if (t === undefined) return undefined
-    const p = parseFile(t)
-    return p.errors.length ? undefined : at(p.value, path)
+    let r = read.get(file)
+    if (r?.text !== t) {
+      const p = parseFile(t)
+      r = { text: t, value: p.errors.length ? undefined : p.value }
+      read.set(file, r)
+    }
+    return at(r.value, path)
   }
   const put = (
     file: string,

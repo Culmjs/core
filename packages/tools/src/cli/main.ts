@@ -851,7 +851,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       return 0
     }
 
-    const project: Project = await openProject(cwd, { plugins })
+    // only a session opens the folder again: another command would copy the site for nothing
+    const project: Project = await openProject(cwd, {
+      plugins,
+      cache: command === 'mcp',
+    })
     const { loaded } = project
     // a plug-in, a block file or a data field that fails leaves no registry to serve; any other problem is the agent's to see, located
     const registryProblem = (p: Located) =>

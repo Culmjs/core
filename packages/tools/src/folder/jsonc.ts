@@ -244,7 +244,7 @@ function spliceInsert(
 /** The text when it parses without error, else undefined: no edit ever hands back JSON that does not parse. */
 export const onlyIfValid = (text: string): string | undefined => {
   const [, body] = split(text)
-  return parsed(body) ? text : undefined
+  return plainJson(body) || parsed(body) ? text : undefined
 }
 
 const change = (
