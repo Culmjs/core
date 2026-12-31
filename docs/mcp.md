@@ -470,7 +470,7 @@ Measure never downloads a browser and never contacts an address outside the comp
 
 ### `build`
 
-Builds the site to its output folder and summarises the manifest. It is the same build as `culm build`, run on the files as they are now, and stops on a damaged `.culm/journal.json` or `culm.json` drift (`analytics`, `head`, `features.gpu`; standalone `render` stops on the same drift).
+Builds the site to its output folder and summarises the manifest. It is the same build as `culm build`, run on the files as they are now, and stops on a `.culm/journal.json` that is damaged or left by a write that stopped halfway, or on `culm.json` drift (`analytics`, `head`, `features.gpu`; standalone `render` stops on the same drift).
 
 ## Server instructions
 
