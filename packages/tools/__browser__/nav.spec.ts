@@ -1075,6 +1075,64 @@ test('focus_and_scroll: a swap puts focus on the new main and the scroll at the 
   assert.deepEqual(p.errors, [])
 })
 
+test('scroll_place: after a swap, Back within the page, a reload and Forward each find the place the visitor left', async t => {
+  const { p } = await open(t, site())
+  const at = (path: string, y: number) =>
+    until(p, `location.pathname==='${path}'&&Math.round(scrollY)===${y}`)
+  const step = (by: number) => p.evaluate(`history.go(${by})`)
+  // resolves once the browser has told the page that the scroll is over, as it does before a visitor can press Back
+  const scrollTo = (y: number) =>
+    p.evaluate(
+      `new Promise(r=>{addEventListener('scrollend',r,{once:true});scrollTo(0,${y})})`,
+    )
+  await mark(p)
+  await scrollTo(500)
+  await visit(p, '/about/', 'About page')
+  await p.evaluate(
+    `document.querySelector('main').insertAdjacentHTML('beforeend','<p id="sec">Section</p><div style="height:1500px"></div><a href="#sec" id="go"></a>')`,
+  )
+  await scrollTo(300)
+  await p.evaluate(`document.getElementById('go').click()`)
+  await until(p, `location.hash==='#sec'&&scrollY>600`)
+  const down = await p.evaluate<number>(`Math.round(scrollY)`)
+  await step(-1)
+  await until(p, `!location.hash`)
+  await at('/about/', 300)
+  await step(1)
+  await at('/about/', down)
+  // a place the visitor scrolled to after the link counts more than what the link names
+  await scrollTo(600)
+  await visit(p, '/states/', 'Flip')
+  await step(-1)
+  await at('/about/', 600)
+  await step(-1)
+  await at('/about/', 300)
+  // forward to a page that was left by a step back; scrolling is no entry of the history, which a tag manager would count as a view
+  await p.evaluate(
+    `window.__wrote=0;for(const k of ['pushState','replaceState']){const f=history[k];history[k]=function(...a){window.__wrote++;return f.apply(this,a)}}`,
+  )
+  await scrollTo(700)
+  assert.equal(await p.evaluate(`window.__wrote`), 0)
+  await step(-1)
+  await at('/', 500)
+  await step(1)
+  await at('/about/', 700)
+  assert.ok(await same(p))
+  await leave(p, `location.reload()`)
+  await until(p, `!window.__same&&document.readyState==='complete'`)
+  await at('/about/', 700)
+  // the places outlive the document
+  await step(-1)
+  await at('/', 500)
+  await scrollTo(400)
+  await leave(p, `window.__same=1;location.reload()`)
+  await until(p, `!window.__same&&document.readyState==='complete'`)
+  await at('/', 400)
+  await step(1)
+  await at('/about/', 700)
+  assert.deepEqual(p.errors, [])
+})
+
 test('relative_addresses: a swap to a page two levels deeper loads what the page names by a relative address from its own address', async t => {
   const doc = site()
   doc.pages.push(page('deep', '/a/b', 'Deep', [text('deeptext', 'Deep page')]))

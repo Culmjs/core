@@ -39,6 +39,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - When a browser refuses the page a `bitmaprenderer` context, a region with a [shader](docs/folder-sites.md) keeps its still background. The GPU script used to stop with an uncaught error ([#63](https://github.com/Culmjs/core/issues/63)).
 - [`culm init`](docs/folder-sites.md) could hang when creating a folder on Windows. It now finishes and lists files with the same slashes on every platform.
 - Culm recovers quickly from an empty folder lock and tells you when it is waiting for another writer, even on disks without hard links ([#44](https://github.com/Culmjs/core/issues/44)).
+- On a site with [`navigation: "swap"`](docs/app/live-data.md#changing-pages-in-place), Back, Forward and a reload now find the place where the visitor left each page. After the first change of page, a step back within the page and a reload used to lose it, and Forward went to the top ([#58](https://github.com/Culmjs/core/issues/58)).
 
 ## In short
 

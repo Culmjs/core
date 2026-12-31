@@ -52,6 +52,9 @@ class El {
   set src(v: string) {
     this.attrs.set('src', v)
   }
+  get content() {
+    return this.attrs.get('content') ?? ''
+  }
   get integrity() {
     return this.attrs.get('integrity') ?? ''
   }
@@ -350,6 +353,7 @@ function rig(
     ran.push(text)
     o.exec?.(text, d)
   }
+  Object.defineProperty(d, 'URL', { get: () => at.href })
   const w = {
     location: loc,
     history: {
@@ -362,9 +366,10 @@ function rig(
         textAtPush.push(text(d))
         at = new URL(u, at)
       },
-      replaceState(s: unknown) {
+      replaceState(s: unknown, _t: string, u?: string) {
         this.state = s
         replaced.push(s)
+        if (u) at = new URL(u, at)
       },
     },
     scrollY: 77,
@@ -373,13 +378,19 @@ function rig(
     scrollTo: (x: number, y?: number) => scrolled.push([x, y || 0]),
     addEventListener: (t: string, f: Fn) =>
       wl.set(t, [...(wl.get(t) ?? []), f]),
-    fetch: (u: string) => {
+    fetch: (u: string, init?: { mode?: string }) => {
       const p = new URL(u, at).pathname
       fetched.push(p)
       const r = routes[p] ?? { status: 404 }
       return new Promise((resolve, reject) => {
         const go = () => {
-          if (r.fail) return reject(new TypeError('network'))
+          // `same-origin`: a redirect to another origin is a network error
+          if (
+            r.fail ||
+            (init?.mode === 'same-origin' &&
+              new URL(r.from ?? u, at).origin !== at.origin)
+          )
+            return reject(new TypeError('network'))
           // the text of a reply is its route, so the parser stub can find the page
           resolve({
             status: r.status ?? 200,
@@ -584,7 +595,7 @@ test('swaps_site_title_style', async () => {
   assert.equal(r.d.querySelector('main')!.tabIndex, -1)
   assert.deepEqual(r.scrolled.at(-1), [0, 0])
   assert.deepEqual(r.replaced, [{ y: 77 }])
-  assert.equal(r.w.history.scrollRestoration, 'manual')
+  assert.equal(r.w.history.scrollRestoration, 'auto')
   // the script files stay: a swap removes none, and adds none here
   assert.equal(r.d.querySelectorAll('script').length, 2)
 })
