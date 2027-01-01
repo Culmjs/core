@@ -287,11 +287,11 @@ test('3. in the browser: sign in, the list loads with the key, search and paging
     3,
   )
   assert.ok(
-    mine('/items?q=&page=0').every(
+    mine('/items?page=0&q=').every(
       c => c.auth === undefined || c.auth === 'Bearer t-1',
     ),
   )
-  assert.ok(mine('/items?q=&page=0').some(c => c.auth === 'Bearer t-1'))
+  assert.ok(mine('/items?page=0&q=').some(c => c.auth === 'Bearer t-1'))
   // the chart drew one bar for each row it loaded itself
   await until(
     p,
@@ -312,11 +312,11 @@ test('3. in the browser: sign in, the list loads with the key, search and paging
   // search, then paging: one request each, with the key
   await p.evaluate(`${fill('q', 'abc')};${submit('q')}`)
   await until(p, `/item abc\\/0\\/0/.test(${live('items')}.textContent)`)
-  assert.equal(mine('/items?q=abc&page=0').length, 1)
-  assert.equal(mine('/items?q=abc&page=0')[0]!.auth, 'Bearer t-1')
+  assert.equal(mine('/items?page=0&q=abc').length, 1)
+  assert.equal(mine('/items?page=0&q=abc')[0]!.auth, 'Bearer t-1')
   await p.evaluate(click('Next'))
   await until(p, `/item abc\\/1\\/0/.test(${live('items')}.textContent)`)
-  assert.equal(mine('/items?q=abc&page=1').length, 1)
+  assert.equal(mine('/items?page=1&q=abc').length, 1)
 
   // the account: the form posts JSON and shows its result
   await link(p, '/account')

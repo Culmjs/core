@@ -26,7 +26,7 @@ A node with `repeat` and `live` is a live list. A form field takes `key` (the na
 
 These are fixed. Each one is a limit on what a site can say.
 
-- **Where `send` goes.** In the query string for `GET`, in a JSON body for `POST`. A request is never sent as a form encoding.
+- **Where `send` goes.** In the query string for `GET`, in a JSON body for `POST`, in the alphabetical order of the names, whatever the order in the file. A request is never sent as a form encoding.
 - **`field` only on a form.** A `{ field }` entry is allowed only on a `form` node (the live setting sits on the form itself), and is read from the field whose `key` it names when the request is sent.
 - **A disabled field is left out.** A `{ field }` entry that names a disabled field puts nothing in the request (the key is absent, not empty), and the action that sets a site value from a field, `{ value, from }`, does nothing for one: the value stays as it was.
 - **No password in a `GET`.** A `{ field }` that names a password field on a `GET` source is refused at validation (`POLICY_VIOLATION`), so a password cannot land in a URL, a log or a history. Use a `POST` source.
