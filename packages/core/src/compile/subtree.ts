@@ -95,10 +95,11 @@ function pageWideCss(
   if (!sheet.css.endsWith(sheet.rules))
     throw new Error('the page css does not end with its rules')
   const look = sheet.css.slice(0, sheet.css.length - sheet.rules.length)
+  const groups = baseGroups(site)
   return (
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
-    baseCss(baseGroups(site)) +
-    directedTrapCss(site) +
+    baseCss(groups) +
+    (groups.has('form') ? directedTrapCss(site) : '') +
     look +
     split(sheet.rules, new Set(p.classOf.values()), false)
   )

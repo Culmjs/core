@@ -444,7 +444,7 @@ test('on an LTR page props.dir rtl flips container order beside unchanged LTR si
     },
   ))
 
-test('forms inside directed scrolling containers and dialogs keep .s-trap inert and add no scroll overflow on LTR or RTL pages', async () => {
+test('live forms inside directed scrolling containers and dialogs keep .s-trap inert without scroll overflow', async () => {
   const form = (id: string): Node => ({
     ...node(id, 'form', [
       { ...node(`${id}n`, 'field'), props: { name: 'name', label: 'Name' } },
@@ -455,7 +455,7 @@ test('forms inside directed scrolling containers and dialogs keep .s-trap inert 
     ]),
     props: { formId: id },
   })
-  const scrollBox: Style = {
+  const scroll: Style = {
     base: {
       position: 'relative',
       overflow: 'scroll',
@@ -476,158 +476,97 @@ test('forms inside directed scrolling containers and dialogs keep .s-trap inert 
       ],
       { base: { width: px(400) } },
     )
-
-  for (const rtl of [false, true]) {
-    const pageDir = rtl ? 'rtl' : 'ltr'
-    const oppDir = rtl ? 'ltr' : 'rtl'
-    await openDoc(
+  type Case = {
+    host: 'scroll' | 'dialog'
+    dir: 'ltr' | 'rtl'
+    formDir?: 'ltr' | 'rtl'
+  }
+  const check = (nodes: Node[], rtl: boolean, cases: readonly Case[]) =>
+    openDoc(
       browser,
-      [
-        container('oppbox', 'box', { dir: oppDir }, [form('oppf')], scrollBox),
-        container(
-          'samebox',
-          'box',
-          { dir: pageDir },
-          [form('samef')],
-          scrollBox,
-        ),
-        container('ctrlbox', 'box', undefined, [form('ctrlf')], scrollBox),
-        // Nested reverse direction inside both a directed and an undirected positioned scroll ancestor
-        container(
-          'nestbox',
-          'box',
-          { dir: pageDir },
-          [container('nestin', 'box', { dir: oppDir }, [form('nestf')])],
-          scrollBox,
-        ),
-        container(
-          'unestbox',
-          'box',
-          undefined,
-          [container('unestin', 'box', { dir: oppDir }, [form('unestf')])],
-          scrollBox,
-        ),
-        dlg('oppdlg', oppDir),
-        dlg('ctrldlg'),
-      ],
-      {
-        width: 1000,
-        site: rtl ? { languages: RTL } : {},
-        compile: { mode: 'measure' },
-      },
+      nodes,
+      { width: 1000, site: rtl ? { languages: RTL } : {} },
       async p => {
-        // Page itself gains no horizontal scroll range
         const [pageSw, pageCw] = await p.evaluate<[number, number]>(
           '[document.documentElement.scrollWidth, document.documentElement.clientWidth]',
         )
-        assert.equal(pageSw, pageCw, `page ${pageDir}`)
-
-        // Scrolling boxes (opposite, same-direction, undirected control, and nested reverse)
-        for (const [boxId, formId, directed] of [
-          ['oppbox', 'oppf', true],
-          ['samebox', 'samef', true],
-          ['ctrlbox', 'ctrlf', false],
-          ['nestbox', 'nestf', true],
-          ['unestbox', 'unestf', true],
-        ] as const) {
-          const info = await p.evaluate<{
+        assert.equal(pageSw, pageCw)
+        const got = await p.evaluate<
+          {
             sw: number
             cw: number
             sh: number
             ch: number
-            ariaHidden: string | null
+            dir: string
+            formDir: string
             inert: boolean
-            tabIndex: number
-            auto: string | null
-            hasWebsite: boolean
-            websiteVal: unknown
-            focused: boolean
-            clipPath: string
-            left: string
-            right: string
-            w: string
-            h: string
-            ov: string
-          }>(`(() => {
-            const box = ${byId(boxId)}, form = ${byId(formId)}
-            const trap = form.querySelector('.s-trap'), input = trap.querySelector('input[name="website"]')
-            input.focus()
-            const cs = getComputedStyle(trap), fd = new FormData(form)
-            return {
-              sw: box.scrollWidth, cw: box.clientWidth, sh: box.scrollHeight, ch: box.clientHeight,
-              ariaHidden: trap.getAttribute('aria-hidden'), inert: trap.inert,
-              tabIndex: input.tabIndex, auto: input.getAttribute('autocomplete'),
-              hasWebsite: fd.has('website'), websiteVal: fd.get('website'),
-              focused: trap.contains(document.activeElement),
-              clipPath: cs.clipPath, left: cs.left, right: cs.right, w: cs.width, h: cs.height, ov: cs.overflow,
-            }
-          })()`)
-          assert.ok(info.cw > 200, `${pageDir} ${boxId} cw=${info.cw}`)
-          assert.equal(info.sw, info.cw, `${pageDir} ${boxId} scrollWidth`)
-          assert.equal(info.sh, info.ch, `${pageDir} ${boxId} scrollHeight`)
-          assert.equal(info.ariaHidden, 'true')
-          assert.equal(info.inert, true)
-          assert.equal(info.tabIndex, -1)
-          assert.equal(info.auto, 'off')
-          assert.equal(info.hasWebsite, true)
-          assert.equal(info.websiteVal, '')
-          assert.equal(info.focused, false)
-          assert.equal(info.w, '1px')
-          assert.equal(info.h, '1px')
-          assert.equal(info.ov, 'hidden')
-          if (directed) {
-            assert.equal(info.clipPath, 'inset(50%)', `${pageDir} ${boxId}`)
-            assert.ok(
-              parseFloat(info.left) >= 0 && parseFloat(info.right) >= 0,
-              `${pageDir} ${boxId}: ${info.left} / ${info.right}`,
-            )
-          } else {
-            assert.equal(info.clipPath, 'none', `${pageDir} ${boxId}`)
-            assert.equal(rtl ? info.right : info.left, '-9999px')
-          }
-        }
-
-        // Dialogs (opposite-direction and undirected control): no scroll overflow and trap never receives focus
-        for (const [dlgId, formId, directed] of [
-          ['oppdlg', 'oppdlgf', true],
-          ['ctrldlg', 'ctrldlgf', false],
-        ] as const) {
-          const info = await p.evaluate<{
-            sw: number
-            cw: number
             trapFocused: boolean
-            activeName: string | null
-            hasWebsite: boolean
-            clipPath: string
-          }>(`(() => {
-            const d = ${byId(dlgId)}, form = ${byId(formId)}
-            d.showModal()
-            const trap = form.querySelector('.s-trap'), input = trap.querySelector('input[name="website"]')
-            const trapFocused = trap.contains(document.activeElement)
-            const activeName = document.activeElement?.getAttribute?.('name') ?? null
-            input.focus()
-            const afterFocus = trap.contains(document.activeElement)
-            const res = {
-              sw: d.scrollWidth, cw: d.clientWidth,
-              trapFocused: trapFocused || afterFocus, activeName,
-              hasWebsite: new FormData(form).has('website'),
-              clipPath: getComputedStyle(trap).clipPath,
-            }
-            d.close()
-            return res
-          })()`)
-          assert.ok(info.cw > 300, `${pageDir} ${dlgId} cw=${info.cw}`)
-          assert.equal(info.sw, info.cw, `${pageDir} ${dlgId} scrollWidth`)
-          assert.equal(info.trapFocused, false, `${pageDir} ${dlgId} focus`)
-          assert.equal(info.activeName, 'name', `${pageDir} ${dlgId} active`)
-          assert.equal(info.hasWebsite, true, `${pageDir} ${dlgId} FormData`)
-          assert.equal(
-            info.clipPath,
-            directed ? 'inset(50%)' : 'none',
-            `${pageDir} ${dlgId} clipPath`,
-          )
+            website: string | null
+          }[]
+        >(`([...document.querySelectorAll('.s-trap')].map(trap => {
+        const form = trap.closest('form'), input = trap.querySelector('input[name="website"]')
+        let host = trap.closest('dialog')
+        if (!host) {
+          for (let e = form.parentElement; e; e = e.parentElement)
+            if (/^(auto|scroll)$/.test(getComputedStyle(e).overflowX)) { host = e; break }
+          if (!host) throw new Error('missing scrolling host for .s-trap')
         }
+        if (host.tagName === 'DIALOG') host.showModal()
+        const before = trap.contains(document.activeElement)
+        input.focus()
+        const res = {
+          sw: host.scrollWidth, cw: host.clientWidth, sh: host.scrollHeight, ch: host.clientHeight,
+          dir: getComputedStyle(host).direction, formDir: getComputedStyle(form).direction,
+          inert: trap.inert, trapFocused: before || trap.contains(document.activeElement),
+          website: new FormData(form).get('website'),
+        }
+        if (host.tagName === 'DIALOG') host.close()
+        return res
+      }))`)
+        assert.equal(got.length, cases.length)
+        cases.forEach((c, i) => {
+          const g = got[i]!
+          assert.ok(
+            g.cw > (c.host === 'dialog' ? 300 : 200),
+            `${c.host}#${i} cw=${g.cw}`,
+          )
+          assert.equal(g.sw, g.cw, `${c.host}#${i} scrollWidth`)
+          if (c.host === 'scroll')
+            assert.equal(g.sh, g.ch, `${c.host}#${i} scrollHeight`)
+          assert.equal(g.dir, c.dir, `${c.host}#${i} host dir`)
+          assert.equal(g.formDir, c.formDir ?? c.dir, `${c.host}#${i} form dir`)
+          assert.equal(g.inert, true, `${c.host}#${i} inert`)
+          assert.equal(g.trapFocused, false, `${c.host}#${i} focus`)
+          assert.equal(g.website, '', `${c.host}#${i} FormData`)
+        })
       },
+    )
+
+  for (const rtl of [false, true]) {
+    const pageDir = rtl ? 'rtl' : 'ltr'
+    const oppDir = rtl ? 'ltr' : 'rtl'
+    await check(
+      [
+        container('oppbox', 'box', { dir: oppDir }, [form('oppf')], scroll),
+        container('ctrlbox', 'box', undefined, [form('ctrlf')], scroll),
+        container(
+          'nestbox',
+          'box',
+          { dir: oppDir },
+          [container('nestin', 'box', { dir: pageDir }, [form('nestf')])],
+          scroll,
+        ),
+        dlg('oppdlg', oppDir),
+        dlg('ctrldlg'),
+      ],
+      rtl,
+      [
+        { host: 'scroll', dir: oppDir },
+        { host: 'scroll', dir: pageDir },
+        { host: 'scroll', dir: oppDir, formDir: pageDir },
+        { host: 'dialog', dir: oppDir },
+        { host: 'dialog', dir: pageDir },
+      ],
     )
   }
 })

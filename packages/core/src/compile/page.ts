@@ -1629,7 +1629,7 @@ export function build(
         ? // what stands off the page stands off its end, where nothing scrolls to it
           baseCss(groups).replace('left:-9999px', 'right:-9999px')
         : baseCss(groups)) +
-        directedTrapCss(site) +
+        (groups.has('form') ? directedTrapCss(site) : '') +
         // the live header is sticky, so a focused field or an anchor scrolls in below it; its height is the content's, known only at run time, so 6em covers a usual header (57 to 84 px in the examples)
         (p.mode === 'live' && shows(p.trees[1], p.mode)
           ? 'html{scroll-padding-top:6em}'
