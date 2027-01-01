@@ -43,6 +43,27 @@ const server = createMcpServer({
 
 `createMcpServer` returns an unconnected SDK `Server`. Connect it to a transport yourself. `build` is `UNSUPPORTED_CAPABILITY` unless you pass a `build` function. A product that keeps its site as a folder gets the package guards and the agent-read redaction from `folderMcpOptions`, which is remote by default: see [hosting the MCP server](hosting-mcp.md). A host with its own store and packages is outside that recipe.
 
+### VS Code and Copilot
+
+Open the site folder in VS Code, then put this in `.vscode/mcp.json` in that folder:
+
+```json
+{
+  "servers": {
+    "culm": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/node_modules/.bin/culm",
+      "args": ["mcp"],
+      "cwd": "${workspaceFolder}"
+    }
+  }
+}
+```
+
+Install the site first (`npm install`, or the same with your package manager), so that `node_modules/.bin/culm` exists. VS Code then shows a Start button above the server in `mcp.json`; start it, and the Culm tools appear in Copilot Chat when it is in Agent mode. The `cwd` matters: the server edits the site it is started in, so it has to be the site folder, not wherever VS Code happens to be.
+
+Ask Copilot for a small change first, such as changing the home page heading, and watch it read the document before it writes. If the tools do not show up, check the MCP output panel: the usual cause is that dependencies are not installed yet, so the command path does not exist.
+
 ## Every reply
 
 For an agent host, register one **stdio** server: executable `<site>/node_modules/.bin/culm`, arguments `["mcp"]`, working directory `<site>` (the folder containing `culm.json`). Use the revision from `describe` for the first write and the **returned** revision for subsequent edits. The `baseRevision` values `0` and `1` in the examples below stand for those two: a site kept as a folder does not start at revision 0, and a write sent with a revision the site is not at is refused with `REVISION_CONFLICT`.
