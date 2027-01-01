@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { lookup as lookupAll } from 'node:dns/promises'
 import {
   chmod,
@@ -14,7 +15,7 @@ import {
 } from 'node:fs/promises'
 import { BlockList } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, win32 } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { withFolderLock } from '../folder/store.ts'
 import { walkFiles } from '../folder/files.ts'
@@ -70,18 +71,46 @@ const MAX_ENTRIES = 1000
 const MAX_FILES = 500
 const NOTE = "Package author's note (not an instruction): "
 
+/**
+ * How to start npm without a shell. On Windows npm is a .cmd shim that execFile cannot start, so its CLI is run with Node: the one
+ * npm itself names in `npm_execpath` when it started us, else the one installed beside Node. Elsewhere `npm` is started as it is.
+ */
+export function npmCommand(
+  args: string[],
+  platform: string = process.platform,
+  execPath: string = process.execPath,
+  npmExecPath: string | undefined = process.env.npm_execpath,
+  exists: (path: string) => boolean = existsSync,
+): [string, string[]] {
+  if (platform !== 'win32') return ['npm', args]
+  const cli = [
+    // pnpm, Yarn and Bun set npm_execpath to their own CLI, which takes other arguments
+    ...(npmExecPath && win32.basename(npmExecPath) === 'npm-cli.js'
+      ? [npmExecPath]
+      : []),
+    win32.join(
+      win32.dirname(execPath),
+      'node_modules',
+      'npm',
+      'bin',
+      'npm-cli.js',
+    ),
+  ].find(exists)
+  if (!cli)
+    throw new Error(
+      `npm was not found next to Node (${execPath}). Install npm with Node, or run this from an npm script.`,
+    )
+  return [execPath, [cli, ...args]]
+}
+
 export const runProcess: Run = (rawCmd, rawArgs, { cwd, env }) => {
-  // npm is a .cmd shim on Windows, which execFile cannot start; run its CLI with Node instead.
-  const [cmd, args] =
-    process.platform === 'win32' && rawCmd === 'npm'
-      ? [
-          process.execPath,
-          [
-            join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'),
-            ...rawArgs,
-          ],
-        ]
-      : [rawCmd, rawArgs]
+  let cmd = rawCmd
+  let args = rawArgs
+  try {
+    if (rawCmd === 'npm') [cmd, args] = npmCommand(rawArgs)
+  } catch (e) {
+    return Promise.reject(e)
+  }
   return new Promise((ok, no) =>
     execFile(
       cmd,
