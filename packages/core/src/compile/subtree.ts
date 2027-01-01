@@ -4,7 +4,7 @@ import { choices } from '../document/rules.ts'
 import { find, type Problem, type SiteDocument } from '../document/index.ts'
 import { baseCss } from '../style/baseCss.ts'
 import { fontFaceCss } from '../style/fonts.ts'
-import { baseGroups } from './baseGroups.ts'
+import { baseGroups, directedTrapCss } from './baseGroups.ts'
 import { writeHtml, type HtmlNode } from './html.ts'
 import {
   cutProblems,
@@ -98,6 +98,7 @@ function pageWideCss(
   return (
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
     baseCss(baseGroups(site)) +
+    directedTrapCss(site) +
     look +
     split(sheet.rules, new Set(p.classOf.values()), false)
   )

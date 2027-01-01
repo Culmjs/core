@@ -82,3 +82,19 @@ export function baseParts(tree: HtmlNode): Set<BasePart> {
   walk(tree)
   return used
 }
+
+/** Clips `.s-trap` in place inside an explicit `dir` container so opposite or nested scrolling containers gain no off-screen scroll range. */
+export const DIRECTED_TRAP_CSS =
+  ':where(.s-site :is([dir=ltr],[dir=rtl]) .s-trap){inset:0;clip-path:inset(50%);white-space:nowrap}'
+
+/** Returns `DIRECTED_TRAP_CSS` only when a `.s-trap` sits inside an explicit `dir="ltr"` or `dir="rtl"` container in `tree`. */
+export function directedTrapCss(tree: HtmlNode): string {
+  const walk = (n: HtmlNode | string, directed: boolean): boolean => {
+    if (typeof n === 'string' || n.raw) return false
+    if (directed && /(^|\s)s-trap(\s|$)/.test(String(n.attrs?.class)))
+      return true
+    const inside = directed || n.attrs?.dir === 'ltr' || n.attrs?.dir === 'rtl'
+    return !!n.children?.some(c => walk(c, inside))
+  }
+  return walk(tree, false) ? DIRECTED_TRAP_CSS : ''
+}

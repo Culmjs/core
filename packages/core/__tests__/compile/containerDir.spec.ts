@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   compilePage,
+  compileSubtree,
   compileSurface,
   validateSite,
   type CompileOptions,
@@ -11,6 +12,7 @@ import {
   type SiteDocument,
   type Style,
 } from '../../src/index.ts'
+import { DIRECTED_TRAP_CSS } from '../../src/compile/baseGroups.ts'
 import { toElements } from '../../src/compile/elements.ts'
 import type { ElementCtx } from '../../src/compile/elementsBase.ts'
 import { writeHtml } from '../../src/compile/html.ts'
@@ -686,5 +688,55 @@ test('mixed-direction divided containers pin dividers to the parent side across 
     const s = divCss(legacy.css, c)
     assert.match(s, /border-inline-start-width:1px/, id)
     assert.doesNotMatch(s, /border-(left|right)-width:1px/, id)
+  }
+})
+
+test('forms inside directed containers clip .s-trap in place without altering omitted or form-free output', () => {
+  const form = (id: string) =>
+    boxOf(id, 'form', { formId: id }, [
+      boxOf(`${id}n`, 'field', { name: 'name', label: 'Name' }),
+      boxOf(`${id}ok`, 'button', { label: 'Send', type: 'submit' }),
+    ])
+
+  // Undirected pages with forms keep legacy .s-trap untouched
+  for (const rtl of [false, true]) {
+    const r = compile([form('f')], rtl ? { languages: RTL } : {}, 'live')
+    assert.ok(!r.css.includes(DIRECTED_TRAP_CSS))
+    assert.ok(r.css.includes(rtl ? 'right:-9999px' : 'left:-9999px'))
+  }
+  // Form-free page with directed container and page with form outside directed container emit no directed trap rule
+  assert.ok(
+    !compile(
+      [boxOf('d', 'box', { dir: 'rtl' }, [text('t', 'Hi')])],
+      {},
+      'live',
+    ).css.includes('.s-trap'),
+  )
+  assert.ok(
+    !compile(
+      [boxOf('d', 'box', { dir: 'rtl' }, [text('t', 'Hi')]), form('f')],
+      {},
+      'live',
+    ).css.includes(DIRECTED_TRAP_CSS),
+  )
+
+  // Form inside a directed container emits the scoped clip rule on both LTR and RTL pages and in compileSubtree
+  for (const [rtl, dir] of [
+    [false, 'rtl'],
+    [true, 'ltr'],
+  ] as const) {
+    const doc = siteWith(
+      [boxOf('d', 'box', { dir }, [form('f')])],
+      rtl ? { languages: RTL } : {},
+    )
+    const r = compilePage(doc, 'home', { registry: reg, mode: 'live' })
+    assert.ok(r.ok)
+    assert.ok(r.css.includes(DIRECTED_TRAP_CSS))
+    assert.match(
+      r.html,
+      /<label class="s-trap" aria-hidden="true" inert>[^<]*<input name="website" tabindex="-1" autocomplete="off"><\/label>/,
+    )
+    const sub = compileSubtree(doc, 'home', 'd', { registry: reg })
+    assert.ok(sub.ok && sub.pageCss.includes(DIRECTED_TRAP_CSS))
   }
 })
