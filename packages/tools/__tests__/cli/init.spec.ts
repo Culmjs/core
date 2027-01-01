@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { compareTarballs, init } from '../../src/cli/init.ts'
-import { main } from '../../src/cli/main.ts'
+import { main, packageManager } from '../../src/cli/main.ts'
 
 const version: string = JSON.parse(
   await readFile(new URL('../../package.json', import.meta.url), 'utf8'),
@@ -401,4 +401,12 @@ test('two inits started together on one empty folder: one writes the site, the o
   const lost = rs.find(r => !r.ok)
   assert.equal(lost && !lost.ok && lost.problems[0]!.code, 'INVALID_OPERATION')
   assert.deepEqual(await list(dir), await list(aloneDir))
+})
+
+test('the next steps use the package manager that ran init', () => {
+  assert.equal(packageManager('pnpm/10.0.0 npm/? node/v24'), 'pnpm')
+  assert.equal(packageManager('yarn/4.0.0 npm/? node/v24'), 'yarn')
+  assert.equal(packageManager('bun/1.3.0 npm/? node/v24'), 'bun')
+  assert.equal(packageManager('npm/11.0.0 node/v24'), 'npm')
+  assert.equal(packageManager(undefined), 'npm')
 })

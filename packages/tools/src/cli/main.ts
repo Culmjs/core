@@ -309,6 +309,12 @@ async function bindingNote(
 
 export { folderMcpOptions }
 
+// pnpm, Yarn and Bun set this when they run a package binary, so init can
+// tell the user to install with the manager they already chose.
+export const packageManager = (userAgent: string | undefined): string =>
+  ['pnpm', 'yarn', 'bun'].find(name => userAgent?.startsWith(name + '/')) ??
+  'npm'
+
 export async function main(argv: string[], io: Io = {}): Promise<number> {
   const cwd = resolve(io.cwd ?? process.cwd())
   // a line break is one Culm wrote: a value that may hold one goes through `readable` first
@@ -549,9 +555,10 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       const shown = /^[\w@%+=:,./-]+$/.test(dir)
         ? dir
         : `'${dir.replaceAll("'", `'\\''`)}'`
+      const pm = packageManager(process.env.npm_config_user_agent)
       if (r.notice) out(`${r.notice}\n`)
       out(
-        `Wrote ${r.files.length} files to ${readable(dir)}\nNext: ${r.notice ? `add what is missing to package.json, then cd ${readable(shown)} && npm install && npx culm dev` : `cd ${readable(shown)} && npm install && npm run dev`}\n`,
+        `Wrote ${r.files.length} files to ${readable(dir)}\nNext: ${r.notice ? `add what is missing to package.json, then cd ${readable(shown)} && ${pm} install && ${pm === 'npm' ? 'npx' : pm + 'x'} culm dev` : `cd ${readable(shown)} && ${pm} install && ${pm} run dev`}\n`,
       )
       return 0
     } catch (e) {
