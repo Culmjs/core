@@ -550,3 +550,47 @@ test('a scene mark keeps its own vectorEffect in every kind of group, as it keep
       )
     }
 })
+
+test('a curve takes the stroke options of a union or subtract group, as a path does, and keeps its own in a layer', () => {
+  const own = { cap: 'butt', join: 'miter', vectorEffect: 'none' }
+  const outer = {
+    cap: 'round',
+    join: 'bevel',
+    vectorEffect: 'non-scaling-stroke',
+  }
+  const curve = {
+    type: 'curve',
+    view: [100, 100],
+    points: [
+      [0, 50],
+      [50, 20],
+      [100, 50],
+    ],
+  }
+  const draw = (combine: 'layer' | 'union' | 'subtract', options: object) =>
+    html(
+      group(
+        'g',
+        combine,
+        [
+          part('p', {
+            geometry: curve,
+            stroke: { color: 'brand', width: 8, ...options },
+          }),
+        ],
+        { fill: 'none', stroke: { color: 'ink', width: 2, ...outer } },
+      ),
+    )
+  const path = (s: string) => /<path [^>]*>/.exec(s)![0]
+  for (const combine of ['union', 'subtract'] as const) {
+    const out = draw(combine, own)
+    assert.doesNotMatch(path(out), /stroke-line(cap|join)|vector-effect:none/)
+    assert.match(path(out), /vector-effect:non-scaling-stroke/)
+    assert.match(out, /<svg [^>]*stroke-linecap:round;stroke-linejoin:bevel/)
+    assert.equal(out, draw(combine, {}))
+  }
+  assert.match(
+    path(draw('layer', own)),
+    /stroke-linecap:butt;stroke-linejoin:miter;vector-effect:none/,
+  )
+})

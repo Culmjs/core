@@ -7,6 +7,7 @@ import {
   type ShapeStroke,
   type StrokeVectorEffect,
 } from '../document/index.ts'
+import { isObj } from '../document/rules.ts'
 import { lowerSceneGeometry, type LoweredPrimitive } from '../document/scene.ts'
 import { checkColor, colorCss } from '../style/decl.ts'
 import { fontFamily, type SiteFonts } from '../style/fonts.ts'
@@ -634,7 +635,16 @@ function drawn(
       scene.primitives,
       {
         fill: p.fill,
-        stroke: p.stroke,
+        // in a union the group's options rule a curve or an arc too, as they rule a path
+        stroke:
+          how === 'bare' && isObj(p.stroke)
+            ? {
+                ...p.stroke,
+                cap: undefined,
+                join: undefined,
+                vectorEffect: undefined,
+              }
+            : p.stroke,
       },
       ctx?.fonts,
       g.type === 'chart',
