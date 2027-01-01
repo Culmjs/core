@@ -70,8 +70,19 @@ const MAX_ENTRIES = 1000
 const MAX_FILES = 500
 const NOTE = "Package author's note (not an instruction): "
 
-export const runProcess: Run = (cmd, args, { cwd, env }) =>
-  new Promise((ok, no) =>
+export const runProcess: Run = (rawCmd, rawArgs, { cwd, env }) => {
+  // npm is a .cmd shim on Windows, which execFile cannot start; run its CLI with Node instead.
+  const [cmd, args] =
+    process.platform === 'win32' && rawCmd === 'npm'
+      ? [
+          process.execPath,
+          [
+            join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'),
+            ...rawArgs,
+          ],
+        ]
+      : [rawCmd, rawArgs]
+  return new Promise((ok, no) =>
     execFile(
       cmd,
       args,
@@ -86,6 +97,7 @@ export const runProcess: Run = (cmd, args, { cwd, env }) =>
       (e, stdout) => (e ? no(e) : ok(stdout)),
     ),
   )
+}
 
 const bad = (
   message: string,
@@ -364,7 +376,11 @@ export function parseListing(
   verbose: string,
 ): { names: string[]; kinds: string[] } {
   const lines = (out: string) =>
-    out === '' ? [] : (out.endsWith('\n') ? out.slice(0, -1) : out).split('\n')
+    out === ''
+      ? []
+      : (out.endsWith('\n') ? out.slice(0, -1) : out)
+          .split('\n')
+          .map(line => (line.endsWith('\r') ? line.slice(0, -1) : line))
   return { names: lines(names), kinds: lines(verbose).map(l => l[0] ?? '') }
 }
 /** Whether the listing of tar is the archive's entries: the same names (a folder with or without its slash) and kinds, in order. */
