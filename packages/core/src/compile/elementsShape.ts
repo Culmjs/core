@@ -455,12 +455,8 @@ function renderScenePrimitives(
       isLine,
     )
     if (mp.defItems?.length) defs.push(...mp.defItems)
-    const ve =
-      how === 'cut'
-        ? undefined
-        : how === 'bare'
-          ? inheritedVe
-          : (mp.vectorEffect ?? inheritedVe)
+    // a mark paints its own stroke in every group, so its own effect holds in a union too
+    const ve = how === 'cut' ? undefined : (mp.vectorEffect ?? inheritedVe)
     const baseStyle = chart
       ? mp.style.replaceAll(
           'var(--s-accent,var(--s-brand))',

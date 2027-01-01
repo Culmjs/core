@@ -504,3 +504,49 @@ test('legacy SVG export stays byte-identical on omission; surface, split compoun
   assert.ok(page.ok)
   assert.doesNotMatch(page.html, /stroke-linecap|stroke-linejoin|vector-effect/)
 })
+
+test('a scene mark keeps its own vectorEffect in every kind of group, as it keeps its colour and width', () => {
+  const NS = 'non-scaling-stroke'
+  for (const combine of ['layer', 'union', 'subtract'] as const)
+    for (const [outer, own, want] of [
+      [undefined, NS, NS],
+      [NS, 'none', 'none'],
+      [NS, undefined, NS],
+    ] as const) {
+      const out = html(
+        group(
+          'g',
+          combine,
+          [
+            part('p', {
+              geometry: { type: 'scene', view: [100, 100] },
+              marks: [
+                {
+                  path: 'M10 50L90 50',
+                  fill: 'none',
+                  stroke: {
+                    color: 'brand',
+                    width: 8,
+                    ...(own && { vectorEffect: own }),
+                  },
+                },
+              ],
+            }),
+          ],
+          {
+            fill: 'none',
+            stroke: {
+              color: 'ink',
+              width: 2,
+              ...(outer && { vectorEffect: outer }),
+            },
+          },
+        ),
+      )
+      assert.match(
+        out,
+        new RegExp(`stroke-width:8;vector-effect:${want}"`),
+        `${combine} ${outer} ${own}`,
+      )
+    }
+})
