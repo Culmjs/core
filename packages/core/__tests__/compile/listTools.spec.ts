@@ -1,3 +1,4 @@
+import { brotliCompressSync } from 'node:zlib'
 import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { withPattern } from '../withPattern.ts'
@@ -162,11 +163,15 @@ test('a page with a tool action loads the one file that holds what it uses, by h
 })
 
 test('no page loads more tools script than before the split, and none may pass what tools.js was', () => {
-  // 3,717 bytes was tools.js of 0.0.1-beta.10, on every page with any of the six actions
-  for (const s of [PAGE_SCRIPT, LIST_SCRIPT, TOOLS_SCRIPT])
-    assert.ok(Buffer.byteLength(s) <= 3717, `${Buffer.byteLength(s)}`)
-  assert.ok(Buffer.byteLength(PAGE_SCRIPT) <= 1600)
-  assert.ok(Buffer.byteLength(LIST_SCRIPT) <= 2600)
+  // with Brotli, as a visitor downloads them. 1,901 bytes was tools.js of 0.0.1-beta.11 (3,693 before compression)
+  for (const [s, most] of [
+    [PAGE_SCRIPT, 820],
+    [LIST_SCRIPT, 1380],
+    [TOOLS_SCRIPT, 1901],
+  ] as const) {
+    const sent = brotliCompressSync(s).length
+    assert.ok(sent <= most, `${sent} > ${most}`)
+  }
 })
 
 test('the actions are written as data-s-on entries naming their targets by DOM id', () => {

@@ -7,6 +7,7 @@ import { build, buildSync, transformSync, type Plugin } from 'esbuild'
 import ts from 'typescript'
 import { replaced } from './build-client.ts'
 import type { Trigger } from '../packages/core/src/document/types.ts'
+// Only the GPU scripts and the tool scripts, which have limits in raw bytes, share repeated names: that makes a script shorter, but larger once it is compressed.
 import { shareScriptKeys } from './share-script-keys.ts'
 import {
   BACK_SOURCE,
@@ -75,12 +76,7 @@ function shipHost(
         '($1)=>{',
       )
     : code.replace(`export function ${name}`, 'function')
-  return shareScriptKeys(
-    `(${fn})(${args})`,
-    arrow ? ['args', 'defaults', 'vars'] : ['defaults', 'vars'],
-    false,
-    target,
-  )
+  return `(${fn})(${args})`
 }
 
 /** A leading `;` (how a script joins the one before it) is kept. */
@@ -110,14 +106,12 @@ export function renderTimeline(
   const shipped = src
     .replace(abortDecl, 'abortable = false')
     .replace(sceneDecl, `scenes = ${scenes}`)
-  return shareScriptKeys(
-    bundle(
-      (playbackOnly
-        ? shipped.replace(declaration, 'const interactive = false,')
-        : shipped) + '\nhostMotion(document,window)',
-      undefined,
-      'ts',
-    ),
+  return bundle(
+    (playbackOnly
+      ? shipped.replace(declaration, 'const interactive = false,')
+      : shipped) + '\nhostMotion(document,window)',
+    undefined,
+    'ts',
   )
 }
 
@@ -233,20 +227,14 @@ export function render(): string {
   const BEACON_SCRIPT = shipHost('beaconHost', 'hostBeacon')
   // a file of its own on every page of a site that names a vendor script (GA4, Tag Manager, Meta Pixel, Fathom, Cloudflare): its own reported row (`vendors`), outside `appScripts`
   const VENDORS_SCRIPT = shipHost('vendorsHost', 'hostVendors')
-  const PAGE_SCRIPT = shareScriptKeys(
-    bundle("import './pageHost.ts'", undefined, 'ts', true),
-  )
-  const LIST_SCRIPT = shareScriptKeys(
-    bundle("import './toolsHost.ts'", undefined, 'ts', true),
-  )
+  const PAGE_SCRIPT = bundle("import './pageHost.ts'", undefined, 'ts', true)
+  const LIST_SCRIPT = bundle("import './toolsHost.ts'", undefined, 'ts', true)
   // both in one: a page loads one of the three files
-  const TOOLS_SCRIPT = shareScriptKeys(
-    bundle(
-      "import './pageHost.ts';import './toolsHost.ts'",
-      undefined,
-      'ts',
-      true,
-    ),
+  const TOOLS_SCRIPT = bundle(
+    "import './pageHost.ts';import './toolsHost.ts'",
+    undefined,
+    'ts',
+    true,
   )
   // only a page with a search list loads it; its regular expressions need the syntax of ES2018, and optional chaining that of ES2020
   const SEARCH_SCRIPT = shipHost(

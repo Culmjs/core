@@ -1,3 +1,4 @@
+import { brotliCompressSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -1103,7 +1104,9 @@ test('a link with a fragment lands on its element', async () => {
 
 test('the shipped file', () => {
   assert.equal(NAV_PATH, '_culm/nav.js')
-  assert.ok(byteLength(NAV_SCRIPT) < 2500, String(byteLength(NAV_SCRIPT)))
+  // what a visitor downloads
+  const sent = brotliCompressSync(NAV_SCRIPT).length
+  assert.ok(sent <= 1350, String(sent))
   // ES2017: no syntax a visitor's older browser lacks, and nothing that writes markup
   assert.doesNotMatch(NAV_SCRIPT, /\?\.|\?\?|\|\|=|innerHTML|eval\(|import\(/)
 })

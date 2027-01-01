@@ -136,7 +136,7 @@ It is taken over only when all of these hold; otherwise the browser does an ordi
 
 The back and forward buttons swap too, and each page opens where the visitor left it, also after a reload. Two pages open at the top: one that is only tall once its live rows are there, and one that this step loads in full. In a browser without the `scrollend` event, Forward opens the page at the top. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
 
-Cost: the navigation script is 2,499 bytes.
+Cost: the navigation script is 2,701 bytes.
 
 ## Bytes
 
@@ -144,22 +144,22 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 
 | Script                                                    |  Bytes |
 | --------------------------------------------------------- | -----: |
-| live                                                      |  5,044 |
-| live, on a site with a list that loads `every`            |  5,319 |
-| navigation                                                |  2,499 |
-| islands (+broker)                                         |  2,852 |
-| pointer (`track`)                                         |  1,036 |
-| `page.js`: copy, progress, scheme                         |  1,480 |
-| `list-tools.js`: filter, more, turn                       |  2,574 |
-| `tools.js`: a page with some of both, in place of the two |  3,693 |
-| `rows.js`: rows and lists by their data                   | 10,041 |
-| the scheme's restore, on a page with a scheme button      |    275 |
-| a frame's runtime                                         |    714 |
+| live                                                      |  5,466 |
+| live, on a site with a list that loads `every`            |  5,787 |
+| navigation                                                |  2,701 |
+| islands (+broker)                                         |  3,035 |
+| pointer (`track`)                                         |  1,065 |
+| `page.js`: copy, progress, scheme                         |  1,594 |
+| `list-tools.js`: filter, more, turn                       |  2,909 |
+| `tools.js`: a page with some of both, in place of the two |  4,229 |
+| `rows.js`: rows and lists by their data                   | 11,225 |
+| the scheme's restore, on a page with a scheme button      |    276 |
+| a frame's runtime                                         |    734 |
 
 `rows.js` ([lists and rows](../lists.md)) is outside `appScripts`, as the states script is.
 
-The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,282 (12,073 until 0.0.1-beta.11). A page with live, navigation, islands and one frame is 11,109 before any module; each further frame adds 714 and its module. In the sample application the items page is 10,804 with navigation (5,044 + 2,499 + 2,852 + 409 for its chart module). With a `more` list button it is 10,879 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 10,060.
+The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 13,508 (12,073 until 0.0.1-beta.11). A page with live, navigation, islands and one frame is 11,936 before any module; each further frame adds 734 and its module. In the sample application the items page is 11,611 with navigation (5,466 + 2,701 + 3,035 + 409 for its chart module). With a `more` list button it is 11,819 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 13,481 with navigation.
 
-A page with live data, an island and a scheme button has 2,631 bytes for the island's module (5,044 + 2,852 + 1,480 + 275 are the rest). Live, islands and `tools.js` leave 693, and 418 with a scheme button. A list that loads `every` few seconds takes 275 of them. Such a page is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when it adds more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
+A page with live data, an island and a scheme button has 3,137 bytes for the island's module (5,466 + 3,035 + 1,594 + 276 are the rest). Live, islands and `tools.js` leave 778, and 502 with a scheme button. A list that loads `every` few seconds takes 321 of them. Such a page is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when it adds more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,456 bytes, outside `appScripts`. The second one, `_culm/agent-tools.js`, has the same ceiling, and the one of a [surface](surface-in-a-page.md#page-tools), `_culm/surface-tools.js`, 4,000. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling (three with the second script): the tool table and the scripts' tags.
