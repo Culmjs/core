@@ -111,7 +111,7 @@ function rowActions(w: Node, ctx: Inner): string | undefined {
       ? [[sort === undefined ? 'filter' : 'sort', rowsId(id, ctx), how]]
       : []
   })
-  return out.length ? JSON.stringify(out) : undefined
+  return out.length ? canonicalJson(out) : undefined
 }
 
 /** What the list tools read besides `data-s-on`: the words a row or a filter button is matched by, how many rows a list shows at a time, and a button's words. */

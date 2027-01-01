@@ -32,7 +32,7 @@ const html = (doc: SiteDocument, trust: 'in-page' | 'framed') => {
   })
   const r = compilePage(doc, 'home', {
     registry,
-    data: { rows: { projects: [] } },
+    data: { rows: { projects: [{ title: 'one', kind: '/a' }] } },
   })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   return r.html
@@ -61,6 +61,7 @@ const list: Node = {
     load: 'view',
     send: { q: { value: 'term' }, a: { text: 'x' } },
     rows: 'rows',
+    then: [{ store: { term: 'title', again: 'kind' } }],
     else: [{ clear: 'term' }],
   },
 }
@@ -76,7 +77,10 @@ const fx: Node = {
 const doc = siteWith([list, island('i', { settings }), fx], {
   backends: [{ name: 'api', url: 'https://api.example.com' }],
   liveSources: [{ name: 'items', backend: 'api', path: '/items' }],
-  values: [{ name: 'term', type: 'text', initial: 'x', keep: 'view' }],
+  values: [
+    { name: 'term', type: 'text', initial: 'x', keep: 'view' },
+    { name: 'again', type: 'text', initial: 'y', keep: 'view' },
+  ],
   customEffects: [
     {
       name: 'mist',
@@ -89,6 +93,31 @@ const doc = siteWith([list, island('i', { settings }), fx], {
   ],
 })
 
+// a sort by the data of the rows, on a list the build fills
+const drawn: Node = {
+  ...node('rows1', 'list', [
+    node('rowbox', 'column', [
+      text('rt', '', {
+        props: {
+          level: 'p',
+          runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+        },
+      }),
+    ]),
+  ]),
+  repeat: { source: 'projects' },
+}
+const sorter: Node = {
+  id: 'sorter',
+  kind: 'button',
+  name: 'sorter',
+  slot: {},
+  props: { label: 'Sort' },
+  on: [{ on: 'click', do: { sort: 'rows1', field: 'title', dir: 'asc' } }],
+}
+doc.pages[0]!.root.children!.push(drawn, sorter)
+doc.pages[0]!.jsonLd = { '@type': 'Organization', name: 'Oak' }
+
 test('a document with its keys in another order compiles to the same bytes', () => {
   for (const trust of ['in-page', 'framed'] as const) {
     const page = html(doc, trust)
@@ -96,6 +125,8 @@ test('a document with its keys in another order compiles to the same bytes', () 
       'data-l=',
       'data-l-href=',
       'id="culm-gpu"',
+      'data-r-do=',
+      'application/ld+json',
       trust === 'framed' ? 'data-f-c=' : 'data-i-c=',
     ])
       assert.ok(page.includes(part), `the page holds ${part}`)
