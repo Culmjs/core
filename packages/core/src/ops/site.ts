@@ -290,7 +290,7 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
     name: isStr,
     languages: Array.isArray,
     centreMaxWidth: v => v === 'all' || isBool(v),
-    navigation: v => v === null || v === 'swap',
+    navigation: v => v === null || v === 'swap' || v === 'prefetch',
     cache: v => v === null || isCache(v),
     dnsPrefetch: v => v === null || isBool(v),
     hideEmails: v => v === null || isBool(v),

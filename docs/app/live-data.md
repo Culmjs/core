@@ -11,7 +11,7 @@ In `site.json`:
 - **`backends`**: the web services pages may call, `{ name, url, reports? }`. A url is `https://host[:port][/base]`, `http://localhost[:port]` or a path of this site such as `/api`; no user name, query or fragment. With a path, one build works on a test host and on the live one, and the browser needs no CORS headers. The server that has the pages must also answer the path: `culm dev` serves files and passes no request on.
 - **`values`**: named state that outlives a page view, `{ name, type, initial, keep, secret?, query?, pattern? }`.
 - **`liveSources`**: a request a page may make, `{ name, backend, path, method?, cookies? }`. `path` starts with `/` and is literal. `method` is `GET` (the default) or `POST`.
-- **`navigation: "swap"`**: pages change in place (below).
+- **`navigation: "swap"`**: pages change in place (below). The other value, `"prefetch"`, fetches the next page as a link is pressed ([policy.md](policy.md#fetching-the-next-page-as-a-link-is-pressed)).
 
 On a node, `live: { source, load, send?, rows?, then?, else? }`:
 

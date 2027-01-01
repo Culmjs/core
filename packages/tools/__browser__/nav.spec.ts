@@ -2832,3 +2832,43 @@ for (const swap of [false, true])
       [true, false],
     ])
   })
+
+test('prefetch: a link to a page of the site is fetched once, as it is pressed and not on hover, and the click shows that answer', async t => {
+  const doc = site({ navigation: 'prefetch', cache: false })
+  doc.pages[0]!.root.children!.unshift({
+    ...go('out', 'Sign out', '/'),
+    props: { label: 'Sign out', link: { url: '/sign-out' } },
+  })
+  const { p, hits } = await open(t, doc)
+  const at = (href: string) =>
+    p.evaluate<[number, number]>(
+      `(()=>{const r=document.querySelector('a[href="${href}"]').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`,
+    )
+  const asked = (path: string) => hits.filter(h => h === path).length
+  const about = '/about/index.html'
+  // an address of the host is not fetched early; the release beside it follows no link
+  await p.pointer(...(await at('/sign-out')), 'down')
+  await sleep(300)
+  await p.pointer(1270, 890, 'up')
+  assert.equal(asked('/sign-out'), 0)
+  const link = await at('/about/')
+  await p.pointer(...link)
+  await sleep(300)
+  assert.equal(asked(about), 0, 'hover fetches nothing')
+  await p.pointer(...link, 'down')
+  for (let i = 0; i < 100 && !asked(about); i++) await sleep(50)
+  assert.equal(asked(about), 1, 'fetched while the button is held')
+  await p.pointer(...link, 'up')
+  await until(
+    p,
+    `location.pathname==='/about/'&&document.readyState==='complete'`,
+  )
+  assert.equal(
+    await p.evaluate(
+      `performance.getEntriesByType('navigation')[0].deliveryType`,
+    ),
+    'navigational-prefetch',
+  )
+  assert.equal(asked(about), 1, 'and not asked for again')
+  assert.deepEqual(p.errors, [])
+})

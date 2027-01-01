@@ -419,7 +419,7 @@ Operations for live data and islands (stage 5). Each takes the whole new list an
 
 - `setBackends` (refused), `setOrigins` (refused), `setValues` (refused when it adds, changes or removes a `secret` binding, or changes how long a secret value is kept), `setLiveSources` (refused when it changes or removes a source a grant or a package binding names), `setGrants` (refused). The file forms are `backends`, `origins`, `values`, `liveSources` and `grants` in `site.json` ([live-data.md](app/live-data.md)).
 - `setLive { tree, id, live }` sets or, with `null`, removes the live setting of a node. It is open to an agent. In a live list's row only paragraph text, an image's source, a button's label, and the link of a button, an image, a row, a column or a box can read a field of the row; a condition on a row field, row state and a state-changing trigger are refused (`UNSUPPORTED_CAPABILITY`). A site value (`bind {from:"value"}`) is read only through the words of a paragraph, the one prop the page keeps current.
-- `setSite { navigation: "swap" | null }` turns in-place page changes on or off. It is open to an agent.
+- `setSite { navigation: "swap" | "prefetch" | null }` has pages change in place, has the next page fetched as its link is pressed, or turns both off. It is open to an agent.
 - `setSite { hideEmails: false | null }` writes the mail addresses as they are, or hides them again. It is open to an agent.
 - `setSite { print: true | null }` makes the site's pages print well ([nodes.md](nodes.md#paper)). It is open to an agent.
 - `setSite { url: "https://example.org" | null }` says where the site is published.

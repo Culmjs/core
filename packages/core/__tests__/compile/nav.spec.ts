@@ -170,3 +170,58 @@ test('a sticky header sets scroll-padding-top', () => {
   )
   assert.ok(!css(headed).includes('scroll-padding-top:0'))
 })
+
+test('prefetch marks the links to the other pages of the site and writes one rule text, which the policy lists by hash', () => {
+  const to = (id: string, link: object): Node => ({
+    ...node(id, 'button'),
+    props: { label: id, link },
+  })
+  const doc = twoPages(
+    [
+      to('page', { page: '/about' }),
+      to('typed', { url: '/about?a=1#part' }),
+      to('self', { page: '/' }),
+      to('part', { url: '#part' }),
+      to('host', { url: '/sign-out' }),
+      to('away', { url: 'https://example.com/about' }),
+    ],
+    [text('a', 'No link here')],
+    { navigation: 'prefetch' },
+  )
+  const links = { page: (s: string) => (s === '/' ? s : `${s}/`) }
+  const made = (d: SiteDocument) => {
+    const s = compileSite(d, { registry, links: { ...links, file: () => '' } })
+    assert.deepEqual(s.problems, [])
+    return s
+  }
+  const s = made(doc)
+  const home = file(s, 'index.html')
+  const marked = [...home.matchAll(/<a [^>]*data-own[^>]*>/g)].map(
+    m => /href="([^"]*)"/.exec(m[0])![1],
+  )
+  assert.deepEqual(marked, ['/about/', '/about?a=1#part'])
+  const rules = (html: string) =>
+    /<script type="speculationrules">([^<]*)<\/script>/.exec(html)?.[1]
+  const text1 = rules(home)!
+  assert.deepEqual(JSON.parse(text1), {
+    prefetch: [
+      { where: { selector_matches: 'a[data-own]' }, eagerness: 'conservative' },
+    ],
+  })
+  assert.ok(
+    file(s, '_headers').includes(
+      `'sha256-${createHash('sha256').update(text1).digest('base64')}'`,
+    ),
+  )
+  // a page with no link to another page has no rules, and no other value writes any
+  assert.equal(rules(file(s, 'about/index.html')), undefined)
+  for (const navigation of [undefined, 'swap'] as const)
+    for (const f of made({ ...doc, navigation }).files)
+      assert.doesNotMatch(f.content, /speculationrules|data-own/, f.path)
+  // the editor and a measured page fetch nothing early
+  for (const mode of ['edit', 'measure'] as const) {
+    const r = compilePage(doc, 'home', { registry, mode })
+    assert.ok(r.ok)
+    assert.doesNotMatch(r.html, /speculationrules|data-own/, mode)
+  }
+})

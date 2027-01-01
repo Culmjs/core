@@ -66,6 +66,18 @@ Before a browser follows a link to another site it has to look up that site's ad
 
 Only live pages have the tags: the editor and a measured page have none. The policy does not change. **On a site with `navigation: "swap"` a page changed in place keeps the tags of the page the visitor first loaded**, because a swap does not replace the head: a `false` there stays in force on every page they go on to, and a page with `false` that is reached by a swap from a page with `true` does not get its own. If a page must have `false` however it is reached, set `false` for the whole site.
 
+## Fetching the next page as a link is pressed
+
+`"navigation": "prefetch"` in `site.json` has the browser fetch the next page as the visitor presses a link, before they let go. The page then opens as usual, with that answer in place of a new request. It is off unless you write it, and it takes the place of `"swap"`: a site has one or the other ([Changing pages in place](live-data.md#changing-pages-in-place)).
+
+- **Which browsers.** Those with speculation rules, such as Chrome and Edge. Any other ignores the rules and opens the page as before.
+- **Which links.** Links to another page of the site. A link to a file, to an address your host answers itself (a sign-out), to another site, to a part of the same page, or one whose address a live list fills in is not fetched early.
+- **When.** On a press of the mouse or a touch, never on hover. A visitor who presses a link and then moves off it has fetched one page they do not open.
+- **What is counted.** The fetched page runs no script until it opens, so the trackers of `analytics` count it only then. The log of your host sees the request at the press, with the header `Sec-Purpose: prefetch`.
+- **`"cache": false` still holds for the next visit**, but the page that opens is the one fetched at the press, a moment older.
+
+It adds no script file. A page with such a link has one line of rules, the same on every page, and `script-src` lists its hash. The editor and a measured page have none.
+
 ## When you add a vendor script
 
 `analytics.vendors` in `culm.json` loads a vendor's own script: Google Analytics 4 (`ga4`), Google Tag Manager (`gtm`), Meta Pixel (`metaPixel`), Fathom (`fathom`) or Cloudflare Web Analytics (`cloudflare`). You type the vendor's ID and nothing else; Culm holds the origins in a frozen table (`VENDORS`, in `@culmjs/core/document`, like `EMBEDS`), so you never type an origin or a wildcard. You must also write `"widenPolicy": true` beside `vendors`: without it the build, and core's compile, refuse `vendors` with a sentence that says so. The opt-in is a deliberate second word, because of what follows.

@@ -1287,8 +1287,11 @@ export type SiteDocument = {
   liveSources?: LiveSource[]
   /** The live sources each framed island may read. Only a person writes these (the folder's `site.json`). */
   grants?: Grant[]
-  /** `swap`: a link to another page of the site replaces the page body without a reload. */
-  navigation?: 'swap'
+  /**
+   * `swap`: a link to another page of the site replaces the page body without a reload. `prefetch`: a browser with speculation rules
+   * (Chrome, Edge) fetches that page as the link is pressed, before the click is done, and then loads it as usual.
+   */
+  navigation?: 'swap' | 'prefetch'
   /** How long a visitor's browser keeps a page that sets no `cache` of its own. Unset: the host decides. */
   cache?: boolean | number
   /** The `dnsPrefetch` of a page that sets none of its own. Unset: the browser decides. */

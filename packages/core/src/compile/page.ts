@@ -9,7 +9,7 @@ import {
 } from '../document/languages.ts'
 import { pageTags, shareImage } from './pageHead.ts'
 import { SAFE_ID, domId } from './elementsBase.ts'
-import { idsOn, sectionsAsked } from '../document/sections.ts'
+import { hasAddress, idsOn, sectionsAsked } from '../document/sections.ts'
 import { gpuMotion, stepMotions } from '../document/tree.ts'
 import {
   walk,
@@ -825,6 +825,39 @@ function surfaceTools(site: HtmlNode, islands: IslandUse[]) {
   ]
 }
 
+/**
+ * Speculation rules of a site with `navigation: "prefetch"`: a link to another of its pages is fetched as it is pressed. One text for
+ * every page, so the policy of the site lists one hash. Never `/*` in place of the mark: that is also each file and sign-out address of the host.
+ */
+const PREFETCH_RULES =
+  '{"prefetch":[{"where":{"selector_matches":"a[data-own]"},"eagerness":"conservative"}]}'
+
+/** Marks the links to the site's other pages for `PREFETCH_RULES`. Whether there is one. */
+function markOwn(
+  site: HtmlNode,
+  pages: SiteDocument['pages'],
+  here: string,
+  links: Links,
+): boolean {
+  // with no query, part or last slash
+  const bare = (to: string) => to.replace(/[?#].*/, '').replace(/(.)\/+$/, '$1')
+  const own = new Set(
+    pages
+      .filter(p => p.slug !== here && hasAddress(p))
+      .map(p => bare(links.page(p.slug))),
+  )
+  let found = false
+  anyElement(site, e => {
+    const to = e.tag === 'a' && e.attrs?.href
+    if (typeof to === 'string' && own.has(bare(to))) {
+      e.attrs = { ...e.attrs, 'data-own': true }
+      found = true
+    }
+    return false
+  })
+  return found
+}
+
 /** An IP address (the parser writes v4 as four numbers and v6 in brackets) or this machine: no DNS server is asked for it. */
 const NO_LOOKUP = /^\[|^[\d.]+$|(?:^|\.)localhost$/
 const hostOf = (url: unknown) => {
@@ -1440,6 +1473,11 @@ export function build(
         near.push({ tag: 'link', attrs: { rel, href } })
       return near.length === 2
     })
+  const early =
+    mode === 'live' &&
+    !p.ids &&
+    doc.navigation === 'prefetch' &&
+    markOwn(site, doc.pages, page.slug, p.links)
   const dns: HtmlNode[] =
     prefetch === undefined
       ? []
@@ -1485,6 +1523,7 @@ export function build(
           8 +
             Number(!!favicon) +
             dns.length +
+            Number(early) +
             near.length +
             about.length +
             siteCount +
@@ -1650,6 +1689,12 @@ export function build(
     body.push({
       tag: 'script',
       raw: { kind: 'script', content: SCHEME_SCRIPT },
+    })
+  if (early)
+    body.push({
+      tag: 'script',
+      attrs: { type: 'speculationrules' },
+      raw: { kind: 'script', content: PREFETCH_RULES },
     })
   if (gpu) body.push(gpu.element)
   const written = joinScripts(inline)
@@ -1831,6 +1876,7 @@ export function build(
       ...executableHashes(scripts),
       ...hostScripts.map(s => integrityOf(new TextEncoder().encode(s))),
       ...(scheme ? [SCHEME_INTEGRITY] : []),
+      ...(early ? [integrityOf(new TextEncoder().encode(PREFETCH_RULES))] : []),
     ]
     if (siteHashes) hashes.forEach(h => siteHashes.add(h))
     else
