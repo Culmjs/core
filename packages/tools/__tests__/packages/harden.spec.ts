@@ -299,8 +299,8 @@ test('parseListing reads what the real tar prints: the same names and kinds as t
   // Windows tar ends its lines with CRLF; the names must not keep the carriage return.
   assert.deepEqual(
     parseListing(
-      names.replaceAll('\n', '\r\n'),
-      verbose.replaceAll('\n', '\r\n'),
+      names.replace(/\r?\n/g, '\r\n'),
+      verbose.replace(/\r?\n/g, '\r\n'),
     ),
     read,
   )
