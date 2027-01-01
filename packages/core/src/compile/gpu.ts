@@ -1,3 +1,4 @@
+import { canonicalJson } from '../document/hash.ts'
 import type { GpuMotion, Look, Node } from '../document/index.ts'
 import { gpuMotion, walk } from '../document/tree.ts'
 import { declPaths, declsOf } from '../document/layers.ts'
@@ -227,7 +228,7 @@ export function lowerGpu(
   const element: HtmlNode = {
     tag: 'script',
     attrs: { type: 'application/json', id: 'culm-gpu' },
-    raw: { kind: 'json', content: JSON.stringify({ definitions, regions }) },
+    raw: { kind: 'json', content: canonicalJson({ definitions, regions }) },
   }
   // `pixelated`: each pixel of the screen shows one of the drawing, so it changes as little as that one does; a blend of two adds its rounding
   const css =
