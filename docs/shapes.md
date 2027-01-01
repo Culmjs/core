@@ -220,6 +220,8 @@ Beside `color`, `width` (0 to 200) and `dash` (`[on, off]`), `stroke` takes thre
 
 Leaving any of them out writes nothing for it, so existing SVG output stays byte-for-byte unchanged.
 
+A `draw` motion targeting a path with effective `vectorEffect: "non-scaling-stroke"` (including values inherited from a group) is refused during validation; remove `vectorEffect` or set it to `"none"` (for example on a `layer` part) to animate `draw`. Regular shapes, groups, marks, dashes, `along` paths and non-`draw` motions support `"non-scaling-stroke"`.
+
 ```json node
 {
   "id": "chevron",
