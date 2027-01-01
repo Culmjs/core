@@ -60,7 +60,25 @@ Open the site folder in VS Code, then put this in `.vscode/mcp.json` in that fol
 }
 ```
 
-Install the site first (`npm install`, or the same with your package manager), so that `node_modules/.bin/culm` exists. VS Code then shows a Start button above the server in `mcp.json`; start it, and the Culm tools appear in Copilot Chat when it is in Agent mode. The `cwd` matters: the server edits the site it is started in, so it has to be the site folder, not wherever VS Code happens to be.
+On Windows, `node_modules/.bin/culm` is a shell script that Windows cannot start. Start Culm's own script with Node there instead:
+
+```json
+{
+  "servers": {
+    "culm": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${workspaceFolder}/node_modules/@culmjs/tools/bin/culm.js",
+        "mcp"
+      ],
+      "cwd": "${workspaceFolder}"
+    }
+  }
+}
+```
+
+Install the site first (`npm install`, or the same with your package manager), so that the command exists. VS Code then shows a Start button above the server in `mcp.json`; start it, and the Culm tools appear in Copilot Chat when it is in Agent mode. The `cwd` matters: the server edits the site it is started in, so it has to be the site folder, not wherever VS Code happens to be.
 
 Ask Copilot for a small change first, such as changing the home page heading, and watch it read the document before it writes. If the tools do not show up, check the MCP output panel: the usual cause is that dependencies are not installed yet, so the command path does not exist.
 
