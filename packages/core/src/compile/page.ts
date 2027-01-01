@@ -839,8 +839,10 @@ function markOwn(
   here: string,
   links: Links,
 ): boolean {
-  // with no query, part or last slash
-  const bare = (to: string) => to.replace(/[?#].*/, '').replace(/(.)\/+$/, '$1')
+  // with no part, and no last slash before the query
+  const bare = (to: string) =>
+    to.replace(/#.*/, '').replace(/(.)\/+(?=\?|$)/, '$1')
+  // a host may tell its pages apart by the query alone, so only an address without one takes a link that adds one
   const own = new Set(
     pages
       .filter(p => p.slug !== here && hasAddress(p))
@@ -849,7 +851,12 @@ function markOwn(
   let found = false
   anyElement(site, e => {
     const to = e.tag === 'a' && e.attrs?.href
-    if (typeof to === 'string' && own.has(bare(to))) {
+    if (
+      typeof to === 'string' &&
+      // a live row writes this address in the browser
+      e.attrs!['data-l-href'] === undefined &&
+      (own.has(bare(to)) || own.has(bare(to).replace(/\?.*/, '')))
+    ) {
       e.attrs = { ...e.attrs, 'data-own': true }
       found = true
     }
