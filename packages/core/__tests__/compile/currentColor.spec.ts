@@ -99,7 +99,7 @@ test('a stroke with "currentColor" still needs its width, and a bad width or key
   for (const stroke of [
     { color: 'currentColor' },
     { color: 'currentColor', width: 201 },
-    { color: 'currentColor', width: 2, cap: 'round' },
+    { color: 'currentColor', width: 2, miterLimit: 4 },
     { color: 'currentColor', width: 2, dash: [1] },
   ]) {
     const r = found(shape('a', { geometry: ELLIPSE, stroke }))
@@ -110,7 +110,7 @@ test('a stroke with "currentColor" still needs its width, and a bad width or key
     found(
       shape('a', { geometry: ELLIPSE, stroke: { color: 'nope', width: 2 } }),
     )[0]![2],
-    'Its stroke is not a valid stroke; it takes {"color":<colour or "currentColor">,"width":0 to 200,"dash"?:[on,off]}, for example {"color":"ink","width":2}',
+    'Its stroke is not a valid stroke; it takes {"color":<colour or "currentColor">,"width":0 to 200,"dash"?:[on,off],"cap"?:"butt"|"round"|"square","join"?:"miter"|"round"|"bevel","vectorEffect"?:"none"|"non-scaling-stroke"}, for example {"color":"ink","width":2}',
   )
 })
 

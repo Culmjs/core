@@ -106,6 +106,9 @@ export type {
   ShapeSlot,
   ShapeStop,
   ShapeStroke,
+  StrokeCap,
+  StrokeJoin,
+  StrokeVectorEffect,
   SceneMark,
   GridSlot,
   ItemCollectionRef,
@@ -158,3 +161,8 @@ export type {
   Has,
 } from './types.ts'
 export { LOOK_FAMILIES, type LookFamily } from './lookFamilies.ts'
+export {
+  STROKE_CAPS,
+  STROKE_JOINS,
+  STROKE_VECTOR_EFFECTS,
+} from './shapePaint.ts'

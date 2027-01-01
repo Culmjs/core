@@ -11,6 +11,9 @@ import {
   KINDS,
   LOOK_FAMILIES,
   SCHEMA_VERSION,
+  STROKE_CAPS,
+  STROKE_JOINS,
+  STROKE_VECTOR_EFFECTS,
   TOOL_NAME,
   CODE_PARTS,
 } from '@culmjs/core'
@@ -485,6 +488,28 @@ const geometry: Schema = {
   },
   required: ['type'],
 }
+const strokeOf = (color: Schema): Schema => ({
+  type: 'object',
+  properties: {
+    color,
+    width: range(0, 200),
+    dash: {
+      type: 'array',
+      items: range(0, 1000),
+      minItems: 2,
+      maxItems: 2,
+    },
+    cap: { enum: [...STROKE_CAPS] },
+    join: { enum: [...STROKE_JOINS] },
+    vectorEffect: { enum: [...STROKE_VECTOR_EFFECTS] },
+  },
+  required: ['color', 'width'],
+  additionalProperties: false,
+})
+const stroke: Schema = strokeOf({
+  anyOf: [ref('style.color'), { const: 'currentColor' }],
+})
+const markStroke: Schema = strokeOf(ref('style.color'))
 // one thing a use of a piece may change
 const pieceSetting: Schema = {
   type: 'object',
@@ -1012,33 +1037,42 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                       ? str
                       : f.type === 'link'
                         ? shortLink
-                        : f.type === 'geometry'
+                        : f.type === 'geometry' || f.type === 'stroke'
                           ? ref(f.type)
-                          : f.type === 'addresses'
-                            ? { anyOf: [str, { type: 'array', items: str }] }
-                            : f.type === 'levels'
-                              ? { type: 'array', items: whole(2, 6) }
-                              : f.type === 'search'
-                                ? {
-                                    type: 'object',
-                                    properties: {
-                                      field: str,
-                                      max: whole(1, 50),
-                                      under: {
-                                        anyOf: [
-                                          str,
-                                          { type: 'array', items: str },
-                                        ],
+                          : f.type === 'marks'
+                            ? {
+                                type: 'array',
+                                maxItems: 64,
+                                items: {
+                                  type: 'object',
+                                  properties: { stroke: ref('markStroke') },
+                                },
+                              }
+                            : f.type === 'addresses'
+                              ? { anyOf: [str, { type: 'array', items: str }] }
+                              : f.type === 'levels'
+                                ? { type: 'array', items: whole(2, 6) }
+                                : f.type === 'search'
+                                  ? {
+                                      type: 'object',
+                                      properties: {
+                                        field: str,
+                                        max: whole(1, 50),
+                                        under: {
+                                          anyOf: [
+                                            str,
+                                            { type: 'array', items: str },
+                                          ],
+                                        },
+                                        keys: {
+                                          type: 'array',
+                                          items: { enum: ['/', 'mod+k'] },
+                                        },
                                       },
-                                      keys: {
-                                        type: 'array',
-                                        items: { enum: ['/', 'mod+k'] },
-                                      },
-                                    },
-                                    required: ['field'],
-                                    additionalProperties: false,
-                                  }
-                                : {}
+                                      required: ['field'],
+                                      additionalProperties: false,
+                                    }
+                                  : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
@@ -1855,6 +1889,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
     link,
     run,
     geometry,
+    stroke,
+    markStroke,
     ref: refTo({ enum: ['item', 'site', 'value'] }),
     customEffect: shaderSchema(true),
     use: {

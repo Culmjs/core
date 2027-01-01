@@ -205,10 +205,45 @@ Beside `geometry`, a shape takes these in `props`:
 | Key      | Value                                                                                                                         |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `fill`   | A colour, `"currentColor"`, `"none"`, `{ "from", "to", "angle"? }`, or `{ "stops": [{ "color", "at", "alpha"? }], "angle"? }` |
-| `stroke` | `{ "color", "width", "dash"? }`. The width is 0 to 200, and `dash` is `[on, off]`                                             |
+| `stroke` | `{ "color", "width", "dash"?, "cap"?, "join"?, "vectorEffect"? }`, width 0 to 200. See [Stroke options](#stroke-options)      |
 | `label`  | What a screen reader reads. A shape with none is decoration                                                                   |
 | `fit`    | `contain`, `cover` or `stretch`: how the drawing sits in a box of another proportion                                          |
 | `marks`  | A list of small figures, with the geometry `scene` only: any other draws none. See [Marks](#marks)                            |
+
+### Stroke options
+
+Beside `color`, `width` (0 to 200) and `dash` (`[on, off]`), `stroke` takes three optional SVG keys on standalone shapes, group shapes and their parts, and scene marks:
+
+- `cap`: `"butt"`, `"round"` or `"square"` (`stroke-linecap`)
+- `join`: `"miter"`, `"round"` or `"bevel"` (`stroke-linejoin`)
+- `vectorEffect`: `"none"` or `"non-scaling-stroke"` (`vector-effect`, written on each drawn geometry element so scaled paths and grouped parts keep their CSS pixel stroke width)
+
+Leaving any of them out writes nothing for it, so existing SVG output stays byte-for-byte unchanged. `@culmjs/core` exports these allowlists as `STROKE_CAPS`, `STROKE_JOINS` and `STROKE_VECTOR_EFFECTS`, which the authoring schema uses as its accepted values.
+
+A `draw` motion targeting a path with effective `vectorEffect: "non-scaling-stroke"` (including values inherited from a group) is refused during validation; remove `vectorEffect` or set it to `"none"` (for example on a `layer` part) to animate `draw`. Regular shapes, groups, marks, dashes, `along` paths and non-`draw` motions support `"non-scaling-stroke"`.
+
+```json node
+{
+  "id": "chevron",
+  "kind": "shape",
+  "props": {
+    "geometry": {
+      "type": "path",
+      "d": "M10 30L50 70L90 30",
+      "view": [100, 100]
+    },
+    "fill": "none",
+    "stroke": {
+      "color": "ink",
+      "width": 2,
+      "cap": "round",
+      "join": "round",
+      "vectorEffect": "non-scaling-stroke"
+    }
+  },
+  "style": { "base": { "width": { "n": 48, "unit": "px" } } }
+}
+```
 
 ### Marks
 

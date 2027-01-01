@@ -623,7 +623,7 @@ export function checkComposedMotions(
     }
     const scopes: StateScope[] = []
     let pinView: Map<string, Node> | undefined
-    let painted: Set<Node> | undefined
+    let painted: ReturnType<typeof paintedStrokes> | undefined
     let gpuProblems: Map<Node, string> | undefined
     walk(tree, (w, _parent, depth) => {
       const scope = (scopes[depth] = { w, parent: scopes[depth - 1] ?? null })

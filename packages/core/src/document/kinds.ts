@@ -1103,7 +1103,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       },
       stroke: {
         type: 'stroke',
-        hint: '{color (or "currentColor"), width 0-200, dash?:[on,off]}',
+        hint: '{color (or "currentColor"), width 0-200, dash?:[on,off], cap?:"butt"|"round"|"square", join?:"miter"|"round"|"bevel", vectorEffect?:"none"|"non-scaling-stroke"}',
       },
       marks: {
         type: 'marks',
