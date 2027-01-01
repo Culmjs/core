@@ -343,6 +343,8 @@ const isDialog = (w: Node) => prop(w, 'layer') === 'dialog'
 /** A flow container: its tag comes from `as`, or `layer: dialog`, and a List's item is an `li`. */
 /** The language of its words, where it is not the page's. */
 const lang = { type: 'text', maxLength: 35, unlisted: true } as const
+/** Explicit reading direction on a layout container, overriding the page's or an outer container's. */
+const containerDirProp: PropField = { ...sel(['ltr', 'rtl']), unlisted: true }
 
 /** What a page says first when it comes back with something wrong: it takes the focus and is read out. */
 const alert = { type: 'switch' } as const
@@ -432,6 +434,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     // `content: "item"` marks the box that holds a page's body; the compiler fills it.
     props: {
       as: sel(AS),
+      dir: containerDirProp,
       pattern,
       track,
       tag,
@@ -473,6 +476,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     // `breadcrumb` is a nav named "Breadcrumb" in the page's language, with a "/" drawn between its items
     props: {
       as: sel(['div', 'nav', 'breadcrumb']),
+      dir: containerDirProp,
       divide: { type: 'switch' },
       link: linkOn,
       pattern,
@@ -507,6 +511,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     display: () => 'flex',
     props: {
       as: sel(AS),
+      dir: containerDirProp,
       side: sel(['left']),
       divide: { type: 'switch' },
       link: linkOn,
@@ -545,6 +550,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       cols: { type: 'number', min: 1, max: 12 },
       tabletCols: { type: 'number', min: 1, max: 12 },
       phoneCols: { type: 'number', min: 1, max: 12 },
+      dir: containerDirProp,
       // a thin line between the items (`--s-line`), where they touch
       divide: { type: 'switch' },
       current: currentInside,
@@ -1181,6 +1187,18 @@ export function kindSpec(
 
 /** The containers whose `link` makes them an `a`. */
 export const LINKABLE: readonly Kind[] = ['row', 'column', 'box']
+
+/** The layout containers that take an explicit reading direction (`props.dir`: `"ltr"` or `"rtl"`). */
+export const DIR_CONTAINERS: readonly Kind[] = ['row', 'column', 'grid', 'box']
+
+/** Explicit container direction (`"ltr"` or `"rtl"`) on a `row`, `column`, `grid` or `box`, or undefined. */
+export const containerDir = (
+  w: Pick<Node, 'kind' | 'props'>,
+): 'ltr' | 'rtl' | undefined =>
+  DIR_CONTAINERS.includes(w.kind) &&
+  (w.props?.dir === 'ltr' || w.props?.dir === 'rtl')
+    ? w.props.dir
+    : undefined
 
 /** Whether a node of a linkable kind carries a `link`, its own or one a field fills: it is a link, so it takes keyboard focus. */
 export const isLinked = (w: Pick<Node, 'kind' | 'props' | 'bind'>): boolean =>

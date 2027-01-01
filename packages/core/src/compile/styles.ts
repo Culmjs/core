@@ -24,6 +24,7 @@ import { checkIconSize } from '../document/icons.ts'
 import {
   LAYERS,
   STYLE_GROUPS,
+  containerDir,
   isLinked,
   isOff,
   openedBy,
@@ -359,9 +360,10 @@ export function prepareStyles(
   const prefix = classStart(ctx.prefix ?? '')
   // A class rule names a look font by the look's variable, which holds the same stack; the look block itself keeps `ctx.style`, or it would write `--s-head:var(--s-head)`.
   const { headingFont, bodyFont, labelFont } = ctx.look
-  const declStyle: StyleCtx = {
+  const pageRtl = ctx.dir === 'rtl'
+  const pageDeclStyle: StyleCtx = {
     ...ctx.style,
-    rtl: ctx.dir === 'rtl',
+    rtl: pageRtl,
     fontFamily: ref => {
       const stack = ctx.style.fontFamily(ref)
       return stack === undefined
@@ -375,7 +377,12 @@ export function prepareStyles(
               : stack
     },
   }
-  const rtl = ctx.dir === 'rtl'
+  const rtlDeclStyle: StyleCtx = pageRtl
+    ? pageDeclStyle
+    : { ...pageDeclStyle, rtl: true }
+  const ltrDeclStyle: StyleCtx = pageRtl
+    ? { ...pageDeclStyle, rtl: false }
+    : pageDeclStyle
   // Stored values are checked again here, as at save: a site's styles that fail fall back to the defaults, and a block's style that fails writes nothing.
   const pluginStyles = ctx.plugin ?? { colors: [], shadows: [] }
   const pluginColors = new Set(pluginStyles.colors.map(c => c.id))
@@ -398,7 +405,7 @@ export function prepareStyles(
   const textStyles = siteStyles.text
   const print =
     ctx.print && ctx.mode === 'live'
-      ? ctx.parts?.sitePrint(t, ctx.look, siteStyles, declStyle, ctx.moved)
+      ? ctx.parts?.sitePrint(t, ctx.look, siteStyles, pageDeclStyle, ctx.moved)
       : undefined
   // `extra` writes more base rules for the class, right after its own; its `key` puts what they depend on in the dedup key.
   const classes = new Map<
@@ -547,7 +554,8 @@ export function prepareStyles(
     classOf.set(id, e.cls)
   }
 
-  walk(t, (w, p) => {
+  const styleNode = (w: Node, p: Node | null, rtl: boolean) => {
+    const declStyle = rtl ? rtlDeclStyle : ltrDeclStyle
     const link = isLinked(w)
     const spec = specFor(w.kind, link, ctx.kinds)
     // a kind the core does not know (a plug-in's) has no defaults here: it writes no rules
@@ -1417,6 +1425,20 @@ export function prepareStyles(
       ]
         .filter(Boolean)
         .join(';')
+    const divided =
+      props.divide === true &&
+      ['row', 'column', 'grid', 'list'].includes(w.kind)
+    // A direct container child whose explicit props.dir opposes this container's resolves border-inline-start on its outer edge; pin to the parent's start edge only when mixed.
+    const divideSide: 'left' | 'right' | undefined =
+      divided &&
+      (w.children ?? []).some(c => {
+        const cd = containerDir(c)
+        return cd !== undefined && (cd === 'rtl') !== rtl
+      })
+        ? rtl
+          ? 'right'
+          : 'left'
+        : undefined
     // the side a divided block's lines take where an entry turns it
     const turnOf = (d: Decl) =>
       props.divide === true && w.kind !== 'grid' && d.direction
@@ -1600,7 +1622,7 @@ export function prepareStyles(
             list
               .map(
                 x =>
-                  `@container s-q (min-width:${x.min}px){.${cls}${x.on ? ON[x.on] : ''}{${x.css}}${x.turn ? turnedLines(`.${cls}`, x.turn) : ''}}`,
+                  `@container s-q (min-width:${x.min}px){.${cls}${x.on ? ON[x.on] : ''}{${x.css}}${x.turn ? turnedLines(`.${cls}`, x.turn, divideSide) : ''}}`,
               )
               .join('')
         : undefined
@@ -1698,7 +1720,7 @@ export function prepareStyles(
                   whenSels(x.at, !!x.site, cls, x.part),
                   x.on ? ON[x.on] : '',
                   at =>
-                    `${at.join(',')}{${css}}${x.turn ? at.map(a => turnedLines(a, x.turn!)).join('') : ''}`,
+                    `${at.join(',')}{${css}}${x.turn ? at.map(a => turnedLines(a, x.turn!, divideSide)).join('') : ''}`,
                 )
               })
               .join('')
@@ -1904,10 +1926,7 @@ export function prepareStyles(
       })
     }
     // `divide`: a line where the items touch, laid out as each layer lays the container out
-    if (
-      props.divide === true &&
-      ['row', 'column', 'grid', 'list'].includes(w.kind)
-    ) {
+    if (divided) {
       type Down = 'base' | (typeof WIDTH_LAYERS)[number]
       const dir = (v: Down) =>
         (v === 'base'
@@ -1942,8 +1961,8 @@ export function prepareStyles(
         sig('phone'),
       ]
       more.push({
-        key: `divide|${sigs.join(',')}`,
-        rules: divideRules(sigs),
+        key: `divide|${sigs.join(',')}${divideSide ? `|${divideSide}` : ''}`,
+        rules: divideRules(sigs, divideSide),
       })
       // the lines of an entry that turns the block come later, so a width layer that lays it out writes its own again after them
       if (entries.some(turnOf))
@@ -1951,13 +1970,13 @@ export function prepareStyles(
           WIDTH_LAYERS.map((v, i) =>
             st[v]?.direction ||
             (v === 'phone' && (folds || sigs[i + 1] !== sigs[i]))
-              ? turnedAt(v, `.${cls}`, sigs[i + 1]!)
+              ? turnedAt(v, `.${cls}`, sigs[i + 1]!, divideSide)
               : '',
           ).join('') +
           refold
             .map(x =>
               x.turn
-                ? `@media (max-width:600px){@container s-q (min-width:${x.min}px){${turnedLines(`.${cls}`, x.turn)}}}`
+                ? `@media (max-width:600px){@container s-q (min-width:${x.min}px){${turnedLines(`.${cls}`, x.turn, divideSide)}}}`
                 : '',
             )
             .join('')
@@ -2415,7 +2434,13 @@ export function prepareStyles(
         control,
         cw.length || ca.length || cs
           ? {
-              key: JSON.stringify([cw, ca, cs ?? '', arrowed]),
+              key: JSON.stringify([
+                cw,
+                ca,
+                cs ?? '',
+                arrowed,
+                ...(arrowed && rtl !== pageRtl ? [rtl] : []),
+              ]),
               when: (cls: string) => {
                 const css =
                   (whenFn(cw, false)?.(cls) ?? '') +
@@ -2714,7 +2739,14 @@ export function prepareStyles(
           )
       })
     }
-  })
+  }
+  const visit = (w: Node, p: Node | null, inheritedRtl: boolean) => {
+    const ownDir = containerDir(w)
+    const rtl = ownDir ? ownDir === 'rtl' : inheritedRtl
+    styleNode(w, p, rtl)
+    for (const c of w.children ?? []) visit(c, w, rtl)
+  }
+  visit(t, null, pageRtl)
 
   const all = [...classes.values()]
   const clsOf = (ids: string[]) => [

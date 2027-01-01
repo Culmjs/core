@@ -9,7 +9,13 @@ import {
   type Pattern,
   type Run,
 } from '../document/index.ts'
-import { CLOSEDBY, LAYERS, isLinked, isOff } from '../document/kinds.ts'
+import {
+  CLOSEDBY,
+  LAYERS,
+  containerDir,
+  isLinked,
+  isOff,
+} from '../document/kinds.ts'
 import { partNamed } from '../document/sections.ts'
 import { drawsItems, orderedChildren, targetOf } from '../document/tree.ts'
 import {
@@ -290,8 +296,10 @@ function draw(
   const plate = (icon: 'photo' | 'video') =>
     ctx.parts?.plate(icon, attrs, cls, mode) ?? null
   const children = orderedChildren(w)
+  const ownDir = containerDir(w)
   const inner: Inner = {
     ...ctx,
+    rtl: ownDir ? ownDir === 'rtl' : ctx.rtl,
     starts,
     holds: undefined,
     // a framed island draws no fallback, so `keep` alone decides
@@ -551,12 +559,14 @@ function container(b: Build, spec: KindSpec): HtmlNode {
       (str(icon.props?.label) || str(icon.props?.tip) || addressWords(to))
     if (words) rows.push(linkProps(to, ctx.mail, words).text!)
   }
+  const dir = containerDir(w)
   return el(
     tag,
     {
       ...attrs,
       ...(w.kind === 'grid' && ctx.parts?.firstRows(b, rows)),
       ...lp,
+      ...(dir ? { dir } : {}),
       scope: tag === 'th' ? head : undefined,
       ...(head === 'col' && sortedAttrs(w, ctx)),
       colspan:

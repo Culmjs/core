@@ -549,10 +549,11 @@ export function languageMenu(ctx: Inner, wrap: Wrap): HtmlNode | null {
   const alts = ctx.alternates ?? []
   if (!alts.length) return null
   const now = alts.find(a => a.code === ctx.lang)
-  // the page's own dir comes from the same list; a link written the other way says so, or it would inherit the page's
+  // the effective direction is the container's if overridden, else the page's; a link written the other way says so, or it would inherit it
   const dirOf = (code?: string) =>
     doc.languages?.find(l => l.code === code)?.dir === 'rtl' ? 'rtl' : 'ltr'
-  const pageDir = dirOf(ctx.lang)
+  const pageDir =
+    ctx.rtl !== undefined ? (ctx.rtl ? 'rtl' : 'ltr') : dirOf(ctx.lang)
   return wrap(
     now?.name ?? labelOf(ctx, 'languages'),
     now?.code,

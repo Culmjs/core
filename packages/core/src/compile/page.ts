@@ -141,7 +141,7 @@ import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
 import { CONSENT_CSS, consentPrompt, vendorsOf } from './vendors.ts'
 import { nameAnchors } from './anchor.ts'
-import { baseGroups, scriptGroups } from './baseGroups.ts'
+import { baseGroups, directedTrapCss, scriptGroups } from './baseGroups.ts'
 import { heaviest, shortCss } from './shortCss.ts'
 import { el, labelOf, refusable } from './elementsBase.ts'
 import {
@@ -1629,6 +1629,7 @@ export function build(
         ? // what stands off the page stands off its end, where nothing scrolls to it
           baseCss(groups).replace('left:-9999px', 'right:-9999px')
         : baseCss(groups)) +
+        (groups.has('form') ? directedTrapCss(site) : '') +
         // the live header is sticky, so a focused field or an anchor scrolls in below it; its height is the content's, known only at run time, so 6em covers a usual header (57 to 84 px in the examples)
         (p.mode === 'live' && shows(p.trees[1], p.mode)
           ? 'html{scroll-padding-top:6em}'
