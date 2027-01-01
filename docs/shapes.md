@@ -218,7 +218,7 @@ Beside `color`, `width` (0 to 200) and `dash` (`[on, off]`), `stroke` takes thre
 - `join`: `"miter"`, `"round"` or `"bevel"` (`stroke-linejoin`)
 - `vectorEffect`: `"none"` or `"non-scaling-stroke"` (`vector-effect`, written on each drawn geometry element so scaled paths and grouped parts keep their CSS pixel stroke width)
 
-Leaving any of them out writes nothing for it, so existing SVG output stays byte-for-byte unchanged.
+Leaving any of them out writes nothing for it, so existing SVG output stays byte-for-byte unchanged. `@culmjs/core` exports these allowlists as `STROKE_CAPS`, `STROKE_JOINS` and `STROKE_VECTOR_EFFECTS`, which the authoring schema uses as its accepted values.
 
 A `draw` motion targeting a path with effective `vectorEffect: "non-scaling-stroke"` (including values inherited from a group) is refused during validation; remove `vectorEffect` or set it to `"none"` (for example on a `layer` part) to animate `draw`. Regular shapes, groups, marks, dashes, `along` paths and non-`draw` motions support `"non-scaling-stroke"`.
 
