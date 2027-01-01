@@ -5,7 +5,9 @@ import {
   type ShapeGeometry,
   type ShapePaint,
   type ShapeStroke,
+  type StrokeVectorEffect,
 } from '../document/index.ts'
+import { isObj } from '../document/rules.ts'
 import { lowerSceneGeometry, type LoweredPrimitive } from '../document/scene.ts'
 import { checkColor, colorCss } from '../style/decl.ts'
 import { fontFamily, type SiteFonts } from '../style/fonts.ts'
@@ -20,7 +22,13 @@ import {
   type Inner,
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
-import { partPaint, type PartPaint as How } from '../document/shapePaint.ts'
+import {
+  isStrokeCap,
+  isStrokeJoin,
+  isStrokeVectorEffect,
+  partPaint,
+  type PartPaint as How,
+} from '../document/shapePaint.ts'
 
 const r2 = (x: number) => Math.round(x * 100) / 100
 const clamp = (x: number) => Math.min(100, Math.max(0, x))
@@ -86,6 +94,7 @@ const safeId = (id: string, end: string) =>
 type Paint = {
   style: string
   fill: string
+  vectorEffect?: StrokeVectorEffect
   defs?: HtmlNode
   defItems?: HtmlNode[]
   colors: string[]
@@ -191,10 +200,18 @@ function paint(
   } else out.push(`fill:${css(asColor(f) ?? 'brand')}`)
   const s =
     typeof p.stroke === 'object' && p.stroke !== null
-      ? (p.stroke as { color?: unknown; width?: unknown; dash?: unknown })
+      ? (p.stroke as {
+          color?: unknown
+          width?: unknown
+          dash?: unknown
+          cap?: unknown
+          join?: unknown
+          vectorEffect?: unknown
+        })
       : undefined
   // a line with no stroke would be invisible
   const stroke = s ?? (line ? { color: 'brand', width: 2 } : undefined)
+  let vectorEffect: StrokeVectorEffect | undefined
   if (stroke) {
     out.push(
       `stroke:${stroke.color === 'currentColor' ? 'currentColor' : css(asColor(stroke.color) ?? 'brand')}`,
@@ -207,6 +224,10 @@ function paint(
       )
       if (dash.length) out.push(`stroke-dasharray:${dash.join(' ')}`)
     }
+    if (isStrokeCap(stroke.cap)) out.push(`stroke-linecap:${stroke.cap}`)
+    if (isStrokeJoin(stroke.join)) out.push(`stroke-linejoin:${stroke.join}`)
+    if (isStrokeVectorEffect(stroke.vectorEffect))
+      vectorEffect = stroke.vectorEffect
   }
   if (typeof p.opacity === 'number' && Number.isFinite(p.opacity))
     out.push(`opacity:${p.opacity}`)
@@ -275,6 +296,7 @@ function paint(
   return {
     style: out.join(';'),
     fill: out[0]!,
+    vectorEffect,
     defs: defItems.length ? el('defs', {}, defItems) : undefined,
     defItems,
     colors,
@@ -322,6 +344,8 @@ function renderScenePrimitives(
   parentPaint: { fill?: unknown; stroke?: unknown },
   fonts?: SiteFonts,
   chart = false,
+  how: How = 'own',
+  inheritedVe?: StrokeVectorEffect,
 ): { kids: HtmlNode[]; defs: HtmlNode[] } {
   const kids: HtmlNode[] = []
   const defs: HtmlNode[] = []
@@ -432,14 +456,17 @@ function renderScenePrimitives(
       isLine,
     )
     if (mp.defItems?.length) defs.push(...mp.defItems)
+    // a mark paints its own stroke in every group, so its own effect holds in a union too
+    const ve = how === 'cut' ? undefined : (mp.vectorEffect ?? inheritedVe)
+    const baseStyle = chart
+      ? mp.style.replaceAll(
+          'var(--s-accent,var(--s-brand))',
+          'var(--s-accent,color-mix(in oklab,var(--s-brand) 55%,var(--s-ink)))',
+        )
+      : mp.style
     const common: Attrs = {
       // a look with no accent draws it in the brand colour, so two series of a chart would match
-      style: chart
-        ? mp.style.replaceAll(
-            'var(--s-accent,var(--s-brand))',
-            'var(--s-accent,color-mix(in oklab,var(--s-brand) 55%,var(--s-ink)))',
-          )
-        : mp.style,
+      style: ve ? `${baseStyle};vector-effect:${ve}` : baseStyle,
       ...(m.transform ? { transform: m.transform } : {}),
     }
     if ('markerEnd' in m && m.markerEnd) {
@@ -518,8 +545,10 @@ function geometry(
   size?: [number, number],
   how: How = 'own',
   ctx?: Inner,
+  inheritedVe?: StrokeVectorEffect,
 ): Part {
-  if (g.type !== 'chart' || !g.phone) return drawn(w, p, g, pt, size, how, ctx)
+  if (g.type !== 'chart' || !g.phone)
+    return drawn(w, p, g, pt, size, how, ctx, false, inheritedVe)
   const draw = (phone: boolean) =>
     drawn(
       w,
@@ -530,6 +559,7 @@ function geometry(
       how,
       ctx,
       phone,
+      inheritedVe,
     )
   if (ctx?.surface) return draw(ctx.layout === 'phone')
   const both = [draw(false), draw(true)]
@@ -560,11 +590,21 @@ function drawn(
   how: How = 'own',
   ctx?: Inner,
   phone = false,
+  inheritedVe?: StrokeVectorEffect,
 ): Part {
   const attr: Attrs = {},
     style: string[] = [],
     kids: HtmlNode[] = [],
     defs: HtmlNode[] = []
+  const effectiveVe =
+    how === 'cut'
+      ? undefined
+      : how === 'bare'
+        ? inheritedVe
+        : (pt.vectorEffect ?? inheritedVe)
+  const veAttr: Attrs = effectiveVe
+    ? { style: `vector-effect:${effectiveVe}` }
+    : {}
   const scene = lowerSceneGeometry(g, p.marks, w.id, p, {
     lang: ctx?.lang,
     rtl: ctx?.rtl,
@@ -595,10 +635,21 @@ function drawn(
       scene.primitives,
       {
         fill: p.fill,
-        stroke: p.stroke,
+        // in a union the group's options rule a curve or an arc too, as they rule a path
+        stroke:
+          how === 'bare' && isObj(p.stroke)
+            ? {
+                ...p.stroke,
+                cap: undefined,
+                join: undefined,
+                vectorEffect: undefined,
+              }
+            : p.stroke,
       },
       ctx?.fonts,
       g.type === 'chart',
+      how,
+      effectiveVe,
     )
     kids.push(...rendered.kids)
     defs.push(...rendered.defs)
@@ -610,7 +661,7 @@ function drawn(
       if (size) {
         const [sw, sh] = size
         if (rs.length > 1 && !rs.every(x => x === rs[0]))
-          kids.push(el('path', { d: roundRect(sw, sh, rs) }))
+          kids.push(el('path', { d: roundRect(sw, sh, rs), ...veAttr }))
         else
           kids.push(
             el('rect', {
@@ -619,11 +670,14 @@ function drawn(
               width: '100%',
               height: '100%',
               rx: rs[0] ? Math.min(rs[0], sw / 2, sh / 2) : undefined,
+              ...veAttr,
             }),
           )
         break
       }
-      kids.push(el('rect', { x: 0, y: 0, width: '100%', height: '100%' }))
+      kids.push(
+        el('rect', { x: 0, y: 0, width: '100%', height: '100%', ...veAttr }),
+      )
       // ponytail: the corners are the element's own, so a stroke is cut at them; inside a group a path is drawn
       if (rs.some(x => x > 0))
         style.push(
@@ -632,7 +686,15 @@ function drawn(
       break
     }
     case 'ellipse':
-      kids.push(el('ellipse', { cx: '50%', cy: '50%', rx: '50%', ry: '50%' }))
+      kids.push(
+        el('ellipse', {
+          cx: '50%',
+          cy: '50%',
+          rx: '50%',
+          ry: '50%',
+          ...veAttr,
+        }),
+      )
       break
     case 'line':
       kids.push(
@@ -641,26 +703,37 @@ function drawn(
           y1: `${g.from[1]}%`,
           x2: `${g.to[0]}%`,
           y2: `${g.to[1]}%`,
+          ...veAttr,
         }),
       )
       style.push('overflow:visible')
       break
     case 'polygon':
-      kids.push(el('polygon', { points: ring(g.sides, undefined, g.rotate) }))
+      kids.push(
+        el('polygon', {
+          points: ring(g.sides, undefined, g.rotate),
+          ...veAttr,
+        }),
+      )
       break
     case 'star':
-      kids.push(el('polygon', { points: ring(g.points, g.inner, g.rotate) }))
+      kids.push(
+        el('polygon', { points: ring(g.points, g.inner, g.rotate), ...veAttr }),
+      )
       break
     case 'blob':
       kids.push(
-        el('path', { d: blobPath(g.seed, g.smooth ?? 0.8, g.points ?? 6) }),
+        el('path', {
+          d: blobPath(g.seed, g.smooth ?? 0.8, g.points ?? 6),
+          ...veAttr,
+        }),
       )
       break
     case 'path':
-      kids.push(el('path', { d: g.d }))
+      kids.push(el('path', { d: g.d, ...veAttr }))
       break
     case 'group':
-      kids.push(...groupKids(w, g, pt, how, ctx))
+      kids.push(...groupKids(w, g, pt, how, ctx, effectiveVe))
       break
   }
   return { attr, style, kids, defs }
@@ -676,7 +749,12 @@ const validGeometry = (p: Record<string, unknown>) =>
  * One part of a group at its slot, a nested svg. `own` keeps its paint, `bare` takes the group's, `cut` is black for a mask.
  * Ids come from the part's own (unrolled) id, so a repeated row or a component copy keeps its own gradient.
  */
-function part(c: Node, how: How, ctx?: Inner): HtmlNode {
+function part(
+  c: Node,
+  how: How,
+  ctx?: Inner,
+  inheritedVe?: StrokeVectorEffect,
+): HtmlNode {
   const cp = (c.props ?? {}) as Record<string, unknown>
   const g = validGeometry(cp)
   const sl = (c.slot ?? {}) as {
@@ -686,7 +764,16 @@ function part(c: Node, how: How, ctx?: Inner): HtmlNode {
     h?: number
   }
   const pt = paint(c.id, cp, g.type === 'line')
-  const geo = geometry(c, cp, g, pt, [sl.w ?? 0, sl.h ?? 0], how, ctx)
+  const geo = geometry(
+    c,
+    cp,
+    g,
+    pt,
+    [sl.w ?? 0, sl.h ?? 0],
+    how,
+    ctx,
+    inheritedVe,
+  )
   const own =
     how === 'own' ? pt.style : how === 'cut' ? 'fill:#000;stroke:none' : ''
   const partDefs =
@@ -721,10 +808,11 @@ function groupKids(
   pt: Paint,
   how: How = 'own',
   ctx?: Inner,
+  inheritedVe?: StrokeVectorEffect,
 ): HtmlNode[] {
   const kids = w.children ?? []
   const child = (c: Node, i: number) =>
-    part(c, partPaint(g.combine, i, how), ctx)
+    part(c, partPaint(g.combine, i, how), ctx, inheritedVe)
   // inside a union or a subtract the outer paint rules: an inner group writes none of its own, and its parts take the outer mode
   const fill = how === 'own' ? { style: pt.fill } : {}
   // ponytail: a gradient on a union or subtract is per part (objectBoundingBox); one ramp across the group needs userSpaceOnUse bounds in the group's view

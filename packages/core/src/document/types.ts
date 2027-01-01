@@ -4,6 +4,7 @@ import type { LookFamily } from './lookFamilies.ts'
 import type { Backend, Grant, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
+import type { StrokeCap, StrokeJoin, StrokeVectorEffect } from './shapePaint.ts'
 
 export type Look = {
   id: string
@@ -920,10 +921,14 @@ export type ShapePaint =
       radial?: [number, number, number]
     }
   | 'none'
+export type { StrokeCap, StrokeJoin, StrokeVectorEffect }
 export type ShapeStroke = {
   color: Color
   width: number
   dash?: [number, number]
+  cap?: StrokeCap
+  join?: StrokeJoin
+  vectorEffect?: StrokeVectorEffect
 }
 export type MarkRepeat = {
   count: number

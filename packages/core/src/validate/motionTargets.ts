@@ -2,7 +2,12 @@ import type { MotionTarget, Node, Step } from '../document/index.ts'
 import { split, type Say } from '../document/motionSteps.ts'
 import { isObj, oneOf } from '../document/rules.ts'
 import { templateIndex } from '../document/tree.ts'
-import { partPaint, type PartPaint } from '../document/shapePaint.ts'
+import {
+  isStrokeVectorEffect,
+  partPaint,
+  type PartPaint,
+  type StrokeVectorEffect,
+} from '../document/shapePaint.ts'
 
 /** A reference cannot cross into a template which will produce a different id per copy. */
 function descendant(owner: Node, id: string): Node | undefined {
@@ -64,18 +69,40 @@ function lineProblem(owner: Node, s: Step): string | undefined {
 
 /** SVG stroke inherits in a layer. Union and the first subtract part paint with
  * the outer group; the remaining subtract parts paint black, stroke:none, in its mask. */
-export function paintedStrokes(root: Node) {
-  const painted = new Set<Node>()
-  const visit = (n: Node, inherited: boolean, how: PartPaint) => {
+export function paintedStrokes(
+  root: Node,
+): Map<Node, StrokeVectorEffect | undefined> {
+  const painted = new Map<Node, StrokeVectorEffect | undefined>()
+  const visit = (
+    n: Node,
+    inherited: boolean,
+    how: PartPaint,
+    inheritedVe?: StrokeVectorEffect,
+  ) => {
     const g: unknown = n.props?.geometry
     const group = n.kind === 'shape' && isObj(g) && g.type === 'group'
     const stroke: unknown = n.props?.stroke
     const draws =
       how !== 'cut' &&
       (how === 'own' && isObj(stroke) ? Number(stroke.width) > 0 : inherited)
-    if (draws) painted.add(n)
+    const ownVe =
+      isObj(stroke) && isStrokeVectorEffect(stroke.vectorEffect)
+        ? stroke.vectorEffect
+        : undefined
+    const ve =
+      how === 'cut'
+        ? undefined
+        : how === 'bare'
+          ? inheritedVe
+          : (ownVe ?? inheritedVe)
+    if (draws) painted.set(n, ve)
     n.children?.forEach((child, i) => {
-      visit(child, group && draws, group ? partPaint(g.combine, i, how) : 'own')
+      visit(
+        child,
+        group && draws,
+        group ? partPaint(g.combine, i, how) : 'own',
+        group ? ve : undefined,
+      )
     })
   }
   visit(root, false, 'own')
@@ -86,7 +113,7 @@ export function targetProblem(
   owner: Node,
   t: MotionTarget,
   draw: boolean,
-  painted?: () => ReadonlySet<Node>,
+  painted?: () => ReadonlyMap<Node, StrokeVectorEffect | undefined>,
 ): string | undefined {
   const hit = typeof t === 'object' ? descendant(owner, t.id) : owner
   if (!hit)
@@ -103,8 +130,13 @@ export function targetProblem(
     const g: unknown = hit.props?.geometry
     if (hit.kind !== 'shape' || !isObj(g) || g.type !== 'path')
       return 'This target must be a path shape.'
-    if (draw && painted && !painted().has(hit))
-      return 'Drawing needs a path with a painted stroke of positive width.'
+    if (draw && painted) {
+      const strokes = painted()
+      if (!strokes.has(hit))
+        return 'Drawing needs a path with a painted stroke of positive width.'
+      if (strokes.get(hit) === 'non-scaling-stroke')
+        return 'Drawing a path stroke does not support vectorEffect "non-scaling-stroke"; remove vectorEffect or set it to "none".'
+    }
   }
 }
 
@@ -112,7 +144,7 @@ export function checkTargets(
   owner: Node,
   steps: Step[],
   say: Say,
-  painted?: () => ReadonlySet<Node>,
+  painted?: () => ReadonlyMap<Node, StrokeVectorEffect | undefined>,
 ) {
   steps.forEach((s, i) => {
     const bad = targetProblem(owner, s.target, 'draw' in s.from, painted)

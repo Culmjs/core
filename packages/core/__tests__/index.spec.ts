@@ -62,6 +62,9 @@ const PUBLIC_NAMES = [
   'SHADER_LIMITS',
   'SHARE_SCRIPT',
   'STATES_SCRIPT',
+  'STROKE_CAPS',
+  'STROKE_JOINS',
+  'STROKE_VECTOR_EFFECTS',
   'TABS_SCRIPT',
   'TARGET_KEYS',
   'THRESHOLDS',
@@ -258,4 +261,13 @@ test('LAYER_NAMES is frozen, so a caller cannot change the layers core reads', (
   assert.ok(Object.isFrozen(core.DISABLED_STYLES))
   assert.ok(core.DISABLED_STYLES.includes('opacity'))
   assert.ok(!core.DISABLED_STYLES.includes('scale'))
+  assert.ok(Object.isFrozen(core.STROKE_CAPS))
+  assert.deepEqual([...core.STROKE_CAPS], ['butt', 'round', 'square'])
+  assert.ok(Object.isFrozen(core.STROKE_JOINS))
+  assert.deepEqual([...core.STROKE_JOINS], ['miter', 'round', 'bevel'])
+  assert.ok(Object.isFrozen(core.STROKE_VECTOR_EFFECTS))
+  assert.deepEqual(
+    [...core.STROKE_VECTOR_EFFECTS],
+    ['none', 'non-scaling-stroke'],
+  )
 })
