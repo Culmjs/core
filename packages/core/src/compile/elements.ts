@@ -1,3 +1,4 @@
+import { canonicalJson } from '../document/hash.ts'
 import { searchOf } from '../document/search.ts'
 import {
   kindSpec,
@@ -608,7 +609,7 @@ function islandSlot({ p, ctx, attrs, kids }: Build): HtmlNode {
         style: `${attrs.style ? `${attrs.style};` : ''}min-height:${def.size.h}px`,
       }),
       'data-i': p.island as string,
-      'data-i-c': JSON.stringify(p.settings ?? {}),
+      'data-i-c': canonicalJson(p.settings ?? {}),
     },
     [el('slot', { name: `i-${attrs['data-id'] as string}` }, kids())],
   )

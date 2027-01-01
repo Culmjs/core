@@ -1,3 +1,4 @@
+import { canonicalJson } from '../document/hash.ts'
 import type { RegisteredIsland } from '../registry/index.ts'
 import { integrityOf, isKept, islandFile, runsIn } from '../registry/island.ts'
 import { shownOn } from '../layout/placement.ts'
@@ -46,7 +47,7 @@ export function siteIsland(b: Build): HtmlNode {
       a['data-i-load'] = def.load
       a['data-i-m'] = `/${islandFile(def).path}`
       if (p.settings && Object.keys(p.settings).length)
-        a['data-i-c'] = JSON.stringify(p.settings)
+        a['data-i-c'] = canonicalJson(p.settings)
       if (def.sources?.length) a['data-i-src'] = def.sources.join(' ')
       if (def.keep) a['data-i-keep'] = ''
       if (isKept(def, p)) {
@@ -66,7 +67,7 @@ export function siteIsland(b: Build): HtmlNode {
         style: `${attrs.style ? attrs.style + ';' : ''}border:0;width:100%`,
         'data-f': def.name,
         'data-f-x': frameCap(def),
-        'data-f-c': JSON.stringify({
+        'data-f-c': canonicalJson({
           s: p.settings ?? {},
           l: frameLook(ctx.look),
           // an auto site: the dark tokens too, for the island to take on a dark system (read once, at start)

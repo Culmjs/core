@@ -13,6 +13,7 @@ import {
   toolWord,
   type ListTool,
 } from '../document/listTools.ts'
+import { canonicalJson } from '../document/hash.ts'
 import { WIDTH_LAYERS } from '../document/layers.ts'
 import { shownOn } from '../layout/placement.ts'
 import {
@@ -77,9 +78,9 @@ function valueArm(d: Record<string, unknown>): string | undefined {
 
 /** The prop a row's field fills, and the attribute that says so. */
 const ROW_ATTR: Record<string, string> = {
-  src: 'data-l-src',
-  link: 'data-l-href',
   label: 'data-l-text',
+  link: 'data-l-href',
+  src: 'data-l-src',
 }
 
 /** A list tool's arm of `data-s-on` (after the event): `<verb>:<dom id>` or the verb's own word, `turn:<dom id>:<1|-1>`, `scheme:<which>`. */
@@ -110,7 +111,7 @@ function rowActions(w: Node, ctx: Inner): string | undefined {
       ? [[sort === undefined ? 'filter' : 'sort', rowsId(id, ctx), how]]
       : []
   })
-  return out.length ? JSON.stringify(out) : undefined
+  return out.length ? canonicalJson(out) : undefined
 }
 
 /** What the list tools read besides `data-s-on`: the words a row or a filter button is matched by, how many rows a list shows at a time, and a button's words. */
@@ -222,7 +223,8 @@ export function pageAttrs(w: Node, ctx: Inner, out: Attrs): Attrs {
   // a live node: its setting for the live script, the state it holds, and (for a list) the most rows the repeat asks for
   if (isObj(w.live)) {
     const { live } = w
-    out['data-l'] = JSON.stringify({
+    // one order of keys, so the order an author or a tool wrote them in does not change the page
+    out['data-l'] = canonicalJson({
       ...live,
       ...(Array.isArray(live.then) ? { then: flatReplies(live.then) } : {}),
       ...(Array.isArray(live.else) ? { else: flatReplies(live.else) } : {}),
@@ -235,14 +237,11 @@ export function pageAttrs(w: Node, ctx: Inner, out: Attrs): Attrs {
   const search = searchOf(w)
   if (search) out['data-q'] = searchAttr(search, ctx)
   // inside a live list's row: the fields the script writes into the copy
-  for (const [k, r] of Object.entries(isObj(w.bind) ? w.bind : {}))
-    if (
-      Object.hasOwn(ROW_ATTR, k) &&
-      isObj(r) &&
-      r.from === 'item' &&
-      typeof r.field === 'string'
-    )
-      out[ROW_ATTR[k]!] = r.field
+  for (const [k, attr] of Object.entries(ROW_ATTR)) {
+    const r: unknown = isObj(w.bind) ? w.bind[k] : undefined
+    if (isObj(r) && r.from === 'item' && typeof r.field === 'string')
+      out[attr] = r.field
+  }
   const acts = rowActions(w, ctx)
   if (acts) {
     out['data-r-do'] = acts

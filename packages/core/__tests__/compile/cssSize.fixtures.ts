@@ -47,6 +47,11 @@ export function sameTree(a: string, b: string): void {
       .replace(/<link rel="preload" as="script"[^>]*>/, '')
       // A16 (R15 exception): the live script now reads a checkbox, radio and select, so its hash moved from beta.3's
       .replaceAll(BETA3_LIVE, LIVE_INTEGRITY)
+      // the settings of a live list are in one order of keys since the release after beta.11
+      .replaceAll(
+        '{&quot;source&quot;:&quot;items&quot;,&quot;load&quot;:&quot;view&quot;,&quot;rows&quot;:&quot;rows&quot;}',
+        '{&quot;load&quot;:&quot;view&quot;,&quot;rows&quot;:&quot;rows&quot;,&quot;source&quot;:&quot;items&quot;}',
+      )
       .replace(/class="[^"]*"/g, 'class=""')
   assert.equal(bare(a), bare(b))
 }

@@ -290,7 +290,7 @@ test('search_and_paging: typing sets the value, one request follows the pause, n
   )
   await until(r.p, `${state('items')}==='ready'`)
   assert.equal(r.calls('/items').length, 2)
-  assert.equal(r.calls('/items')[1]!.path, '/items?q=abc&page=0')
+  assert.equal(r.calls('/items')[1]!.path, '/items?page=0&q=abc')
   assert.match(
     await r.p.evaluate<string>(`${live('items')}.textContent`),
     /item abc\/0\/0/,
@@ -299,7 +299,7 @@ test('search_and_paging: typing sets the value, one request follows the pause, n
   await until(r.p, `/\\/1\\//.test(${live('items')}.textContent)`)
   const calls = r.calls('/items')
   assert.equal(calls.length, 3)
-  assert.equal(calls[2]!.path, '/items?q=abc&page=1')
+  assert.equal(calls[2]!.path, '/items?page=1&q=abc')
   assert.equal(calls[2]!.auth, 'Bearer t-1')
 })
 
@@ -778,13 +778,16 @@ test('superseded_reply_is_dropped: the rows of the later request win over a slow
       }),
     ],
     {},
-    { '/items?q=slow&page=0': 1500 },
+    { '/items?page=0&q=slow': 1500 },
   )
   await until(r.p, `${state('items')}==='error'`)
   await r.p.evaluate(`__culm.set('token','t-1');__culm.set('q','slow')`)
   // the slow request goes out after the pause and is still waiting when the next one is made
-  await when(() => r.calls('/items?q=slow').length, 'no call for the slow rows')
-  assert.equal(r.calls('/items?q=slow').length, 1)
+  await when(
+    () => r.calls('/items?page=0&q=slow').length,
+    'no call for the slow rows',
+  )
+  assert.equal(r.calls('/items?page=0&q=slow').length, 1)
   await r.p.evaluate(`__culm.set('q','fast')`)
   await until(r.p, `/item fast/.test(${live('items')}.textContent)`)
   // wait past the slow answer: it must not replace the newer rows

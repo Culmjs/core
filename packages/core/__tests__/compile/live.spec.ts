@@ -524,8 +524,9 @@ test('a store map is written out as single entries, which the live script reads'
       withApp(
         [
           node([
-            { store: 'theme', field: 'a' },
+            // in the order of the names, whatever the order in the map
             { store: 'eta', field: 'b' },
+            { store: 'theme', field: 'a' },
             last,
           ]),
         ],

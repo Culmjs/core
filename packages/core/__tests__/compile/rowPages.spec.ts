@@ -165,10 +165,7 @@ test('a page with each is written once for each row, with the row in its address
     oak,
     /rel="canonical" href="https:\/\/example\.org\/articles\/oak"/,
   )
-  assert.match(
-    oak,
-    /"headline":"Oak & ash","at":\["oak"\]|"headline":"Oak \\u0026 ash","at":\["oak"\]/,
-  )
+  assert.match(oak, /"at":\["oak"\],"headline":"Oak (?:&|\\u0026) ash"/)
   // a list inside the page reads its own row, and the page's one level out
   assert.match(oak, />wood<[\s\S]*>oak<[\s\S]*>tree<[\s\S]*>oak</)
   assert.match(elm, /<h1[^>]*>Elm<\/h1>/)

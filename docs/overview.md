@@ -1433,7 +1433,7 @@ What the code holds today, each backed by tests:
 - Addresses are limited to `http`, `https`, `mailto`, in-page anchors and in-site paths. Anything else writes no `href` or `src`.
 - Every value from the document that reaches CSS is checked first as a known keyword, a number or a colour.
 - A file path produced by `compileSite` comes from a validated slug and cannot leave the bundle.
-- The same document, rows and options compile to the same bytes.
+- The same document, rows and options compile to the same bytes. The order of the keys in an object is no part of the document: a tool that rewrites the JSON with its keys in another order gets the same page.
 
 What the tools add, each backed by tests:
 
