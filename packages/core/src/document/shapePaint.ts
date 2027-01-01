@@ -1,6 +1,9 @@
-export const STROKE_CAPS = ['butt', 'round', 'square'] as const
-export const STROKE_JOINS = ['miter', 'round', 'bevel'] as const
-export const STROKE_VECTOR_EFFECTS = ['none', 'non-scaling-stroke'] as const
+export const STROKE_CAPS = Object.freeze(['butt', 'round', 'square'] as const)
+export const STROKE_JOINS = Object.freeze(['miter', 'round', 'bevel'] as const)
+export const STROKE_VECTOR_EFFECTS = Object.freeze([
+  'none',
+  'non-scaling-stroke',
+] as const)
 
 export type StrokeCap = (typeof STROKE_CAPS)[number]
 export type StrokeJoin = (typeof STROKE_JOINS)[number]
