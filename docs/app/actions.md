@@ -185,7 +185,7 @@ A tool of a node whose own request only reads can ask questions that are not on 
 }
 ```
 
-- `fields` has 1 to 12 questions. Each takes props of a `field` node, with the same meaning and the same checks: `key` and `label`, which it must have, `description`, `input` (`text`, `email`, `number`, `date`, `select` or `switch`), `required`, `options`, `min`, `max` and `step`. `min` and `max` of a `date` are days: `"today"` is refused, as only a field on the page knows the visitor's day.
+- `fields` has 1 to 12 questions. Each takes props of a `field` node, with the same meaning and the same checks: `key` and `label`, which it must have, `description`, `input` (`text`, `email`, `number`, `date`, `time`, `select` or `switch`), `required`, `options`, `min`, `max` and `step`. `min` and `max` of a `date` are days: `"today"` is refused, as only a field on the page knows the visitor's day.
 - An answer is sent under its `key` with that one request, in place of a `send` entry of that name. A question left out leaves `send` as it is. The visitor's own press sends what it always did.
 - The list on the page shows the rows the agent asked for, until its next request: the visitor sees what the agent sees.
 - An answer that does not fit is `invalid` with the name of the question, and nothing is sent. A `text` or an `email` takes at most 1,000 characters, as `maxLength` in the schema says: the answer goes in an address.

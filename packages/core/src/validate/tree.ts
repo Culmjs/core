@@ -2032,7 +2032,7 @@ const SELECT_CHECKED_MARK =
 const PLACEHOLDER_ONLY =
   'Its placeholder applies to a text, email, password, search, number or message field only: remove it, or set input to one of them.'
 const SIZING_ONLY =
-  'Its fieldSizing applies to a text, email, password, search, number, date, message or select field only: remove it, or set input to one of them.'
+  'Its fieldSizing applies to a text, email, password, search, number, date, time, message or select field only: remove it, or set input to one of them.'
 const RESIZE_ONLY =
   'Its resize applies to a message field drawn as a textarea only: remove it, or make the field a message with no input but text.'
 const ROWS_ONLY =
@@ -2040,7 +2040,7 @@ const ROWS_ONLY =
 const WEIGHT_ONLY =
   'Its input.weight is the weight of what a person types or picks: a checkbox, switch or range has no such text. Set weight on the field.'
 const SIZE_ONLY =
-  'Its input.size applies to a text, email, password, search, number, date, message or select field only: remove it, or set input to one of them.'
+  'Its input.size applies to a text, email, password, search, number, date, time, message or select field only: remove it, or set input to one of them.'
 /** `appearance`, `mark` and the size of `input` belong to a checkbox, a radio, a switch or a range; a select takes `appearance`, and a `mark` (the colour and size of its icon) with an icon. A checkbox, radio or range takes a mark only when `appearance` is `none`: the browser's own box and slider draw no mark. */
 function checkTickStyle(
   style: unknown,
@@ -2167,7 +2167,7 @@ function checkFieldDirection(
     if (!isObj(d) || d.direction === undefined) continue
     if (!above)
       say(
-        'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
+        'Its direction applies to a field whose label sits above its control (text, number, date, time, message, select or range): remove it, or change the input.',
         `${at}.direction`,
       )
     // a `has` entry that matches is the base layer
@@ -2358,7 +2358,7 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       say(
         choice
           ? 'A radio or a select field takes value as the text of the option it starts on: write it in quotes.'
-          : 'A text, email, search, number, date or message field takes value as text, what it starts with: write it in quotes.',
+          : 'A text, email, search, number, date, time or message field takes value as text, what it starts with: write it in quotes.',
         'props.value',
       )
     // a browser empties a value it cannot read (HTML's valid floating-point number: no plus sign, no spaces, no hex, no bare dot), so a number or a date that does not parse is refused here

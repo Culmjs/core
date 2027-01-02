@@ -126,7 +126,7 @@ test('time values accept valid 24-hour times and empty optional text, and refuse
   assert.deepEqual(said({ value: 905 }), [
     [
       'props.value',
-      'A text, email, search, number, date or message field takes value as text, what it starts with: write it in quotes.',
+      'A text, email, search, number, date, time or message field takes value as text, what it starts with: write it in quotes.',
     ],
   ])
 })
