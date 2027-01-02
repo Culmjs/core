@@ -1216,3 +1216,99 @@ test('a layer that fits on neither side opens under its button, over it for a to
     },
   )
 })
+
+test('an arrow stays between the layer and its button: on every side, after a flip, at the window edge and as the page scrolls', async () => {
+  const at = (left: number, top: number) => ({
+    position: 'absolute' as const,
+    inset: { top: px(top), left: px(left) },
+    width: px(60),
+    height: px(20),
+  })
+  for (const [side, left, top, scroll] of [
+    ['bottom', 400, 200, 0],
+    ['top', 400, 200, 0],
+    ['start', 400, 200, 0],
+    ['end', 400, 200, 0],
+    // no room: each opens on the other side
+    ['bottom', 400, 575, 0],
+    ['top', 400, 5, 0],
+    ['start', 5, 200, 0],
+    ['end', 735, 200, 0],
+    // pushed along the side by the window
+    ['bottom', 0, 200, 0],
+    // a scroll that leaves no room above
+    ['top', 400, 200, 170],
+  ] as const)
+    await open(
+      [
+        {
+          ...node('far', 'box', [
+            opener('o', 'p', at(left, top)),
+            layer(
+              'p',
+              { anchor: { side, gap: 8 } },
+              {
+                kids: [
+                  word('pt'),
+                  {
+                    ...node('ar', 'box'),
+                    style: {
+                      base: {
+                        arrow: true,
+                        width: px(10),
+                        height: px(10),
+                        rotate: 45,
+                      },
+                    },
+                  },
+                ],
+              },
+            ),
+          ]),
+          style: {
+            base: {
+              position: 'absolute',
+              inset: { top: px(0), left: px(0) },
+              width: px(800),
+              height: px(2000),
+            },
+          },
+        } as Node,
+      ],
+      async p => {
+        let { b, l } = await shown(p, 'o', 'p')
+        if (scroll) {
+          await p.evaluate(`scrollTo(0,${scroll})`)
+          await frames(p, 4)
+          b = await rectOf(p, 'o')
+          l = await rectOf(p, 'p')
+        }
+        // the arrow has no id of its own: it is the last block of the layer
+        const a = JSON.parse(
+          await p.evaluate<string>(
+            `(() => { const r = ${DOM('p')}.lastElementChild.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, w: r.width, h: r.height }) })()`,
+          ),
+        ) as R
+        const c = { x: a.x + a.w / 2, y: a.y + a.h / 2 }
+        const mid = { x: b.x + b.w / 2, y: b.y + b.h / 2 }
+        const hold = (lo: number, v: number, hi: number) =>
+          Math.min(Math.max(lo, v), hi)
+        const what = `${side} at ${left},${top}`
+        // on the edge that faces the button, level with the middle of the button
+        assert.ok(
+          Math.abs(c.x - hold(l.x, mid.x, l.r)) <= 1,
+          `${what}: x ${c.x}`,
+        )
+        assert.ok(
+          Math.abs(c.y - hold(l.y, mid.y, l.b)) <= 1,
+          `${what}: y ${c.y}`,
+        )
+        assert.ok(
+          [l.x, l.r].some(v => Math.abs(c.x - v) <= 1) ||
+            [l.y, l.b].some(v => Math.abs(c.y - v) <= 1),
+          `${what}: on an edge`,
+        )
+      },
+      { w: 800, h: 600 },
+    )
+})

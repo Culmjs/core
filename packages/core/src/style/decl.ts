@@ -1107,6 +1107,13 @@ export const PROPS = {
     css: () =>
       'font-family:var(--s-label,inherit);text-transform:var(--s-label-case,none);letter-spacing:var(--s-label-track,normal)',
   },
+  // `compileStyles` writes its rule (compile/anchor.ts)
+  arrow: {
+    forms: 'true',
+    example: true,
+    check: (v: unknown) => (v === true ? v : undefined),
+    css: () => '',
+  },
   font: {
     forms: 'sys:sans, sys:serif, sys:mono, cat:<name> or up:<name>',
     example: 'sys:sans',
@@ -2367,6 +2374,7 @@ const BASE_ONLY: ReadonlySet<string> = new Set([
   'fitWidth',
   'unitHover',
   'queryWidth',
+  'arrow',
 ])
 
 const CORE_ALLOWED = new Map<readonly string[], ReadonlySet<string>>()
