@@ -585,3 +585,169 @@ test("a plug-in's block accepts no finding: not in a look, from onInsert, or thr
   assert.equal(set(out.root), undefined)
   assert.deepEqual(set({ ...out.root, accept: why }), why)
 })
+
+/** A chart in small: a function draws one box per number, as tall as the number. */
+const BARS: SettingFn = {
+  read: root =>
+    find(root, `${root.id}.bars`)!
+      .children!.map(c => (c.style!.base!.height as { n: number }).n)
+      .join(','),
+  apply(root, value) {
+    if (value === '') throw new Error('no data')
+    find(root, `${root.id}.bars`)!.children = String(value)
+      .split(',')
+      .map((v, i) => ({
+        id: `${root.id}.bar${i}`,
+        kind: 'box',
+        name: 'Bar',
+        slot: {},
+        style: { base: { height: { n: Number(v), unit: 'px' } } },
+      }))
+    return root
+  },
+}
+const chart = (fns: Record<string, SettingFn> = { bars: BARS }) => {
+  const tree = demoTree()
+  tree.children!.push({
+    id: 'bars',
+    kind: 'row',
+    name: 'Bars',
+    slot: {},
+    children: [
+      {
+        id: 'bar0',
+        kind: 'box',
+        name: 'Bar',
+        slot: {},
+        style: { base: { height: { n: 40, unit: 'px' } } },
+      },
+    ],
+  })
+  const r = createRegistry()
+  r.use({
+    ...DEMO_PLUGIN,
+    settingFns: fns,
+    blocks: [
+      {
+        ...DEMO,
+        looks: [{ id: 'default', name: 'Default', tree }],
+        settings: [
+          ...DEMO.settings.filter(s => !s.fn),
+          ...Object.keys(fns).map(fn => ({
+            key: fn,
+            label: fn,
+            type: 'text' as const,
+            fn,
+          })),
+        ],
+      },
+    ],
+  })
+  const out = insertBlock(r, 'demo', 'default', 'abc')
+  assert.ok(out.ok)
+  const set = (root: Node, key: string, v: string) => {
+    const s = applySetting(r, root, key, v)
+    assert.ok(s.ok, JSON.stringify(s))
+    return s.root
+  }
+  return { r, root: out.root, set }
+}
+
+test('isAsInserted follows a setting made with a function, and still sees what was changed by hand', () => {
+  const { r, root, set } = chart()
+  const own = set(root, 'bars', '10,20,30')
+  assert.equal(isAsInserted(r, own), true)
+  assert.equal(isAsInserted(r, set(own, 'heading', 'Mine')), true)
+  assert.equal(isAsInserted(r, set(own, 'bars', '40')), true, 'and back again')
+
+  const painted: Node = JSON.parse(JSON.stringify(own))
+  find(painted, 'abc.bar1')!.style!.base!.bg = 'brand'
+  assert.equal(isAsInserted(r, painted), false, 'a bar painted by hand')
+  const extra: Node = JSON.parse(JSON.stringify(own))
+  extra.children!.push({ id: 'x', kind: 'box', name: 'x', slot: {} })
+  assert.equal(isAsInserted(r, extra), false, 'a block added by hand')
+})
+
+test('isAsInserted asks a setting function only when the plain copy differs, and one that gives no node is no setting', () => {
+  // as `cols` of a chart: read from what is there, so a part the owner removed by hand reads as another value
+  const count: SettingFn = {
+    read: root => String(find(root, `${root.id}.bars`)!.children!.length),
+    apply(root, value) {
+      find(root, `${root.id}.bars`)!.style = {
+        base: { cols: Number(value) },
+      } as never
+      return root
+    },
+  }
+  const { r, root } = chart({ count })
+  const less: Node = JSON.parse(JSON.stringify(root))
+  find(less, 'abc.bars')!.children = []
+  assert.equal(isAsInserted(r, less), true, 'a part may be removed')
+
+  const loop = { id: 'abc', kind: 'column', children: [] as unknown[] }
+  loop.children.push(loop)
+  for (const given of [
+    undefined,
+    null,
+    5,
+    'x',
+    { id: 'abc', kind: 'column', children: 'x' },
+    loop,
+  ]) {
+    // it reads another value from a changed block, so `apply` is asked
+    const odd = chart({
+      odd: {
+        read: root => root.name + find(root, 'abc.bar0')?.style?.base?.bg,
+        apply: () => given as never,
+      },
+    })
+    const own: Node = JSON.parse(JSON.stringify(odd.root))
+    find(own, 'abc.bar0')!.style!.base!.bg = 'brand'
+    const seen = { ...odd.root, name: 'x' }
+    assert.equal(isAsInserted(odd.r, own), false, typeof given)
+    assert.equal(isAsInserted(odd.r, seen), false, typeof given)
+  }
+})
+
+test('isAsInserted follows a setting put back to its default, where the function writes the default out', () => {
+  // the look has no `gap`, which reads as 3; the function writes the 3
+  const gap: SettingFn = {
+    read: root => String(find(root, `${root.id}.bars`)!.style?.base?.gap ?? 3),
+    apply(root, value) {
+      const bars = find(root, `${root.id}.bars`)!
+      bars.style = {
+        ...bars.style,
+        base: { ...bars.style?.base, gap: Number(value) },
+      }
+      return root
+    },
+  }
+  const { r, root, set } = chart({ gap })
+  const back = set(set(root, 'gap', '5'), 'gap', '3')
+  assert.equal(isAsInserted(r, back), true)
+  const painted: Node = JSON.parse(JSON.stringify(back))
+  find(painted, 'abc.bar0')!.style!.base!.bg = 'brand'
+  assert.equal(isAsInserted(r, painted), false, 'a bar painted by hand')
+})
+
+test('isAsInserted leaves no mark on the block, and a setting function that fails is no setting', () => {
+  const { r, root, set } = chart()
+  const own = set(root, 'bars', '10,20')
+  const before = structuredClone(own)
+  isAsInserted(r, own)
+  assert.deepEqual(own, before)
+  const broken = chart({
+    bars: BARS,
+    bad: {
+      read: () => {
+        throw new Error('no')
+      },
+      apply: n => n,
+    },
+  })
+  assert.equal(isAsInserted(broken.r, broken.root), true)
+  assert.equal(
+    isAsInserted(broken.r, broken.set(broken.root, 'bars', '5')),
+    true,
+  )
+})
