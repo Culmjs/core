@@ -77,6 +77,14 @@ test('frameDoc starts with the policy meta, which names the hash of the one scri
   assert.ok(scriptOf(doc).includes(FRAME_SCRIPT))
 })
 
+test('the text of a frame takes the fontSmoothing of the site, and nothing is written where it is not set', () => {
+  assert.match(
+    frameDoc(counter(), { ...LOOK, fontSmoothing: 'antialiased' }),
+    /<style>body\{[^}]*;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale\}/,
+  )
+  assert.doesNotMatch(frameDoc(counter(), LOOK), /font-smoothing/)
+})
+
 test('the module of a frame is its own text with the default export taken as an assignment', () => {
   const doc = frameDoc(counter(), LOOK)
   assert.ok(!/export\s+default/.test(scriptOf(doc)))
