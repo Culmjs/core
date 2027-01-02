@@ -28,6 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- On Windows, [`culm add`](docs/app/packages.md) can start npm and read what the system's `tar` lists. It used to stop with `spawn npm ENOENT`, or say that the archive does not hold what `tar` lists (part of [#22](https://github.com/Culmjs/core/issues/22)).
 - A link in a [live list](docs/app/live-data.md) keeps keyboard focus when an `every` refresh updates its row in place ([#86](https://github.com/Culmjs/core/issues/86)). What a visitor types in a field of such a row, or opens in a `details`, now stays through a refresh that brings the same data.
 - [`culm mcp`](docs/mcp.md) reports a request over the 10 MiB input limit and exits with status 1, including when a local HTTP port is open ([#50](https://github.com/Culmjs/core/issues/50)).
 - A JSON or Markdown file of a [folder site](docs/folder-sites.md) that is not UTF-8 is now refused by name and stays as it is. An edit used to replace its accented letters with `�`, and `culm build` published them so ([#37](https://github.com/Culmjs/core/issues/37)).

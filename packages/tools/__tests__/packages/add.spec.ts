@@ -2171,6 +2171,7 @@ test('npm starts as it is off Windows, and on Windows through the npm-cli.js tha
   )
   assert.throws(
     () => npmCommand(['ci'], 'win32', node, undefined, only()),
-    /npm was not found next to Node/,
+    // an agent reads it, so it names no folder of this computer
+    /^Error: npm was not found next to Node\. [^\\]*$/,
   )
 })

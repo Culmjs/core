@@ -98,7 +98,8 @@ export function npmCommand(
   ].find(exists)
   if (!cli)
     throw new Error(
-      `npm was not found next to Node (${execPath}). Install npm with Node, or run this from an npm script.`,
+      // an agent reads this too, so it does not say where Node is on this computer
+      'npm was not found next to Node. Install npm with Node, or run this from an npm script.',
     )
   return [execPath, [cli, ...args]]
 }
