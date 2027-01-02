@@ -13,7 +13,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    if: false
     # the lowest Node the packages allow and the next even line
     strategy:
       fail-fast: false
@@ -39,7 +38,6 @@ jobs:
       - run: npm run check:layers
       - run: npm run check:terms
   systems:
-    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -70,8 +68,7 @@ jobs:
       fail-fast: false
       matrix:
         # the test files are dealt out in turn; with 5 parts the longest takes a third of the whole
-        part: ['5/5']
-        again: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        part: ['1/5', '2/5', '3/5', '4/5', '5/5']
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -96,15 +93,7 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: $CULM_CHROME --version && fc-match system-ui && fc-match serif
       # software GL here is too slow for the live GPU hero test, which needs frames under 25 ms; `npm run test:browser` on a faster machine runs it
-      - run: |
-          npm run test:browser > out.txt 2>&1 && exit 0
-          python3 - <<'P'
-          t = open('out.txt').read()
-          t = t[t.rfind('failing tests'):][:6000]
-          for i in range(0, len(t), 3000):
-              print('::error title=failed::' + t[i:i+3000].replace('%', '%25').replace('\r', '').replace('\n', '%0A'))
-          P
-          exit 1
+      - run: npm run test:browser
         env:
           CULM_SLOW_GPU: '1'
           NODE_OPTIONS: --test-shard=${{ matrix.part }}
