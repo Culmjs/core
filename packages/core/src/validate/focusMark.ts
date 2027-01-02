@@ -1,7 +1,6 @@
 import { whenDecls, WIDTH_LAYERS, WRITE_ORDER } from '../document/layers.ts'
 import type { Component, Node } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
-import { walk } from '../document/tree.ts'
 import { isClear } from '../style/decl.ts'
 import { tickOf } from '../style/openingPlan.ts'
 import { add, addComposed, type Ctx, type Tree } from './common.ts'
@@ -537,6 +536,66 @@ export function focusMarkProblems(
   return out
 }
 
+/**
+ * Whether a block draws a ring of its own while something inside it has focus: one its `focusWithin` layer draws whole, which no later layer and no cut takes.
+ * The dark scheme holds every layer of the light one, so it is read for both.
+ */
+function ringsWithin(style: unknown): boolean {
+  if (!isObj(style) || !isObj(style.focusWithin)) return false
+  const layers = layersOf(style, 'dark', false, false).filter(
+    l => !MOMENTARY.has(l.name),
+  )
+  const i = layers.findIndex(l => l.name === 'focusWithin')
+  const { decl } = layers[i]!
+  return RINGS.some(r => {
+    const sides = r.name === 'border' ? borderSides(decl) : undefined
+    return (
+      (sides ? sides.length > 0 : shadowDraws(decl.shadow)) &&
+      !layers.slice(i + 1).some(l => sets(r, l.decl)) &&
+      !layers.some(l =>
+        cutsOf(l.raw).some(k => hides(k, l.raw, 'box', r.name, sides)),
+      )
+    )
+  })
+}
+
+type Found = { w: Node; path: string; message: string }
+/** The focus mark problems of a tree, without those of a control that the ring of a block around it marks alone. */
+function treeProblems(tree: Node): Found[] {
+  const out: Found[] = []
+  const leaning = new Map<Node, Map<Node, Found[]>>()
+  const visit = (w: Node, ringed: Node | undefined) => {
+    const found = focusMarkProblems(w.style, w.kind, w.props).map(p => ({
+      w,
+      ...p,
+    }))
+    if (found.length && ringed) {
+      if (!leaning.has(ringed)) leaning.set(ringed, new Map())
+      leaning.get(ringed)!.set(w, found)
+    } else out.push(...found)
+    // what repeats is many controls on the page, and a layer is drawn away from the blocks around it
+    const inner =
+      w.repeat !== undefined || w.live !== undefined
+        ? undefined
+        : ringsWithin(w.style)
+          ? w
+          : w.props?.layer !== undefined
+            ? undefined
+            : ringed
+    for (const c of w.children ?? []) visit(c, inner)
+  }
+  visit(tree, undefined)
+  for (const [ring, by] of leaning)
+    if (by.size > 1)
+      for (const w of by.keys())
+        out.push({
+          w,
+          path: `style.${isObj(w.style?.focus) && w.style.focus.outline === 'none' ? 'focus' : 'darkFocus'}.outline`,
+          message: `Its focus outline is removed, and the focusWithin ring of "${ring.id}" around it is all that marks keyboard focus here and on another control in "${ring.id}", so nobody can tell which of them has it; give all but one of them a shadow that draws in ${w.kind === 'details' ? 'style.focus.summary' : 'style.focus'}, or keep the outline.`,
+        })
+  return out
+}
+
 /** A node that is a button, icon, field, details or linked block with a focus layer that removes the outline, or a patch that adds one. */
 const patched = (o: unknown) => isObj(o) && removesOutline(o.style)
 
@@ -586,11 +645,9 @@ export function checkFocusMarks(
       tree = x.tree
     }
     const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
-    walk(tree, w => {
-      for (const p of focusMarkProblems(w.style, w.kind, w.props)) {
-        if (tree === t.root) add(c, w, p.message, p.path)
-        else addComposed(c, t, authored, tree, w, p.message, p.path)
-      }
-    })
+    for (const { w, path, message } of treeProblems(tree)) {
+      if (tree === t.root) add(c, w, message, path)
+      else addComposed(c, t, authored, tree, w, message, path)
+    }
   }
 }
