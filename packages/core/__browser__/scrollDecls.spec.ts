@@ -319,3 +319,70 @@ test('scrollbarGutter keeps classic vertical pane width stable before and after 
     await opened.browser.close()
   }
 })
+
+test('overscroll "auto" holds in whatever layers and entries apply together, and "contain" changes no overflow', async () => {
+  const size = { width: { n: 200, unit: 'px' }, height: { n: 40, unit: 'px' } }
+  const block = (id: string, style: Style): Node => ({
+    ...node(id, 'box', [card(`${id}c`)]),
+    state: [
+      { name: 'one', values: 'on-off', initial: 'on' },
+      { name: 'two', values: 'on-off', initial: 'on' },
+    ] as Node['state'],
+    style: { ...style, base: { ...size, ...style.base } as Decl },
+  })
+  const on = (state: string, decl: Decl) => ({ state, is: 'on', decl })
+  const y = { overflow: 'scroll-y' } as const
+  const auto = { overscroll: 'auto' } as const
+  await open(
+    [
+      block('a', { base: { ...y, ...auto } }),
+      block('b', { base: { ...y, ...auto }, phone: { overflow: 'scroll' } }),
+      block('c', { base: { ...y, ...auto }, phone: { overscroll: 'contain' } }),
+      block('d', {
+        base: { ...y, ...auto },
+        when: [
+          on('one', { overflow: 'clip' }),
+          on('two', { overscroll: 'contain' }),
+        ],
+      }),
+      block('e', {
+        base: y,
+        when: [on('one', auto)],
+        phone: { overflow: 'scroll' },
+      }),
+      block('f', {
+        base: y,
+        when: [on('one', auto), on('two', { overflow: 'scroll' })],
+      }),
+      block('g', { base: { ...y, overscroll: 'contain' }, phone: auto }),
+      // what an outer block lets through, an inner one does not
+      {
+        ...block('h', { base: { ...y, ...auto } }),
+        children: [
+          {
+            ...block('i', { base: y, hover: auto }),
+            state: [{ name: 'inner', values: 'on-off', initial: 'on' }],
+          },
+        ],
+      },
+    ],
+    async p => {
+      await p.setViewport(390, 700)
+      // in the order of the page, each block holds the state
+      const got = await p.evaluate<string[]>(
+        `[...document.querySelectorAll('[data-s-one],[data-s-inner]')].map(e=>{const s=getComputedStyle(e);return [s.overflowY,s.overscrollBehaviorX,s.overscrollBehaviorY].join(' ')})`,
+      )
+      assert.deepEqual(got, [
+        'auto auto auto',
+        'auto auto auto',
+        'auto contain contain',
+        'clip contain contain',
+        'auto auto auto',
+        'auto auto auto',
+        'auto auto auto',
+        'auto auto auto',
+        'auto contain contain',
+      ])
+    },
+  )
+})

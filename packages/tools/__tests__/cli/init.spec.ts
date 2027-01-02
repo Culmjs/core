@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { compareTarballs, init } from '../../src/cli/init.ts'
-import { main } from '../../src/cli/main.ts'
+import { main, packageManager } from '../../src/cli/main.ts'
 
 const version: string = JSON.parse(
   await readFile(new URL('../../package.json', import.meta.url), 'utf8'),
@@ -401,4 +401,39 @@ test('two inits started together on one empty folder: one writes the site, the o
   const lost = rs.find(r => !r.ok)
   assert.equal(lost && !lost.ok && lost.problems[0]!.code, 'INVALID_OPERATION')
   assert.deepEqual(await list(dir), await list(aloneDir))
+})
+
+test('the next steps use the package manager that ran init', () => {
+  assert.equal(packageManager('pnpm/10.0.0 npm/? node/v24'), 'pnpm')
+  assert.equal(packageManager('yarn/4.0.0 npm/? node/v24'), 'yarn')
+  assert.equal(packageManager('bun/1.3.0 npm/? node/v24'), 'bun')
+  assert.equal(packageManager('npm/11.0.0 node/v24'), 'npm')
+  assert.equal(packageManager(undefined), 'npm')
+})
+
+test('the printed next steps run culm with the command each manager has for a binary', async () => {
+  const was = process.env.npm_config_user_agent
+  try {
+    for (const [agent, next] of [
+      ['npm/11.0.0 node/v24', 'npm install && npx culm dev'],
+      [
+        'pnpm/10.0.0 npm/? node/v24',
+        'pnpm install --ignore-scripts && pnpm exec culm dev',
+      ],
+      ['yarn/4.0.0 npm/? node/v24', 'yarn install && yarn culm dev'],
+      ['bun/1.3.0 npm/? node/v24', 'bun install && bunx culm dev'],
+    ] as const) {
+      process.env.npm_config_user_agent = agent
+      const cwd = await tmp()
+      // a package.json that was already there takes the path that runs culm itself
+      await writeFile(join(cwd, 'package.json'), '{}\n')
+      let out = ''
+      const io = { cwd, out: (s: string) => void (out += s), err: () => {} }
+      assert.equal(await main(['init', '.'], io), 0)
+      assert.ok(out.includes(` && ${next}\n`), out)
+    }
+  } finally {
+    if (was === undefined) delete process.env.npm_config_user_agent
+    else process.env.npm_config_user_agent = was
+  }
 })

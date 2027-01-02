@@ -196,7 +196,7 @@ export const refusable = ({ tag, attrs }: HtmlNode): boolean =>
   ['input', 'select', 'textarea'].includes(tag) &&
   (attrs?.required !== undefined ||
     attrs?.['data-req'] !== undefined ||
-    ['email', 'number', 'date'].includes(String(attrs?.type)))
+    ['email', 'number', 'date', 'time'].includes(String(attrs?.type)))
 
 /** A word of the markup in the page's language: the language's own label, else the English one. */
 export const labelOf = (

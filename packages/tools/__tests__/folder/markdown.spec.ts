@@ -811,7 +811,8 @@ test('a comment that starts inside a line is left out to its end, over empty lin
   await refusals({
     pages: { 'a.md': T + 'a <!-- x\n\n` -->\n\n'.repeat(20_000) },
   })
-  assert.ok(performance.now() - from < 10_000, `${performance.now() - from}`)
+  // about 5 s here and over 10 on a slow machine; read anew from each comment, it would take minutes
+  assert.ok(performance.now() - from < 30_000, `${performance.now() - from}`)
 })
 
 test('a page with comments that go over lines is the page without them, and its lines keep their numbers', async () => {

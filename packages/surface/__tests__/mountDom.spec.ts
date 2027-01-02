@@ -583,6 +583,51 @@ test('typedValue handles case-insensitive number type and whitespace-only values
   assert.equal(typedValue('number', 'NaN'), undefined)
   assert.equal(typedValue('number', 'Infinity'), undefined)
   assert.equal(typedValue('text', '   '), '   ')
+  assert.equal(typedValue('time', '09:05'), '09:05')
+  assert.equal(typedValue('time', ''), '')
+})
+
+test('mountSurface accepts time inputs and time bounds and rejects invalid bounds', () => {
+  withFakeDom(({ host }) => {
+    const view = mountSurface(host as any, { onAction: () => {} })
+    assert.equal(
+      view.patch(
+        snap(1, {
+          '': el('div', {}, [{ id: 'a' }]),
+          a: el('label', { 'data-id': 'a' }, [
+            'Start',
+            el('input', {
+              type: 'time',
+              'data-key': 'at',
+              min: '09:05',
+              max: '23:59:59.250',
+              step: '900',
+              value: '09:05',
+            }),
+          ]),
+        }),
+      ),
+      true,
+    )
+    for (const bad of ['-09:05', 'javascript:1', '1;2'])
+      assert.throws(
+        () =>
+          view.patch(
+            snap(
+              2,
+              {
+                a: el('label', { 'data-id': 'a' }, [
+                  el('input', { type: 'time', min: bad }),
+                ]),
+              },
+              1,
+            ),
+          ),
+        /value that is not allowed: min/,
+        bad,
+      )
+    view.destroy()
+  })
 })
 
 test('FRAME_SOURCE handles MCP Apps handshake, resize dedup, source guard, isError, and clean teardown', () => {

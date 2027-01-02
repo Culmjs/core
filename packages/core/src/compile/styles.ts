@@ -586,8 +586,11 @@ export function prepareStyles(
     if (joinsFirst(wordsOf(w))) for (const d of declsOf(st)) delete d.dropCap
     // one line, sized for words nobody knows yet, would run out of the window: such a text wraps
     if (ctx.parts?.wordsLater(w)) for (const d of declsOf(st)) delete d.fitWidth
-    // the canvas is a screen
-    if (ctx.mode === 'edit') delete st.print
+    // the canvas is a screen, and a click on it picks a block
+    if (ctx.mode === 'edit') {
+      delete st.print
+      for (const d of declsOf(st)) delete d.pointerEvents
+    }
     // the layer a button opens; its `expanded` layer has nothing to follow without one
     const opens = ctx.parts && openedBy(w).find(id => SAFE_ID.test(id))
     if (ctx.parts && opens && opensOnHover(w)) hoverLinks.add(opens)
@@ -1007,6 +1010,9 @@ export function prepareStyles(
       plays && declsOf(st).some(d => d !== st.base && ownList(d))
     const hasBox = !!st.base?.textFill && hasOwnBox(st)
     if (print?.bare(w.id)) r.base.push('--s-pf:0px')
+    const letsOn = declsOf(st).some(d => d.overscroll === 'auto')
+    // not the value of a block around this one
+    if (letsOn) r.base.push('--s-os:initial')
     const cuts = w.kind === 'text' && truncates(w)
     const limits = (['minWidth', 'maxWidth'] as const).filter(
       k => cuts && declsOf(st).some(d => d[k] !== undefined),
@@ -1016,6 +1022,18 @@ export function prepareStyles(
     // `balance` and `hyphens` set how lines break and not whether they do, and `truncate` reads the limits the others set
     const ownCss = (d: Decl, over: boolean) => {
       let css = declCss(d, declStyle, over)
+      // an `overflow` holds the scroll unless some layer that applies with it says `auto`
+      if (letsOn)
+        css = css
+          .replace(
+            /(^|;)overscroll-behavior:contain/,
+            '$1overscroll-behavior:var(--s-os,contain)',
+          )
+          .replace(
+            /(^|;)overscroll-behavior-x:(\w+)/,
+            (all, at: string, v: string) =>
+              `${at}--s-os:${v === 'auto' ? v : 'initial'}${at ? all : `;${all}`}`,
+          )
       if (!cuts) return css
       css = css.replace(
         /(^|;)text-wrap:(\w+)/g,
@@ -1061,7 +1079,7 @@ export function prepareStyles(
       }
       if (w.kind !== 'divider') return ownCss(d, over)
       const border = d.border && { ...d.border, sides: undefined }
-      return declCss(border ? { ...d, border } : d, declStyle, over).replace(
+      return ownCss(border ? { ...d, border } : d, over).replace(
         /(^|;)border:/,
         '$1border:0;border-top:',
       )

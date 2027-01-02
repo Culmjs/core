@@ -362,6 +362,7 @@ test('checkLook and badTokens reject a bad value of every token', () => {
     typeScale: ['tiny'],
     buttonShape: ['square'],
     headingCase: ['lower', 'smallcaps'],
+    fontSmoothing: ['auto', true],
     headingWeight: [0, 50, 850, 1000, '700'],
     headingTracking: [-0.2, 0.5, '0.1', Number.NaN],
     edge: [{ width: 4 }, { width: 1.5 }, 'thin', null],
@@ -389,6 +390,7 @@ test('checkLook and badTokens reject a bad value of every token', () => {
     typeScale: 'poster',
     buttonShape: 'pill',
     headingCase: 'caps',
+    fontSmoothing: 'antialiased',
     headingWeight: 900,
     headingTracking: -0.1,
     edge: { width: 3 },
@@ -396,7 +398,18 @@ test('checkLook and badTokens reject a bad value of every token', () => {
   }
   assert.deepEqual(badTokens(good), [])
   assert.deepEqual(checkLook(good), [])
-  assert.equal(Object.values(LOOK_VOCAB).flat().length, 9 + 18 + 1 + 3 + 1 + 1)
+  assert.equal(
+    Object.values(LOOK_VOCAB).flat().length,
+    9 + 18 + 1 + 3 + 1 + 1 + 1,
+  )
+})
+
+test('fontSmoothing antialiased thins all text of the site, and is written only when set', () => {
+  assert.match(
+    lookCss({ ...plain, fontSmoothing: 'antialiased' }),
+    /^\.s-site\{[^}]*;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale\}/,
+  )
+  assert.doesNotMatch(lookCss(plain), /font-smoothing/)
 })
 
 test('labelCase caps also sets the letter spacing', () => {

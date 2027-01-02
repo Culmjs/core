@@ -122,9 +122,12 @@ const rowRules = (
   const [prop, dur, wait, how] = shown
     ? [',display', `,${t.ms}ms`, `,${delay}ms`, ',allow-discrete']
     : ['', '', '', '']
-  const own = `--s-do:0;transition-property:${TRANSITIONS[t.what]},--s-do${prop};transition-duration:${t.ms}ms,0s${dur};transition-delay:${delay}ms,${end}ms${wait};transition-behavior:normal,allow-discrete${how}`
+  // one entry for each property: CSS repeats a shorter list from its start, which would give `--s-do` the time of another
+  const names = TRANSITIONS[t.what]
+  const times = (v: string) => names.replace(/[^,]+/g, v)
+  const own = `--s-do:0;transition-property:${names},--s-do${prop};transition-duration:${times(`${t.ms}ms`)},0s${dur};transition-delay:${times(`${delay}ms`)},${end}ms${wait};transition-behavior:${times('normal')},allow-discrete${how}`
   // past its width a fold shows the content whatever is open
-  return `@media (prefers-reduced-motion:no-preference)${fold ? ` and (max-width:${ENDS[fold]}px)` : ''}{@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${s('')}{${own}}${s(':where([open])')}{--s-do:1;transition-delay:${delay}ms,0s${wait}}${s('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${slide}}@container style(--s-do:1){${s('::details-content')}{content-visibility:visible}}${s('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${slide},overflow 0s allow-discrete ${end}ms}${s('>div')}{min-height:0}${s(':has(:target)::details-content')}{transition:none}}}`
+  return `@media (prefers-reduced-motion:no-preference)${fold ? ` and (max-width:${ENDS[fold]}px)` : ''}{@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${s('')}{${own}}${s(':where([open])')}{--s-do:1;transition-delay:${times(`${delay}ms`)},0s${wait}}${s('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${slide}}@container style(--s-do:1){${s('::details-content')}{content-visibility:visible}}${s('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${slide},overflow 0s allow-discrete ${end}ms}${s('>div')}{min-height:0}${s(':has(:target)::details-content')}{transition:none}}}`
 }
 
 /**
