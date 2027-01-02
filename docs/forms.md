@@ -326,7 +326,7 @@ While the question is hidden its answer is not sent and not checked, even one th
 | A text, message, number, date or time; a select | An empty value                                      | What was typed or picked             |
 | `"input": "range"`                              | A number: its `value`, else the middle of its range | The number it was moved to           |
 
-A `value` or `checked` on such a field is not in the page's HTML, or a ticked box would be sent as an agreement nobody gave. The script sets it when the question first shows; with scripts off the question starts empty. A range cannot be empty, so it keeps its `value`. A state that follows such a field therefore starts at "none chosen", or at `off`.
+A `value` or `checked` on such a field is not in the page's HTML, or a ticked box would be sent as an agreement nobody gave. The script sets it when the question first shows; with scripts off the question starts empty. The browser does not count a `time`'s steps from a `value` set so, but from `min`, else from `00:00`: give a field that starts at `09:00:30` a `min`, or a `step` that reaches it. A range cannot be empty, so it keeps its `value`. A state that follows such a field therefore starts at "none chosen", or at `off`.
 
 A visitor who goes on and then presses Back finds the form as they left it: a box they unticked stays unticked and a text they cleared stays empty, though a `value`, a `checked` or a `bind` would fill it. What they never touched starts as on a first visit, a choice made in advance too. On an iPhone this is lost when a script of your own replaces `history.state` after the visitor's last change: keep what is in it when you write to it.
 

@@ -904,10 +904,14 @@ function param(
   // an HTML date step counts days from `min`, else from the epoch; a step of 1 is the default
   const days = date && typeof step === 'number' && step > 1 ? step : 0
   // an HTML time step counts seconds from `min`, else from `value`, else from 00:00; a step of 60 is the default, and goes without saying where it counts from a whole minute
-  const start = String(min || value || '00:00')
+  // a field an answer shows is drawn without its `value`, which a script sets later, so the browser does not count from that
+  const start = String(min || (!asked && value) || '00:00')
   const tempo = time ? (typeof step === 'number' ? step : 60) : 0
   const secs =
-    tempo !== 60 || Number(start.split(':')[2] ?? 0) !== 0 ? tempo : 0
+    tempo !== 60 ||
+    [start, value].some(v => Number(String(v).split(':')[2] ?? 0) !== 0)
+      ? tempo
+      : 0
   // what a value must be able to say: a part of a second, where a bound, the start or the step has one
   const split =
     tempo % 1 !== 0 ||
