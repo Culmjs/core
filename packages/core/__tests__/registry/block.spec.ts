@@ -684,13 +684,22 @@ test('isAsInserted asks a setting function only when the plain copy differs, and
   find(less, 'abc.bars')!.children = []
   assert.equal(isAsInserted(r, less), true, 'a part may be removed')
 
-  for (const given of [undefined, null, 5]) {
+  const loop = { id: 'abc', kind: 'column', children: [] as unknown[] }
+  loop.children.push(loop)
+  for (const given of [
+    undefined,
+    null,
+    5,
+    'x',
+    { id: 'abc', kind: 'column', children: 'x' },
+    loop,
+  ]) {
     const odd = chart({ odd: { read: () => 'x', apply: () => given as never } })
     const own: Node = JSON.parse(JSON.stringify(odd.root))
     find(own, 'abc.bar0')!.style!.base!.bg = 'brand'
     const seen = { ...odd.root, name: 'x' }
-    assert.equal(isAsInserted(odd.r, own), false, String(given))
-    assert.equal(isAsInserted(odd.r, seen), false, String(given))
+    assert.equal(isAsInserted(odd.r, own), false, typeof given)
+    assert.equal(isAsInserted(odd.r, seen), false, typeof given)
   }
 })
 

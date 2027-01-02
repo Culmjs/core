@@ -494,7 +494,12 @@ export function isAsInserted(
   // most blocks are as the plain copy, and a function may read a part removed by hand as another value: it is asked only when they differ
   if (sameBlock(block, root, made, parent)) return true
   const set = withFnSettings(registry, block, made, root)
-  return set !== made && sameBlock(block, root, set, parent)
+  try {
+    return set !== made && sameBlock(block, root, set, parent)
+  } catch {
+    // what plug-in code gave is no tree of nodes
+    return false
+  }
 }
 
 /** Whether `root` is the copy `asMade`, except for what `isAsInserted` lets differ. */
