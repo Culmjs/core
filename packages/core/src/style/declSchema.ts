@@ -379,6 +379,7 @@ export const DECL_SCHEMAS = {
   ),
   hangQuotes: bool,
   overflowWrap: word('overflowWrap'),
+  preWrap: bool,
   indent: num(0, 8),
   hyphens: word('hyphens'),
   clampLines: num(1, 10),

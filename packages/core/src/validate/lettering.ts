@@ -5,14 +5,15 @@ import { isObj } from '../document/rules.ts'
 import { judge } from './opening.ts'
 import type { Ctx, Tree } from './common.ts'
 
-/** A node, or the patch of a look or an instance, that dresses the start of a text or truncates it. */
+/** A node, or the patch of a look or an instance, that dresses the start of a text, truncates it or wraps it as written. */
 const sets = (o: unknown) =>
   isObj(o) &&
   declsOf(o.style as never).some(
     d =>
       d.dropCap !== undefined ||
       d.hangQuotes !== undefined ||
-      d.truncate !== undefined,
+      d.truncate !== undefined ||
+      d.preWrap !== undefined,
   )
 
 /** What a text has at each width, the widest first: a later layer keeps what an earlier one set. */
@@ -75,6 +76,18 @@ export function checkLettering(
         say('truncate and fitWidth both control a single line: keep one.', at)
       if (all.some(d => d.clampLines !== undefined))
         say('truncate and clampLines both cut overflowing text: keep one.', at)
+    }
+    for (const [path, d] of declPaths(w.style)) {
+      if (!d.preWrap) continue
+      // `truncate` and `fitWidth` do more than keep the line whole, so they clash from any layer
+      const line = d.nowrap
+        ? 'nowrap'
+        : (['truncate', 'fitWidth'] as const).find(k => all.some(x => x[k]))
+      if (line)
+        say(
+          `preWrap wraps a text and ${line} keeps it on one line: keep one.`,
+          `${path}.preWrap`,
+        )
     }
     if (!all.some(d => d.hangQuotes)) return
     if (cap)

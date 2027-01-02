@@ -461,6 +461,8 @@ export type Decl = Partial<{
   hangQuotes: boolean
   // Text only. `anywhere` breaks an overlong word (such as a URL) that would overflow its line, also under `centreMaxWidth`; `normal` keeps words whole.
   overflowWrap: 'anywhere' | 'normal'
+  // Text only. Long lines wrap, and the spaces and line breaks of the words stay, as code in a narrow box needs.
+  preWrap: boolean
   balance: boolean
   transition: {
     what: 'colour' | 'paint' | 'transform' | 'opacity' | 'size' | 'all'
