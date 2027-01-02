@@ -47,7 +47,7 @@ const server = createMcpServer({
 
 Open the site folder in VS Code, then put this in `.vscode/mcp.json` in that folder:
 
-```json
+```json fragment
 {
   "servers": {
     "culm": {
@@ -62,7 +62,7 @@ Open the site folder in VS Code, then put this in `.vscode/mcp.json` in that fol
 
 On Windows, `node_modules/.bin/culm` is a shell script that Windows cannot start. Start Culm's own script with Node there instead:
 
-```json
+```json fragment
 {
   "servers": {
     "culm": {
