@@ -60,12 +60,13 @@ export const anchorsOf = (w: unknown) =>
       )
     : []
 
-/** A node, or the patch of a look or an instance, that sets a `backdrop`, an `anchor`, an `expanded` layer or a `closedBy`. */
+/** A node, or the patch of a look or an instance, that sets a `backdrop`, an `anchor`, an `arrow`, an `expanded` layer or a `closedBy`. */
 const setsLayer = (o: unknown) =>
   isObj(o) &&
   ((isObj(o.style) &&
     isObj(o.style.base) &&
-    o.style.base.backdrop !== undefined) ||
+    (o.style.base.backdrop !== undefined ||
+      o.style.base.arrow !== undefined)) ||
     (isObj(o.style) && o.style.expanded !== undefined) ||
     anchorsOf(o).length > 0 ||
     (isObj(o.props) && o.props.closedBy !== undefined))
@@ -225,18 +226,32 @@ export function checkLayerDecls(
   composed: (t: Tree) => { tree: Node; over: boolean },
   components: Component[],
 ): void {
-  judge(c, trees, composed, components, setsLayer, (w, spec, say, _, scope) => {
-    checkLayerOnly(w, spec, say)
-    if (
-      anchorsOf(w).length &&
-      ['popover-auto', 'popover-manual'].includes(`${w.props?.layer}`)
-    )
-      c.site?.checkAnchor?.(w, scope(), say)
-    if (
-      isObj(w.props) &&
-      w.props.layer === 'dialog' &&
-      w.props.closedBy === 'none'
-    )
-      c.site?.checkClosedby?.(w, say)
-  })
+  const parents = new Map<Node, Node | null>()
+  judge(
+    c,
+    trees,
+    composed,
+    components,
+    setsLayer,
+    (w, spec, say, up, scope) => {
+      parents.set(w, up)
+      checkLayerOnly(w, spec, say)
+      if (isObj(w.style) && isObj(w.style.base) && w.style.base.arrow) {
+        const above: Node[] = []
+        for (let a = up; a; a = parents.get(a) ?? null) above.push(a)
+        c.site?.checkArrow?.(w, above, say)
+      }
+      if (
+        anchorsOf(w).length &&
+        ['popover-auto', 'popover-manual'].includes(`${w.props?.layer}`)
+      )
+        c.site?.checkAnchor?.(w, scope(), say)
+      if (
+        isObj(w.props) &&
+        w.props.layer === 'dialog' &&
+        w.props.closedBy === 'none'
+      )
+        c.site?.checkClosedby?.(w, say)
+    },
+  )
 }

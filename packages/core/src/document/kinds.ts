@@ -457,6 +457,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...TYPE_MORE,
       ...BOX_FX,
       ...LAYER_STYLES,
+      'arrow',
     ],
     states: ['open', 'disabled'],
     bindable: ['tag', 'link'],
@@ -1116,7 +1117,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       fit: sel(['contain', 'cover', 'stretch']),
       label: { type: 'text', maxLength: 120 },
     },
-    styles: [...BOX, ...FX],
+    styles: [...BOX, ...FX, 'arrow'],
     // a chart has no tip: its label is what a screen reader hears
     bindable: ['label'],
     label: 'Shape',

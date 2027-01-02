@@ -264,6 +264,7 @@ export const DECL_SCHEMAS = {
   // computed value a hair off one (0.57 * 100), which `type: 'integer'` and `multipleOf` refuse.
   opacity: num(0, 1),
   label: { const: true },
+  arrow: { const: true },
   font: matches(FONT_RE),
   size: num(8, MAX_TEXT),
   weight: num(100, 900),

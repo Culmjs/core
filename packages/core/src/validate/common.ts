@@ -24,7 +24,7 @@ import type {
 } from './app.ts'
 import type { conditionedRequired } from './conditioned.ts'
 import type { hasSignIn } from '../document/app.ts'
-import type { checkAnchor } from './anchors.ts'
+import type { checkAnchor, checkArrow } from './anchors.ts'
 import type { checkBarOff } from './disabled.ts'
 import type { checkComposedStarts } from './consent.ts'
 import type { checkFollows } from './follows.ts'
@@ -117,6 +117,7 @@ export type SiteChecks = {
   nestedForms?: typeof nestedForms
   conditionedRequired?: typeof conditionedRequired
   checkAnchor?: typeof checkAnchor
+  checkArrow?: typeof checkArrow
   checkClosedby?: typeof checkClosedby
   checkDialogName?: typeof checkDialogName
   checkRawDialog?: typeof checkRawDialog

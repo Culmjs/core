@@ -2050,6 +2050,8 @@ export function prepareStyles(
           )
         : undefined
     if (anchored) anchors.set(domId(w.id), w.id)
+    const arrow =
+      ctx.mode === 'live' && st.base?.arrow ? ctx.parts?.arrowRule : undefined
     // the starting rules of the looks, for the keys a block restates, written for the selectors `at` gives each look
     const startRules =
       (
@@ -2126,9 +2128,10 @@ export function prepareStyles(
       hold ||
       backdrop ||
       late ||
-      anchored
+      anchored ||
+      arrow
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${late ? `|${late([''])}` : ''}${anchored ? `|${anchored.key}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}${reopened ? `|${JSON.stringify(openAt)}` : ''}${refold.length ? `|${JSON.stringify(refold)}` : ''}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${late ? `|${late([''])}` : ''}${anchored ? `|${anchored.key}` : ''}${arrow ? '|arrow' : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}${reopened ? `|${JSON.stringify(openAt)}` : ''}${refold.length ? `|${JSON.stringify(refold)}` : ''}`,
             ...(reopened && { openAt }),
             ...(refold.length && { refold }),
             ...(late && { late }),
@@ -2137,12 +2140,13 @@ export function prepareStyles(
               whens.some(x => x.late && x.css === 'display:inline') ||
               atVis.some(x => x.css === 'display:inline'),
             base:
-              ownAll || hold || backdrop || anchored
+              ownAll || hold || backdrop || anchored || arrow
                 ? (cls: string) =>
                     (ownAll?.rules(cls) ?? '') +
                     (hold?.(cls) ?? '') +
                     (backdrop?.(cls) ?? '') +
-                    (anchored?.base(cls) ?? '')
+                    (anchored?.base(cls) ?? '') +
+                    (arrow?.(cls) ?? '')
                 : undefined,
             when:
               openCss || whenFn(whens, false) || ats.length
