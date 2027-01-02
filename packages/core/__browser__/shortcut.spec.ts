@@ -51,6 +51,20 @@ test('the key presses the first button that shows, and only where a click could'
         } as Node,
         opens('in', 'inner', 'mod+e'),
         layer('inner', 'popover-auto', [text('v', 'inner')]),
+        opens('down', 'deep', 'mod+o', {
+          props: {
+            label: 'down',
+            shortcut: 'mod+o',
+            opens: 'deep',
+            command: 'show-modal',
+          },
+        }),
+        layer('deep', 'dialog', [
+          {
+            ...text('h3', 'Deep'),
+            props: { level: 'h2', runs: [{ text: 'Deep' }] },
+          } as Node,
+        ]),
         opens('more', 'top', 'mod+j', {
           props: {
             label: 'more',
@@ -124,5 +138,11 @@ test('the key presses the first button that shows, and only where a click could'
   assert.equal(await open(), 'Top,Search')
   assert.equal(await press('u'), true)
   assert.equal(await open(), 'Top,upper,Search')
+  // and of two where one is written inside the other, too
+  await p.evaluate(`document.querySelector('dialog[open]').close()`)
+  assert.equal(await press('o'), true)
+  assert.equal(await open(), 'Search,Deep')
+  await press('e')
+  assert.equal(await open(), 'Search,Deep')
   assert.deepEqual(p.errors, [])
 })

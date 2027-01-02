@@ -624,7 +624,7 @@ l=[...d.querySelectorAll(':is(button,a[href])[aria-keyshortcuts="Control+'+k+" M
 if(!l[0])return;
 e.preventDefault();
 m=[...d.querySelectorAll(":is(:modal)")];
-m=m.find(x=>(b=x.getBoundingClientRect(),x.contains(d.elementFromPoint(b.x+b.width/2,b.y+b.height/2))))||m.pop();
+m=m.find(x=>(b=x.getBoundingClientRect(),(d.elementFromPoint(b.x+b.width/2,b.y+b.height/2)||d.body).closest(":modal")==x))||m.pop();
 b=l.find(x=>!x.disabled&&x.getAttribute("aria-disabled")!="true"&&!x.closest("[inert]")&&(!m||m.contains(x)));
 if(b&&!e.repeat)b.click()
 })
