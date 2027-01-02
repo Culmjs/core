@@ -926,6 +926,13 @@ export function surfaceProblems(
               'a pinned or fixed block',
               `${path}.${decl.pin !== undefined ? 'pin' : 'position'}`,
             )
+          // laid over a button, it would show other words and let the click through to it
+          if (decl.pointerEvents === 'none')
+            no(
+              'overlay',
+              'a block that lets a click through',
+              `${path}.pointerEvents`,
+            )
           if (scrolls(decl))
             no(
               'trigger',
