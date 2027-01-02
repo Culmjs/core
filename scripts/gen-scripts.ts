@@ -24,6 +24,7 @@ import {
   OPEN_SOURCE,
   SAY_SOURCE,
   SHARE_SOURCE,
+  SHORTCUT_SOURCE,
   TABS_SOURCE,
 } from '../packages/core/src/scripts/base.ts'
 
@@ -267,6 +268,7 @@ export function render(): string {
     TABS_SCRIPT: minify(TABS_SOURCE),
     BACK_SCRIPT: minify(BACK_SOURCE),
     READ_SCRIPT: minify(READ_SOURCE),
+    SHORTCUT_SCRIPT: minify(SHORTCUT_SOURCE),
     FILM_SCRIPT: minify(FILM_SOURCE),
     HOVER_SCRIPT: ';' + shipHost('hoverHost', 'hostHover', 'document'),
     STATES_SCRIPT: shipHost(),

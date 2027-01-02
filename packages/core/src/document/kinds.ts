@@ -1,5 +1,5 @@
 import { CODE_NAMES } from './codeLanguages.ts'
-import { declsOf } from './layers.ts'
+import { declPaths, declsOf, scrollsBy } from './layers.ts'
 import { drawsItems } from './tree.ts'
 import { EMBED_PROVIDERS } from './embed.ts'
 import { PAGE_MENUS } from './pageMenus.ts'
@@ -244,6 +244,8 @@ const sel = (options: string[]): PropField => ({ type: 'select', options })
 const pattern: PropField = { type: 'pattern' }
 /** The arrow keys, Home and End move focus between the buttons and links inside the container (the base script's keys part). A tab list already does, and refuses it. */
 const keys: PropField = sel(['arrows'])
+/** The keys that press a button, with Ctrl (Cmd on a Mac): letters that no browser keeps for itself and no text field needs. */
+const SHORTCUTS = 'bdefgijkopsu'.split('').map(x => `mod+${x}`)
 /** The pointer's place, written on the container for the `follow` and `spotlight` styles of the blocks in it (scripts/pointerHost.ts). Unlisted: the one-line kind listings and the surface description it would grow are pinned. */
 const track: PropField = {
   type: 'track',
@@ -347,6 +349,11 @@ const isDialog = (w: Node) => prop(w, 'layer') === 'dialog'
 const lang = { type: 'text', maxLength: 35, unlisted: true } as const
 /** Explicit reading direction on a layout container, overriding the page's or an outer container's. */
 const containerDirProp: PropField = { ...sel(['ltr', 'rtl']), unlisted: true }
+/** What a screen reader takes a layout container for. Words that come into a `status` are read out. */
+const containerRole: PropField = {
+  ...sel(['status', 'toolbar', 'group']),
+  unlisted: true,
+}
 
 /** What a page says first when it comes back with something wrong: it takes the focus and is read out. */
 const alert = { type: 'switch' } as const
@@ -439,6 +446,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(AS),
       dir: containerDirProp,
+      role: containerRole,
       pattern,
       track,
       tag,
@@ -461,6 +469,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...TYPE_MORE,
       ...BOX_FX,
       ...LAYER_STYLES,
+      'arrow',
     ],
     states: ['open', 'disabled'],
     bindable: ['tag', 'link'],
@@ -481,6 +490,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(['div', 'nav', 'breadcrumb']),
       dir: containerDirProp,
+      role: containerRole,
       divide: { type: 'switch' },
       link: linkOn,
       pattern,
@@ -516,6 +526,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(AS),
       dir: containerDirProp,
+      role: containerRole,
       side: sel(['left']),
       divide: { type: 'switch' },
       link: linkOn,
@@ -555,6 +566,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tabletCols: { type: 'number', min: 1, max: 12 },
       phoneCols: { type: 'number', min: 1, max: 12 },
       dir: containerDirProp,
+      role: containerRole,
       // a thin line between the items (`--s-line`), where they touch
       divide: { type: 'switch' },
       current: currentInside,
@@ -727,6 +739,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'dropCap',
       'hangQuotes',
       'overflowWrap',
+      'preWrap',
     ],
     states: ['current', 'disabled'],
     bindable: ['text', 'link'],
@@ -800,6 +813,11 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         hint: 'a button that is on or off (aria-pressed), with the current layer as its look while on; it follows the state its click sets or toggles, or the site value it sets',
       },
       disabled,
+      shortcut: {
+        ...sel(SHORTCUTS),
+        unlisted: true,
+        hint: 'a key that presses the button from anywhere on the page: mod is Ctrl, or Cmd on a Mac',
+      },
       // `button`: a link-less button in a form does not submit it; `submit`: a button that closes a dialog (`command: "close"`) in a form also submits it
       type: {
         ...sel(['button', 'submit']),
@@ -1133,7 +1151,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       fit: sel(['contain', 'cover', 'stretch']),
       label: { type: 'text', maxLength: 120 },
     },
-    styles: [...BOX, ...FX],
+    styles: [...BOX, ...FX, 'arrow'],
     // a chart has no tip: its label is what a screen reader hears
     bindable: ['label'],
     label: 'Shape',
@@ -1240,22 +1258,46 @@ export const isOff = (w: Pick<Node, 'kind' | 'props' | 'style'>): boolean =>
     w.style.when.some(x => x?.props?.disabled === false)
   )
 
+/** Whether a block of this kind takes keyboard focus where it scrolls: a core container with no focus of its own (a details' focus is its summary's). */
+export const focusScrolls = (
+  kind: Kind,
+  extra?: ReadonlyMap<string, KindSpec>,
+) => {
+  const spec = kindSpec(kind, extra)
+  return (
+    !!spec &&
+    spec === KINDS[kind as CoreKind] &&
+    spec.role === 'container' &&
+    spec.styles.includes('overflow') &&
+    !spec.states.includes('focus')
+  )
+}
+/** Whether some layer of a style makes its block scroll on a screen; a browser gives such a block keyboard focus. */
+export const scrolls = (style: unknown): boolean =>
+  declPaths(style as Node['style']).some(
+    ([at, d]) => at !== 'style.print' && scrollsBy(d),
+  )
+
 const linkedSpecs = new WeakMap<KindSpec, KindSpec>()
 /**
  * The spec a node is judged and compiled by. A row, column or box with a `link` (`linked`) is an `a` that takes focus, so it also takes the `focus` layer
- * (and `darkFocus` with it) and the `outline` decl; without one it keeps refusing both. Every other kind, and a plug-in's, is its own spec.
+ * (and `darkFocus` with it) and the `outline` decl, and so does a container that scrolls (`scrolling`); without either it keeps refusing both.
+ * Every other kind, and a plug-in's, is its own spec.
  */
 export function specFor(
   kind: Kind,
   linked: boolean,
   extra?: ReadonlyMap<string, KindSpec>,
+  scrolling = false,
 ): KindSpec | undefined {
   const spec = kindSpec(kind, extra)
   if (
     !spec ||
-    !linked ||
-    !LINKABLE.includes(kind) ||
-    spec !== KINDS[kind as CoreKind]
+    spec !== KINDS[kind as CoreKind] ||
+    !(
+      (linked && LINKABLE.includes(kind)) ||
+      (scrolling && focusScrolls(kind, extra))
+    )
   )
     return spec
   let out = linkedSpecs.get(spec)

@@ -12,7 +12,7 @@ import { PAGE_MENUS } from '../document/pageMenus.ts'
 import { choices, isObj, oneOf } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
 import { isToolName, textBad } from '../document/tools.ts'
-import { kindSpec } from '../document/kinds.ts'
+import { DIR_CONTAINERS, kindSpec } from '../document/kinds.ts'
 import { templateIndex } from '../document/tree.ts'
 import { ASSET_RE, checkColor } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
@@ -748,6 +748,13 @@ export function surfaceProblems(
         id,
         { path: 'props.announce' },
       )
+    if (p.role === 'status' && oneOf(kind, DIR_CONTAINERS))
+      refuse(
+        'trigger',
+        'A surface announces its own changes: remove the role "status".',
+        id,
+        { path: 'props.role' },
+      )
     if (p.current === 'auto')
       refuse(
         'current',
@@ -844,6 +851,16 @@ export function surfaceProblems(
       )
     if (isObj(p.pattern) && p.pattern.cursor !== undefined)
       no('cursor', 'a pattern that follows the pointer', 'props.pattern.cursor')
+    if (
+      isObj(w.style) &&
+      isObj(w.style.base) &&
+      w.style.base.arrow !== undefined
+    )
+      no(
+        'overlay',
+        'a block that points at the button of a popover',
+        'style.base.arrow',
+      )
     // the arrow keys are the base script's, which a surface does not run; a plug-in kind keeps its own `keys`
     if (
       ['box', 'row', 'column', 'list'].includes(kind as string) &&
@@ -854,6 +871,8 @@ export function surfaceProblems(
         'a setting that moves focus with the arrow keys',
         'props.keys',
       )
+    if (kind === 'button' && p.shortcut !== undefined)
+      no('trigger', 'a key that presses a button', 'props.shortcut')
     // the base script starts a film, and a surface does not run it
     if (kind === 'video') {
       const film = setOf(['autoplay', 'playing'])

@@ -1196,6 +1196,7 @@ async function built(culm?: string) {
 // The navigation and live scripts changed; with the scripts of before, the hash is the one of before.
 // The scripts share no names (#90); with the scripts of before, the hash is the one of before.
 // beta.12: the live script sends the handles of a range as a list, so the digest moved `build` again.
+// beta.12: the shortcut script came, so the digest moved `build` again.
 const BEFORE = JSON.parse(
   readFileSync(
     new URL('./fixtures/site-basic.hashes.json', import.meta.url),

@@ -104,7 +104,7 @@ const MAIN: Readonly<Record<string, string>> = {
 }
 /** The settings of the built-in kinds a surface refuses or does nothing with, or no line can set (`sample`, `chrome`): no text names them. A plug-in kind keeps its own of these names, but for those of `NOT_PLUGIN`. */
 const NOT_HERE = new Set(
-  'track tag keys layer closedBy opens command openOn done busy chunk showFirst src post autocomplete dir days calendar visuallyHidden language announce autoplay playing under levels search anchor lang sample chrome'.split(
+  'track tag keys layer closedBy opens command openOn done busy chunk showFirst src post autocomplete dir days calendar visuallyHidden language announce autoplay playing under levels search anchor lang sample chrome shortcut'.split(
     ' ',
   ),
 )
@@ -130,6 +130,8 @@ const NO_INPUT = new Set(['password', 'tel', 'time'])
 const NO_MENU = new Set(['groups', 'next', 'page'])
 /** The widths a menu or a details may fold at beside `phone`: a surface takes them, and the texts leave them out. */
 const NO_FOLD = new Set(['sm', 'md', 'tablet'])
+/** The containers whose `role` is Culm's, where a surface refuses `status`. */
+const ROLE_KINDS = new Set(['row', 'column', 'grid', 'box'])
 /** Whether a text names a choice of a setting. */
 const named = (kind: string, key: string, o: string, inTopic = false) =>
   !(Object.hasOwn(MAIN, kind) && key === 'foldOn' && NO_FOLD.has(o)) &&
@@ -138,6 +140,7 @@ const named = (kind: string, key: string, o: string, inTopic = false) =>
     key === 'input' &&
     (inTopic ? o === 'password' : NO_INPUT.has(o))
   ) &&
+  !(ROLE_KINDS.has(kind) && key === 'role' && o === 'status') &&
   !(kind === 'menu' && key === 'which' && NO_MENU.has(o))
 /** The kinds a surface refuses wherever they are (`surface.kind`). */
 const NO_KIND = new Set(['island', 'embed'])

@@ -69,6 +69,17 @@ test('the lists are exactly what the compiler writes', () => {
   for (const a of addressed) assert.ok(ADDRESS.includes(a as never), a)
 })
 
+test('a disabled group, toolbar or tab list may come in a patch', () => {
+  for (const role of ['group', 'toolbar', 'tablist'])
+    checkPatch(
+      patch({
+        nodes: {
+          '': { ...el('div'), attrs: { role, 'aria-disabled': 'true' } },
+        },
+      }),
+    )
+})
+
 test('checkPatch refuses every hostile patch, naming why', () => {
   for (const h of HOSTILE_PATCHES)
     assert.throws(

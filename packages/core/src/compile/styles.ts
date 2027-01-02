@@ -26,6 +26,7 @@ import {
   STYLE_GROUPS,
   containerDir,
   isLinked,
+  scrolls as scrollsSome,
   isOff,
   openedBy,
   opensOnHover,
@@ -557,7 +558,7 @@ export function prepareStyles(
   const styleNode = (w: Node, p: Node | null, rtl: boolean) => {
     const declStyle = rtl ? rtlDeclStyle : ltrDeclStyle
     const link = isLinked(w)
-    const spec = specFor(w.kind, link, ctx.kinds)
+    const spec = specFor(w.kind, link, ctx.kinds, scrollsSome(w.style))
     // a kind the core does not know (a plug-in's) has no defaults here: it writes no rules
     if (!spec) return
     const r = noRules()
@@ -572,6 +573,8 @@ export function prepareStyles(
         siteStyles,
         ctx.kinds,
         link,
+        // a `has` or a change may have stopped the scrolling: its focus layer is then left out below, not the whole style
+        true,
       ).style ?? {}
     const st = pageStyle(checked, rtl) ?? {}
     // a disabled block, field or button answers no pointer: no hover or press look (`answers`), no lifting letters and no hand
@@ -1096,12 +1099,19 @@ export function prepareStyles(
               Math.max(0, (WIDTH_LAYERS as readonly string[]).indexOf(v)),
             ).map(l => st[l])),
       )
-    // the css of a layer after base or an entry: without the ellipsis, the block's own `nowrap` and `overflow` hold again
+    // the css of a layer after base or an entry: without the ellipsis, the block's own `nowrap`, `preWrap` and `overflow` hold again
     const overCss = (d: Decl, under: Decl = {}) =>
       layerCss(
-        w.kind === 'text' && d.truncate === false
-          ? { ...pick(under, ['nowrap', 'overflow']), ...d }
-          : d,
+        w.kind !== 'text'
+          ? d
+          : {
+              ...(d.truncate === false &&
+                pick(under, ['nowrap', 'preWrap', 'overflow'])),
+              // both write `white-space`: with one taken back, the other holds again
+              ...(d.preWrap === false && under.nowrap && { nowrap: true }),
+              ...(d.nowrap === false && under.preWrap && { preWrap: true }),
+              ...d,
+            },
         true,
       )
     const floor = (v: string) => `min-width:${floors ? `var(--s-ww,${v})` : v}`
@@ -2068,6 +2078,8 @@ export function prepareStyles(
           )
         : undefined
     if (anchored) anchors.set(domId(w.id), w.id)
+    const arrow =
+      ctx.mode === 'live' && st.base?.arrow ? ctx.parts?.arrowRule : undefined
     // the starting rules of the looks, for the keys a block restates, written for the selectors `at` gives each look
     const startRules =
       (
@@ -2144,9 +2156,10 @@ export function prepareStyles(
       hold ||
       backdrop ||
       late ||
-      anchored
+      anchored ||
+      arrow
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${late ? `|${late([''])}` : ''}${anchored ? `|${anchored.key}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}${reopened ? `|${JSON.stringify(openAt)}` : ''}${refold.length ? `|${JSON.stringify(refold)}` : ''}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${late ? `|${late([''])}` : ''}${anchored ? `|${anchored.key}` : ''}${arrow ? '|arrow' : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}${reopened ? `|${JSON.stringify(openAt)}` : ''}${refold.length ? `|${JSON.stringify(refold)}` : ''}`,
             ...(reopened && { openAt }),
             ...(refold.length && { refold }),
             ...(late && { late }),
@@ -2155,12 +2168,13 @@ export function prepareStyles(
               whens.some(x => x.late && x.css === 'display:inline') ||
               atVis.some(x => x.css === 'display:inline'),
             base:
-              ownAll || hold || backdrop || anchored
+              ownAll || hold || backdrop || anchored || arrow
                 ? (cls: string) =>
                     (ownAll?.rules(cls) ?? '') +
                     (hold?.(cls) ?? '') +
                     (backdrop?.(cls) ?? '') +
-                    (anchored?.base(cls) ?? '')
+                    (anchored?.base(cls) ?? '') +
+                    (arrow?.(cls) ?? '')
                 : undefined,
             when:
               openCss || whenFn(whens, false) || ats.length

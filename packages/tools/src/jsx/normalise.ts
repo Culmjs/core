@@ -1022,10 +1022,10 @@ function layer(
   const takes = (k: string) =>
     !!here &&
     ((here.styles as string[]).includes(k) ||
-      // with a link the block takes focus; whether it has one is validation's to say (an update does not name it)
+      // with a link, or where it scrolls, a block takes focus; whether it does is validation's to say (an update does not name it)
       (k === 'outline' &&
         (name === 'focus' || name === 'darkFocus') &&
-        ['row', 'column', 'box'].includes(w.kind)))
+        (here.styles as string[]).includes('overflow')))
   // A CSS `transform` string is Culm's `rotate` and `move`.
   const entries = Object.entries(decl).flatMap(
     ([k, v]): [string, unknown][] => {

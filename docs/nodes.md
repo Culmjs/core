@@ -8,8 +8,8 @@ A node in a file is `{ "id", "kind", "props"?, "style"?, "children"? }`, and may
 
 | Kind                   | May hold                                                          | Main settings in `props`                                                                                                     |
 | ---------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `column`, `row`, `box` | Anything                                                          | `as`, `dir`, `link`, `divide` (not on a `box`), `tabs`, `layer`, `labelledBy`                                                |
-| `grid`                 | Anything                                                          | `cols`, `tabletCols`, `phoneCols`, `dir`                                                                                     |
+| `column`, `row`, `box` | Anything                                                          | `as`, `dir`, `role`, `link`, `divide` (not on a `box`), `tabs`, `layer`, `labelledBy`                                        |
+| `grid`                 | Anything                                                          | `cols`, `tabletCols`, `phoneCols`, `dir`, `role`                                                                             |
 | `free`                 | Anything but a `field`, each with a place of its own              | `cols`, `layer`                                                                                                              |
 | `list`                 | `box`, `row`, `column` or `grid`. Put a text or a button in one   | `marker`, `start`, `reversed`, `divide`, `chunk`, [`search`](folder-sites.md#search)                                         |
 | `table`                | `table-row`                                                       | `header`, `rowHeader`, `caption`                                                                                             |
@@ -32,6 +32,8 @@ A node in a file is `{ "id", "kind", "props"?, "style"?, "children"? }`, and may
 `culm schema` writes a schema that an editor completes from. `catalogue kinds` in the full MCP profile gives every setting of a kind.
 
 `dir` (`"ltr"` or `"rtl"`) on `row`, `column`, `grid` or `box` sets the reading direction of that container and its subtree, overriding the page's or an outer container's direction while leaving siblings and omitted output unchanged (see [right-to-left pages](overview.md#right-to-left-pages)).
+
+`role` on `row`, `column`, `grid` or `box` tells a screen reader what the block is: `"status"` for a block whose words come and go, such as "Thinking…", which are read out when they change (keep the block itself on the page, and show and hide what is in it: a screen reader may miss a block that only now appears), `"toolbar"` for a row of controls (with `keys: "arrows"` the arrow keys move along it), or `"group"` for controls that belong together. Name a toolbar or a group with `labelledBy`, which a `grid` does not take: put the grid in a `box` with the role and the name. It is refused on a block that is something else already: one with an `as` other than `div`, a `link`, `tabs`, `alert` or a dialog's `layer`, and an item of a list. Where a component's override brings the two together, the role is left out. A `status` is also refused beside `announce`, which does the same with a script, and on a surface, which announces its own changes.
 
 ## Text and links
 
@@ -86,6 +88,8 @@ Some styles for a printed page, in `style.base` of a text:
 `hyphens`, `indent` and `figures` on a box or a column hold for every text in it. Words are divided by the rules of the page's language, or of the text's own `lang`. No browser has rules for Persian or Arabic, so nothing changes there.
 
 `overflowWrap` on a `text` takes `"anywhere"` or `"normal"`. Under `centreMaxWidth`, `"anywhere"` lets an overlong word such as a long URL break across lines and lets that text shrink inside a narrow column, row or grid track, including linked or styled runs inside it, while other blocks and sibling texts keep their defaults; `"normal"` keeps words whole, so a width or state layer such as `"phone": { "overflowWrap": "anywhere" }` can switch per layout.
+
+`preWrap: true` on a `text` wraps long lines and keeps the spaces and line breaks of the words, so a `level: "code"` text fits a narrow box without a scrollbar; `false` in a later layer takes it back on a screen (on paper a `code` text always wraps). A word longer than the line breaks with `overflowWrap: "anywhere"` beside it. Not with `truncate` or `fitWidth`, nor with `nowrap` in the same layer.
 
 A link is one of these, in a run, a button, an icon, an image or a block:
 

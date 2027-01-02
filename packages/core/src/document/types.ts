@@ -292,6 +292,8 @@ export type Decl = Partial<{
     gap?: number
     width?: 'button' | 'min-button'
   }
+  /** Inside a popover layer with an `anchor`: the block sits on the edge of the layer that faces the button, level with the button, also after the browser moved the layer to the other side. Base layer only; its rule is written by compile/anchor.ts. */
+  arrow: true
   bgImage: AssetId
   /** A fill painted only inside the border, so a border with an alpha shows the page through it and not the fill. */
   bgClip: 'padding'
@@ -461,6 +463,8 @@ export type Decl = Partial<{
   hangQuotes: boolean
   // Text only. `anywhere` breaks an overlong word (such as a URL) that would overflow its line, also under `centreMaxWidth`; `normal` keeps words whole.
   overflowWrap: 'anywhere' | 'normal'
+  // Text only. Long lines wrap, and the spaces and line breaks of the words stay, as code in a narrow box needs.
+  preWrap: boolean
   balance: boolean
   transition: {
     what: 'colour' | 'paint' | 'transform' | 'opacity' | 'size' | 'all'

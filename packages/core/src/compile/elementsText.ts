@@ -406,6 +406,11 @@ const checksFirst = (w: Node) =>
     t => isObj(t) && isObj(t.do) && 'valid' in t.do && t.do.valid === true,
   )
 
+const shortcutKeys = (s: string) => {
+  const key = s.slice('mod+'.length).toUpperCase()
+  return `Control+${key} Meta+${key}`
+}
+
 /** A button with a link, or a bound link a live row fills in (`data-l-href`), is an `<a>`. */
 export const linked = (w: Node) => !!w.props?.link || !!w.bind?.link
 
@@ -474,6 +479,10 @@ function button(b: Build): HtmlNode {
     // the key is added only when set, so a link to the open page keeps its attribute order
     ...(current ? { 'aria-current': current } : {}),
     ...(p.lang === undefined ? {} : { lang: langAttr(p.lang, ctx) }),
+    // `mod+b`: the keys as a screen reader says them, which the base script finds the button by
+    ...(typeof p.shortcut === 'string' && !ctx.surface
+      ? { 'aria-keyshortcuts': shortcutKeys(p.shortcut) }
+      : {}),
   }
   // An icon sits before the label; with `iconOnly` the label stays for assistive technology only.
   const worded = wordings(w)

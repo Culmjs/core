@@ -29,7 +29,13 @@ import {
   whenDecls,
   type WhenPart,
 } from '../document/layers.ts'
-import { LINKABLE, specFor, takesLayer } from '../document/kinds.ts'
+import {
+  focusScrolls,
+  LINKABLE,
+  scrolls,
+  specFor,
+  takesLayer,
+} from '../document/kinds.ts'
 
 export { STATES, declsOf }
 
@@ -1101,6 +1107,13 @@ export const PROPS = {
     css: () =>
       'font-family:var(--s-label,inherit);text-transform:var(--s-label-case,none);letter-spacing:var(--s-label-track,normal)',
   },
+  // `compileStyles` writes its rule (compile/anchor.ts)
+  arrow: {
+    forms: 'true',
+    example: true,
+    check: (v: unknown) => (v === true ? v : undefined),
+    css: () => '',
+  },
   font: {
     forms: 'sys:sans, sys:serif, sys:mono, cat:<name> or up:<name>',
     example: 'sys:sans',
@@ -1158,6 +1171,7 @@ export const PROPS = {
   smallCaps: flag('font-variant-caps:small-caps'),
   // Keeps a chip, a date or a figure on one line.
   nowrap: flag('white-space:nowrap'),
+  preWrap: flag('white-space:pre-wrap'),
   textShadow: {
     forms: '{"x":-50 to 50,"y":-50 to 50,"blur":0 to 100,"color":<colour>}',
     example: { x: 0, y: 2, blur: 4, color: 'ink' },
@@ -2149,6 +2163,8 @@ function transformCss(d: Decl): string {
  */
 const FLAG_OFF: Partial<Record<keyof Decl, string>> = {
   nowrap: 'white-space:normal',
+  // the browser's own: a code text keeps its lines, any other text folds its spaces
+  preWrap: 'white-space:revert',
   wrap: 'flex-wrap:nowrap',
   italic: 'font-style:normal',
   smallCaps: 'font-variant-caps:normal',
@@ -2218,8 +2234,10 @@ export function declCss(d: Decl, ctx: StyleCtx, later = false): string {
       if (d.maxWidth !== undefined) s = s.replace(';max-width:100%', '')
     }
     if (!s && later && d[k] === false && FLAG_OFF[k]) s = FLAG_OFF[k]!
+    // a `nowrap` beside it stands: both write `white-space`
+    if (k === 'preWrap' && d.preWrap === false && d.nowrap) continue
     if (k === 'truncate' && d.truncate === false) {
-      if (d.nowrap) s = s.replace('white-space:normal;', '')
+      if (d.nowrap || d.preWrap) s = s.replace('white-space:normal;', '')
       if (d.overflow) s = s.replace('overflow:visible;', '')
     }
     if (s) out.push(s)
@@ -2356,6 +2374,7 @@ const BASE_ONLY: ReadonlySet<string> = new Set([
   'fitWidth',
   'unitHover',
   'queryWidth',
+  'arrow',
 ])
 
 const CORE_ALLOWED = new Map<readonly string[], ReadonlySet<string>>()
@@ -2395,11 +2414,13 @@ export function checkStyle(
   extraKinds?: ReadonlyMap<string, KindSpec>,
   /** The node carries a `link` (a row, column or box then takes the `focus` layer and the `outline` decl, see `specFor`). */
   linked = false,
+  /** The part this change is for scrolls by its own style: the change then takes the `focus` layer too. */
+  scrolling = false,
 ): { style?: Style; problems: string[] } {
   const problems: string[] = []
   const style: Style = {}
   if (!isObj(s)) return { problems: ['style must be an object'] }
-  const spec = specFor(kind, linked, extraKinds)
+  const spec = specFor(kind, linked, extraKinds, scrolling || scrolls(s))
   if (!spec) return { problems: [`${kind} is not a known kind`] }
   const allowed = allowedStyles(spec)
   for (const key of Object.keys(s))
@@ -2527,9 +2548,13 @@ export function checkStyle(
     if (!UNIVERSAL.includes(st) && !takesLayer(spec, st)) {
       problems.push(
         `style.${st} does not apply to ${kind}` +
-          (LINKABLE.includes(kind) && (st === 'focus' || st === 'darkFocus')
-            ? ' unless it has a link'
-            : ''),
+          (st !== 'focus' && st !== 'darkFocus'
+            ? ''
+            : LINKABLE.includes(kind)
+              ? ' unless it has a link or scrolls'
+              : focusScrolls(kind, extraKinds)
+                ? ' unless it scrolls'
+                : ''),
       )
       continue
     }
