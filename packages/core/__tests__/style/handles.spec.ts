@@ -37,6 +37,13 @@ const html = (f: Node, mode: 'live' | 'edit' = 'live') => {
   return r.html
 }
 
+/** What a surface says to the range, in a form it takes as it is. */
+const onSurface = (props: object) => {
+  const f = range(props)
+  delete f.props!.post
+  return found(surfaceDoc(form(f)))
+}
+
 test('a list as value draws one slider for each number, in one named group, and posts them under one name', () => {
   const page = html(range({ value: [20, 80], min: 0, max: 100, step: 5 }))
   const group = /<div[^>]*role="group"[^>]*>.*?<\/div>/s.exec(page)![0]
@@ -66,6 +73,8 @@ test('its numbers are checked as one number is, and each stands after the one be
     [1],
     ['1', '2'],
     [1, null],
+    // built in code: `every` passes over a place with nothing in it
+    Array(2),
     [80, 20],
     [-1, 20],
     [20, 101],
@@ -95,8 +104,10 @@ test('a list is refused where one number is read', () => {
     validateSite(siteWith([form(range({ value: 20 }), { tool })]), reg),
     [],
   )
-  assert.ok(
-    found(surfaceDoc(range({ ...two, post: undefined, key: 'p' }))).length,
+  assert.deepEqual(onSurface({ value: 20 }), [])
+  assert.deepEqual(
+    onSurface(two).map(([, rule, id]) => [rule, id]),
+    [['surface.range', 'f']],
   )
 })
 
@@ -133,8 +144,10 @@ test('orientation stands a range up, and belongs to a range', () => {
     ),
     ['style.base.input.height', 'style.phone.input.height'],
   )
-  assert.ok(
-    found(surfaceDoc(range({ orientation: 'vertical', post: undefined })))
-      .length,
+  // a surface draws the flat one, which a range is without it too
+  assert.deepEqual(onSurface({ orientation: 'horizontal' }), [])
+  assert.deepEqual(
+    onSurface({ orientation: 'vertical' }).map(([, rule, id]) => [rule, id]),
+    [['surface.range', 'f']],
   )
 })

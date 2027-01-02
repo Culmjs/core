@@ -1984,7 +1984,7 @@ export function propBad(
     case 'scalar':
       // a range with a handle for each
       if (Array.isArray(v))
-        return v.length > 1 && v.length < 11 && v.every(Number.isFinite)
+        return v.length > 1 && v.length < 11 && [...v].every(Number.isFinite)
           ? null
           : bad('is a list, which takes 2 to 10 numbers.')
       return (typeof v === 'number' && Number.isFinite(v)) ||
