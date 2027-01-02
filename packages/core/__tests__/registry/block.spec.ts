@@ -694,7 +694,13 @@ test('isAsInserted asks a setting function only when the plain copy differs, and
     { id: 'abc', kind: 'column', children: 'x' },
     loop,
   ]) {
-    const odd = chart({ odd: { read: () => 'x', apply: () => given as never } })
+    // it reads another value from a changed block, so `apply` is asked
+    const odd = chart({
+      odd: {
+        read: root => root.name + find(root, 'abc.bar0')?.style?.base?.bg,
+        apply: () => given as never,
+      },
+    })
     const own: Node = JSON.parse(JSON.stringify(odd.root))
     find(own, 'abc.bar0')!.style!.base!.bg = 'brand'
     const seen = { ...odd.root, name: 'x' }
