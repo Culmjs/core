@@ -113,6 +113,7 @@ export const LOOK_KEYS = fieldsOf<Look>({
   textureStrength: true,
   labelCase: true,
   headingCase: true,
+  fontSmoothing: true,
   headingWeight: true,
   headingTracking: true,
   typeScale: true,

@@ -262,6 +262,19 @@ const rows: Row[] = [
     'x',
   ],
   ['phone pin', styled({ phone: { pin: 'top' } }), 'surface.overlay', 'x'],
+  // laid over a button, it would show other words and let the click through to it
+  [
+    'click through',
+    styled({ base: { pointerEvents: 'none' } }),
+    'surface.overlay',
+    'x',
+  ],
+  [
+    'hover click through',
+    styled({ hover: { pointerEvents: 'none' } }),
+    'surface.overlay',
+    'x',
+  ],
   ['dark pin', styled({ dark: { pin: 'top' } }), 'surface.overlay', 'x'],
   [
     'when layer',

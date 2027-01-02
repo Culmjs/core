@@ -51,11 +51,11 @@ test('a style layer written beside style goes into its layer', () => {
 
 test('a write that would lose something is refused, and names every key it would lose', () => {
   const b = write({
-    jsx: '<Column bogus="x" style={{ userSelect: "pointer", radius: "round", width: 50 }}><Text level="p" style={{ opacity: "half" }}>a</Text></Column>',
+    jsx: '<Column bogus="x" style={{ willChange: "pointer", radius: "round", width: 50 }}><Text level="p" style={{ opacity: "half" }}>a</Text></Column>',
   })
   assert.ok(b.ok)
   const said = b.errors.map(p => p.message).join('\n')
-  for (const k of ['bogus', 'userSelect', 'radius', 'opacity'])
+  for (const k of ['bogus', 'willChange', 'radius', 'opacity'])
     assert.match(said, new RegExp(k), k)
   assert.equal(b.errors.length, 4, said)
   assert.doesNotMatch(said, /dropped/)
@@ -89,19 +89,19 @@ test('a write that would lose something is refused, and names every key it would
       op: 'insert',
       node: {
         kind: 'column',
-        style: { userSelect: 'pointer', zzz: 1 },
+        style: { willChange: 'pointer', zzz: 1 },
       },
     },
     {
       op: 'update',
       id: 'b',
-      style: { userSelect: 'pointer', zzz: 1 },
+      style: { willChange: 'pointer', zzz: 1 },
     },
   ]) {
     const r = batch([op], home)
     assert.ok(!r.ok, op.op)
     const text = JSON.stringify(r.problems)
-    assert.ok(/userSelect/.test(text) && /zzz/.test(text), text)
+    assert.ok(/willChange/.test(text) && /zzz/.test(text), text)
   }
 })
 

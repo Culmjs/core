@@ -447,6 +447,33 @@ function setValueOk(
 }
 
 /**
+ * The fresh copy `made` with what each setting function makes of the value it reads in `root`, so only a change by hand is left to differ.
+ * With `same`, a setting that reads alike in both is made too: one put back to its default may have left the default written out.
+ * shortcut: one pass in the order of the block's settings, so a function that draws from the value of a later setting, or of one made with `actions`, still differs; seed those values first when a block needs it; `same` makes all such settings or none, so of two that write their default out only one may be put back; try them one by one when a block needs it
+ */
+function withFnSettings(
+  registry: Registry,
+  block: BlockDef,
+  made: Node,
+  root: Node,
+  same: boolean,
+): Node {
+  for (const s of block.settings) {
+    if (!s.fn) continue
+    try {
+      const v = readOne(registry, root, s)
+      if (v === undefined) continue
+      if (!same && equal(v, readOne(registry, made, s))) continue
+      const next = applySetting(registry, made, s.key, v)
+      if (next.ok) made = next.root
+    } catch {
+      // plug-in code that fails, or gives no node, says nothing about the block
+    }
+  }
+  return made
+}
+
+/**
  * Whether a block's root is still as `insertBlock` made it: the same look as a fresh expansion of its origin, except for what its settings write, for nodes the block inserted removed or hidden, and for optional parts of its look it holds (a part is compared with the look's copy; any other node added, or any style changed, is false)
  * (the site name, a note, labels, links, shown switches). False when the origin's version is not the block's version, because the old default is not held.
  * `root` is read as the page is drawn from it (its `has` entries merged), so `parent` is the node it sits in, as that tree holds it: the fresh copy is resolved in the same place.
@@ -464,9 +491,29 @@ export function isAsInserted(
   // An optional part the block holds is compared with the look's own copy of it.
   const look = block.looks.find(l => l.id === o.look)
   const here = (look?.optional ?? []).filter(p => find(root, `${root.id}.${p}`))
-  const asMade = look?.optional?.length
+  const made = look?.optional?.length
     ? setParts(fresh.root, look, new Set(look.optional), new Set(here))
     : fresh.root
+  // most blocks are as the plain copy, and a function may read a part removed by hand as another value: it is asked only when they differ
+  if (sameBlock(block, root, made, parent)) return true
+  return [false, true].some(same => {
+    try {
+      const set = withFnSettings(registry, block, made, root, same)
+      return set !== made && sameBlock(block, root, set, parent)
+    } catch {
+      // what plug-in code gave is no tree of nodes
+      return false
+    }
+  })
+}
+
+/** Whether `root` is the copy `asMade`, except for what `isAsInserted` lets differ. */
+function sameBlock(
+  block: BlockDef,
+  root: Node,
+  asMade: Node,
+  parent: Node | null,
+): boolean {
   const base = resolveHas(
     asMade,
     parent && {
@@ -478,8 +525,13 @@ export function isAsInserted(
   const b: Node = JSON.parse(JSON.stringify(base))
   // Where the block sits is not how it looks: placing it in a column, row, grid or free area gives its root that parent's slot.
   b.slot = a.slot
-  // Nor is a finding the site accepts: the page is the same with it.
+  // Nor is a finding the site accepts, nor whose words a text holds: the page is the same with them.
   walk(a, n => void delete n.accept)
+  for (const t of [a, b])
+    walk(t, n => {
+      delete n.props?.sample
+      delete n.props?.chrome
+    })
   // Validate each setting's current values against its bounds/options on the unmodified trees before dropping any paths.
   const toDrop = new Set<string>()
   for (const s of block.settings)
