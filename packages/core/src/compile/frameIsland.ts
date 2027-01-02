@@ -2,7 +2,7 @@ import type { Look } from '../document/index.ts'
 import { integrityOf, withMountAsValue } from '../registry/island.ts'
 import type { IslandDef } from '../registry/index.ts'
 import { siteColors } from '../style/colors.ts'
-import { HEX } from '../style/look.ts'
+import { HEX, smoothing } from '../style/look.ts'
 import { FRAME_SCRIPT } from '../scripts/scriptsMin.ts'
 
 const enc = new TextEncoder()
@@ -68,7 +68,7 @@ export function frameDoc(def: Pick<IslandDef, 'module'>, look: Look): string {
   const scheme = (c: { ink: string; bg: string }) =>
     `color:${hex(c.ink, l.ink)};background:${hex(c.bg, l.bg)}`
   const css =
-    `body{margin:0;font:16px/1.4 system-ui,sans-serif;${scheme(look.dark === 'dark' ? dark : l)}}` +
+    `body{margin:0;font:16px/1.4 system-ui,sans-serif;${scheme(look.dark === 'dark' ? dark : l)}${smoothing(look)}}` +
     (look.dark === 'auto'
       ? `@media(prefers-color-scheme:dark){body{${scheme(dark)}}}`
       : '')
