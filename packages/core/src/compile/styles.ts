@@ -1007,6 +1007,9 @@ export function prepareStyles(
       plays && declsOf(st).some(d => d !== st.base && ownList(d))
     const hasBox = !!st.base?.textFill && hasOwnBox(st)
     if (print?.bare(w.id)) r.base.push('--s-pf:0px')
+    const letsOn = declsOf(st).some(d => d.overscroll === 'auto')
+    // not the value of a block around this one
+    if (letsOn) r.base.push('--s-os:initial')
     const cuts = w.kind === 'text' && truncates(w)
     const limits = (['minWidth', 'maxWidth'] as const).filter(
       k => cuts && declsOf(st).some(d => d[k] !== undefined),
@@ -1016,6 +1019,18 @@ export function prepareStyles(
     // `balance` and `hyphens` set how lines break and not whether they do, and `truncate` reads the limits the others set
     const ownCss = (d: Decl, over: boolean) => {
       let css = declCss(d, declStyle, over)
+      // an `overflow` holds the scroll unless some layer that applies with it says `auto`
+      if (letsOn)
+        css = css
+          .replace(
+            /(^|;)overscroll-behavior:contain/,
+            '$1overscroll-behavior:var(--s-os,contain)',
+          )
+          .replace(
+            /(^|;)overscroll-behavior-x:(\w+)/,
+            (all, at: string, v: string) =>
+              `${at}--s-os:${v === 'auto' ? v : 'initial'}${at ? all : `;${all}`}`,
+          )
       if (!cuts) return css
       css = css.replace(
         /(^|;)text-wrap:(\w+)/g,
@@ -1078,19 +1093,12 @@ export function prepareStyles(
               Math.max(0, (WIDTH_LAYERS as readonly string[]).indexOf(v)),
             ).map(l => st[l])),
       )
-    // the css of a layer after base or an entry: without the ellipsis, the block's own `nowrap` and `overflow` hold again,
-    // and over `overscroll: "auto"` an `overflow` keeps the `auto` and a `contain` holds both ways again
+    // the css of a layer after base or an entry: without the ellipsis, the block's own `nowrap` and `overflow` hold again
     const overCss = (d: Decl, under: Decl = {}) =>
       layerCss(
-        {
-          ...(w.kind === 'text' && d.truncate === false
-            ? pick(under, ['nowrap', 'overflow'])
-            : {}),
-          ...(under.overscroll === 'auto' && (d.overflow || d.overscroll)
-            ? pick(under, ['overflow', 'overscroll'])
-            : {}),
-          ...d,
-        },
+        w.kind === 'text' && d.truncate === false
+          ? { ...pick(under, ['nowrap', 'overflow']), ...d }
+          : d,
         true,
       )
     const floor = (v: string) => `min-width:${floors ? `var(--s-ww,${v})` : v}`

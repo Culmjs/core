@@ -648,28 +648,27 @@ test('scrollbarGutter compiles across responsive layers, atWidth, has, RTL and s
   )
 })
 
-test('overscroll "auto" lets the page scroll on at the end of a block, and a later layer keeps it until it says otherwise', () => {
-  const rules = (style: unknown) => compiled(siteWith([row(style)])).css
-  const on =
-    'overflow-y:auto;overscroll-behavior:contain;overscroll-behavior:auto'
+test('overscroll "auto" lets the page scroll on at the end of a block, whichever layer sets its overflow', () => {
+  const css = compiled(
+    siteWith([
+      row({
+        base: { overflow: 'scroll-y', overscroll: 'auto' },
+        phone: { overflow: 'scroll' },
+      }),
+    ]),
+  ).css
+  for (const part of [
+    '--s-os:initial;',
+    'overflow-y:auto;overscroll-behavior:var(--s-os,contain);--s-os:auto;overscroll-behavior-x:auto',
+    'overflow:auto;overscroll-behavior:var(--s-os,contain)',
+  ])
+    assert.ok(css.includes(part), `${part} in ${css}`)
+  // a block that never says `auto` is written as before
   assert.ok(
-    rules({ base: { overflow: 'scroll-y', overscroll: 'auto' } }).includes(on),
-  )
-  // a layer that sets `overflow` again writes `contain` again, so it takes the inherited `auto` along
-  const again = rules({
-    base: { overflow: 'scroll-x', overscroll: 'auto' },
-    phone: { overflow: 'scroll-y' },
-  })
-  assert.ok(again.includes(on), again)
-  // back to `contain`: the vertical scroll is held again too
-  const back = rules({
-    base: { overflow: 'scroll-y', overscroll: 'auto' },
-    phone: { overscroll: 'contain' },
-  })
-  assert.ok(
-    back.includes(
-      'overflow-y:auto;overscroll-behavior:contain;overscroll-behavior-x:contain',
-    ),
-    back,
+    !compiled(
+      siteWith([
+        row({ base: { overflow: 'scroll-y', overscroll: 'contain' } }),
+      ]),
+    ).css.includes('--s-os'),
   )
 })
