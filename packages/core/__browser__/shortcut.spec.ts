@@ -136,6 +136,13 @@ test('the key presses the first button that shows, and only where a click could'
   assert.equal(await open(), 'Top,Search')
   await press('e')
   assert.equal(await open(), 'Top,Search')
+  // also where its middle is out of the window
+  const shift = (to: string) =>
+    p.evaluate(`document.querySelector('dialog').style.translate='${to}'`)
+  await shift('0 5000px')
+  await press('e')
+  assert.equal(await open(), 'Top,Search')
+  await shift('none')
   assert.equal(await press('u'), true)
   assert.equal(await open(), 'Top,upper,Search')
   // and of two where one is written inside the other, too
