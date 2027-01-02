@@ -327,6 +327,20 @@ test('fieldType and tool schemas represent time as a local HH:MM string with bou
           }),
           field('d', { post: 'd', label: 'Default step', step: 60 }),
           field('e', { post: 'e', label: 'Exact', step: 1 }),
+          field('f', {
+            post: 'f',
+            label: 'Off the minute',
+            min: '09:00:30',
+            max: '09:02:30',
+          }),
+          field('g', {
+            post: 'g',
+            label: 'Fine',
+            min: '09:00:00.100',
+            max: '09:00:00.900',
+            step: 0.1,
+          }),
+          field('h', { post: 'h', label: 'Whole', min: '09:00:00' }),
           field('s', { name: 'subject', post: 'subj', label: 'Subject time' }),
         ],
         { tool: { name: 'schedule', description: 'Schedules a time.' } },
@@ -353,6 +367,18 @@ test('fieldType and tool schemas represent time as a local HH:MM string with bou
       type: 'string',
       description: 'Exact (HH:MM:SS every 1 second from 00:00)',
     },
+    // the browser counts from `min`, so 09:01:00 is refused and the step has to be said
+    f: {
+      type: 'string',
+      description:
+        'Off the minute (HH:MM:SS every 60 seconds from 09:00:30 to 09:02:30)',
+    },
+    g: {
+      type: 'string',
+      description:
+        'Fine (HH:MM:SS.sss every 0.1 seconds from 09:00:00.100 to 09:00:00.900)',
+    },
+    h: { type: 'string', description: 'Whole (HH:MM:SS from 09:00:00)' },
     subj: { type: 'string', description: 'Subject time (HH:MM)' },
   })
   const ok = new Ajv2020({ strict: false }).compile(tool.input as object)

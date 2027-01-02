@@ -496,7 +496,9 @@ const settingLine = (kind: string, r: Row) => {
   // the hint says it all of a type with a form of its own, as a shape's geometry
   const takes =
     values ??
-    TAKES[r.type] ??
+    (r.type === 'bound' && r.key === 'step'
+      ? 'a number above 0: seconds for a time, days for a date'
+      : TAKES[r.type]) ??
     (r.hint && !['text', 'number'].includes(r.type) ? '' : plain)
   return `- ${r.key}: ${[takes, r.hint].filter(Boolean).join('. ')}`
 }
