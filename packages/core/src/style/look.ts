@@ -420,7 +420,7 @@ export function lookCss(
 ): string {
   const { light, dark } = siteVars(look, styles, body)
   dark.push(...lightLook(look).dark)
-  let css = `.s-site{${[...Object.entries(lookVars(look, family)).map(([k, v]) => `${k}:${v}`), ...light].join(';')}}`
+  let css = `.s-site{${[...Object.entries(lookVars(look, family)).map(([k, v]) => `${k}:${v}`), ...light, ...(look.fontSmoothing ? ['-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale'] : [])].join(';')}}`
   const layers = layersOf(look)
   // <main> paints an opaque background, so it needs the texture too (`.s-site main` outweighs the :where() rule).
   // A band sits once, at the page edge, so <main> must not paint it again: it goes on .s-site and main turns transparent (the page colour shows through).
@@ -462,6 +462,7 @@ export const LOOK_TOKENS = [
   'typeScale',
   'buttonShape',
   'headingCase',
+  'fontSmoothing',
   'headingWeight',
   'headingTracking',
   'styles',
@@ -507,7 +508,8 @@ export const LOOK_VOCAB: Record<
   | 'labelCase'
   | 'typeScale'
   | 'buttonShape'
-  | 'headingCase',
+  | 'headingCase'
+  | 'fontSmoothing',
   readonly string[]
 > = {
   shadow: Object.keys(SHADOWS),
@@ -516,6 +518,7 @@ export const LOOK_VOCAB: Record<
   typeScale: Object.keys(SCALES),
   buttonShape: ['pill'],
   headingCase: ['caps'],
+  fontSmoothing: ['antialiased'],
 }
 const whole = (v: unknown, lo: number, hi: number, step: number) =>
   typeof v === 'number' && Number.isInteger(v / step) && v >= lo && v <= hi

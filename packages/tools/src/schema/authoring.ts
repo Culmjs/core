@@ -729,6 +729,7 @@ const look: Schema = {
     typeScale: words('compact', 'large', 'poster'),
     buttonShape: words('pill'),
     headingCase: words('caps'),
+    fontSmoothing: words('antialiased'),
     headingWeight: { ...whole(100, 900), multipleOf: 100 },
     headingTracking: { type: 'number', minimum: -0.1, maximum: 0.3 },
     // values for a plug-in's colours and shadows, by its ids (no names)
