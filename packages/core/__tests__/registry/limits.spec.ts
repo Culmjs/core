@@ -72,12 +72,12 @@ test('a registry holds the effective ceilings, frozen; with no limits they are t
     depth: BUDGETS.depth,
     appScripts: BUDGETS.appScripts,
   })
-  assert.deepEqual(r.limits, { depth: 12, appScripts: 13_508 })
+  assert.deepEqual(r.limits, { depth: 12, appScripts: 13_575 })
   assert.ok(Object.isFrozen(r.limits))
-  assert.deepEqual(host({}).limits, { depth: 12, appScripts: 13_508 })
+  assert.deepEqual(host({}).limits, { depth: 12, appScripts: 13_575 })
   assert.deepEqual(host({ depth: 17 }).limits, {
     depth: 17,
-    appScripts: 13_508,
+    appScripts: 13_575,
   })
   assert.deepEqual(host({ appScripts: 21_000 }).limits, {
     depth: 12,
@@ -216,9 +216,9 @@ test('(d) with appScripts 21000, island modules of 15,000 bytes pass; the defaul
       {
         code: 'RESOURCE_LIMIT_EXCEEDED',
         path: 'appScripts',
-        message: `appScripts is ${measured}, the ceiling is 13508: it counts the scripts and island modules the page loads; raise it with limits.appScripts in culm.json (createRegistry({ limits }) for a host), 48000 at most.`,
+        message: `appScripts is ${measured}, the ceiling is 13575: it counts the scripts and island modules the page loads; raise it with limits.appScripts in culm.json (createRegistry({ limits }) for a host), 48000 at most.`,
         measured,
-        limit: 13_508,
+        limit: 13_575,
       },
     ],
   )
@@ -234,7 +234,7 @@ test('(e) a limit out of range, or not a whole number, is refused when the regis
   const depth =
     'Registry refused: limits.depth must be a whole number from 12 to 32.'
   const app =
-    'Registry refused: limits.appScripts must be a whole number from 13508 to 48000.'
+    'Registry refused: limits.appScripts must be a whole number from 13575 to 48000.'
   refused({ depth: 11 }, depth)
   refused({ depth: 33 }, depth)
   refused({ depth: 12.5 }, depth)
@@ -242,12 +242,12 @@ test('(e) a limit out of range, or not a whole number, is refused when the regis
   refused({ depth: Number.NaN }, depth)
   refused({ appScripts: 50_000 }, app)
   refused({ appScripts: 12_281 }, app)
-  refused({ appScripts: 13_508.5 }, app)
+  refused({ appScripts: 13_575.5 }, app)
   // the ends of each range are allowed
   for (const limits of [
     { depth: 12 },
     { depth: 32 },
-    { appScripts: 13_508 },
+    { appScripts: 13_575 },
     { appScripts: 48_000 },
   ])
     assert.doesNotThrow(() => createRegistry({ limits }))

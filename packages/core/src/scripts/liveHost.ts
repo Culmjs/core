@@ -127,16 +127,18 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
 
   const read = (f: Element | null, k: string, noPass?: 1): J => {
     // a radio group is read from its chosen radio; a checkbox gives true or false; a disabled control is left out, as a form leaves it out of a post
-    const i =
-      f &&
-      (
-        [
-          ...cm(f, 'querySelectorAll', '[data-key=' + k + ']'),
-        ] as HTMLInputElement[]
-      ).find(x => !x.disabled && (x.type != 'radio' || x.checked))
-    const t = i?.type,
+    const all = (
+      f ? [...cm(f, 'querySelectorAll', '[data-key=' + k + ']')] : []
+    ).filter(
+      (x: HTMLInputElement) => !x.disabled && (x.type != 'radio' || x.checked),
+    ) as HTMLInputElement[]
+    const i = all[0],
+      t = i?.type,
       v = i?.value as string
     if (noPass && t == 'password') return
+    // the handles of one range: a list from low to high, whichever of them passed another
+    if (t == 'range' && all[1])
+      return all.map(x => +x.value).sort((a, b) => a - b)
     if (/numb|rang/.test(t!)) return v.trim() && isFinite(v as J) ? +v : null
     return t == 'checkbox' ? i!.checked : v
   }

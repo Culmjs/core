@@ -415,6 +415,36 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
     typeof p.input === 'string' && Object.hasOwn(INPUT, p.input)
       ? INPUT[p.input]
       : undefined
+  // a surface refuses a range with a list
+  if (!ctx.surface && p.input === 'range' && Array.isArray(p.value)) {
+    const named = said || str(p.placeholder)
+    return el('div', { ...attrs, role: 'group', 'aria-label': named }, [
+      said && el('span', {}, [said]),
+      el(
+        'div',
+        {
+          class: ['s-many', ctx.classOf.get(`${w.id}:many`)]
+            .filter(Boolean)
+            .join(' '),
+        },
+        p.value.map((v, i, all) => ({
+          tag: 'input',
+          attrs: {
+            ...input,
+            id: i ? undefined : target,
+            'aria-labelledby': undefined,
+            'aria-label': `${named} ${i + 1}/${all.length}`,
+            type: 'range',
+            min: str(p.min) || undefined,
+            max: str(p.max) || undefined,
+            step: str(p.step) || undefined,
+            value: str(v),
+          },
+        })),
+      ),
+      ...under,
+    ])
+  }
   const bound = (k: string) =>
     p[k] !== 'today' &&
     kind &&

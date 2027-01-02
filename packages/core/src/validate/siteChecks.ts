@@ -17,6 +17,7 @@ import { checkFollows } from './follows.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
 import { nestedForms } from './nestedForms.ts'
 import { checkPageMenus } from './pageMenus.ts'
+import { checkRangeHandles } from './rangeHandles.ts'
 import { checkSearch } from './search.ts'
 import {
   checkComposedMotions,
@@ -56,6 +57,7 @@ export const SITE: SiteChecks = {
   checkComposedDialogs,
   linkedHover,
   checkBarOff,
+  checkRangeHandles,
   checkHeadingAnchors,
   languageProblems,
   checkPageMenus,

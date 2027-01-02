@@ -689,6 +689,12 @@ export function checkComposedLive(
                 `on.${i}`,
                 'POLICY_VIOLATION',
               )
+            else if (Array.isArray(f.props?.value))
+              say(
+                w,
+                'A range with more than one handle has no single value to copy: use one range for each number.',
+                `on.${i}`,
+              )
           }
         })
       const tpl = list ? w.children?.[templateIndex(w)] : undefined

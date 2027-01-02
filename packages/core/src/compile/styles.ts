@@ -2380,9 +2380,17 @@ export function prepareStyles(
         dir = d ?? dir
       }
       const flexOf = (v: Variant) => flexAt[v] ?? ''
+      // the handles of one range lie in a holder, and that is the label's item
+      const many = range && Array.isArray(props.value)
+      if (many) {
+        const holder = noRules()
+        for (const v of VARIANTS)
+          if (OWN(spec, v) && flexOf(v)) holder[v].push(flexOf(v))
+        add(`${w.id}:many`, 'field-many', holder)
+      }
       for (const v of VARIANTS) {
         if (!OWN(spec, v)) continue
-        if (!icon && !ticked && flexOf(v)) control[v].push(flexOf(v))
+        if (!icon && !many && !ticked && flexOf(v)) control[v].push(flexOf(v))
         // a drawn radio is a circle until the author's own corners say otherwise
         if (drawn && v === 'base' && props.input === 'radio')
           control.base.push('border-radius:50%')
@@ -2445,6 +2453,12 @@ export function prepareStyles(
         for (const v of VARIANTS)
           control[v] = control[v].map(x => underArrow(x, rtl))
         control.base.unshift(selectBox(rtl))
+      }
+      // a range that stands up: the field's `height` is its length, 10em without one; its own track is as thick as a flat one
+      if (range && props.orientation === 'vertical') {
+        control.base.unshift(
+          `writing-mode:vertical-lr;direction:rtl;width:${rdrawn ? '.375em' : 'fit-content'};height:10em`,
+        )
       }
       // A field's paint reacts to states on its control.
       const cw = whenRules(ctlKeys, false)

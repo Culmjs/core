@@ -16,6 +16,7 @@ export const BASE_GROUPS = [
   'form',
   'skip',
   'calendar',
+  'handles',
   'help',
   'code',
   'label',
@@ -212,6 +213,21 @@ const RULES: readonly (readonly [
   [
     ':where(.s-cal){display:flex;flex-wrap:wrap;gap:8px}.s-cal>select{width:auto;flex:1 1 auto;min-width:0}',
     'calendar',
+  ],
+  // a range with several handles: one slider over the other, where only the first draws the line and only the handles take the pointer
+  [
+    `.s-many{display:grid;align-items:center}.s-many>input{grid-area:1/1;pointer-events:none}.s-many>input+input{background:none!important;border-color:transparent!important;box-shadow:none!important}${[
+      '-webkit-slider-thumb',
+      '-moz-range-thumb',
+    ]
+      .map(
+        t =>
+          `.s-many>input::${t}{pointer-events:auto}.s-many>input:focus-visible::${t}{outline:2px solid;outline-offset:2px}`,
+      )
+      .join(
+        '',
+      )}@media (forced-colors:active){.s-many>input:first-child{border:1px solid}}`,
+    'handles',
   ],
   // the words under a control: help in the text's own colour, an error in a red mixed with it, so it reads on a light or a dark page
   [

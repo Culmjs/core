@@ -710,6 +710,16 @@ export function surfaceProblems(
         id,
         { path: 'props.calendar' },
       )
+    if (
+      kind === 'field' &&
+      (p.orientation === 'vertical' || Array.isArray(p.value))
+    )
+      refuse(
+        'range',
+        'A surface draws a range that lies flat and has one handle.',
+        id,
+        { path: Array.isArray(p.value) ? 'props.value' : 'props.orientation' },
+      )
     if (kind === 'field')
       for (const k of ['days', 'min', 'max'])
         if (k === 'days' ? p.days !== undefined : p[k] === 'today')

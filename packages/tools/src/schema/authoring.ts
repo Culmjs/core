@@ -1034,7 +1034,22 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                       items: { enum: [...f.options!] },
                     }
                   : f.type === 'bound' || f.type === 'scalar'
-                    ? { anyOf: [num, str] }
+                    ? {
+                        anyOf: [
+                          num,
+                          str,
+                          ...(f.type === 'scalar'
+                            ? [
+                                {
+                                  type: 'array',
+                                  minItems: 2,
+                                  maxItems: 10,
+                                  items: num,
+                                },
+                              ]
+                            : []),
+                        ],
+                      }
                     : [
                           'text',
                           'textarea',
