@@ -127,7 +127,7 @@ export function checkAnchor(
 
 /** What an `arrow` is refused with outside a popover that has an `anchor`: there is no button to point at. */
 export const ARROW_NO_LAYER =
-  'Its arrow points at the button that opens a popover, so it goes inside a popover layer with an anchor: move it there, or remove arrow.'
+  'Its arrow points at the button that opens a popover, so it goes inside a popover layer with an anchor in its base style: move it there, or remove arrow.'
 /** What makes a browser place a `position: fixed` block against the block that has it and not the window, or cut off what stands out of it. */
 const KEEPS = [
   'move',
@@ -155,10 +155,14 @@ export function checkArrow(
 ): void {
   const at = above.findIndex(a => a.props?.layer !== undefined)
   const layer = above[at]
-  if (!layer || layer.props?.layer === 'dialog' || !anchorsOf(layer).length)
+  if (
+    !layer ||
+    layer.props?.layer === 'dialog' ||
+    !anchorsOf(layer).includes('base')
+  )
     return say(ARROW_NO_LAYER, 'style.base.arrow')
   const decls = declPaths(w.style)
-  for (const key of [...PLACES, 'margin', 'sticky'] as const)
+  for (const key of [...PLACES, 'margin', 'sticky', 'move'] as const)
     if (decls.some(([, d]) => d[key] !== undefined))
       say(
         `Its arrow is placed at the edge of the popover, and its ${key} places it too: remove one of them.`,
@@ -168,6 +172,8 @@ export function checkArrow(
     const held = declPaths(a.style)
     const key =
       KEEPS.find(k => held.some(([, d]) => d[k] !== undefined)) ??
+      // a beat scales the block, a ping draws on a ring of its own
+      (held.some(([, d]) => d.pulse?.kind === 'beat') ? 'pulse' : undefined) ??
       (motionsOf(a).length ? 'motion' : undefined)
     if (key)
       say(

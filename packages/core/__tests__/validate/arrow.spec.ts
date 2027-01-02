@@ -64,14 +64,17 @@ test('it goes inside a popover with an anchor, however deep, and nothing else pl
   const NO_LAYER = [
     'ar',
     'style.base.arrow',
-    'Its arrow points at the button that opens a popover, so it goes inside a popover layer with an anchor: move it there, or remove arrow.',
+    'Its arrow points at the button that opens a popover, so it goes inside a popover layer with an anchor in its base style: move it there, or remove arrow.',
   ]
   assert.deepEqual(said(layer({ base: ANCHOR }), arrow()), [NO_LAYER])
   assert.deepEqual(said(layer({}, arrow())), [NO_LAYER])
+  // wider than the phone such a layer opens centred, with no button to point at
+  assert.deepEqual(said(layer({ phone: ANCHOR }, arrow())), [NO_LAYER])
   for (const [key, v] of Object.entries({
     position: 'absolute',
     inset: { top: { n: 0, unit: 'px' } },
     margin: 4,
+    move: { x: { n: 100, unit: 'px' }, y: { n: 0, unit: 'px' } },
   }))
     assert.deepEqual(
       said(layer({ base: ANCHOR }, arrow({ [key]: v }))).filter(
@@ -94,6 +97,7 @@ test('a block around it that moves, filters or cuts would lose the button, so it
     ['blur', { base: { ...ANCHOR, blur: 4 } }],
     ['backdropBlur', { base: { ...ANCHOR, backdropBlur: 8 } }],
     ['clip', { base: { ...ANCHOR, clip: 'circle' } }],
+    ['pulse', { base: ANCHOR, open: { pulse: { kind: 'beat', ms: 1000 } } }],
   ] as [string, Style][])
     assert.deepEqual(said(layer(style, arrow())), [
       [
@@ -102,6 +106,16 @@ test('a block around it that moves, filters or cuts would lose the button, so it
         `Its arrow is placed against the button, and the ${key} of "p" around it keeps it from there: remove that ${key}, or give it to a block beside the arrow.`,
       ],
     ])
+  // a ping is drawn on a ring of its own
+  assert.deepEqual(
+    said(
+      layer(
+        { base: { ...ANCHOR, pulse: { kind: 'ping', ms: 1000 } } },
+        arrow(),
+      ),
+    ),
+    [],
+  )
   // a block beside it may
   assert.deepEqual(
     said(
@@ -128,7 +142,10 @@ test('only a live page with an arrow writes its rules, and a browser without anc
     css([arrow()]),
     /\[popover\]:has\(\.c\d+\)\{anchor-name:--s-pop;anchor-scope:--s-pop\}/,
   )
-  assert.match(css([arrow()]), /@supports not \(.*?\{\.c\d+\{display:none\}\}/)
+  assert.match(
+    css([arrow()]),
+    /@supports not \(.*?\{\.c\d+\{display:none!important\}\}/,
+  )
   assert.ok(!css([]).includes('--s-pop'))
   assert.ok(!css([arrow()], 'edit').includes('--s-pop'))
 })

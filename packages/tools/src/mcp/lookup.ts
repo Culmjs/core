@@ -118,7 +118,10 @@ const PLACED: Record<string, (value: unknown) => Obj> = {
       style: { anchor: { side: 'bottom', gap: 8 } },
       children: [
         heading,
-        { kind: 'box', style: { arrow, width: 10, height: 10, bg: 'brand' } },
+        {
+          kind: 'box',
+          style: { arrow, width: 10, height: 10, rotate: 45, bg: 'brand' },
+        },
       ],
     }),
   input: input => field(email, { style: { input } }),

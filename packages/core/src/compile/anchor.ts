@@ -6,7 +6,7 @@ const SUPPORT =
   '(position-area:block-end) and (position-try-fallbacks:flip-block) and (anchor-name:--a) and (position-anchor:--a)'
 /**
  * The rule of a block with `arrow`: its middle is held between the layer's two edges and the middle of the button, on both axes, so it stands on the edge that faces the
- * button whichever side the browser opened the layer on. The layer gets a name that only the blocks in it see. A browser that cannot do this hides the block.
+ * button whichever side the browser opened the layer on. The layer gets a name that only the blocks in it see. A browser that cannot do this hides the block, whatever a later layer shows.
  */
 export const arrowRule = (cls: string) => {
   const on = `${SUPPORT} and (anchor-scope:--a)`
@@ -15,7 +15,7 @@ export const arrowRule = (cls: string) => {
   return (
     `@supports ${on}{[popover]:has(.${cls}){anchor-name:--s-pop;anchor-scope:--s-pop}` +
     `.${cls}{position:fixed;position-anchor:var(--s-a);inset:auto;margin:0;left:${hold('left', 'right')};top:${hold('top', 'bottom')};translate:-50% -50%}}` +
-    `@supports not (${on}){.${cls}{display:none}}`
+    `@supports not (${on}){.${cls}{display:none!important}}`
   )
 }
 /** The layer's `position-area` for each side and align: logical, so a right-to-left page swaps `start` and `end`. */
