@@ -347,6 +347,11 @@ const isDialog = (w: Node) => prop(w, 'layer') === 'dialog'
 const lang = { type: 'text', maxLength: 35, unlisted: true } as const
 /** Explicit reading direction on a layout container, overriding the page's or an outer container's. */
 const containerDirProp: PropField = { ...sel(['ltr', 'rtl']), unlisted: true }
+/** What a screen reader takes a layout container for. Words that come into a `status` are read out. */
+const containerRole: PropField = {
+  ...sel(['status', 'toolbar', 'group']),
+  unlisted: true,
+}
 
 /** What a page says first when it comes back with something wrong: it takes the focus and is read out. */
 const alert = { type: 'switch' } as const
@@ -439,6 +444,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(AS),
       dir: containerDirProp,
+      role: containerRole,
       pattern,
       track,
       tag,
@@ -481,6 +487,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(['div', 'nav', 'breadcrumb']),
       dir: containerDirProp,
+      role: containerRole,
       divide: { type: 'switch' },
       link: linkOn,
       pattern,
@@ -516,6 +523,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(AS),
       dir: containerDirProp,
+      role: containerRole,
       side: sel(['left']),
       divide: { type: 'switch' },
       link: linkOn,
@@ -555,6 +563,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tabletCols: { type: 'number', min: 1, max: 12 },
       phoneCols: { type: 'number', min: 1, max: 12 },
       dir: containerDirProp,
+      role: containerRole,
       // a thin line between the items (`--s-line`), where they touch
       divide: { type: 'switch' },
       current: currentInside,
