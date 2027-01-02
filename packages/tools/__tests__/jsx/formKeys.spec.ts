@@ -121,3 +121,31 @@ test('the operations set them', () => {
   } as never)
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
 })
+
+test('a labelled native time field survives JSX, there and back', () => {
+  const node = written(
+    `<Column id="app">
+      <Form id="fm" formId="F">
+        <Field id="at" input="time" post="at" label="Start time" min="09:05" max="23:59" step={900} value="09:05" />
+        <Button id="go" label="Send" />
+      </Form>
+    </Column>`,
+  )
+  const at = node.children![0]!.children![0]!
+  assert.deepEqual(
+    [
+      at.props!.input,
+      at.props!.post,
+      at.props!.label,
+      at.props!.min,
+      at.props!.max,
+      at.props!.step,
+      at.props!.value,
+    ],
+    ['time', 'at', 'Start time', '09:05', '23:59', 900, '09:05'],
+  )
+  assert.deepEqual(written(emit(node, '', registry)), node)
+  const d = doc()
+  d.pages[0]!.root.children = [node]
+  assert.deepEqual(validateSite(d, registry), [])
+})

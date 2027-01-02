@@ -145,15 +145,15 @@ test('direction on a checkbox, radio or switch is refused at its path: their lab
       [
         [
           'style.base.direction',
-          'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
+          'Its direction applies to a field whose label sits above its control (text, number, date, time, message, select or range): remove it, or change the input.',
         ],
         [
           'style.phone.direction',
-          'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
+          'Its direction applies to a field whose label sits above its control (text, number, date, time, message, select or range): remove it, or change the input.',
         ],
         [
           'style.has[0].decl.direction',
-          'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
+          'Its direction applies to a field whose label sits above its control (text, number, date, time, message, select or range): remove it, or change the input.',
         ],
       ],
       JSON.stringify(props),
