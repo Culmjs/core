@@ -201,7 +201,7 @@ test('a bad fieldSizing is refused at its own path with the choice it takes', ()
 
 test('fieldSizing on a checkbox, a radio, a switch or a range is refused at its own path in every layer, since a tick box and a slider have no text to grow with', () => {
   const sentence =
-    'Its fieldSizing applies to a text, email, password, search, number, date, message or select field only: remove it, or set input to one of them.'
+    'Its fieldSizing applies to a text, email, password, search, number, date, time, message or select field only: remove it, or set input to one of them.'
   for (const input of ['checkbox', 'radio', 'switch', 'range'])
     for (const layer of ['base', 'hover', 'phone'])
       assert.deepEqual(

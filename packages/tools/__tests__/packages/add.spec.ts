@@ -23,6 +23,7 @@ import {
   addTarball,
   archiveProblem,
   checkSpec,
+  npmCommand,
   runProcess,
   type Added,
 } from '../../src/packages/add.ts'
@@ -2132,5 +2133,45 @@ test('a trusted, approved package offers no acts of its own: only a node the sit
   assert.deepEqual(
     !again.ok && again.problems.map(p => [p.code, p.path, p.message]),
     [['INVALID_NODE', 'acts', 'Only an in-page island can offer acts.']],
+  )
+})
+
+test('npm starts as it is off Windows, and on Windows through the npm-cli.js that npm named or that sits beside Node', () => {
+  const node = 'C:\\Program Files\\nodejs\\node.exe'
+  const beside = 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js'
+  const upgraded =
+    'C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\npm\\bin\\npm-cli.js'
+  const only =
+    (...paths: string[]) =>
+    (p: string) =>
+      paths.includes(p)
+  assert.deepEqual(npmCommand(['ci'], 'linux', '/usr/bin/node', upgraded), [
+    'npm',
+    ['ci'],
+  ])
+  assert.deepEqual(npmCommand(['ci'], 'win32', node, undefined, only(beside)), [
+    node,
+    [beside, 'ci'],
+  ])
+  // a globally upgraded npm that started us wins over the one bundled with Node
+  assert.deepEqual(
+    npmCommand(['ci'], 'win32', node, upgraded, only(beside, upgraded)),
+    [node, [upgraded, 'ci']],
+  )
+  // pnpm names its own CLI there, which is not npm
+  assert.deepEqual(
+    npmCommand(
+      ['ci'],
+      'win32',
+      node,
+      'C:\\pnpm\\pnpm.cjs',
+      only(beside, 'C:\\pnpm\\pnpm.cjs'),
+    ),
+    [node, [beside, 'ci']],
+  )
+  assert.throws(
+    () => npmCommand(['ci'], 'win32', node, undefined, only()),
+    // an agent reads it, so it names no folder of this computer
+    /^Error: npm was not found next to Node\. [^\\]*$/,
   )
 })

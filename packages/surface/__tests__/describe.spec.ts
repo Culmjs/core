@@ -439,6 +439,7 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
   )
   assert.ok(await refused({ id: 'b', kind: 'box', props: { layer: 'dialog' } }))
   for (const [input, more] of Object.entries({
+    time: { min: '09:05', max: '23:59', step: 900, value: '09:05' },
     select: { options: OPTIONS_EXAMPLE },
     radio: { options: OPTIONS_EXAMPLE },
     checkbox: { checked: true },
@@ -871,6 +872,7 @@ test('the topic of a kind has every setting a surface takes, with its values', (
     assert.ok(r.ok)
     return r.text
   }
+  assert.match(of('field'), /\n- input: [^\n]*\btime\b/)
   assert.match(of('field'), /\n- hint: text, at most 200 characters\n/)
   assert.match(of('field'), /\n- rows: number, 1 to 20\. /)
   assert.match(of('menu'), /\n- which: menu, footer, languages\n/)

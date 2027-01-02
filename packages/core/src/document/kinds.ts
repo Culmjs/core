@@ -981,6 +981,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         'search',
         'number',
         'date',
+        'time',
         'select',
         'checkbox',
         'radio',
@@ -993,7 +994,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       error: { type: 'text', maxLength: 200 },
       // HTML's words for what a browser may fill in, for example "tel" or "shipping postal-code": checked in validate/tree.ts
       autocomplete: { type: 'text', maxLength: 80 },
-      // the choices of a `select` or `radio` (1 to 50, each { value, label }; a select option may add `group`, the label of the `<optgroup>` it is written in), and the bounds of a `number`, `date` or `range`: checked with `input` in validate/tree.ts
+      // the choices of a `select` or `radio` (1 to 50, each { value, label }; a select option may add `group`, the label of the `<optgroup>` it is written in), and the bounds of a `number`, `date`, `time` or `range`: checked with `input` in validate/tree.ts
       options: {
         type: 'options',
         hint: 'a list of {"value","label"}; a select option may add "group"',
@@ -1018,7 +1019,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       value: {
         type: 'scalar',
         maxLength: 5000,
-        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
+        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number, date or time input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
       },
       // the direction of what is typed, on the control: a phone number or an email in a page that runs from right to left
       dir: { ...sel(['ltr', 'rtl']), unlisted: true },
