@@ -11,6 +11,7 @@ const read = (name: string) =>
 const ci = read('ci.yml')
 const release = read('release.yml')
 const packages = read('github-packages.yml')
+const skills = read('skills.yml')
 
 // the text of each job, by name: a job starts at a two-space key under `jobs:`
 const jobs = (workflow: string) => {
@@ -29,6 +30,7 @@ test('every action is pinned to a commit', () => {
     ['ci.yml', ci],
     ['release.yml', release],
     ['github-packages.yml', packages],
+    ['skills.yml', skills],
   ]) {
     const uses = [...text.matchAll(/uses:\s*(\S+)/g)].map(m => m[1])
     assert.ok(uses.length > 0, name)
@@ -42,7 +44,7 @@ test('every action is pinned to a commit', () => {
 })
 
 test('no checkout leaves the token in the git config', () => {
-  for (const text of [ci, release]) {
+  for (const text of [ci, release, skills]) {
     const checkouts = text.split(/uses:\s*actions\/checkout@/).slice(1)
     assert.ok(checkouts.length > 0)
     for (const step of checkouts)
@@ -194,4 +196,20 @@ test('the unit tests run on the lowest Node the packages allow, and on a newer l
   )
   assert.match(check, /runs-on: \$\{\{ matrix\.os \}\}/)
   assert.match(check, /node-version: \$\{\{ matrix\.node \}\}/)
+})
+
+test('the paid run of a skill is started by hand from main, runs the code of main, and gives the key to one step', () => {
+  assert.match(skills, /\non:\n {2}workflow_dispatch:\n/)
+  assert.doesNotMatch(top(skills), /pull_request|push:|schedule:/)
+  assert.match(top(skills), /\npermissions:\n {2}contents: read\n/)
+  assert.doesNotMatch(skills, /:\s*write\b/)
+  const { bench } = jobs(skills)
+  assert.match(bench, /if: github\.ref == 'refs\/heads\/main'/)
+  assert.match(bench, /environment: skill-benchmark\n/)
+  // of a pull request it reads one file, and checks nothing out
+  assert.doesNotMatch(bench, /\bref:|git (checkout|switch|merge)/)
+  assert.equal(bench.match(/secrets\./g)?.length, 1)
+  // an input is a value of the environment, never a part of a script
+  for (const run of bench.split(/\brun: /).slice(1))
+    assert.doesNotMatch(run.split(/\n {6}- |\n {8}env:/)[0]!, /\$\{\{/)
 })

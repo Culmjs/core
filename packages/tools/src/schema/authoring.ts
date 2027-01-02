@@ -940,7 +940,15 @@ const NODE_KEYS: Record<string, Schema> = {
             label: str,
             description: str,
             input: {
-              enum: ['text', 'email', 'number', 'date', 'select', 'switch'],
+              enum: [
+                'text',
+                'email',
+                'number',
+                'date',
+                'time',
+                'select',
+                'switch',
+              ],
             },
             required: bool,
             options: {
