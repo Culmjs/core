@@ -140,7 +140,7 @@ export function summaryProblems(w: Node): Problem[] {
       : undefined
     if (what === 'transform' || what === 'opacity' || what === 'size')
       out.push({
-        message: `Its ${path}.summary.transition.what "${what}" plays nothing: a summary has no transform, opacity or size to change. Use "colour" for its colours or "all" for its colours and its ring.`,
+        message: `Its ${path}.summary.transition.what "${what}" plays nothing: a summary has no transform, opacity or size to change. Use "colour" for its colours, or "paint" or "all" for its colours and its ring.`,
         path: `${path}.summary.transition.what`,
       })
   }

@@ -76,6 +76,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A site whose components with motions are nested past the limit is refused in milliseconds, not seconds ([#81](https://github.com/Culmjs/core/issues/81)).
 - A new title or description of a page no longer compiles every page again. Only the pages that can show it are compiled: those with a menu or a search list, and all of them when the header, the footer or a component has one ([#71](https://github.com/Culmjs/core/issues/71)).
 - New words for a plain text of a [surface](docs/app/surfaces.md) no longer check and compile the whole surface: `setText` takes well under a millisecond, also in a stream and in `client.js`, and the patch is the same. A surface whose registry has rules or kinds of a plug-in compiles as before ([#79](https://github.com/Culmjs/core/issues/79)).
+- In a browser without `interpolate-size` (Safari, Firefox), a `details` with `opening` gives each property of its `transition` its own time. With `what: "size"` its content could vanish as it began to slide shut, and with `"colour"` its background did not fade (part of [#123](https://github.com/Culmjs/core/issues/123)).
 
 ## In short
 

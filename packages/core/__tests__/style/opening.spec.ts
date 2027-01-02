@@ -698,6 +698,31 @@ test('where interpolate-size is unknown a details slides by a grid row: with its
   assert.ok(!rules(details(false)).includes('--s-do'))
 })
 
+test('where the browser has no interpolate-size, each property a transition names has its own time, so the switch after them keeps its own', () => {
+  for (const what of ['colour', 'paint', 'size']) {
+    const d = n('d', 'details', {
+      props: { summary: 'Q' },
+      style: {
+        base: { transition: MS(what, { opening: true, delay: 30 }) },
+      },
+    })
+    const own = /\{--s-do:0;([^}]*)\}[^{]*\{--s-do:1;([^}]*)\}/.exec(rules(d))!
+    const list = (text: string, key: string) =>
+      new RegExp(`transition-${key}:([^;]*)`).exec(text)![1]!.split(',')
+    const names = list(own[1]!, 'property')
+    const all = (v: string, last: string) => [
+      ...names.slice(1).map(() => v),
+      last,
+    ]
+    assert.equal(names.at(-1), '--s-do')
+    assert.ok(names.length > 2, what)
+    assert.deepEqual(list(own[1]!, 'duration'), all('200ms', '0s'))
+    assert.deepEqual(list(own[1]!, 'delay'), all('30ms', '230ms'))
+    assert.deepEqual(list(own[1]!, 'behavior'), all('normal', 'allow-discrete'))
+    assert.deepEqual(list(own[2]!, 'delay'), all('30ms', '0s'))
+  }
+})
+
 test('only a details with opening on a live page holds its content in one wrapper element', () => {
   const html = (opening: boolean, mode: 'live' | 'edit') => {
     const r = compilePage(

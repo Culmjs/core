@@ -1751,7 +1751,7 @@ test('a surface takes a summary gap and transition as a site does', () => {
 // --- Task 1.39, fix round 1
 
 const WHAT_SAY = (path: string, what: string) =>
-  `Its ${path}.summary.transition.what "${what}" plays nothing: a summary has no transform, opacity or size to change. Use "colour" for its colours or "all" for its colours and its ring.`
+  `Its ${path}.summary.transition.what "${what}" plays nothing: a summary has no transform, opacity or size to change. Use "colour" for its colours, or "paint" or "all" for its colours and its ring.`
 
 test('a summary transition that changes nothing a summary has is refused at its what: transform, opacity and size; colour, paint and all play', () => {
   for (const what of ['colour', 'paint', 'all'])
