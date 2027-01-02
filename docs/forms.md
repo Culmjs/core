@@ -194,7 +194,7 @@ A `file` field takes a file, or more with `"multiple": true`. `fileTypes` names 
 
 For a round button with a paper clip or a plus, take the browser's own button away and give an icon. The `placeholder` names it for a screen reader; with a `label` the words stand above it, or beside it with `"direction": "row"`:
 
-```json
+```json fragment
 {
   "id": "attach",
   "kind": "field",
