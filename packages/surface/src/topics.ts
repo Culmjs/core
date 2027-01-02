@@ -54,8 +54,8 @@ export const TOPICS: Readonly<Record<string, Topic>> = {
     needs: ['form', 'field', 'button'],
     prose: [
       'name is what a field is about, one of a few words; key is your own name for it, which the form sends its value under. Two fields of a form cannot share a key.',
-      'value is what a field starts with: words, "120" in quotes for a number, a date as "2026-12-31", or the value of one of its options. Only a range takes a bare number. checked starts a checkbox or a switch ticked.',
-      'options are for a select and a radio, which need them. min, max and step are for a number, a range and a date.',
+      'value is what a field starts with: words, "120" in quotes for a number, a date as "2026-12-31", a time as "09:05", or the value of one of its options. Only a range takes a bare number. checked starts a checkbox or a switch ticked.',
+      'options are for a select and a radio, which need them. min, max and step are for a number, a range, a date and a time.',
       'hint is a line under the field that helps. error is one that says what is wrong with what was typed: set it when an answer is refused, and take it out with null.',
       'disabled shows a field or a button as not available, and what is in such a field is not sent.',
       'A message field is an area of several lines.',

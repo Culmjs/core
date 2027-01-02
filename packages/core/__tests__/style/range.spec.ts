@@ -173,7 +173,7 @@ test("a range's value is a number inside its bounds (0 to 100 when it sets none)
     ])
   assert.equal(
     KINDS.field.props.value!.hint,
-    'a radio or a select: the option it starts on, one of its options; a range: the number it starts at, or a list of 2 to 10 for as many handles; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
+    'a radio or a select: the option it starts on, one of its options; a range: the number it starts at, or a list of 2 to 10 for as many handles; a text, email, search, number, date or time input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
   )
 })
 

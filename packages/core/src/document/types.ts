@@ -397,7 +397,8 @@ export type Decl = Partial<{
   // px kept clear at each edge of the scrollport when the block scrolls to a snap point or a link.
   scrollPadding: number
   // A horizontal scroll that reaches the block's end does not carry on to the page (a back swipe); `overflow: scroll-y` already does this for vertical.
-  overscroll: 'contain'
+  // `auto` lets the page scroll on at every end, also where `overflow` would hold it.
+  overscroll: 'contain' | 'auto'
   // A row that scrolls along its inline axis fades each end only while there is more to scroll to (scroll-driven, so no script). Not with `mask`, `fade`, `pulse`, `appearAfter`, `animate` or a `motion` that moves the block.
   edgeFade: boolean
   hidden: boolean
@@ -524,7 +525,7 @@ export type Decl = Partial<{
   placeholder: Color
   // A field's control and a button. The colour scheme the browser draws its own parts in (a date's picker, a number's spin buttons, a link's focus ring): `light` or `dark` whatever the page's, or `normal`, the browser's default (light unless the page has a `color-scheme` meta); leave it unset to follow the page.
   colorScheme: 'light' | 'dark' | 'normal'
-  // A field's control: a text, email, password, search, number, date, message or select field (not a checkbox, radio, switch or range). `content` sizes the control to its text, so a message field grows with its words and a text field with the field's `width: "fit"` widens with them; the control's own `minHeight` and `maxHeight` bound it.
+  // A field's control: a text, email, password, search, number, date, time, message or select field (not a checkbox, radio, switch or range). `content` sizes the control to its text, so a message field grows with its words and a text field with the field's `width: "fit"` widens with them; the control's own `minHeight` and `maxHeight` bound it.
   fieldSizing: 'content'
   // A message field drawn as a textarea: whether its corner grip shows. `none` hides it, `vertical` lets a person drag its height only.
   resize: 'none' | 'vertical'
@@ -1053,7 +1054,7 @@ export type ToolField = {
   label: string
   description?: string
   /** Absent: `text`. */
-  input?: 'text' | 'email' | 'number' | 'date' | 'select' | 'switch'
+  input?: 'text' | 'email' | 'number' | 'date' | 'time' | 'select' | 'switch'
   required?: boolean
   options?: FieldOption[]
   min?: number | string

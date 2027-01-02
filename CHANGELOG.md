@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- Native `time` form fields (`input: "time"`, emitting `<input type="time">`) with 24-hour `HH:MM` (optional `:SS` / `.sss`) validation for `value`, `min` and `max`, `step` in seconds, tool-schema and surface support, and no date calendar or days script ([forms.md](docs/forms.md#fields), part of [#123](https://github.com/Culmjs/core/issues/123)).
 - Shape `stroke` (on standalone shapes, `layer`/`union`/`subtract` groups and scene marks) now takes optional allowlisted `cap` (`"butt"`, `"round"` or `"square"`), `join` (`"miter"`, `"round"` or `"bevel"`) and `vectorEffect` (`"none"` or `"non-scaling-stroke"`), with matching authoring JSON Schema validation, surface support and byte-identical SVG output when omitted ([shapes.md](docs/shapes.md#stroke-options), [overview.md](docs/overview.md#stroke-caps-joins-and-non-scaling-strokes), part of [#123](https://github.com/Culmjs/core/issues/123)).
 - Optional `props.dir` (`"ltr"` or `"rtl"`) on `row`, `column`, `grid` and `box` overrides the page's or an outer container's reading direction for that subtree—keeping chart labels and other directional layouts aligned on right-to-left pages—with nested inheritance, CSS logical sides and compiled direction-dependent rules following the effective direction, siblings and omitted output unchanged, `text` and `chart` defaults preserved, and runtime surfaces supported ([overview.md](docs/overview.md#right-to-left-pages), [surfaces.md](docs/app/surfaces.md#layout), part of [#123](https://github.com/Culmjs/core/issues/123)).
 - `overflowWrap` (`"anywhere"` or `"normal"`) on a `text` opts that text into breaking overlong words such as long URLs (`overflow-wrap: anywhere`) and shrinking under `centreMaxWidth` min-content constraints, including linked and styled runs inside it, without changing other blocks or defaults ([nodes.md](docs/nodes.md#text-and-links), part of [#123](https://github.com/Culmjs/core/issues/123)).
@@ -18,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A `range` [field](docs/forms.md#fields) takes a list as its `value`, for two or more handles, and `"orientation": "vertical"` ([#123](https://github.com/Culmjs/core/issues/123)).
 - `embed` gains the `internet-archive` provider (`https://archive.org/embed/{id}`). The `id` of an embed may now have 200 characters, up from 120.
 - Scrolling blocks take `scrollbarGutter` (`"stable"` or `"auto"`, writing `scrollbar-gutter`) in [blocks that scroll](docs/overview.md#blocks-that-scroll), on every kind that takes `overflow` and every layer except the paint-only ones (`darkHover`, `darkFocus`, `focusWithin` and `disabled`), so classic scrollbars can reserve gutter room without shifting content width (part of [#123](https://github.com/Culmjs/core/issues/123)).
+- `overscroll` also takes `"auto"`, so the page scrolls on at the end of an [`overflow: "scroll-y"` block](docs/overview.md#blocks-that-scroll) (part of [#123](https://github.com/Culmjs/core/issues/123)).
 - `"navigation": "prefetch"` has Chrome and Edge [fetch the next page as a link is pressed](docs/app/policy.md#fetching-the-next-page-as-a-link-is-pressed), so it opens sooner. It is off unless you set it ([#84](https://github.com/Culmjs/core/issues/84)).
 
 ### Changed
@@ -27,9 +29,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A page with a loop, such as a shimmer, a pulse or a drifting pattern, has up to about 200 bytes more CSS, for the rule that pauses it off screen. If your own `limits.css` leaves less room than that, raise it.
 - The head of a page with [live data](docs/app/live-data.md) names the live script, so a phone on a slow connection asks for the data about 0.2 seconds earlier on a page of usual length ([#85](https://github.com/Culmjs/core/issues/85)).
 - The settings of [live data](docs/app/live-data.md), sorts and filters by data, islands and GPU effects, and a page's `jsonLd`, are written with their keys in one fixed order, so a tool that rewrites the JSON in another key order no longer changes the page ([#56](https://github.com/Culmjs/core/issues/56)). The bytes of a page that uses one of them change once. A live request now lists what it sends by name (`?page=0&q=abc`, even where `q` was written first), so a cache that keeps answers by the exact address fetches them once more.
+- [`culm init`](docs/folder-sites.md) now prints its next steps for the package manager that started it: pnpm, Yarn, Bun or npm. It always said `npm install` (part of [#33](https://github.com/Culmjs/core/issues/33)).
 
 ### Fixed
 
+- On Windows, [`culm add`](docs/app/packages.md) can start npm and read what the system's `tar` lists. It used to stop with `spawn npm ENOENT`, or say that the archive does not hold what `tar` lists (part of [#22](https://github.com/Culmjs/core/issues/22)).
 - A link in a [live list](docs/app/live-data.md) keeps keyboard focus when an `every` refresh updates its row in place ([#86](https://github.com/Culmjs/core/issues/86)). What a visitor types in a field of such a row, or opens in a `details`, now stays through a refresh that brings the same data.
 - [`culm mcp`](docs/mcp.md) reports a request over the 10 MiB input limit and exits with status 1, including when a local HTTP port is open ([#50](https://github.com/Culmjs/core/issues/50)).
 - A JSON or Markdown file of a [folder site](docs/folder-sites.md) that is not UTF-8 is now refused by name and stays as it is. An edit used to replace its accented letters with `�`, and `culm build` published them so ([#37](https://github.com/Culmjs/core/issues/37)).
@@ -69,6 +73,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Writing many edits to one large page of a [folder site](docs/folder-sites.md) takes less time, because Culm parses the page less often ([#89](https://github.com/Culmjs/core/issues/89)).
 - Checking a site takes about two thirds of the time or less ([#68](https://github.com/Culmjs/core/issues/68)).
 - Compiling pages takes about half the time, and the output is the same ([#70](https://github.com/Culmjs/core/issues/70)).
+- A page with several long lists that sort the same texts compiles faster, and the order of the rows is the same ([#82](https://github.com/Culmjs/core/issues/82)).
 - An edit takes half the time or less in Culm itself. It no longer copies and checks parts of the site that it did not touch ([#69](https://github.com/Culmjs/core/issues/69)).
 - A site whose components with motions are nested past the limit is refused in milliseconds, not seconds ([#81](https://github.com/Culmjs/core/issues/81)).
 - A new title or description of a page no longer compiles every page again. Only the pages that can show it are compiled: those with a menu or a search list, and all of them when the header, the footer or a component has one ([#71](https://github.com/Culmjs/core/issues/71)).

@@ -1059,6 +1059,7 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
       'search',
       'number',
       'date',
+      'time',
       'select',
       'checkbox',
       'radio',
@@ -1139,6 +1140,22 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
     ),
   )
   assert.ok(slider.ok, JSON.stringify(slider.errors))
+  // a native time field accepts string bounds, numeric step and string value
+  const clock = ok(
+    form(
+      {},
+      {
+        input: 'time',
+        post: 'start',
+        label: 'Start time',
+        min: '09:05',
+        max: '23:59',
+        step: 900,
+        value: '09:05',
+      },
+    ),
+  )
+  assert.ok(clock.ok, JSON.stringify(clock.errors))
   // paint only: a mark's size is refused in the layers that take colour alone, which name the colour's own definition
   for (const layer of ['darkHover', 'darkFocus', 'disabled'])
     assert.ok(

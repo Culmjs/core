@@ -90,7 +90,7 @@ test('scrollbar, scrollPadding, overscroll and edgeFade take their values, and e
   const ok = {
     scrollbar: ['none', 'thin'],
     scrollPadding: [0, 4, 200],
-    overscroll: ['contain'],
+    overscroll: ['contain', 'auto'],
     edgeFade: [true, false],
   }
   for (const [k, vs] of Object.entries(ok))
@@ -106,8 +106,7 @@ test('scrollbar, scrollPadding, overscroll and edgeFade take their values, and e
     ['scrollPadding', -1, 'px from 0 to 200, for example 4'],
     ['scrollPadding', 201, 'px from 0 to 200, for example 4'],
     ['scrollPadding', '4px', 'px from 0 to 200, for example 4'],
-    ['overscroll', 'none', 'one of contain, for example "contain"'],
-    ['overscroll', 'auto', 'one of contain, for example "contain"'],
+    ['overscroll', 'none', 'one of contain, auto, for example "contain"'],
     ['edgeFade', 'yes', 'true or false, for example true'],
     ['edgeFade', 1, 'true or false, for example true'],
   ]
@@ -646,5 +645,41 @@ test('scrollbarGutter compiles across responsive layers, atWidth, has, RTL and s
     desktop.css.includes('scrollbar-gutter:stable') &&
       !desktop.css.includes('scrollbar-gutter:auto') &&
       phone.css.includes('scrollbar-gutter:auto'),
+  )
+})
+
+test('overscroll "auto" lets the page scroll on at the end of a block, whichever layer sets its overflow', () => {
+  const css = compiled(
+    siteWith([
+      row({
+        base: { overflow: 'scroll-y', overscroll: 'auto' },
+        phone: { overflow: 'scroll' },
+      }),
+    ]),
+  ).css
+  for (const part of [
+    '--s-os:initial;',
+    'overflow-y:auto;overscroll-behavior:var(--s-os,contain);--s-os:auto;overscroll-behavior-x:auto',
+    'overflow:auto;overscroll-behavior:var(--s-os,contain)',
+  ])
+    assert.ok(css.includes(part), `${part} in ${css}`)
+  // a divider writes its border by a rule of its own
+  const line = compiled(
+    siteWith([
+      n('d', 'divider', {
+        style: { base: { overflow: 'scroll-y', overscroll: 'auto' } },
+      }),
+    ]),
+  ).css
+  assert.ok(
+    line.includes('overscroll-behavior:var(--s-os,contain);--s-os:auto'),
+  )
+  // a block that never says `auto` is written as before
+  assert.ok(
+    !compiled(
+      siteWith([
+        row({ base: { overflow: 'scroll-y', overscroll: 'contain' } }),
+      ]),
+    ).css.includes('--s-os'),
   )
 })
