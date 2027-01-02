@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- Native `time` form fields (`input: "time"`, emitting `<input type="time">`) with 24-hour `HH:MM` (optional `:SS` / `.sss`) validation for `value`, `min` and `max`, `step` in seconds, tool-schema and surface support, and no date calendar or days script ([forms.md](docs/forms.md#fields), part of [#123](https://github.com/Culmjs/core/issues/123)).
 - Shape `stroke` (on standalone shapes, `layer`/`union`/`subtract` groups and scene marks) now takes optional allowlisted `cap` (`"butt"`, `"round"` or `"square"`), `join` (`"miter"`, `"round"` or `"bevel"`) and `vectorEffect` (`"none"` or `"non-scaling-stroke"`), with matching authoring JSON Schema validation, surface support and byte-identical SVG output when omitted ([shapes.md](docs/shapes.md#stroke-options), [overview.md](docs/overview.md#stroke-caps-joins-and-non-scaling-strokes), part of [#123](https://github.com/Culmjs/core/issues/123)).
 - A `transition` takes `what: "paint"`: the colours and the shadow fade together, and a size that changes with the window does not ([overview](docs/overview.md), part of [#123](https://github.com/Culmjs/core/issues/123)).
 - Optional `props.dir` (`"ltr"` or `"rtl"`) on `row`, `column`, `grid` and `box` overrides the page's or an outer container's reading direction for that subtree—keeping chart labels and other directional layouts aligned on right-to-left pages—with nested inheritance, CSS logical sides and compiled direction-dependent rules following the effective direction, siblings and omitted output unchanged, `text` and `chart` defaults preserved, and runtime surfaces supported ([overview.md](docs/overview.md#right-to-left-pages), [surfaces.md](docs/app/surfaces.md#layout), part of [#123](https://github.com/Culmjs/core/issues/123)).
@@ -72,6 +73,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Writing many edits to one large page of a [folder site](docs/folder-sites.md) takes less time, because Culm parses the page less often ([#89](https://github.com/Culmjs/core/issues/89)).
 - Checking a site takes about two thirds of the time or less ([#68](https://github.com/Culmjs/core/issues/68)).
 - Compiling pages takes about half the time, and the output is the same ([#70](https://github.com/Culmjs/core/issues/70)).
+- A page with several long lists that sort the same texts compiles faster, and the order of the rows is the same ([#82](https://github.com/Culmjs/core/issues/82)).
 - An edit takes half the time or less in Culm itself. It no longer copies and checks parts of the site that it did not touch ([#69](https://github.com/Culmjs/core/issues/69)).
 - A site whose components with motions are nested past the limit is refused in milliseconds, not seconds ([#81](https://github.com/Culmjs/core/issues/81)).
 - A new title or description of a page no longer compiles every page again. Only the pages that can show it are compiled: those with a menu or a search list, and all of them when the header, the footer or a component has one ([#71](https://github.com/Culmjs/core/issues/71)).

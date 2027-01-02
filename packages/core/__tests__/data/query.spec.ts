@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { prepare } from '../../src/compile/page.ts'
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import { rowsOf } from '../../src/data/index.ts'
 import { sortKey } from '../../src/data/sortKey.ts'
 import type { Row } from '../../src/registry/index.ts'
+import { sampleRegistry, siteWith } from '../kit.ts'
 
 const rows: Row[] = [
   { title: 'A', years: '2021', kind: 'research' },
@@ -240,6 +243,51 @@ test('texts sort with no regard to capitals, a number by its size, and the Persi
     assert.deepEqual(sorted([...want].reverse()), want)
     assert.deepEqual(sorted(want, 'desc'), [...want].reverse())
   }
+})
+
+test('lists on the same page can sort the same texts in either direction', () => {
+  const words = ['Z2', 'Ä', 'Z10', 'Ä']
+  const sorted = (order: (s: string) => string, dir: 'asc' | 'desc') =>
+    rowsOf(
+      words.map((v, id) => ({ v, id })),
+      { source: 's', sort: { field: 'v', dir } },
+      { items: [], values: {}, order },
+    ).map(x => x.id)
+  const de = sortKey('de')
+  const sv = sortKey('sv')
+  assert.deepEqual(sorted(de, 'asc'), [1, 3, 0, 2])
+  assert.deepEqual(sorted(sv, 'asc'), [0, 2, 1, 3])
+  assert.deepEqual(sorted(de, 'desc'), [2, 0, 1, 3])
+})
+
+test('a text is read once for all the lists of a page', t => {
+  const read = t.mock.method(String.prototype, 'toLowerCase')
+  const order = sortKey('de')
+  const sort = () =>
+    rowsOf(
+      ['Z2', 'Ä', 'Z10', 'Ä', 'b'].map(v => ({ v })),
+      { source: 's', sort: { field: 'v', dir: 'asc' } },
+      { items: [], values: {}, order },
+    )
+  sort()
+  assert.equal(read.mock.callCount(), 4)
+  sort()
+  assert.equal(read.mock.callCount(), 4)
+})
+
+test('the header, the page and the footer share one set of keys', () => {
+  let made = 0
+  const doc = siteWith([])
+  prepare(
+    doc,
+    [doc.header, doc.pages[0]!.root, doc.footer],
+    { registry: sampleRegistry() },
+    undefined,
+    undefined,
+    undefined,
+    { ...SITE_PARTS, sortKey: lang => (made++, sortKey(lang)) },
+  )
+  assert.equal(made, 1)
 })
 
 test('the built order is that of the language of the page, as the page sorts it, but for the places named here', () => {

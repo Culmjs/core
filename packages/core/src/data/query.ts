@@ -14,7 +14,7 @@ export type Scope = {
   values: Record<string, unknown>
   /** The initial of each site value that is not a secret, by name: what a `value` reference reads in the page as written. */
   app?: Record<string, unknown>
-  /** What a text is sorted by (`sortKey.ts`); itself without it. */
+  /** What a text is sorted by (`sortKey.ts`, which keeps each key, as a sort asks for it many times); itself without it. */
   order?: (s: string) => string
 }
 
@@ -72,18 +72,11 @@ function sorted(
 ): Row[] {
   const miss = (v: unknown) =>
     v == null || v === '' || (typeof v === 'number' && Number.isNaN(v))
-  // each text is read once, however often it is compared
-  const keys = new Map<string, string>()
-  const key = (s: string) => {
-    let k = keys.get(s)
-    if (k === undefined) keys.set(s, (k = order!(s)))
-    return k
-  }
   const by = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0)
   const cmp = (a: unknown, b: unknown) =>
     typeof a === 'number' && typeof b === 'number'
       ? a - b
-      : (order && by(key(String(a)), key(String(b)))) ||
+      : (order && by(order(String(a)), order(String(b)))) ||
         by(String(a), String(b))
   // Array.prototype.sort is stable.
   return [...rows].sort((x, y) => {

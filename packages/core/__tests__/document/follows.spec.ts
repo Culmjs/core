@@ -482,6 +482,48 @@ test('a tool asks the question first, and does not require the answer that may s
   )
 })
 
+test('a tool counts the steps of a time that may stay hidden as the browser does: not from its value', () => {
+  const at = (props: object) => {
+    const doc = siteWith(
+      [
+        {
+          ...form(
+            CLOSED,
+            close(),
+            field('at', { input: 'time', ...props }, shownAt('closed', 'yes')),
+          ),
+          tool: { name: 'close_street', description: 'Asks to close a street' },
+        },
+      ],
+      { agents: { tools: true } } as Partial<SiteDocument>,
+    )
+    assert.deepEqual(validateSite(doc, registry), [])
+    // the value is not in the control, so the browser has no other start than min
+    assert.doesNotMatch(
+      html([
+        form(
+          CLOSED,
+          close(),
+          field('at', { input: 'time', ...props }, shownAt('closed', 'yes')),
+        ),
+      ]),
+      /<input[^>]* name="at"[^>]* value=/,
+    )
+    return toolPlans(doc, registry, 'home')[0]!.input.properties!.at!
+      .description
+  }
+  const when = ' Asked only when fclose is yes.'
+  assert.equal(
+    at({ value: '09:00:30' }),
+    `at (HH:MM:SS every 60 seconds from 00:00)${when}`,
+  )
+  assert.equal(
+    at({ value: '09:00:30', min: '09:00:30' }),
+    `at (HH:MM:SS every 60 seconds from 09:00:30)${when}`,
+  )
+  assert.equal(at({ value: '09:05' }), `at (HH:MM)${when}`)
+})
+
 test('an island offers an act while a site value or a state is what it asks for', () => {
   const act = (name: string) => ({
     name,
