@@ -406,12 +406,12 @@ const checksFirst = (w: Node) =>
     t => isObj(t) && isObj(t.do) && 'valid' in t.do && t.do.valid === true,
   )
 
-/** A button with a link, or a bound link a live row fills in (`data-l-href`), is an `<a>`. */
 const shortcutKeys = (s: string) => {
   const key = s.slice('mod+'.length).toUpperCase()
   return `Control+${key} Meta+${key}`
 }
 
+/** A button with a link, or a bound link a live row fills in (`data-l-href`), is an `<a>`. */
 export const linked = (w: Node) => !!w.props?.link || !!w.bind?.link
 
 /**
