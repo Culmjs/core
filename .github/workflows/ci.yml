@@ -71,7 +71,7 @@ jobs:
       matrix:
         # the test files are dealt out in turn; with 5 parts the longest takes a third of the whole
         part: ['5/5']
-        again: [1, 2, 3, 4]
+        again: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
