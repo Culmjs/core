@@ -249,8 +249,9 @@ test('more than 32 values or 32 sources is RESOURCE_LIMIT_EXCEEDED', () => {
   )
 })
 
-test('navigation is swap or absent', () => {
-  assert.deepEqual(found(siteWith([], { navigation: 'swap' })), [])
+test('navigation is swap, prefetch or absent', () => {
+  for (const navigation of ['swap', 'prefetch'] as const)
+    assert.deepEqual(found(siteWith([], { navigation })), [])
   one(
     siteWith([], { navigation: 'fade' as never }),
     'INVALID_DOCUMENT',

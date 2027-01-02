@@ -1421,7 +1421,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
             additionalProperties: false,
           },
         },
-        navigation: { const: 'swap' },
+        navigation: { enum: ['swap', 'prefetch'] },
         cache,
         dnsPrefetch: { type: 'boolean' },
         hideEmails: { type: 'boolean' },

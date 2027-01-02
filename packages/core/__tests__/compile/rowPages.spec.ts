@@ -516,3 +516,37 @@ test('a card from data that links to a part of a page gives that part its id', (
     /id="w-part"/,
   )
 })
+
+test('navigation "prefetch" marks a link to a page made from a row, and not the link of that page to itself', () => {
+  const to = (id: string, link: object) => ({
+    id,
+    kind: 'button',
+    name: id,
+    slot: {},
+    props: { label: id, link },
+  })
+  const doc = site({}, { navigation: 'prefetch' }, [
+    to('oak', { page: '/articles/oak' }),
+    to('elm', { page: '/articles/elm' }),
+  ])
+  doc.pages[0]!.root.children!.push(
+    to('first', { page: '/articles/oak' }) as Node,
+  )
+  const r = compileSite(doc, {
+    registry: reg,
+    data: { rows: { articles: rows } },
+  })
+  assert.deepEqual(r.problems, [])
+  const marked = (path: string) =>
+    [
+      ...r.files
+        .find(f => f.path === path)!
+        .content.matchAll(/<a [^>]*data-own[^>]*>/g),
+    ].map(m => /href="([^"]*)"/.exec(m[0])![1])
+  assert.deepEqual(
+    [marked('index.html'), marked('articles/oak/index.html')].map(l => [
+      ...new Set(l),
+    ]),
+    [['/articles/oak'], ['/articles/elm']],
+  )
+})

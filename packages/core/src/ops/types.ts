@@ -184,7 +184,7 @@ export type Op =
       name?: string
       languages?: Language[]
       centreMaxWidth?: boolean | 'all'
-      navigation?: 'swap' | null
+      navigation?: 'swap' | 'prefetch' | null
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
       hideEmails?: boolean | null

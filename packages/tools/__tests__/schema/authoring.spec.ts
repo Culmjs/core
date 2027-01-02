@@ -2084,6 +2084,13 @@ test('cache is true, false or 1 to 31536000 whole seconds in the schema, on the 
     assert.ok(!ok({ name: 'x', cache }).ok, `${cache}`)
 })
 
+test('navigation is swap or prefetch in the schema', () => {
+  const ok = check(createRegistry())
+  for (const v of ['swap', 'prefetch'])
+    assert.ok(ok({ name: 'x', navigation: v }).ok, v)
+  assert.ok(!ok({ name: 'x', navigation: 'fade' }).ok)
+})
+
 test('dnsPrefetch is true or false in the schema, on the site and on a page', () => {
   const ok = check(createRegistry())
   const { page } = authoringSchema(createRegistry()).$defs as Record<

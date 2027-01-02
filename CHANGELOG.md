@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The `ted` embed provider for TED Talks, with a strict talk-slug id pattern, `https://embed.ted.com/talks/{id}` frame address and `https://www.ted.com/talks/{id}` link.
 - `embed` gains the `internet-archive` provider (`https://archive.org/embed/{id}`). The `id` of an embed may now have 200 characters, up from 120.
 - Scrolling blocks take `scrollbarGutter` (`"stable"` or `"auto"`, writing `scrollbar-gutter`) in [blocks that scroll](docs/overview.md#blocks-that-scroll), on every kind that takes `overflow` and every layer except the paint-only ones (`darkHover`, `darkFocus`, `focusWithin` and `disabled`), so classic scrollbars can reserve gutter room without shifting content width (part of [#123](https://github.com/Culmjs/core/issues/123)).
+- `"navigation": "prefetch"` has Chrome and Edge [fetch the next page as a link is pressed](docs/app/policy.md#fetching-the-next-page-as-a-link-is-pressed), so it opens sooner. It is off unless you set it ([#84](https://github.com/Culmjs/core/issues/84)).
 
 ### Changed
 

@@ -44,29 +44,42 @@ const DROPPED: Record<string, string[]> = {
   'values and a motion': ['A surface cannot have motion.'],
 }
 /** Probes refused in other words now, and their whole answer: a malformed app entry is refused as any entry is, before a tree check reads it. */
-const REWORDED: Record<string, Result> = Object.fromEntries(
-  [
-    ['values', 'value'],
-    ['liveSources', 'backend'],
-    ['grants', 'backend'],
-    ['backends', 'backend'],
-    ['origins', 'backend', ['img "x"']],
-  ].flatMap(([key, rule, entries = ['[null]', '[{}]', '["x"]']]) =>
-    (entries as string[]).map(entry => [
-      `${key} ${entry}`,
+const REWORDED: Record<string, Result> = {
+  // a site may set "prefetch" too
+  'navigation x': {
+    ok: false,
+    problems: [
       {
-        ok: false,
-        problems: [
-          {
-            code: 'POLICY_VIOLATION',
-            message: `A surface cannot have ${key}.`,
-            rule: `surface.${rule}`,
-          },
-        ],
+        code: 'INVALID_DOCUMENT',
+        message: 'navigation must be "swap" or "prefetch".',
+        path: 'navigation',
       },
-    ]),
+    ],
+  },
+  ...Object.fromEntries(
+    [
+      ['values', 'value'],
+      ['liveSources', 'backend'],
+      ['grants', 'backend'],
+      ['backends', 'backend'],
+      ['origins', 'backend', ['img "x"']],
+    ].flatMap(([key, rule, entries = ['[null]', '[{}]', '["x"]']]) =>
+      (entries as string[]).map(entry => [
+        `${key} ${entry}`,
+        {
+          ok: false,
+          problems: [
+            {
+              code: 'POLICY_VIOLATION',
+              message: `A surface cannot have ${key}.`,
+              rule: `surface.${rule}`,
+            },
+          ],
+        },
+      ]),
+    ),
   ),
-)
+}
 
 /** Probes a surface takes now: beta.11 draws a checkbox. */
 const TAKEN = [

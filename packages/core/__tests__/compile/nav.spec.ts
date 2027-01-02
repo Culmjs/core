@@ -171,3 +171,116 @@ test('a sticky header sets scroll-padding-top', () => {
   )
   assert.ok(!css(headed).includes('scroll-padding-top:0'))
 })
+
+test('prefetch marks the links to the other pages of the site and writes one rule text, which the policy lists by hash', () => {
+  const to = (id: string, link: object): Node => ({
+    ...node(id, 'button'),
+    props: { label: id, link },
+  })
+  const doc = twoPages(
+    [
+      to('page', { page: '/about' }),
+      to('typed', { url: '/about?a=1#part' }),
+      to('self', { page: '/' }),
+      to('part', { url: '#part' }),
+      to('host', { url: '/sign-out' }),
+      to('away', { url: 'https://example.com/about' }),
+    ],
+    [text('a', 'No link here')],
+    { navigation: 'prefetch' },
+  )
+  const links = { page: (s: string) => (s === '/' ? s : `${s}/`) }
+  const made = (d: SiteDocument) => {
+    const s = compileSite(d, { registry, links: { ...links, file: () => '' } })
+    assert.deepEqual(s.problems, [])
+    return s
+  }
+  const s = made(doc)
+  const home = file(s, 'index.html')
+  const marked = [...home.matchAll(/<a [^>]*data-own[^>]*>/g)].map(
+    m => /href="([^"]*)"/.exec(m[0])![1],
+  )
+  assert.deepEqual(marked, ['/about/', '/about?a=1#part'])
+  const rules = (html: string) =>
+    /<script type="speculationrules">([^<]*)<\/script>/.exec(html)?.[1]
+  const text1 = rules(home)!
+  assert.deepEqual(JSON.parse(text1), {
+    prefetch: [
+      { where: { selector_matches: 'a[data-own]' }, eagerness: 'conservative' },
+    ],
+  })
+  assert.ok(
+    file(s, '_headers').includes(
+      `'sha256-${createHash('sha256').update(text1).digest('base64')}'`,
+    ),
+  )
+  // a page with no link to another page has no rules, and no other value writes any
+  assert.equal(rules(file(s, 'about/index.html')), undefined)
+  for (const navigation of [undefined, 'swap'] as const)
+    for (const f of made({ ...doc, navigation }).files)
+      assert.doesNotMatch(f.content, /speculationrules|data-own/, f.path)
+  // the editor and a measured page fetch nothing early
+  for (const mode of ['edit', 'measure'] as const) {
+    const r = compilePage(doc, 'home', { registry, mode })
+    assert.ok(r.ok)
+    assert.doesNotMatch(r.html, /speculationrules|data-own/, mode)
+  }
+})
+
+test('prefetch takes a page for its query where the host tells pages apart by it, and leaves out a link a live row fills in', () => {
+  const marked = (html: string) =>
+    [...html.matchAll(/<a [^>]*data-own[^>]*>/g)].map(
+      m => /href="([^"]*)"/.exec(m[0])![1],
+    )
+  const to = (id: string, link: object, more: object = {}): Node => ({
+    ...node(id, 'button'),
+    props: { label: id, link },
+    ...more,
+  })
+  const home = (nodes: Node[], page: (slug: string) => string, more = {}) => {
+    const r = compilePage(
+      twoPages(nodes, [], { navigation: 'prefetch', ...more }),
+      'home',
+      { registry, links: { page, file: () => undefined } },
+    )
+    assert.ok(r.ok, JSON.stringify(r.problems))
+    return r.html
+  }
+  assert.deepEqual(
+    marked(
+      home(
+        [
+          to('about', { page: '/about' }),
+          to('self', { page: '/' }),
+          to('out', { url: '/view?signout=1' }),
+        ],
+        slug => `/view?page=${slug === '/' ? 'home' : 'about'}`,
+      ),
+    ),
+    ['/view?page=about'],
+  )
+  const live = home(
+    [
+      {
+        ...node('l', 'list', [
+          node('row', 'column', [
+            to(
+              'b',
+              { page: '/about' },
+              { bind: { link: { from: 'item', field: 'title' } } },
+            ),
+          ]),
+        ]),
+        live: { source: 'items', load: 'view', rows: 'rows' },
+        repeat: { source: 'items' },
+      } as Node,
+    ],
+    slug => slug,
+    {
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [{ name: 'items', backend: 'api', path: '/items' }],
+    },
+  )
+  assert.match(live, /data-l-href="/)
+  assert.doesNotMatch(live, /data-own|speculationrules/)
+})
