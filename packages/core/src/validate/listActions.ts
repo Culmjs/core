@@ -97,6 +97,10 @@ export function filterBad(
     return at(
       'Only a search, text, number, range, date, select, radio, checkbox or switch filters a list.',
     )
+  if (on === 'change' && Array.isArray(p.value))
+    return at(
+      'A range with more than one handle does not filter a list: use one range with "bound": "min" and one with "max".',
+    )
   const no = rowsBad(
     'filter',
     { ...d, field: d.field ?? '' },

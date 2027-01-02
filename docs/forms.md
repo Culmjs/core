@@ -176,7 +176,7 @@ Everything a live form can do, and what it refuses, is in [live-data.md](app/liv
 | `text` (or none)                     | A line of text                    | `placeholder`, `value`, `autocomplete`                                        |
 | `email`, `tel`, `search`, `password` | The same, with the right keyboard | The same. A `password` takes no `value`                                       |
 | `number`                             | A number                          | `min`, `max`, `step`, and `value` as text: `"2"`                              |
-| `range`                              | A number, on a slider             | `min`, `max`, `step`, and `value` as a number: `2`                            |
+| `range`                              | A number, on a slider             | `min`, `max`, `step`, `orientation`, and `value` as a number: `2`             |
 | `date`                               | A day                             | `min` and `max` as `YYYY-MM-DD` or `"today"`, `step` in days, `days`, `value` |
 | `select`, `radio`                    | One of a list                     | `options`, `value`                                                            |
 | `checkbox`, `switch`                 | Yes or no                         | `checked`                                                                     |
@@ -188,6 +188,8 @@ Every field takes `label`, `required`, `disabled`, `hint` and `error`. A `hint` 
 The words of a radio's question are styled apart from its choices with `legend`: `"style": { "base": { "size": 16, "legend": { "size": 24, "weight": 700 } } }`. It takes `size`, `weight`, `color`, `font`, `lineHeight` and `letterSpacing`, in the layers that take `input`.
 
 In a page that runs from right to left, `"dir": "ltr"` on a field sets the direction of what is typed, for a phone number or an email. A checkbox, a radio, a switch and a range have no text of their own and take none.
+
+A `range` with a list as its `value` has a handle for each number, 2 to 10 of them: `"value": [20, 80]` for a lowest and a highest price. It needs `"style": { "base": { "appearance": "none" } }`. A form posts the numbers under one name, one after the other, and a live form sends a list. `"orientation": "vertical"` stands a range up, as long as the field's `height`.
 
 There is no field for a file.
 

@@ -296,3 +296,94 @@ test('what a tool is told about a range or a number is what the browser takes: n
     })
   }
 })
+
+test('each handle of a range is dragged on its own, takes the keyboard and shows it, and the form posts them all', async () => {
+  await open(
+    [forms(range('many', DRAWN(), { value: [20, 50, 80] }))],
+    'light',
+    async p => {
+      const all = `[...document.querySelectorAll('input[name=many]')]`
+      const values = () => js<string>(p, `${all}.map(i => i.value).join()`)
+      const r = await box(p, `${all}[0]`)
+      for (const i of [1, 2])
+        assert.deepEqual(await box(p, `${all}[${i}]`), r, 'one line for all')
+      const y = r.y + r.h / 2
+      // the keyboard is on one handle, and the ring is around that one
+      await p.tab()
+      await p.tab()
+      assert.equal(await js(p, `${all}.indexOf(document.activeElement)`), 1)
+      const around = (v: number) => pixel(p, thumbAt(r, v, 16), y - 8 - 3)
+      assert.notDeepEqual(await around(50), await around(20))
+      assert.deepEqual(await around(80), await around(20))
+      await js(p, 'document.activeElement.blur()')
+      // every handle is seen: none is under the line of a later one
+      for (const at of [20, 50, 80])
+        assert.deepEqual(
+          await pixel(p, thumbAt(r, at, 16), y),
+          [255, 0, 0],
+          `${at}`,
+        )
+      for (const [from, to] of [
+        [20, 35],
+        [80, 90],
+      ] as const) {
+        await p.pointer(thumbAt(r, from, 16), y, 'down')
+        await p.pointer(thumbAt(r, to, 16), y)
+        await p.pointer(thumbAt(r, to, 16), y, 'up')
+      }
+      assert.equal(await values(), '35,50,90')
+      // a press on the line between the handles moves none
+      await p.pointer(thumbAt(r, 70, 16), y, 'down')
+      await p.pointer(thumbAt(r, 70, 16), y, 'up')
+      assert.equal(await values(), '35,50,90')
+      assert.equal(
+        await js(
+          p,
+          `new URLSearchParams(new FormData(document.querySelector('form'))).getAll('many').join()`,
+        ),
+        '35,50,90',
+      )
+    },
+  )
+})
+
+test('a vertical range runs from the bottom up, as tall as its height, drawn or not, with one handle or more', async () => {
+  const up = { orientation: 'vertical' }
+  const tall = { ...DRAWN().base, height: { n: 200, unit: 'px' as const } }
+  await open(
+    [
+      forms(
+        range('own', undefined, { ...up, value: 20 }),
+        range('drawn', DRAWN({ base: { ...tall, input: { width: 6 } } }), {
+          ...up,
+          value: 20,
+        }),
+        range('two', DRAWN({ base: { ...tall, input: { width: 6 } } }), {
+          ...up,
+          value: [20, 80],
+        }),
+      ),
+    ],
+    'light',
+    async p => {
+      const own = await box(p, CTL('own'))
+      assert.ok(own.h > 100 && own.w < 40, JSON.stringify(own))
+      for (const name of ['drawn', 'two']) {
+        const r = await box(p, CTL(name))
+        assert.equal(r.w, 6)
+        assert.equal(r.h, 200)
+        const at = (v: number) => r.y + r.h - 8 - (r.h - 16) * (v / 100)
+        for (const v of name === 'two' ? [20, 80] : [20])
+          assert.deepEqual(
+            await pixel(p, r.x + 3, at(v)),
+            [255, 0, 0],
+            `${name} ${v}`,
+          )
+        await p.pointer(r.x + 3, at(20), 'down')
+        await p.pointer(r.x + 3, at(60))
+        await p.pointer(r.x + 3, at(60), 'up')
+        assert.equal(await js(p, `${CTL(name)}.value`), '60', name)
+      }
+    },
+  )
+})

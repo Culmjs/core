@@ -1976,6 +1976,11 @@ export function propBad(
         : bad('is not a choice of days. Name 1 to 6 days, or leave days out.')
     }
     case 'scalar':
+      // a range with a handle for each
+      if (Array.isArray(v))
+        return v.length > 1 && v.length < 11 && v.every(Number.isFinite)
+          ? null
+          : bad('is a list, which takes 2 to 10 numbers.')
       return (typeof v === 'number' && Number.isFinite(v)) ||
         (typeof v === 'string' && v.length <= (f.maxLength ?? 5000))
         ? null
@@ -2148,7 +2153,12 @@ function checkFieldDirection(
   ]
   for (const [at, d] of layers) {
     if (!isObj(d) || d.direction === undefined) continue
-    if (!above)
+    if (p.orientation === 'vertical')
+      say(
+        'A vertical range stands below its label: remove its direction, or its orientation.',
+        `${at}.direction`,
+      )
+    else if (!above)
       say(
         'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
         `${at}.direction`,
@@ -2306,8 +2316,32 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       'Its value is longer than 500 characters: only a message field starts with more, up to 5,000.',
       'props.value',
     )
+  if (p.orientation !== undefined && p.input !== 'range')
+    say('Only a range field takes an orientation.', 'props.orientation')
   if (p.value !== undefined) {
-    if (p.input === 'range') {
+    if (Array.isArray(p.value)) {
+      // a list that is not of numbers is refused with every other prop's type
+      const list = p.value as number[]
+      const base = isObj(w.style) && isObj(w.style.base) ? w.style.base : {}
+      if (p.input !== 'range')
+        say('Only a range field takes a list as its value.', 'props.value')
+      else if (list.length > 1 && list.every(Number.isFinite)) {
+        if (list.some((v, i) => i && v < list[i - 1]!))
+          say(
+            'Its value is not in order: write the numbers from low to high.',
+            'props.value',
+          )
+        else if (list[0]! < (typeof p.min === 'number' ? p.min : 0))
+          say('Its value is below its min.', 'props.value')
+        else if (list.at(-1)! > (typeof p.max === 'number' ? p.max : 100))
+          say('Its value is above its max.', 'props.value')
+        else if (base.appearance !== 'none')
+          say(
+            'A range with more than one handle is drawn from its style, since the line of one browser slider would hide the handles of another: set style.base.appearance to "none".',
+            'props.value',
+          )
+      }
+    } else if (p.input === 'range') {
       if (typeof p.value === 'string')
         say(
           'A range field takes value as a number, the position it starts at: write it without quotes, for example 50.',

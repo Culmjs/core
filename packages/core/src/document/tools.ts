@@ -45,12 +45,15 @@ export const INPUT_TABLE: readonly InputRow[] = [
 
 /** The schema type of a field, from its props. The catch-all row means there is always one. */
 export const fieldType = (props: Record<string, unknown>) =>
-  INPUT_TABLE.find(
-    r =>
-      !r.setting &&
-      (r.name === undefined || r.name === fieldRole(props)) &&
-      (r.input === undefined || r.input === props.input),
-  )!.type
+  // a range with several handles has no single value a call could give
+  Array.isArray(props.value)
+    ? 'refused'
+    : INPUT_TABLE.find(
+        r =>
+          !r.setting &&
+          (r.name === undefined || r.name === fieldRole(props)) &&
+          (r.input === undefined || r.input === props.input),
+      )!.type
 
 /** The schema type of an island setting type; undefined: it cannot be an input. */
 export const settingType = (type: string) =>

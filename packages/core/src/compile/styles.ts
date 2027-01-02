@@ -2414,6 +2414,12 @@ export function prepareStyles(
           control[v] = control[v].map(x => underArrow(x, rtl))
         control.base.unshift(selectBox(rtl))
       }
+      // a range that stands up: the field's `height` is its length, 10em without one; its own track is as thick as a flat one
+      if (range && props.orientation === 'vertical') {
+        control.base.unshift(
+          `writing-mode:vertical-lr;direction:rtl;width:${rdrawn ? '.375em' : 'fit-content'};height:10em`,
+        )
+      }
       // A field's paint reacts to states on its control.
       const cw = whenRules(ctlKeys, false)
       const ca = atRules(ctlKeys)

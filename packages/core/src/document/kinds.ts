@@ -999,7 +999,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         hint: 'a date field only: 1 to 6 of the days that can be chosen',
         unlisted: true,
       },
-      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text), the number a range starts at or the text another input starts with (not a password, checkbox or switch): all checked with `input` in validate/tree.ts; `value` is left out of the surface's describe text in surface/src/describe.ts
+      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text), the number a range starts at (a list: one handle for each) or the text another input starts with (not a password, checkbox or switch): all checked with `input` in validate/tree.ts; `value` is left out of the surface's describe text in surface/src/describe.ts
       disabled: { type: 'switch', hint: 'left out of what the form sends' },
       checked: {
         type: 'switch',
@@ -1009,10 +1009,12 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       value: {
         type: 'scalar',
         maxLength: 5000,
-        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
+        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at, or a list of 2 to 10 for as many handles; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
       },
       // the direction of what is typed, on the control: a phone number or an email in a page that runs from right to left
       dir: { ...sel(['ltr', 'rtl']), unlisted: true },
+      // a range only: which way it runs
+      orientation: { ...sel(['horizontal', 'vertical']), unlisted: true },
       // a date field only: chosen in this calendar, sent as YYYY-MM-DD all the same
       calendar: { ...sel(['persian']), unlisted: true },
       // a message field's textarea shows this many lines (default 3): checked with `input` in validate/tree.ts
