@@ -26,6 +26,7 @@ import type { conditionedRequired } from './conditioned.ts'
 import type { hasSignIn } from '../document/app.ts'
 import type { checkAnchor } from './anchors.ts'
 import type { checkBarOff } from './disabled.ts'
+import type { checkRangeHandles } from './rangeHandles.ts'
 import type { checkComposedStarts } from './consent.ts'
 import type { checkFollows } from './follows.ts'
 import type { checkHeadingAnchors } from './headingAnchors.ts'
@@ -123,6 +124,7 @@ export type SiteChecks = {
   checkComposedDialogs?: typeof checkComposedDialogs
   linkedHover?: typeof linkedHover
   checkBarOff?: typeof checkBarOff
+  checkRangeHandles?: typeof checkRangeHandles
   checkHeadingAnchors?: typeof checkHeadingAnchors
   languageProblems?: typeof languageProblems
   checkPageMenus?: typeof checkPageMenus

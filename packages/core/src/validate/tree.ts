@@ -790,6 +790,7 @@ function checkComposedTrees(
         const up = (x: Node | null): Entry | null =>
           x && ({ w: x, parent: up(parentMap.get(x) ?? null) } as Entry)
         checkField({ w, parent: up(parent) } as Entry, say)
+        c.site?.checkRangeHandles?.(w, say)
       }
       // an island a component use put together: the use may have changed which island a part names, how it runs or what it is set to
       if (w.kind === 'island') {
@@ -2351,30 +2352,8 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
     )
   if (p.orientation !== undefined && p.input !== 'range')
     say('Only a range field takes an orientation.', 'props.orientation')
-  if (p.value !== undefined) {
-    if (Array.isArray(p.value)) {
-      // a list that is not of numbers is refused with every other prop's type
-      const list = p.value as number[]
-      const base = isObj(w.style) && isObj(w.style.base) ? w.style.base : {}
-      if (p.input !== 'range')
-        say('Only a range field takes a list as its value.', 'props.value')
-      else if (list.length > 1 && list.every(Number.isFinite)) {
-        if (list.some((v, i) => i && v < list[i - 1]!))
-          say(
-            'Its value is not in order: write the numbers from low to high.',
-            'props.value',
-          )
-        else if (list[0]! < (typeof p.min === 'number' ? p.min : 0))
-          say('Its value is below its min.', 'props.value')
-        else if (list.at(-1)! > (typeof p.max === 'number' ? p.max : 100))
-          say('Its value is above its max.', 'props.value')
-        else if (base.appearance !== 'none')
-          say(
-            'A range with more than one handle is drawn from its style, since the line of one browser slider would hide the handles of another: set style.base.appearance to "none".',
-            'props.value',
-          )
-      }
-    } else if (p.input === 'range') {
+  if (p.value !== undefined && !Array.isArray(p.value)) {
+    if (p.input === 'range') {
       if (typeof p.value === 'string')
         say(
           'A range field takes value as a number, the position it starts at: write it without quotes, for example 50.',
@@ -3019,7 +2998,10 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         'One block is either announced or an alert: remove one.',
         'props.announce',
       )
-    if (w.kind === 'field') checkField(e, say)
+    if (w.kind === 'field') {
+      checkField(e, say)
+      c.site?.checkRangeHandles?.(w, say)
+    }
     checkSettings(c, t, e, pr, say)
   }
   // a surface refuses any tool, and its client leaves this out

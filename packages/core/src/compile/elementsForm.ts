@@ -415,7 +415,8 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
     typeof p.input === 'string' && Object.hasOwn(INPUT, p.input)
       ? INPUT[p.input]
       : undefined
-  if (p.input === 'range' && Array.isArray(p.value)) {
+  // a surface refuses a range with a list
+  if (!ctx.surface && p.input === 'range' && Array.isArray(p.value)) {
     const named = said || str(p.placeholder)
     return el('div', { ...attrs, role: 'group', 'aria-label': named }, [
       said && el('span', {}, [said]),
