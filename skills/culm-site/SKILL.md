@@ -10,7 +10,7 @@ A Culm site is one JSON document, not a folder of HTML. Culm checks every change
 ## Before you change anything
 
 1. Confirm this is a Culm site: the folder holds `culm.json`, `site.json` and `pages/`. If it does not, and the user wants a new site, create one with `npx culmjs@latest init <name>`, then install inside it with the package manager the user already uses.
-2. Read before you write. With the Culm MCP tools (`culm mcp`), call `describe` first: it gives the pages, the revision and the authoring guide. Use `find` to get the ids of the blocks you are about to change. If the tools are not connected, read `site.json` and the page file under `pages/` directly, but still write through the tools or the `culm` command where you can.
+2. Read before you write. With the Culm MCP tools (`culm mcp`), call `describe` first: it gives the pages, the revision and the authoring guide. Use `find` to get the ids of the blocks you are about to change. If the tools are not connected, read and edit `site.json` and the files under `pages/` yourself, then run `npm run check`: it says what is wrong and where.
 3. Do not hand-edit the generated output. `dist/` is built from the document; editing it loses the change on the next build.
 
 ## Making a change
@@ -24,7 +24,7 @@ A Culm site is one JSON document, not a folder of HTML. Culm checks every change
 
 ## Checking your work
 
-1. Measure the pages you changed: `measure` with the MCP tools, or `npm run check` (or the same script with pnpm, Yarn or Bun). It loads each page in Chrome at desktop and phone width and reports layout and reading problems. Fix every finding; they are part of the job, not noise.
+1. Measure the pages you changed: `measure` with the MCP tools, or `npm run check` (or the same script with pnpm, Yarn or Bun). It loads each page in Chrome at desktop, tablet and phone width and reports layout and reading problems. Fix every finding; they are part of the job, not noise.
 2. Look at the result: `render` the changed page, once at a width of 600 or less for the phone layout and once wide. Text that overflows, overlaps or disappears on a phone is a bug even when the build is green.
 3. Build the site with `build`, or `npm run build`, which writes it to `dist/`.
 4. Report what changed in plain terms: which pages, what the user will see, and anything you left as a placeholder. Do not paste the whole document back at them.
