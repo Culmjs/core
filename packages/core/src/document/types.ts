@@ -484,6 +484,10 @@ export type Decl = Partial<{
     | 'zoom-in'
     | 'help'
     | 'crosshair'
+  // `none`: a drag or a double click selects none of the words in the block, as in a menu. `text`: a block inside one takes its words back (`auto` there is still none).
+  userSelect: 'none' | 'text' | 'auto'
+  // `none`: a click or a tap goes to what lies behind the block, and so in every block in it that sets no `auto` of its own. The keyboard still reaches a link or a control.
+  pointerEvents: 'none' | 'auto'
   // Look-token hooks label type (dates, venues, menu entries) and a card or button frame from the look.
   label: true
   surface: 'card' | 'button'

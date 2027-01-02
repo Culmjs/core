@@ -228,13 +228,15 @@ const disabled: PropField = {
   type: 'switch',
   hint: 'shown as not available; a block may hold no control that still works, and a link cannot be disabled',
 }
-/** What opens first, by kind: Position, Transform, Effects and Motion; `cursor` goes with every kind. */
+/** What opens first, by kind: Position, Transform, Effects and Motion; `cursor`, `userSelect` and `pointerEvents` go with every kind. */
 const FX = [
   ...POSITION,
   ...TRANSFORM,
   ...EFFECTS,
   ...MOTION,
   'cursor',
+  'userSelect',
+  'pointerEvents',
   'follow',
 ] as (keyof Decl)[]
 const prop = (w: Node, k: string) => w.props?.[k]
@@ -420,6 +422,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...EFFECTS,
       ...MOTION,
       'cursor',
+      'userSelect',
+      'pointerEvents',
       ...BOX_FX,
       ...LAYER_STYLES,
     ],
@@ -570,6 +574,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...EFFECTS,
       ...MOTION,
       'cursor',
+      'userSelect',
+      'pointerEvents',
       'columns',
       'rows',
       'areas',
@@ -647,7 +653,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     tag: () => 'tr',
     display: () => 'table-row',
     props: {},
-    styles: [...PAINT, ...MOTION, 'cursor'],
+    styles: [...PAINT, ...MOTION, 'cursor', 'userSelect', 'pointerEvents'],
     bindable: [],
     label: 'Table row',
     icon: 'rows',
@@ -666,7 +672,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         hint: 'a header cell only: "asc" or "desc", or {"value":"<site value>","asc":"<its text>","desc":"<its text>"} with at least one of the two',
       },
     },
-    styles: [...BOX, ...PAINT, ...TYPE, ...TYPE_MORE, 'cursor'],
+    styles: [
+      ...BOX,
+      ...PAINT,
+      ...TYPE,
+      ...TYPE_MORE,
+      'cursor',
+      'userSelect',
+      'pointerEvents',
+    ],
     bindable: [],
     label: 'Table cell',
     icon: 'square',
