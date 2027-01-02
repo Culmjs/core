@@ -790,6 +790,7 @@ function checkComposedTrees(
         const up = (x: Node | null): Entry | null =>
           x && ({ w: x, parent: up(parentMap.get(x) ?? null) } as Entry)
         checkField({ w, parent: up(parent) } as Entry, say)
+        c.site?.checkFileField?.(w, say)
       }
       // an island a component use put together: the use may have changed which island a part names, how it runs or what it is set to
       if (w.kind === 'island') {
@@ -2025,12 +2026,6 @@ const RANGE_CHECKED_MARK =
   'A range has no checked state, so its thumb has no checked look: remove style.checked.mark.'
 const SELECT_MARK =
   'Its mark is drawn only when the field has an icon: set props.icon, or remove mark.'
-/** One entry of `fileTypes`: a file name ending, a media type, or all of audio, image or video. */
-const FILE_TYPE = /^(\.[\w.+-]+|(audio|image|video)\/\*|[a-z]+\/[\w.+-]+)$/i
-const FILE_BARE =
-  "Without the browser's button a file field shows nothing to press: set props.icon, or remove appearance."
-const FILE_ICON = (key: string) =>
-  `A file field drawn as an icon shows no words, so ${key} does nothing: the icon takes its colour and size from mark, and the button its size from input.width and input.height.`
 const BUTTON_ICON_SIZE =
   "Its iconSize sizes the button's icon, and it has none: set props.icon, or remove iconSize."
 const SELECT_CHECKED_MARK =
@@ -2072,9 +2067,7 @@ function checkTickStyle(
     for (const k of ['appearance', 'mark'])
       if (d[k] !== undefined) {
         if (pick || file) {
-          if (k === 'appearance' && file && p.icon === undefined)
-            say(FILE_BARE, `${at}.appearance`)
-          else if (k === 'mark' && at === 'style.checked')
+          if (k === 'mark' && at === 'style.checked')
             say(SELECT_CHECKED_MARK, `${at}.mark`)
           else if (k === 'mark' && p.icon === undefined)
             say(SELECT_MARK, `${at}.mark`)
@@ -2102,13 +2095,6 @@ function checkTickStyle(
             'A select with an icon takes no input.width: set maxWidth on the field.',
             `${at}.input.width`,
           )
-    if (file && p.icon !== undefined) {
-      if (d.padding !== undefined) say(FILE_ICON('padding'), `${at}.padding`)
-      if (isObj(d.input))
-        for (const k of ['color', 'size', 'weight'])
-          if (d.input[k] !== undefined)
-            say(FILE_ICON(`input.${k}`), `${at}.input.${k}`)
-    }
     if (
       isObj(d.input) &&
       d.input.weight !== undefined &&
@@ -2245,15 +2231,6 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
   for (const k of ['fileTypes', 'multiple'])
     if (p[k] !== undefined && p.input !== 'file')
       say(`Only a file field takes ${k}.`, `props.${k}`)
-  if (
-    typeof p.fileTypes === 'string' &&
-    p.input === 'file' &&
-    !p.fileTypes.split(',').every(x => FILE_TYPE.test(x.trim()))
-  )
-    say(
-      'Its fileTypes is not a list of file name endings and media types with commas between, for example ".pdf,image/*".',
-      'props.fileTypes',
-    )
   if (p.days !== undefined && p.input !== 'date')
     say('Only a date field takes days.', 'props.days')
   else if (Array.isArray(p.days) && typeof p.value === 'string') {
@@ -2378,12 +2355,7 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
         else if (p.value > hi!)
           say('Its value is above its max.', 'props.value')
       }
-    } else if (p.input === 'file')
-      say(
-        'A file field takes no value: only the visitor chooses a file. Remove value.',
-        'props.value',
-      )
-    else if (
+    } else if (
       p.input === 'password' ||
       p.input === 'checkbox' ||
       p.input === 'switch'
@@ -3013,7 +2985,10 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         'One block is either announced or an alert: remove one.',
         'props.announce',
       )
-    if (w.kind === 'field') checkField(e, say)
+    if (w.kind === 'field') {
+      checkField(e, say)
+      c.site?.checkFileField?.(w, say)
+    }
     checkSettings(c, t, e, pr, say)
   }
   // a surface refuses any tool, and its client leaves this out
