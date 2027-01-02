@@ -121,6 +121,29 @@ test('a role is refused where the block has one already', () => {
   )
 })
 
+test('a use of a component that adds a status to an announced block is read out once', () => {
+  const site = siteWith([
+    {
+      ...node('u', 'instance'),
+      component: 'c',
+      overrides: { b: { props: { role: 'status' } } },
+    } as Node,
+  ])
+  site.components = [
+    {
+      id: 'c',
+      name: 'C',
+      root: block('box', { announce: true }),
+      props: [],
+      variants: [],
+    },
+  ] as never
+  const r = compilePage(site, 'home', { registry, mode: 'live' })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const tag = /<div[^>]* data-say[^>]*>/.exec(r.html)![0]
+  assert.doesNotMatch(tag, /role=/)
+})
+
 test('a surface takes a toolbar or a group, and announces by itself', () => {
   const on = (role: string) =>
     compileSurface(surfaceDoc(block('row', { role })), {

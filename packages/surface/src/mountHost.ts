@@ -1284,7 +1284,7 @@ function checkElement(e: unknown): void {
       (/^(aria-disabled|data-off)$/.test(name) &&
         /^(a|button|input|select|textarea)$/.test(e.tag)) ||
       (name === 'aria-disabled' &&
-        !/^(group|tablist)$/.test(e.attrs.role as string))
+        !/^(group|toolbar|tablist)$/.test(e.attrs.role as string))
     )
       no('an attribute', name)
     if (

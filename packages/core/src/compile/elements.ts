@@ -526,9 +526,11 @@ function container(b: Build, spec: KindSpec): HtmlNode {
     ctx.parts && layer === 'dialog'
       ? dialogName(w, id => !!ctx.targets?.has(id))
       : p.labelledBy
-  // a plug-in's kind may use the name for something else
+  // a plug-in's kind may use the name for something else, and `announce` reads the words out already
   const own =
-    tag === 'div' && DIR_CONTAINERS.includes(w.kind)
+    tag === 'div' &&
+    DIR_CONTAINERS.includes(w.kind) &&
+    !(p.role === 'status' && p.announce === true)
       ? str(p.role) || undefined
       : undefined
   const named: Attrs =
