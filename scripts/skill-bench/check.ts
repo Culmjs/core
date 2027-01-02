@@ -27,6 +27,15 @@ export function skillProblems(
     out.push(
       `Its description has ${said} characters on its line: write 1 to 1,024, as an agent picks a skill by it.`,
     )
+  // any other key may run code or widen what the agent may do, as `hooks` and `allowed-tools` do
+  for (const line of front.split('\n'))
+    if (!/^(name|description): /.test(line))
+      out.push(
+        `Its front matter has the line "${line.slice(0, 60)}": only name and description, each on one line.`,
+      )
+  // Claude Code runs the command in !`…` and in a block that starts with ```! as it opens the skill
+  if (/!`|(`{3,}|~{3,})\s*!/.test(text))
+    out.push('It has a command that runs as the skill is opened (!`…`).')
   const bytes = Buffer.byteLength(text)
   if (bytes > MAX_BYTES)
     out.push(`It has ${bytes} bytes, and the most is ${MAX_BYTES}.`)

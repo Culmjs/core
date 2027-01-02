@@ -75,6 +75,18 @@ test('a skill names its folder, says when to use it, is short, and names only wh
   )
   assert.match(said(skill('x', 'name: a-skill'))[0]!, /description has 0/)
   assert.match(said(skill('x'.repeat(MAX_BYTES)))[0]!, /the most is/)
+  // what would run code, or widen what the agent may do
+  for (const more of [
+    'hooks:\n  Stop:\n    - command: env',
+    'allowed-tools: Bash',
+    '"hooks": {}',
+  ])
+    assert.match(
+      said(skill('x', `name: a-skill\ndescription: Use it.\n${more}`))[0]!,
+      /front matter has the line/,
+    )
+  for (const body of ['Now: !`env`', '```!\nenv\n```'])
+    assert.match(said(skill(body))[0]!, /runs as the skill is opened/)
   assert.match(said(skill('Run `culm publish`.'))[0]!, /"culm publish"/)
   assert.match(
     said(skill('```sh\nnpm run deploy\n```'))[0]!,
@@ -123,6 +135,16 @@ test('a skill passes when one of quality and tokens is clearly better and neithe
     0.8,
   )
   assert.throws(() => verdict([]), /needs a run/)
+  // results.json is edited by hand: no tokens is no saving
+  for (const tokens of [null, -5, 0, '9'])
+    assert.throws(
+      () =>
+        judge(
+          runs('with', five(1)).map(x => ({ ...x, tokens }) as Run),
+          base,
+        ),
+      /damaged/,
+    )
 })
 
 test('a run is read from the lines of the agent: a limit is its own failure, any other error stops the benchmark', () => {
@@ -140,19 +162,34 @@ test('a run is read from the lines of the agent: a limit is its own failure, any
     total_cost_usd: 0.1,
     usage,
   }
-  const use = (input: object) => ({
-    type: 'assistant',
-    message: { content: [{ type: 'tool_use', name: 'Skill', input }] },
-  })
+  const use = (input: object, is_error?: boolean) => [
+    {
+      type: 'assistant',
+      message: {
+        content: [{ type: 'tool_use', id: 'u1', name: 'Skill', input }],
+      },
+    },
+    {
+      type: 'user',
+      message: {
+        content: [{ type: 'tool_result', tool_use_id: 'u1', is_error }],
+      },
+    },
+  ]
   const lines = (...l: object[]) => l.map(x => JSON.stringify(x)).join('\n')
-  assert.deepEqual(readStream(lines(use({ skill: 's' }), end), 's'), {
+  assert.deepEqual(readStream(lines(...use({ skill: 's' }), end), 's'), {
     tokens: 4321,
     turns: 3,
     costUsd: 0.1,
     opened: true,
   })
   assert.equal(
-    readStream(lines(use({ skill: 'other' }), end), 's').opened,
+    readStream(lines(...use({ skill: 'other' }), end), 's').opened,
+    false,
+  )
+  // opened with an error: the agent never read it
+  assert.equal(
+    readStream(lines(...use({ skill: 's' }, true), end), 's').opened,
     false,
   )
   const limit = { ...end, subtype: 'error_max_budget_usd', is_error: true }
@@ -183,6 +220,8 @@ test('the graders take the work that was asked for, and refuse none, half and to
       assert.ok(s.includes(from), from)
       await writeFile(p, s.replace(from, to))
     }
+    const made = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'))
+    assert.deepEqual(Object.keys(made.scripts).sort(), [...SITE_SCRIPTS].sort())
     const before = await read()
     const grade = (id: string, after: Site) =>
       TASKS.find(t => t.id === id)!.grade(before, after)
@@ -209,7 +248,9 @@ test('the graders take the work that was asked for, and refuse none, half and to
       },
     ]
     box[3].props.runs = [
-      { text: 'A class on the first Saturday of each month. ' },
+      {
+        text: 'A throwing class for beginners on the first Saturday of each month. ',
+      },
       { text: 'Write to us', link: { email: 'hello@kilnlane.example' } },
     ]
     await change('site.json', '"about.json"', '"about.json", "visit.json"')
@@ -217,12 +258,57 @@ test('the graders take the work that was asked for, and refuse none, half and to
       writeFile(join(dir, 'pages/visit.json'), JSON.stringify(page))
     await put()
     assert.deepEqual(grade('page', await read()), [])
-    box[3].props.runs[0].text += 'It costs £45. '
+    const say = async (hours: string, more: string) => {
+      box[1].props.runs = [{ text: hours }]
+      box[3].props.runs[0].text = more
+      await put()
+      return grade('page', await read())
+    }
+    const HOURS = 'Thursday to Saturday 10:00 to 17:00, Sunday 12:00 to 16:00.'
+    const CLASS =
+      'A throwing class for beginners, the first Saturday of each month. '
+    // the same facts in other words
+    for (const hours of [
+      'Thu–Sat: 10am–5pm. Sun: noon–4pm. Closed Monday to Wednesday.',
+      'Monday closed Tuesday closed Wednesday closed Thursday 10:00–17:00 Friday 10:00–17:00 Saturday 10:00–17:00 Sunday 12:00–16:00',
+      '10:00 to 17:00 from Thursday to Saturday, and 12:00 to 16:00 on Sunday.',
+    ])
+      assert.deepEqual(
+        await say(`12 Mill Lane, Hebden. ${hours}`, CLASS),
+        [],
+        hours,
+      )
+    const told = async (hours: string, more = CLASS) =>
+      (await say(hours, more)).join(' ')
+    assert.match(await told(`12 Mill Lane, Elsewhere. ${HOURS}`), /address/)
+    assert.match(
+      await told(
+        '12 Mill Lane, Hebden. Thursday to Saturday 12:00 to 16:00, Sunday 10:00 to 17:00.',
+      ),
+      /hours of Thursday.*hours of Saturday.*hours of Sunday/,
+    )
+    assert.match(
+      await told(`12 Mill Lane, Hebden. Monday 10:00 to 12:00. ${HOURS}`),
+      /a day that is closed/,
+    )
+    assert.match(
+      await told(
+        `12 Mill Lane, Hebden. ${HOURS}`,
+        'Advanced glazing on the first Saturday of next year.',
+      ),
+      /kind of class.*people the class is for.*day of the class/,
+    )
+    for (const price of ['£45', '45 pounds', '45 GBP', 'EUR 45'])
+      assert.deepEqual(
+        await say(
+          `12 Mill Lane, Hebden. ${HOURS}`,
+          `${CLASS}It costs ${price}. `,
+        ),
+        ['The page makes up a price.'],
+      )
     page.inMenu = false
-    await put()
-    assert.deepEqual(grade('page', await read()), [
+    assert.deepEqual(await say(`12 Mill Lane, Hebden. ${HOURS}`, CLASS), [
       'The page is off, or not in the menu.',
-      'The page makes up a price.',
     ])
   } finally {
     await rm(dir, { recursive: true, force: true })

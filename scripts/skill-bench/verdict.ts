@@ -39,7 +39,22 @@ const median = (list: number[]) => {
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2
 }
 
+const amount = (n: unknown) =>
+  typeof n === 'number' && Number.isFinite(n) && n >= 0
+/** Whether it is a run: results.json is a file anyone can edit. */
+const isRun = (r: Run) =>
+  typeof r?.task === 'string' &&
+  (r.arm === 'with' || r.arm === 'without') &&
+  Array.isArray(r.problems) &&
+  r.problems.every(p => typeof p === 'string') &&
+  amount(r.tokens) &&
+  r.tokens > 0 &&
+  [r.turns, r.costUsd, r.seconds].every(amount) &&
+  typeof r.opened === 'boolean'
+
 export function verdict(runs: readonly Run[]): Verdict {
+  if (!Array.isArray(runs) || !runs.every(isRun))
+    throw new Error('A run is damaged: run the benchmark again.')
   const of = (arm: Arm, task?: string) =>
     runs.filter(r => r.arm === arm && (task === undefined || r.task === task))
   const tasks = [...new Set(runs.map(r => r.task))]

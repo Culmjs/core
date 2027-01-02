@@ -40,7 +40,7 @@ export async function culmCommands(): Promise<string[]> {
   return [...new Set([...help.matchAll(/^ {2}([a-z]+)\b/gm)].map(m => m[1]!))]
 }
 /** The scripts of a new site's package.json. */
-export const SITE_SCRIPTS = ['dev', 'build', 'check']
+export const SITE_SCRIPTS = ['dev', 'build', 'check', 'mcp']
 
 const TOOLS = ['describe', 'write', 'find', 'measure', 'build', 'render'].map(
   t => `mcp__culm__${t}`,
@@ -74,6 +74,14 @@ const ENV = [
   'ANTHROPIC_API_KEY',
 ]
 
+type Part = {
+  type: string
+  id?: string
+  name?: string
+  input?: { skill?: string }
+  tool_use_id?: string
+  is_error?: boolean | null
+}
 /** What `claude --output-format stream-json` said: the last line is the result. Throws when the agent could not work at all. */
 export function readStream(
   out: string,
@@ -89,6 +97,9 @@ export function readStream(
   if (!end || (end.is_error && !limit))
     throw new Error(`The agent did not run: ${end?.result ?? out.slice(-500)}`)
   const u = end.usage
+  const parts: Part[] = lines.flatMap(l =>
+    Array.isArray(l.message?.content) ? l.message.content : [],
+  )
   return {
     tokens:
       u.input_tokens +
@@ -97,14 +108,15 @@ export function readStream(
       u.output_tokens,
     turns: end.num_turns,
     costUsd: end.total_cost_usd,
-    opened: lines.some(
-      l =>
-        l.type === 'assistant' &&
-        l.message.content.some(
-          (c: { type: string; name?: string; input?: { skill?: string } }) =>
-            c.type === 'tool_use' &&
-            c.name === 'Skill' &&
-            c.input?.skill === skill,
+    // a call that was refused leaves the skill unread
+    opened: parts.some(
+      c =>
+        c.type === 'tool_use' &&
+        c.name === 'Skill' &&
+        c.input?.skill === skill &&
+        parts.some(
+          r =>
+            r.type === 'tool_result' && r.tool_use_id === c.id && !r.is_error,
         ),
     ),
     ...(limit && { stopped: `The agent was stopped: ${end.subtype}.` }),
@@ -154,6 +166,9 @@ async function once(
           MCP,
           '--allowedTools',
           ['Skill', ...TOOLS].join(','),
+          // a second lock: check.ts already refuses a skill with either
+          '--settings',
+          '{"disableAllHooks":true,"disableSkillShellExecution":true}',
         ),
       task.prompt,
     )

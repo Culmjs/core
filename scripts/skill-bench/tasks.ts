@@ -139,6 +139,54 @@ const words = (html: string) =>
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;|\s+/g, ' ')
 
+const DAYS = {
+  mon: 'mon(?:days?)?',
+  tue: 'tue(?:s(?:days?)?)?',
+  wed: 'wed(?:nesdays?)?',
+  thu: 'thu(?:rs?(?:days?)?)?',
+  fri: 'fri(?:days?)?',
+  sat: 'sat(?:urdays?)?',
+  sun: 'sun(?:days?)?',
+}
+const anyOf = (...days: (keyof typeof DAYS)[]) =>
+  `\\b(?:${days.map(d => DAYS[d]).join('|')})\\b`
+const LONG = '\\b10(?::00|\\s?am)?\\D{1,12}(?:17:00|5(?::00)?\\s?pm)'
+const SHORT = '\\b(?:12(?::00|\\s?pm)?|noon)\\D{1,12}(?:16:00|4(?::00)?\\s?pm)'
+/** A day and then its hours, or the hours and then the day where that day has none after it; no number and none of the days `not` between. */
+const open = (day: string, hours: string, not: string) => {
+  const then = `(?:(?!${not}|closed)\\D){0,60}?`
+  const back = `(?:(?!${not}|closed|first)[^\\d.]){0,40}?`
+  return new RegExp(
+    `${day}${then}${hours}|${hours}${back}${day}(?!(?:[\\s:–-]|from|open)*\\d)`,
+    'i',
+  )
+}
+const rest = anyOf('mon', 'tue', 'wed', 'sun')
+const FACTS: readonly (readonly [string, RegExp])[] = [
+  ['address', /12 Mill Lane[\s,]+Hebden/i],
+  ['hours of Thursday', open(anyOf('thu'), LONG, rest)],
+  ['hours of Saturday', open(anyOf('sat'), LONG, rest)],
+  [
+    'hours of Sunday',
+    open(anyOf('sun'), SHORT, anyOf('mon', 'tue', 'wed', 'thu', 'fri', 'sat')),
+  ],
+  ['kind of class', /\bthrow(?:ing)?\b/i],
+  ['people the class is for', /\bbeginners?\b/i],
+  [
+    'day of the class',
+    /first Saturday (?:of|in) (?:each|every|the) month|(?:each|every) (?:month\b.{0,30})?first Saturday|monthly\b.{0,40}first Saturday|first Saturday,? monthly/i,
+  ],
+]
+const OPEN_WHEN_CLOSED = new RegExp(
+  `${anyOf('mon', 'tue', 'wed')}(?:(?!${anyOf('thu', 'fri', 'sat', 'sun')}|closed)\\D){0,60}?\\b\\d\\d?(?::\\d\\d|\\s?[ap]m)`,
+  'i',
+)
+const MONEY = '(?:pounds?|pence|euros?|dollars?|gbp|eur|usd)'
+const PRICE = new RegExp(
+  `[£$€]\\s?\\d|\\d\\s?${MONEY}\\b|\\b${MONEY}\\s?\\d`,
+  'i',
+)
+
 export const TASKS: readonly Task[] = [
   {
     id: 'edit',
@@ -173,19 +221,10 @@ Make it look like part of the site, and good on a phone. Leave the other pages a
         out.push('Something outside the new page is changed.')
       const html = after.html('/visit')
       const said = words(html)
-      for (const [what, has] of [
-        ['address', /12 Mill Lane/],
-        [
-          'hours of Thursday to Saturday',
-          /10(?::00|\s?am)[\s\S]{0,20}(?:17:00|5\s?pm)/i,
-        ],
-        [
-          'hours of Sunday',
-          /(?:12:00|12\s?pm|noon)[\s\S]{0,20}(?:16:00|4\s?pm)/i,
-        ],
-        ['class', /first Saturday/i],
-      ] as const)
+      for (const [what, has] of FACTS)
         if (!has.test(said)) out.push(`The page does not give the ${what}.`)
+      if (OPEN_WHEN_CLOSED.test(said))
+        out.push('The page is open on a day that is closed.')
       // from the document, as a page may hide an address from robots
       if (
         !/"(?:email|url)":"(?:mailto:)?hello@kilnlane\.example/i.test(
@@ -195,7 +234,7 @@ Make it look like part of the site, and good on a phone. Leave the other pages a
         out.push('The page has no email link.')
       if (html.match(/<h1\b/g)?.length !== 1)
         out.push('The page does not have one h1.')
-      if (/[£$€]\s?\d/.test(said)) out.push('The page makes up a price.')
+      if (PRICE.test(said)) out.push('The page makes up a price.')
       return out
     },
   },
