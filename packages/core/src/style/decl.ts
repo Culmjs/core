@@ -29,7 +29,13 @@ import {
   whenDecls,
   type WhenPart,
 } from '../document/layers.ts'
-import { LINKABLE, specFor, takesLayer } from '../document/kinds.ts'
+import {
+  focusScrolls,
+  LINKABLE,
+  scrolls,
+  specFor,
+  takesLayer,
+} from '../document/kinds.ts'
 
 export { STATES, declsOf }
 
@@ -2380,11 +2386,13 @@ export function checkStyle(
   extraKinds?: ReadonlyMap<string, KindSpec>,
   /** The node carries a `link` (a row, column or box then takes the `focus` layer and the `outline` decl, see `specFor`). */
   linked = false,
+  /** The part this change is for scrolls by its own style: the change then takes the `focus` layer too. */
+  scrolling = false,
 ): { style?: Style; problems: string[] } {
   const problems: string[] = []
   const style: Style = {}
   if (!isObj(s)) return { problems: ['style must be an object'] }
-  const spec = specFor(kind, linked, extraKinds)
+  const spec = specFor(kind, linked, extraKinds, scrolling || scrolls(s))
   if (!spec) return { problems: [`${kind} is not a known kind`] }
   const allowed = allowedStyles(spec)
   for (const key of Object.keys(s))
@@ -2512,9 +2520,13 @@ export function checkStyle(
     if (!UNIVERSAL.includes(st) && !takesLayer(spec, st)) {
       problems.push(
         `style.${st} does not apply to ${kind}` +
-          (LINKABLE.includes(kind) && (st === 'focus' || st === 'darkFocus')
-            ? ' unless it has a link'
-            : ''),
+          (st !== 'focus' && st !== 'darkFocus'
+            ? ''
+            : LINKABLE.includes(kind)
+              ? ' unless it has a link or scrolls'
+              : focusScrolls(kind, extraKinds)
+                ? ' unless it scrolls'
+                : ''),
       )
       continue
     }

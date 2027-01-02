@@ -1125,8 +1125,10 @@ export function styleBad(
   style: unknown,
   /** The node carries a `link` (see `specFor`). */
   linked = false,
+  /** The part a change is for scrolls by its own style. */
+  scrolling = false,
 ): { message: string; path: string }[] {
-  const r = checkStyle(kind, style, c.styles, c.kinds, linked)
+  const r = checkStyle(kind, style, c.styles, c.kinds, linked, scrolling)
   const out = r.problems.map(p => ({
     message: `Its ${p}.`,
     path: /^style(?:\.[A-Za-z0-9_]+|\[\d+\])*/.exec(p)?.[0] ?? 'style',

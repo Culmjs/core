@@ -5,7 +5,7 @@ import {
   type KindSpec,
   type Node,
 } from '../document/index.ts'
-import { MAX_ROWS } from '../document/kinds.ts'
+import { MAX_ROWS, scrolls } from '../document/kinds.ts'
 import {
   BIND_KEY,
   CONTROL_FIELDS,
@@ -173,6 +173,7 @@ export function overrideBad(
       o.style,
       (isObj(o.props) && o.props.link !== undefined) ||
         part?.props?.link !== undefined,
+      scrolls(part?.style),
     )
     if (p.length) return `has a style that is not allowed: ${p[0].message}`
   }
