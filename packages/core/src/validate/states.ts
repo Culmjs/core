@@ -7,7 +7,7 @@ import {
 import { slotOf } from '../document/components.ts'
 import { LAYERS } from '../document/kinds.ts'
 import { panelShows, tabSets, tabsOf } from '../document/tabs.ts'
-import { isObj } from '../document/rules.ts'
+import { choices, isObj } from '../document/rules.ts'
 import {
   isListTool,
   LIST_TOOLS,
@@ -287,7 +287,7 @@ function followsBad(
   s: StateDecl,
 ): string | undefined {
   const says = `The state "${s.name}"`
-  const named = `${says} follows "${String(s.follows).slice(0, 40)}"`
+  const named = `${says} follows ${choices([s.follows])}`
   const inside = t.entries.find(x => x.w.id === s.follows)
   let copied = false
   let a: Entry | null | undefined = inside
@@ -481,7 +481,7 @@ function filmProblems(
     )
   )
     say(
-      `A film that plays by itself needs a way to stop it: leave its controls on, or add a button with do: { "pause": ${JSON.stringify(e.w.id)} }.`,
+      `A film that plays by itself needs a way to stop it: leave its controls on, or add a button with do: { "pause": ${JSON.stringify(e.w.id ?? 'the id of the video')} }.`,
       'props.controls',
     )
   if (

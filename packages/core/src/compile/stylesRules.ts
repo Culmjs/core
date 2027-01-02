@@ -307,10 +307,11 @@ export const hasOwnBox = (st: Style): boolean =>
 export const pick = (
   d: Decl | undefined,
   keys: readonly (keyof Decl)[],
-): Decl =>
-  Object.fromEntries(
-    keys.filter(k => d?.[k] !== undefined).map(k => [k, d![k]]),
-  )
+): Decl => {
+  const out: Record<string, unknown> = {}
+  if (d) for (const k of keys) if (d[k] !== undefined) out[k] = d[k]
+  return out
+}
 export const TF = STYLE_GROUPS.TRANSFORM
 /** A number that is safe to write: finite, else the fallback. */
 export const fin = (v: unknown, d = 0): number =>
@@ -458,6 +459,12 @@ export const LOOPS = {
     anim: 'background-image:linear-gradient(110deg,currentColor calc(50% - 3ch - 40px),color-mix(in oklab,currentColor 60%,transparent) calc(50% - 1.5ch - 20px),color-mix(in oklab,currentColor 20%,transparent) 50%,color-mix(in oklab,currentColor 60%,transparent) calc(50% + 1.5ch + 20px),currentColor calc(50% + 3ch + 40px));background-size:calc(200% + 6ch + 80px) 100%;background-repeat:no-repeat;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:s-lp-shimmer 2s linear infinite',
   },
 }
+/**
+ * Pauses the animations of `loops` while they are away from the window, in a browser with animation triggers; another plays them all the time.
+ * A view timeline goes by the place in the page, which says nothing of a block that is held to the window or in a layer: in there (`held`) they always play.
+ */
+export const offScreen = (loops: string[], held: string[]) =>
+  `@supports (timeline-trigger:--s-iv view()){${loops.map(c => `.${c}`).join(',')}{timeline-trigger:--s-iv view(block -50%);animation-trigger:var(--s-tr,--s-iv play pause)}${['dialog', '[popover]', ...held.map(c => `.${c}`)].join(',')}{--s-tr:none}}`
 /** A shimmer's band in the dark scheme: shadcn's brighter centre (the letters' colour lifted to at least .8 lightness and 0.4 more opaque) in the same stops as the light band. */
 const DARK_HI =
   'oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4))'
@@ -592,25 +599,33 @@ export const dropdownRules =
       : '')
 /** An item of a divided block that is no motion mark. */
 const ITEM = ':not([data-cm-m])'
-/** The lines of a divided block for one layout: `x` (side by side), `y` (stacked) or `gN` (a grid of N columns). */
-const lines = (sel: string, g: string) =>
-  g === 'x'
-    ? `${sel}>${ITEM}+${ITEM}{border-inline-start-width:1px}`
+/** The lines of a divided block for one layout: `x` (side by side), `y` (stacked) or `gN` (a grid of N columns). `side` pins the inline divider to the container's start edge when a child overrides direction. */
+const lines = (sel: string, g: string, side?: 'left' | 'right') => {
+  const edge = side ? `border-${side}-width` : 'border-inline-start-width'
+  return g === 'x'
+    ? `${sel}>${ITEM}+${ITEM}{${edge}:1px}`
     : g === 'y'
       ? `${sel}>${ITEM}+${ITEM}{border-top-width:1px}`
-      : `${sel}>:nth-child(n+${+g.slice(1) + 1} of ${ITEM}){border-top-width:1px}${g === 'g1' ? '' : `${sel}>:not(:nth-child(${g.slice(1)}n+1 of ${ITEM})){border-inline-start-width:1px}`}`
+      : `${sel}>:nth-child(n+${+g.slice(1) + 1} of ${ITEM}){border-top-width:1px}${g === 'g1' ? '' : `${sel}>:not(:nth-child(${g.slice(1)}n+1 of ${ITEM})){${edge}:1px}`}`
+}
 /** The lines of a layer that lays a divided block out another way: the ones written before go first, at the weight they were written with (the first item has none). */
-export const turnedLines = (sel: string, g: string) =>
-  `${sel}>${ITEM}+${ITEM}{border-width:0}${lines(sel, g)}`
+export const turnedLines = (sel: string, g: string, side?: 'left' | 'right') =>
+  `${sel}>${ITEM}+${ITEM}{border-width:0}${lines(sel, g, side)}`
 /** The same, in the media block of a width layer. */
-export const turnedAt = (v: keyof typeof ENDS, sel: string, g: string) =>
-  `@media (max-width:${ENDS[v]}px){${turnedLines(sel, g)}}`
+export const turnedAt = (
+  v: keyof typeof ENDS,
+  sel: string,
+  g: string,
+  side?: 'left' | 'right',
+) => `@media (max-width:${ENDS[v]}px){${turnedLines(sel, g, side)}}`
 /** `divide`: a thin line where the items of a row, a column, a list or a grid touch. `sigs` is the layout of each layer, widest first (base, tablet, md, sm, phone), as `lines` takes it; a layer is written only where it differs from the one before. */
 export const divideRules =
-  (sigs: [string, string, string, string, string]) => (cls: string) => {
-    let css = `.${cls}>${ITEM}{border:0 solid var(--s-line)}${lines(`.${cls}`, sigs[0])}`
+  (sigs: [string, string, string, string, string], side?: 'left' | 'right') =>
+  (cls: string) => {
+    let css = `.${cls}>${ITEM}{border:0 solid var(--s-line)}${lines(`.${cls}`, sigs[0], side)}`
     for (const [i, v] of WIDTH_LAYERS.entries())
-      if (sigs[i + 1] !== sigs[i]) css += turnedAt(v, `.${cls}`, sigs[i + 1]!)
+      if (sigs[i + 1] !== sigs[i])
+        css += turnedAt(v, `.${cls}`, sigs[i + 1]!, side)
     return css
   }
 /** The links of a menu answering a pointer or focus (style `linkHover`; the layers write the --s-lh-* values this reads). Radius and room are on every link, so nothing shifts on hover. */

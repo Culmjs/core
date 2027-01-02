@@ -750,41 +750,44 @@ async function pixelsUnder(
     const [w, h] = await page.evaluate<[number, number]>(
       '[Math.max(document.documentElement.scrollWidth, innerWidth), document.documentElement.scrollHeight]',
     )
-    const tiles = new Map<number, ReturnType<typeof decodePng>>()
-    const getTile = async (tileIdx: number) => {
-      let img = tiles.get(tileIdx)
-      if (!img) {
-        const y0 = tileIdx * MAX_HEIGHT
-        const th = Math.min(MAX_HEIGHT, Math.max(1, h - y0))
-        img = decodePng(await page.screenshot({ x: 0, y: y0, w, h: th }))
-        tiles.set(tileIdx, img)
-      }
-      return img
+    /** The rows a rect is sampled at, on the page. */
+    const rowsOf = ([, t, , b]: Rect) =>
+      [0, 1, 2].map(j =>
+        Math.min(
+          Math.max(h - 1, 0),
+          Math.max(0, Math.round(t + ((b - t) * (j + 0.5)) / 3)),
+        ),
+      )
+    const rows = rects.flatMap(rowsOf)
+    // one picture for each tile, from its first sampled row to its last, at the full width: one that starts further in may be drawn differently
+    const tiles = new Map<
+      number,
+      ReturnType<typeof decodePng> & { y: number }
+    >()
+    for (const tile of new Set(rows.map(y => Math.floor(y / MAX_HEIGHT)))) {
+      const of = rows.filter(y => Math.floor(y / MAX_HEIGHT) === tile)
+      const y = of.reduce((a, b) => Math.min(a, b))
+      const last = of.reduce((a, b) => Math.max(a, b))
+      const png = await page.screenshot({ x: 0, y, w, h: last - y + 1 })
+      tiles.set(tile, { y, ...decodePng(png) })
     }
-    const results: string[][] = []
-    for (const [l, t, r, b] of rects) {
+    const results = rects.map(rect => {
+      const [l, , r] = rect
+      const ys = rowsOf(rect)
       const out: string[] = []
       for (let i = 0; i <= 8; i++)
-        for (let j = 0; j <= 2; j++) {
-          const cy = Math.min(
-            Math.max(h - 1, 0),
-            Math.max(0, Math.round(t + ((b - t) * (j + 0.5)) / 3)),
-          )
-          const tileIdx = Math.floor(cy / MAX_HEIGHT)
-          const img = await getTile(tileIdx)
+        for (const cy of ys) {
+          const img = tiles.get(Math.floor(cy / MAX_HEIGHT))!
           const x = Math.min(
             img.width - 1,
             Math.max(0, Math.round(l + ((r - l) * i) / 8)),
           )
-          const y = Math.min(
-            img.height - 1,
-            Math.max(0, cy - tileIdx * MAX_HEIGHT),
-          )
+          const y = Math.min(img.height - 1, cy - img.y)
           const o = (y * img.width + x) * 4
           out.push(hex([img.rgba[o]!, img.rgba[o + 1]!, img.rgba[o + 2]!]))
         }
-      results.push(out)
-    }
+      return out
+    })
     return results
   } finally {
     await page

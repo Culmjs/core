@@ -15,13 +15,13 @@ import {
   rmdir,
   stat,
   utimes,
-  writeFile,
 } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, sep } from 'node:path'
+import { hostname } from 'node:os'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Limits, Registry, SiteDocument } from '@culmjs/core'
 import type { ApplyResult, SiteStore } from '@culmjs/core/ops'
-import { loadFiles, loadFolder, readFolder } from './load.ts'
+import { keepFolder, loadFiles, loadFolder, readFolder } from './load.ts'
 import type { Loaded } from './load.ts'
 import { readLimits, type Located } from './plugins.ts'
 import { parseFile } from './jsonc.ts'
@@ -59,22 +59,31 @@ const sameDoc = (
 
 export const KEPT_REVISIONS = 200
 export const LOCK_STALE_MS = 60_000
+const EMPTY_LOCK_GRACE_MS = 500
+const LOCK_NOTICE_MS = 3000
 /** Where a commit in flight records what it will rename, from before its first rename until the commit is done. */
 export const journalFile = (dir: string) => join(dir, '.culm', 'journal.json')
 /**
  * What a reader takes before and after its reads to know that no commit touched the folder between them, or undefined while a commit's
  * journal is present. A commit writes its journal before it renames a file, writes the head (`.culm/head`, which a first commit
  * creates) before it removes the journal, and holds the lock throughout: a commit that began or ended between two marks left the
- * journal at one of them or changed the head. shortcut: a commit that failed after some renames and was rolled back, entirely between
- * two marks, leaves the same mark and is not seen.
+ * journal at one of them or changed the head. A commit that is rolled back writes the same head again, as a new file, so the mark
+ * holds which file it is too.
  */
-export const commitMark = async (dir: string) =>
-  (await access(journalFile(dir)).then(
+export const commitMark = async (dir: string) => {
+  const there = await access(journalFile(dir)).then(
     () => true,
     () => false,
-  ))
-    ? undefined
-    : await plainText(join(dir, '.culm', 'head')).catch(() => '')
+  )
+  if (there) return undefined
+  const head = join(dir, '.culm', 'head')
+  try {
+    const { ino, mtimeNs } = await lstat(head, { bigint: true })
+    return `${ino} ${mtimeNs} ${await plainText(head)}`
+  } catch {
+    return ''
+  }
+}
 
 /** Whether `.culm/journal.json` is there and is not a journal: not JSON, or not an object that lists `paths`. A commit writes its journal whole, so this is damage, not a commit under way; recovery does not guess at it and a commit's next journal replaces it. */
 export const journalDamaged = async (dir: string) => {
@@ -124,6 +133,7 @@ type Rec = {
   result?: ApplyResult
   time: number
 }
+type Records = Map<number, Rec>
 type State =
   | { kind: 'fresh'; stale?: true }
   | { kind: 'ok'; revision: number; rec: Rec }
@@ -152,16 +162,16 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const code = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code
 const HEX = /^[0-9a-f]{64}$/
 const RECORD = /^(\d+)\.json$/
-/** What `putAtomic` calls a temporary file, and `culm add` its staging folder. */
-const TEMPORARY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+/** Temporary writes, the old file held by `writeFolderFile`, and staging for `culm add`. */
+const TEMPORARY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\.old)?$/
 const STAGING = /^add-\w{6}$/
 const isPlain = (path: string) =>
   lstat(path).then(
     s => s.isFile(),
     () => false,
   )
-/** The text of a file Culm keeps in `.culm/`: never what a link there names. */
-async function plainText(path: string) {
+/** Read a plain file without following a link. */
+export async function plainText(path: string) {
   if (!(await lstat(path)).isFile())
     throw new Error(`${path} is not a plain file.`)
   return readFile(path, { encoding: 'utf8', flag: NO_LINK })
@@ -237,7 +247,8 @@ async function restoreLinksSafe(
   }
 }
 
-const alive = (pid: unknown) => {
+/** Treat an unknown or inaccessible process as alive. */
+export const processAlive = (pid: unknown) => {
   if (typeof pid !== 'number') return true
   try {
     process.kill(pid, 0)
@@ -247,17 +258,36 @@ const alive = (pid: unknown) => {
   }
 }
 
+/** A folder lock this process took. */
+type Lock = {
+  /** Whether it is still this holder's: one that was stopped for longer than LOCK_STALE_MS may have lost it to another writer. */
+  held(): Promise<boolean>
+  release(): Promise<void>
+}
+/** Asked directly before each change a commit or a recovery makes, so a holder that lost its lock changes nothing more. */
+const stillHeld = async (lock: Lock) => {
+  if (!(await lock.held()))
+    throw new Error(
+      'This write was stopped for so long that another one took the folder lock over.',
+    )
+}
+
+/** With `lock`, the file is put in place only while that lock is held. */
 async function putAtomic(
   culm: string,
   path: string,
   body: string | Uint8Array,
+  lock?: Lock,
 ) {
   const old = await lstat(path).catch(e => {
     if (code(e) !== 'ENOENT') throw e
   })
   const mode = old?.isFile() ? old.mode & 0o777 : undefined
   if (mode !== undefined && (mode & 0o222) === 0)
-    throw new Error(`Cannot overwrite ${path} because it is read-only.`)
+    // named from the site's folder: an agent reads this, maybe on another computer
+    throw new Error(
+      `Cannot overwrite ${relative(dirname(culm), path).split(sep).join('/')} because it is read-only.`,
+    )
 
   const tmp = join(culm, 'tmp', randomUUID())
   await mkdir(dirname(tmp), { recursive: true })
@@ -271,6 +301,9 @@ async function putAtomic(
     } finally {
       await fh.close()
     }
+    // after the temporary file is there: a writer that takes the lock over from now on removes it first (`acquireLock`), so this
+    // rename is done before that writer reads anything, or it fails
+    if (lock) await stillHeld(lock)
     await rename(tmp, path)
   } catch (e) {
     await rm(tmp, { force: true }).catch(() => {})
@@ -278,24 +311,12 @@ async function putAtomic(
   }
 }
 
-/** Whether a lock file's written time, modification time, and pid mark it as stale. */
-const lockStale = (cur: string, touched: number, now: () => number) => {
-  let info: { pid?: unknown; time?: number }
-  try {
-    info = JSON.parse(cur)
-  } catch {
-    info = {}
-  }
-  const time = Math.max(info.time ?? 0, touched)
-  return now() - time > LOCK_STALE_MS || !alive(info.pid)
-}
+/** Where a process id means something: a container, or Linux inside Windows (which has the host name of Windows), has ids of its own. */
+const host = () => `${process.platform} ${hostname()}`
 
-/** Writes `payload` into an exclusively opened lock file, closing and removing `path` if the write or close fails. */
-async function finishLockFile(
-  fh: Awaited<ReturnType<typeof open>>,
-  path: string,
-  payload: string,
-) {
+/** If writing fails, remove only the file we opened. Another writer may have taken over. */
+async function createLockFile(path: string, payload: string) {
+  const fh = await open(path, 'wx')
   try {
     await fh.writeFile(payload)
     await fh.close()
@@ -313,6 +334,96 @@ async function finishLockFile(
   }
 }
 
+/** Publish the complete file where possible. On disks without hard links, open exclusively before writing. */
+async function linkLock(from: string, path: string, payload?: string) {
+  try {
+    await link(from, path)
+  } catch (e) {
+    if (!['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM'].includes(code(e) ?? ''))
+      throw e
+    await createLockFile(path, payload ?? (await readFile(from, 'utf8')))
+  }
+}
+
+/** Only a takeover under the gate may replace an existing file. */
+async function writeLock(
+  path: string,
+  now: () => number,
+  token: string,
+  mode: 'create' | 'replace',
+) {
+  const tmp = join(dirname(path), `lock.${token}`)
+  const payload = JSON.stringify({
+    pid: process.pid,
+    host: host(),
+    time: now(),
+    token,
+  })
+  await createLockFile(tmp, payload)
+  try {
+    if (mode === 'replace') await rename(tmp, path)
+    else await linkLock(tmp, path, payload)
+  } finally {
+    await rm(tmp, { force: true }).catch(() => {})
+  }
+}
+
+function lockStale(
+  cur: string,
+  touched: number,
+  now: number,
+  unchanged: number,
+) {
+  // Older writers and disks without hard links open the lock before filling it.
+  if (cur === '') return unchanged >= EMPTY_LOCK_GRACE_MS
+  let info: { pid?: unknown; host?: unknown; time?: number }
+  try {
+    info = JSON.parse(cur)
+  } catch {
+    info = {}
+  }
+  const time = Math.max(info?.time ?? 0, touched)
+  return (
+    now - time > LOCK_STALE_MS ||
+    unchanged >= LOCK_STALE_MS ||
+    // a process that is not found here may live on another host; a lock of an older Culm names none and is taken for one of ours
+    ((info?.host ?? host()) === host() && !processAlive(info?.pid))
+  )
+}
+
+/** Wait for a stale lock and return its text, or undefined if it went away.
+ * With no poll interval, recheck once under the takeover lock without waiting. */
+function watchLock(path: string, now: () => number) {
+  const start = performance.now()
+  let reported = false
+  let last: { cur: string; touched: number; since: number } | undefined
+  return async (pollMs = 0) => {
+    for (;;) {
+      const cur = await readFile(path, 'utf8').catch(() => undefined)
+      if (cur === undefined) return
+      const touched = await stat(path).then(
+        s => s.mtimeMs,
+        () => undefined,
+      )
+      if (touched === undefined) return
+      const at = performance.now()
+      // A live holder refreshes mtime. If the pid is reused and the clock goes
+      // back, elapsed time still bounds the wait for an unchanged lock.
+      if (last?.cur !== cur || last.touched !== touched)
+        last = { cur, touched, since: at }
+      if (lockStale(cur, touched, now(), at - last.since)) return cur
+      if (!pollMs) return
+      if (!reported && at - start >= LOCK_NOTICE_MS) {
+        console.error(
+          `Waiting for the folder lock at ${path} to be released or expire.`,
+        )
+        reported = true
+      }
+      await sleep(pollMs)
+    }
+  }
+}
+
 /** Serializes stale lock takeovers and lock releases under `.culm/lock.takeover` so an active successor lock is never transiently absent. */
 async function withTakeoverLock<T>(
   culm: string,
@@ -321,12 +432,14 @@ async function withTakeoverLock<T>(
   options: { missingOk?: boolean } = {},
 ): Promise<T | undefined> {
   const path = join(culm, 'lock.takeover')
+  const stale = watchLock(path, now)
   let missed = 0
   for (;;) {
     const token = randomUUID()
-    let fh: Awaited<ReturnType<typeof open>> | undefined
+    let acquired = false
     try {
-      fh = await open(path, 'wx')
+      await writeLock(path, now, token, 'create')
+      acquired = true
     } catch (e) {
       if (code(e) !== 'EEXIST') {
         const going = code(e) === 'ENOENT' || code(e) === 'EINVAL'
@@ -338,12 +451,7 @@ async function withTakeoverLock<T>(
         throw e
       }
     }
-    if (fh) {
-      await finishLockFile(
-        fh,
-        path,
-        JSON.stringify({ pid: process.pid, time: now(), token }),
-      )
+    if (acquired) {
       try {
         return await fn()
       } finally {
@@ -352,25 +460,16 @@ async function withTakeoverLock<T>(
       }
     }
     missed = 0
-    const cur = await readFile(path, 'utf8').catch(() => undefined)
+    const cur = await stale(10)
     if (cur === undefined) continue
-    const touched = await stat(path).then(
-      s => s.mtimeMs,
-      () => undefined,
-    )
-    if (touched === undefined) continue
-    if (!lockStale(cur, touched, now)) {
-      await sleep(10)
-      continue
-    }
     const gone = join(culm, `lock.${randomUUID()}`)
     try {
       await rename(path, gone)
     } catch {
       continue
     }
-    if ((await readFile(gone, 'utf8').catch(() => '')) !== cur)
-      await link(gone, path).catch(() => undefined)
+    const moved = await readFile(gone, 'utf8').catch(() => undefined)
+    if (moved !== cur) await linkLock(gone, path, moved).catch(() => undefined)
     await rm(gone, { force: true })
   }
 }
@@ -381,13 +480,11 @@ const makeCulm = (culm: string) =>
     if (code(e) !== 'ENOENT') throw e
   })
 
-async function acquireLock(
-  culm: string,
-  now: () => number,
-): Promise<() => Promise<void>> {
+async function acquireLock(culm: string, now: () => number): Promise<Lock> {
   const lockPath = join(culm, 'lock')
+  const stale = watchLock(lockPath, now)
   await makeCulm(culm)
-  const hold = (token: string) => {
+  const hold = (token: string): Lock => {
     // a live holder keeps its lock fresh, so only a holder that died or hung is ever taken over as stale. It only touches the
     // file's time, never replaces it: a holder that stalled and was taken over then keeps its successor's lock fresh, which is
     // harmless, and can never put its own lock in the successor's place
@@ -399,7 +496,15 @@ async function acquireLock(
       LOCK_STALE_MS / 3,
     )
     fresh.unref()
-    return async () => {
+    const held = async () => {
+      try {
+        return (await readFile(lockPath, 'utf8')).includes(token)
+      } catch (e) {
+        if (code(e) === 'ENOENT') return false
+        throw e
+      }
+    }
+    const release = async () => {
       clearInterval(fresh)
       // a refresh under way would write the lock back after it is removed
       await beat
@@ -415,13 +520,49 @@ async function acquireLock(
         { missingOk: true },
       )
     }
+    return { held, release }
+  }
+  /**
+   * The lock just taken, once no temporary file of an earlier holder is left: that holder may only be stopped, about to rename one,
+   * and without the file it can put nothing over what is written from here on. Not the `.old` files and staging folders, which can be
+   * the only copy of something. Undefined when this process was itself stopped meanwhile and lost the lock: the files are then the
+   * next holder's. A file that cannot be removed refuses the lock, now and to whoever asks next.
+   */
+  const enter = async (token: string): Promise<Lock | undefined> => {
+    const lock = hold(token)
+    const tmp = join(culm, 'tmp')
+    try {
+      const names = await readdir(tmp).catch(e => {
+        if (code(e) === 'ENOENT' || code(e) === 'ENOTDIR') return [] as string[]
+        throw e
+      })
+      for (const n of names) {
+        const path = join(tmp, n)
+        if (!TEMPORARY.test(n) || n.endsWith('.old')) continue
+        // not `isPlain`: a file that cannot be looked at may still be there
+        const at = await lstat(path).catch(e => {
+          if (code(e) === 'ENOENT') return undefined
+          throw e
+        })
+        if (!at?.isFile()) continue
+        if (!(await lock.held())) break
+        await rm(path, { force: true })
+      }
+      if (await lock.held()) return lock
+    } catch (e) {
+      await lock.release().catch(() => {})
+      throw e
+    }
+    await lock.release()
+    return undefined
   }
   let missed = 0
   for (;;) {
     const token = randomUUID()
-    let fh: Awaited<ReturnType<typeof open>> | undefined
+    let made = false
     try {
-      fh = await open(lockPath, 'wx')
+      await writeLock(lockPath, now, token, 'create')
+      made = true
     } catch (e) {
       if (code(e) !== 'EEXIST') {
         // a holder that made `.culm` removes it on release; a waiter's open fails while it goes (ENOENT, or EINVAL on macOS).
@@ -442,49 +583,24 @@ async function acquireLock(
         continue
       }
     }
-    if (fh) {
-      await finishLockFile(
-        fh,
-        lockPath,
-        JSON.stringify({ pid: process.pid, time: now(), token }),
-      )
-      return hold(token)
-    }
-    missed = 0
-    const cur = await readFile(lockPath, 'utf8').catch(() => undefined)
-    if (cur === undefined) continue
-    // the later of the time the holder wrote and the file's time, which a live holder's refresh moves on
-    const touched = await stat(lockPath).then(
-      s => s.mtimeMs,
-      () => undefined,
-    )
-    if (touched === undefined) continue
-    if (!lockStale(cur, touched, now)) {
-      await sleep(20)
+    if (made) {
+      const lock = await enter(token)
+      if (lock) return lock
       continue
     }
+    missed = 0
+    const cur = await stale(20)
+    if (cur === undefined) continue
     // Atomically replace the stale lock under the takeover gate so a fresh successor lock is never moved aside or left absent.
     const taken = await withTakeoverLock(
       culm,
       now,
       async () => {
-        const latest = await readFile(lockPath, 'utf8').catch(() => undefined)
-        if (latest === undefined || latest !== cur) return false
-        const mtime = await stat(lockPath).then(
-          s => s.mtimeMs,
-          () => undefined,
-        )
-        if (mtime === undefined || !lockStale(latest, mtime, now)) return false
-        const tmp = join(culm, `lock.${randomUUID()}`)
+        if ((await stale()) !== cur) return false
         try {
-          await writeFile(
-            tmp,
-            JSON.stringify({ pid: process.pid, time: now(), token }),
-          )
-          await rename(tmp, lockPath)
+          await writeLock(lockPath, now, token, 'replace')
           return true
         } catch (e) {
-          await rm(tmp, { force: true }).catch(() => {})
           if (
             code(e) === 'EPERM' ||
             code(e) === 'EACCES' ||
@@ -496,7 +612,10 @@ async function acquireLock(
       },
       { missingOk: true },
     )
-    if (taken) return hold(token)
+    if (taken) {
+      const lock = await enter(token)
+      if (lock) return lock
+    }
   }
 }
 
@@ -511,7 +630,7 @@ export async function withFolderLock<T>(
   const hadCulm = (await readdir(culm).catch(() => [] as string[])).some(
     n => n !== 'lock' && n !== 'tmp' && !n.startsWith('lock.'),
   )
-  const release = await acquireLock(culm, Date.now)
+  const lock = await acquireLock(culm, Date.now)
   try {
     return await fn()
   } finally {
@@ -520,7 +639,7 @@ export async function withFolderLock<T>(
     if (!hadCulm) await rmdir(join(culm, 'tmp')).catch(() => {})
     // the work is done (a build's output is already swapped): a lock that cannot be removed is no longer refreshed, so the next
     // holder takes it over as stale after LOCK_STALE_MS; failing here would report finished work as failed
-    await release().catch(() => {})
+    await lock.release().catch(() => {})
     // only if empty: a waiting holder may already have made its lock in it
     if (!hadCulm) await rmdir(culm).catch(() => {})
   }
@@ -655,7 +774,8 @@ export async function fileStore(
       () => false,
     )
   /** Writes through a temporary name and a rename. */
-  const put = (path: string, body: string) => putAtomic(culm, path, body)
+  const put = (lock: Lock, path: string, body: string) =>
+    putAtomic(culm, path, body, lock)
   /** The loader skips a folder that is a symbolic link, so the store never writes or removes through one, wherever it points. A folder not there yet is made as a real one. */
   const realFolders = async (path: string) =>
     !(await linkedFolder(dir, dirname(path)))
@@ -680,8 +800,15 @@ export async function fileStore(
     const r = await shaderInput(dir, p)
     return r && 'why' in r ? undefined : (r?.text ?? null)
   }
-  /** `own`: the server's own edit of culm.json (the limits op), which recovery leaves as it is, like any culm.json. */
-  async function projectFile(path: string, body?: string, own = false) {
+  /** `own`: the server's own edit of culm.json (the limits op), which recovery leaves as it is, like any culm.json.
+   * `to` differs from `path` only in the spelling of the same page file. */
+  async function projectFile(
+    lock: Lock,
+    path: string,
+    body?: string,
+    own = false,
+    to = path,
+  ) {
     if (!own && (await isCulmJson(path)))
       throw new Error('Cannot write or remove culm.json through the store.')
     if (!(await realFolders(path)))
@@ -692,8 +819,18 @@ export async function fileStore(
       throw new Error(
         'Cannot publish shader files through an unsafe effects/ folder.',
       )
-    if (body === undefined) await rm(join(dir, path), { force: true })
-    else await put(join(dir, path), body)
+    const file = join(dir, path)
+    if (body === undefined) {
+      await stillHeld(lock)
+      await rm(file, { force: true })
+    } else {
+      await put(lock, file, body)
+      // APFS keeps the old spelling when a temporary file replaces an entry.
+      if (to !== path) {
+        await stillHeld(lock)
+        await rename(file, join(dir, to))
+      }
+    }
   }
   const recPath = (n: number) => join(culm, 'revisions', `${n}.json`)
   /** The names in a folder of `.culm/` that are of the form Culm gives there; any other file is a person's and is not touched. */
@@ -702,16 +839,20 @@ export async function fileStore(
       form.test(n),
     )
   /** Deletes a file of `.culm/`: a link or a folder that has its name stays. */
-  const drop = async (path: string) => {
-    if (await isPlain(path)) await rm(path, { force: true })
+  const drop = async (lock: Lock, path: string) => {
+    if (!(await isPlain(path))) return
+    await stillHeld(lock)
+    await rm(path, { force: true })
   }
   /** Deletes what writes that stopped left in `.culm/tmp/`, and the folder when nothing else is in it. */
-  const sweep = async () => {
+  const sweep = async (lock: Lock) => {
     for (const n of await names('tmp', TEMPORARY))
-      await drop(join(culm, 'tmp', n))
-    // `rm` removes a link itself, never what it names
-    for (const n of await names('tmp', STAGING))
+      await drop(lock, join(culm, 'tmp', n))
+    for (const n of await names('tmp', STAGING)) {
+      await stillHeld(lock)
+      // `rm` removes a link itself, never what it names
       await rm(join(culm, 'tmp', n), { recursive: true, force: true })
+    }
     await rmdir(join(culm, 'tmp')).catch(() => {})
   }
   const numbers = async () =>
@@ -721,7 +862,12 @@ export async function fileStore(
       .map(Number)
       .sort((a, b) => a - b)
 
-  async function readRec(n: number): Promise<Rec | undefined> {
+  async function readRec(
+    n: number,
+    records?: Records,
+  ): Promise<Rec | undefined> {
+    const held = records?.get(n)
+    if (held) return held
     try {
       const r = JSON.parse(await plainText(recPath(n))) as Rec
       const ok =
@@ -735,15 +881,17 @@ export async function fileStore(
         Object.entries(r.files).every(
           ([p, h]) => safe(p) && typeof h === 'string' && HEX.test(h),
         )
-      return ok ? r : undefined
+      if (!ok) return undefined
+      records?.set(n, r)
+      return r
     } catch {
       return undefined
     }
   }
 
-  /** Why a record `readRec` refused is refused. One a later Culm wrote (a higher `v`, a writer or a path this one does not know) is whole, so the advice is to upgrade, never to delete the history. */
-  async function refused(n: number): Promise<State> {
-    const file = `.culm/revisions/${n}.json`
+  const upgrade = 'upgrade @culmjs/tools to use this history'
+  /** A record that `readRec` refused may belong to a later Culm. */
+  async function newer(n: number) {
     const r = await plainText(recPath(n))
       .then(t => JSON.parse(t) as Partial<Record<keyof Rec, unknown>> | null)
       .catch(() => null)
@@ -751,24 +899,53 @@ export async function fileStore(
       typeof r?.files === 'object' && r.files !== null
         ? Object.keys(r.files)
         : []
-    const later =
+    return (
       typeof r === 'object' &&
       r !== null &&
       paths.every(plain) &&
       ((typeof r.v === 'number' && r.v > REC_VERSION) ||
         (typeof r.by === 'string' && r.by !== 'culm' && r.by !== 'outside') ||
         !paths.every(covered))
-    return later
-      ? bad(
+    )
+  }
+
+  const whole = async (rec: Rec) => {
+    for (const h of Object.values(rec.files))
+      if ((await blobText(h).catch(() => undefined)) === undefined) return false
+    return true
+  }
+  async function headAdvice() {
+    for (const n of (await numbers()).reverse()) {
+      const rec = await readRec(n)
+      if (!rec) {
+        // Recovery removes records above the head, so never point past a newer format.
+        if (await newer(n))
+          return `revision ${n} was written by a newer Culm, so ${upgrade}`
+      } else if (await whole(rec))
+        return `write revision ${n} into .culm/head to keep the rest of the history`
+    }
+    return undefined
+  }
+
+  async function refused(n: number, isHead = false): Promise<State> {
+    const file = `.culm/revisions/${n}.json`
+    return (await newer(n))
+      ? bad(file, 'was written by a newer Culm', upgrade)
+      : bad(
           file,
-          'was written by a newer Culm',
-          'upgrade @culmjs/tools to use this history',
+          'is missing or unreadable',
+          isHead
+            ? await headAdvice()
+            : `delete ${file} to keep the rest of the history`,
         )
-      : bad(file, 'is missing or unreadable')
   }
 
   /** Why the stored text `h` cannot be used; its content is looked at only with `read`. */
-  async function badBlob(h: string, read: boolean, advice?: string) {
+  async function badBlob(
+    h: string,
+    read: boolean,
+    advice: () => string | Promise<string | undefined>,
+  ) {
     const file = `.culm/blobs/${h}`
     if (!(await isPlain(join(dir, file))))
       return bad(
@@ -776,21 +953,27 @@ export async function fileStore(
         (await lstat(join(dir, file)).catch(() => undefined))
           ? 'is not a plain file'
           : 'is missing',
-        advice,
+        await advice(),
       )
     if (read && (await blobText(h).catch(() => undefined)) === undefined)
-      return bad(file, 'is damaged', advice)
+      return bad(file, 'is damaged', await advice())
     return undefined
   }
 
-  async function state(): Promise<State> {
+  async function state(records?: Records): Promise<State> {
     const linked = await linkedHistory(dir)
     if (linked) return { kind: 'bad', problem: linked }
     let text: string
     try {
       text = await plainText(join(culm, 'head'))
     } catch (e) {
-      if (code(e) !== 'ENOENT') return bad('.culm/head', 'cannot be read')
+      if (code(e) !== 'ENOENT')
+        return bad(
+          '.culm/head',
+          'cannot be read',
+          (await headAdvice()) ??
+            'make .culm/head readable to keep the rest of the history',
+        )
       // no history, or a history that lost its head: the second is damage, never a new start
       const recs = await names('revisions', RECORD)
       const left = recs.length + (await names('blobs', HEX)).length
@@ -799,21 +982,25 @@ export async function fileStore(
       // still wholly old, and recovery removes the leftovers. Anything more is a history that lost its head.
       return recs.length <= 1 && !(await exists(journalPath))
         ? { kind: 'fresh', stale: true }
-        : bad('.culm/head', 'is missing')
+        : bad('.culm/head', 'is missing', await headAdvice())
     }
     if (!/^\d+$/.test(text.trim()))
-      return bad('.culm/head', 'is empty or not a revision number')
+      return bad(
+        '.culm/head',
+        'is empty or not a revision number',
+        await headAdvice(),
+      )
     const revision = Number(text.trim())
-    const rec = await readRec(revision)
-    if (!rec) return refused(revision)
+    const rec = await readRec(revision, records)
+    if (!rec) return refused(revision, true)
     // a journal means these texts may go back into the site's files now, so they are read as well: all are whole, or none is used
     const undoing = await exists(journalPath)
     for (const h of Object.values(rec.files)) {
-      const wrong = await badBlob(h, undoing)
+      const wrong = await badBlob(h, undoing, headAdvice)
       if (wrong) return wrong
     }
     for (const n of await numbers())
-      if (n < revision && !(await readRec(n))) return refused(n)
+      if (n < revision && !(await readRec(n, records))) return refused(n)
     return { kind: 'ok', revision, rec }
   }
 
@@ -823,7 +1010,7 @@ export async function fileStore(
   // ------------------------------------------------------- revisions, writes
   const hashes = (texts: Map<string, string>) =>
     Object.fromEntries([...texts].map(([p, t]) => [p, sha(t)]))
-  async function blobs(texts: Map<string, string>) {
+  async function blobs(lock: Lock, texts: Map<string, string>) {
     for (const t of texts.values()) {
       const h = sha(t)
       // a file that has the name and holds another text is written again
@@ -834,14 +1021,19 @@ export async function fileStore(
         throw new Error(
           `.culm/blobs/${h} is a folder, and Culm keeps a text under that name. Move it out of the site.`,
         )
-      await put(file, t)
+      await put(lock, file, t)
     }
   }
-  async function record(n: number, texts: Map<string, string>, by: Rec['by']) {
-    await blobs(texts)
+  async function record(
+    lock: Lock,
+    n: number,
+    texts: Map<string, string>,
+    by: Rec['by'],
+  ) {
+    await blobs(lock, texts)
     const rec: Rec = { v: REC_VERSION, files: hashes(texts), by, time: now() }
-    await put(recPath(n), JSON.stringify(rec))
-    await put(join(culm, 'head'), `${n}\n`)
+    await put(lock, recPath(n), JSON.stringify(rec))
+    await put(lock, join(culm, 'head'), `${n}\n`)
   }
   const mineOf = (loaded: Loaded) =>
     new Map(
@@ -869,18 +1061,24 @@ export async function fileStore(
     }
   }
 
-  async function prune(head: number) {
+  async function docAt(revision: number, rec: Rec | undefined) {
+    // another process committed other files under a number this store named: not the document its reader chose
+    if (!rec || !heldAs(revision, rec.files)) return undefined
+    const loaded = await loadedAt(rec)
+    return loaded?.problems.length ? undefined : loaded?.doc
+  }
+
+  async function prune(lock: Lock, head: number, records: Records) {
     const all = (await numbers()).filter(n => n <= head)
     // nothing is deleted while a record cannot be read: its blobs are unknown
-    for (const n of all) if (!(await readRec(n))) return
+    for (const n of all) if (!(await readRec(n, records))) return
     for (const n of all.slice(0, Math.max(0, all.length - KEPT_REVISIONS)))
-      await drop(recPath(n))
+      await drop(lock, recPath(n))
     const keep = new Set<string>()
     for (const n of all.slice(-KEPT_REVISIONS))
-      for (const h of Object.values((await readRec(n))?.files ?? {}))
-        keep.add(h)
+      for (const h of Object.values(records.get(n)!.files)) keep.add(h)
     for (const h of await names('blobs', HEX))
-      if (!keep.has(h)) await drop(join(culm, 'blobs', h))
+      if (!keep.has(h)) await drop(lock, join(culm, 'blobs', h))
   }
 
   // ---------------------------------------------------------------- recovery
@@ -888,38 +1086,43 @@ export async function fileStore(
    * On open, and when `head` or `commit` finds a journal: records numbered above `head` are deleted, and the files a journal names are put back from the head revision's blobs.
    * This is the one place besides `commit` that writes to `.culm/`. A corrupt `.culm/` is left as it is. Returns what `undo` leaves to a person.
    */
-  const clear = async () => {
+  const clear = async (lock: Lock) => {
     for (const [d, form] of [
       ['revisions', RECORD],
       ['blobs', HEX],
     ] as const) {
-      for (const n of await names(d, form)) await drop(join(culm, d, n))
+      for (const n of await names(d, form)) await drop(lock, join(culm, d, n))
       await rmdir(join(culm, d)).catch(() => {})
     }
-    await sweep()
+    await sweep(lock)
+  }
+  /** Runs `fn` under the lock, and from its start again when another writer took the lock over meanwhile. */
+  async function underLock<T>(fn: (lock: Lock) => Promise<T>): Promise<T> {
+    for (;;) {
+      const lock = await takeLock()
+      try {
+        return await fn(lock)
+      } catch (e) {
+        if (await lock.held()) throw e
+      } finally {
+        await lock.release()
+      }
+    }
   }
   async function recover(): Promise<Located | undefined> {
     const st = await state()
     if (st.kind === 'fresh' && st.stale) {
-      const release = await takeLock()
-      try {
-        if (((await state()) as State).kind === 'fresh') await clear()
-      } finally {
-        await release()
-      }
-      return
+      return underLock(async lock => {
+        if ((await state()).kind === 'fresh') await clear(lock)
+        return undefined
+      })
     }
     if (st.kind !== 'ok') return
     const pending = async () =>
       (await exists(journalPath)) ||
       (await numbers()).some(n => n > st.revision)
     if (!(await pending())) return
-    const release = await takeLock()
-    try {
-      return await undo()
-    } finally {
-      await release()
-    }
+    return underLock(lock => undo(lock))
   }
   /** Whether `p` lands on the project's culm.json: through a folder link, or in a spelling this disk folds (case, and the long s). */
   async function isCulmJson(p: string) {
@@ -935,11 +1138,15 @@ export async function fileStore(
    * A journal this account did not sign writes nothing: when it would change a file it stays, and the problem returned names the files.
    * So does one of ours that names what is no file now.
    */
-  async function undo(only?: Set<string>): Promise<Located | undefined> {
-    const now2 = await state()
+  async function undo(
+    lock: Lock,
+    records?: Records,
+    only?: Set<string>,
+  ): Promise<Located | undefined> {
+    const now2 = await state(records)
     if (now2.kind !== 'ok') return
     for (const n of await numbers())
-      if (n > now2.revision) await drop(recPath(n))
+      if (n > now2.revision) await drop(lock, recPath(n))
     if (await exists(journalPath)) {
       let raw: unknown
       let own: boolean
@@ -992,8 +1199,11 @@ export async function fileStore(
           const now = personsPart((await current(p)) ?? '')
           if (!now || !isDeepStrictEqual(now, personsPart(text!))) continue
         }
-        if (own) await projectFile(p, text, cfg)
-        else if ((await current(p)) !== (text ?? null)) left.push(p)
+        if (own) {
+          // The journal names the page as it was before the restore.
+          const from = text === undefined ? p : await pageSpelling(p)
+          await projectFile(lock, from, text, cfg, p)
+        } else if ((await current(p)) !== (text ?? null)) left.push(p)
       }
       if (left.length) {
         // the names are the folder's own text
@@ -1009,9 +1219,13 @@ export async function fileStore(
           } Check that these files are as you want them, then delete .culm/journal.json. If the write was yours, a restore of revision ${now2.revision} after that brings back what was there before it.`,
         }
       }
+      // a reader that began before this write and ends after it must see that files changed meanwhile (`commitMark`)
+      const head = join(culm, 'head')
+      await put(lock, head, await plainText(head))
+      await stillHeld(lock)
       await rm(journalPath, { force: true })
     }
-    await sweep()
+    await sweep(lock)
   }
 
   /**
@@ -1022,6 +1236,7 @@ export async function fileStore(
     c: { doc: unknown; request: string },
     head: number,
     mine: Map<string, string>,
+    records: Records,
   ) {
     let to: unknown
     try {
@@ -1038,8 +1253,8 @@ export async function fileStore(
       to > head
     )
       return
-    const rec = await readRec(to)
-    const old = await store.get('', to)
+    const rec = await readRec(to, records)
+    const old = await docAt(to, rec)
     if (!rec || !old || !isDeepStrictEqual(old, c.doc)) return
     const write: Record<string, string> = {}
     const remove: string[] = []
@@ -1054,10 +1269,43 @@ export async function fileStore(
     return { write, remove, notes: [], problems: [] }
   }
 
+  /** The spelling of this page on disk, where the file system folds case. */
+  async function pageSpelling(p: string) {
+    if (!p.startsWith('pages/')) return p
+    const path = join(dir, p)
+    // A link to the page is a separate entry, even with the same realpath.
+    if (!(await isPlain(path))) return p
+    const actual = await realpath(path)
+    const from = `${dirname(p)}/${basename(actual)}`
+    return from.toLowerCase() === p.toLowerCase() ? from : p
+  }
+
+  /** A restore can write About.json and remove about.json. Where both names
+   * address one entry, check and journal it once under its current name, then
+   * publish the replacement under the stored name. Keep the logical edits intact. */
+  async function pageRenames(
+    writes: Record<string, string>,
+    remove: Set<string>,
+    mine: ReadonlyMap<string, string>,
+  ) {
+    const renameTo = new Map<string, string>()
+    for (const p of Object.keys(writes)) {
+      if (!remove.size) break
+      if (mine.has(p)) continue
+      const from = await pageSpelling(p).catch(() => p)
+      if (from === p || !remove.has(from)) continue
+      remove.delete(from)
+      renameTo.set(from, p)
+      writes[from] = writes[p]
+      delete writes[p]
+    }
+    return renameTo
+  }
+
   /** What the history holds for the commit's key, up to revision `upTo`: the first receipt for the same request, or a key conflict for another. */
-  async function storedKey(c: OwnCommit, upTo: number) {
+  async function storedKey(c: OwnCommit, upTo: number, records: Records) {
     for (const n of (await numbers()).filter(n => n <= upTo)) {
-      const rec = await readRec(n)
+      const rec = await readRec(n, records)
       if (rec?.key !== c.key || !rec.result) continue
       return rec.request === c.request &&
         !(
@@ -1065,7 +1313,11 @@ export async function fileStore(
           rec.receipt &&
           c.receipt.identity !== rec.receipt.identity
         )
-        ? { ok: true as const, revision: n, result: rec.result }
+        ? {
+            ok: true as const,
+            revision: n,
+            result: structuredClone(rec.result),
+          }
         : ({ ok: false, code: 'KEY_CONFLICT' } satisfies Refusal)
     }
     return undefined
@@ -1141,11 +1393,7 @@ export async function fileStore(
         return 'doc' in h && h.revision === revision ? h.doc : undefined
       }
       if (revision > st.revision) return undefined
-      const rec = await readRec(revision)
-      // another process committed other files under a number this store named: not the document its reader chose
-      if (!rec || !heldAs(revision, rec.files)) return undefined
-      const loaded = await loadedAt(rec)
-      return loaded?.problems.length ? undefined : loaded?.doc
+      return docAt(revision, await readRec(revision))
     },
 
     async problemsAt(revision) {
@@ -1160,7 +1408,8 @@ export async function fileStore(
         const wrong = await badBlob(
           h,
           true,
-          `revision ${revision} cannot be read, and the revisions that do not use this file are not affected`,
+          () =>
+            `revision ${revision} cannot be read, and the revisions that do not use this file are not affected`,
         )
         if (wrong?.kind === 'bad') return wrong.problem
       }
@@ -1223,19 +1472,23 @@ export async function fileStore(
       const linked = await linkedHistory(dir)
       if (linked)
         return { ok: false, code: 'REVISION_CONFLICT', problems: [linked] }
-      const release = await takeLock()
+      const lock = await takeLock()
+      /** The answer once the head is written: from then on the write is saved, whatever happens to this process. */
+      let saved: { ok: true; revision: number; result: ApplyResult } | undefined
       hook(1)
       /** Step 9's hook for a commit that ends early, then the lock is released. */
       const end = <T>(r: T): T => (hook(9), r)
       try {
-        const stuck = (await exists(journalPath)) && (await undo())
+        // Only this holder can add revisions. Readers outside the lock always read from disk.
+        const records: Records = new Map()
+        const stuck = (await exists(journalPath)) && (await undo(lock, records))
         if (stuck)
           return end<Refusal>({
             ok: false,
             code: 'REVISION_CONFLICT',
             problems: [stuck],
           })
-        const st = await state()
+        const st = await state(records)
         if (st.kind === 'bad')
           return end<Refusal>({
             ok: false,
@@ -1261,7 +1514,7 @@ export async function fileStore(
         const mine = mineOf(loaded)
         let head: number
         if (st.kind === 'fresh') {
-          if (st.stale) await clear()
+          if (st.stale) await clear(lock)
           const f = hashes(mine)
           // the files changed since `head` reported this number: the same rule as for a later revision
           if (pending && !sameFiles(f, pending.files)) {
@@ -1275,13 +1528,13 @@ export async function fileStore(
           // before the folder is recorded: a refused write must not turn an edit nobody here read into a revision of ours
           if (c.expected !== head)
             return end<Refusal>({ ok: false, code: 'REVISION_CONFLICT' })
-          await record(head, mine, 'culm')
+          await record(lock, head, mine, 'culm')
           pending = undefined
           editedFresh = false
         } else {
           head = st.revision
           // a retry of a write that already committed gets its receipt, as the replay gives it, whatever the folder has become since
-          const stored = await storedKey(c, st.revision)
+          const stored = await storedKey(c, st.revision, records)
           if (stored) return end(stored)
           const f = hashes(mine)
           let named: typeof outside
@@ -1296,7 +1549,7 @@ export async function fileStore(
               named && sameFiles(f, named.files)
                 ? named.n
                 : Math.max(st.revision, last) + 1
-            await record(head, mine, 'outside')
+            await record(lock, head, mine, 'outside')
           }
           // the files changed since the caller read them (`saw`; also on a retry, once the edit is recorded), or again after `head` named the edit: the caller read an older document
           if (
@@ -1321,13 +1574,13 @@ export async function fileStore(
         seen(head)
         hook(2)
         // 3. the key, then the revision
-        const stored = await storedKey(c, head)
+        const stored = await storedKey(c, head, records)
         if (stored) return end(stored)
         if (c.expected !== head)
           return end<Refusal>({ ok: false, code: 'REVISION_CONFLICT' })
         hook(3)
         // 4. the edits, and the files as they are now
-        const restored = await restoreEdits(c, head, mine)
+        const restored = await restoreEdits(c, head, mine, records)
         const edits = restored ?? fileEdits(loaded.doc, c.doc, loaded, registry)
         if (edits.problems.length)
           return end<Refusal>({
@@ -1336,6 +1589,8 @@ export async function fileStore(
             problems: edits.problems,
           })
         const writes = { ...edits.write }
+        const remove = new Set(edits.remove)
+        const renameTo = restored && (await pageRenames(writes, remove, mine))
         const was = new Map(loaded.files.map(f => [f.path, f.text]))
         // a file the server writes itself (culm.json by the limits op): edited from its text as loaded here, under the lock, and checked like any other write below
         const own = c.own && c.own.edit(was.get(c.own.path) ?? '')
@@ -1355,7 +1610,7 @@ export async function fileStore(
         }
         /** Each shader path that is a link as this check reads it, with its text: the renames below may let only such a link read a renamed file's new text. */
         const linkAt = new Map<string, string>()
-        for (const p of [...Object.keys(writes), ...edits.remove]) {
+        for (const p of [...Object.keys(writes), ...remove]) {
           let now1
           if (shaderPath(p)) {
             const l = await readlink(join(dir, p)).catch(() => undefined)
@@ -1375,7 +1630,7 @@ export async function fileStore(
           if (now1 !== (was.get(p) ?? null))
             return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
         }
-        const paths = [...Object.keys(writes), ...edits.remove]
+        const paths = [...Object.keys(writes), ...remove]
         for (const p of paths)
           if (!(await realFolders(p)))
             return end<Refusal>({
@@ -1438,7 +1693,7 @@ export async function fileStore(
           // 5. the journal
           const steps: [string, string | undefined][] = [
             ...Object.entries(writes),
-            ...edits.remove.map(p => [p, undefined] as [string, undefined]),
+            ...Array.from(remove, p => [p, undefined] as [string, undefined]),
           ]
           const sums = Object.fromEntries(
             steps.map(([p, t]) => [p, t === undefined ? null : sha(t)]),
@@ -1448,10 +1703,10 @@ export async function fileStore(
             paths.map(p => [p, before[p] ?? null]),
           )
           wrote = await journalText(dir, { paths, sums, back })
-          await put(journalPath, wrote)
+          await put(lock, journalPath, wrote)
           hook(5)
           // 6. blobs, then each file through a temporary name and a rename
-          await blobs(next)
+          await blobs(lock, next)
           let hooked = false
           /** What culm.json holds now: as loaded, or this commit's own edit once it is renamed. */
           let cfg = was.get('culm.json') ?? null
@@ -1498,10 +1753,10 @@ export async function fileStore(
               (await current(p)) !== (await expected(p)) ||
               (await current('culm.json')) !== cfg
             ) {
-              await undo(done)
+              await undo(lock, records, done)
               return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
             }
-            await projectFile(p, t, p === c.own?.path)
+            await projectFile(lock, p, t, p === c.own?.path, renameTo?.get(p))
             done.add(p)
             if (p === 'culm.json') cfg = t ?? null
             if (!hooked) {
@@ -1525,24 +1780,49 @@ export async function fileStore(
             result,
             time: now(),
           }
-          await put(recPath(revision), JSON.stringify(rec))
+          await put(lock, recPath(revision), JSON.stringify(rec))
           hook(7)
           // 8. head: the commit
-          await put(join(culm, 'head'), `${revision}\n`)
+          await put(lock, join(culm, 'head'), `${revision}\n`)
+          saved = { ok: true, revision, result }
+          seen(revision)
           hook(8)
         } catch (e) {
           // Roll back now, under the lock, so this store serves the last good site. The original error wins if undo also fails.
-          await undo().catch(() => {})
+          await undo(lock, records).catch(() => {})
           throw e
         }
         // 9. journal, pruning, lock
+        await stillHeld(lock)
         await rm(journalPath, { force: true })
-        await prune(revision)
-        await sweep()
-        seen(revision)
-        return end({ ok: true as const, revision, result })
+        keepFolder(dir, registry, verifyMap, verified)
+        await prune(lock, revision, records)
+        await sweep(lock)
+        return end(saved)
+      } catch (e) {
+        if (await lock.held()) throw e
+        // Another writer took the lock over while this one was stopped. If that one did not undo what this one left (a build does
+        // not, and nobody else can where no key is kept), it is undone now, under a lock taken anew.
+        await lock.release()
+        if (saved) {
+          await recover().catch(() => {})
+          return end(saved)
+        }
+        const stuck = await recover()
+        return end<Refusal>({
+          ok: false,
+          code: 'REVISION_CONFLICT',
+          problems: [
+            stuck ?? {
+              code: 'REVISION_CONFLICT',
+              message:
+                'This write was stopped for so long that another one took its place. Nothing was saved; read the site again and send the change from its revision.',
+              path: 'baseRevision',
+            },
+          ],
+        })
       } finally {
-        await release()
+        await lock.release()
       }
     },
   }

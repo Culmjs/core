@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isUtf8 } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
 import { posix, resolve } from 'node:path'
 import { ID_RE, PLAIN, isObj } from '../shared.ts'
@@ -8,6 +9,7 @@ import {
   TARGET_KEYS,
   applySetting,
   checkRows,
+  chromeRoots,
   defaultSiteStyles,
   insertBlock,
   kindSpec,
@@ -113,14 +115,35 @@ export const inFileOrder = <T extends Located>(problems: T[]): T[] =>
       (a.line ?? 0) - (b.line ?? 0) ||
       (a.column ?? 0) - (b.column ?? 0),
   )
-/** The notices of a load that belong beside the findings of a check: an `accept` of a package left out, a link of a Markdown page to no page, and a `require()` of an island. */
+/** The notices of a load that belong beside the findings of a check. */
 export const checkNotices = (l: Loaded): Located[] =>
   l.notices.filter(
     n =>
       n.path === 'accept' ||
+      n.path === 'inMenu' ||
       n.path === 'link' ||
       n.file?.startsWith('islands/'),
   )
+
+/** Only a menu of the site's pages reads inMenu. A piece counts where it is used. */
+function usesSiteMenu(doc: SiteDocument): boolean {
+  const pieces = new Map(doc.components.map(c => [c.id, c.root]))
+  const hasMenu = (n: Node): boolean => {
+    if (n.kind === 'menu') return (n.props?.which ?? 'menu') === 'menu'
+    if (n.kind === 'instance' && n.component) {
+      const root = pieces.get(n.component)
+      if (root) {
+        pieces.delete(n.component)
+        if (hasMenu(root)) return true
+      }
+    }
+    return n.children?.some(hasMenu) ?? false
+  }
+  return (
+    chromeRoots(doc).some(hasMenu) ||
+    doc.pages.some(p => p.on && hasMenu(p.root))
+  )
+}
 
 // ---------------------------------------------------------------- reading
 
@@ -131,6 +154,9 @@ type Scan = {
   unreadable?: Located
 }
 
+/** Whether macOS made the file: on a disk that keeps no extended attributes (exFAT, FAT) those of `home.json` go in `._home.json`. */
+const attributes = (rel: string) => /(^|\/)\._[^/]*$/.test(rel)
+
 /** Reads project JSON, the Markdown pages and referenced local shader pairs. Refused links are never read. */
 export async function readFolder(dir: string): Promise<Scan> {
   let walked
@@ -139,7 +165,7 @@ export async function readFolder(dir: string): Promise<Scan> {
     walked = await walkFiles(
       dir,
       ['culm.json', 'site.json', 'pages', 'pieces', 'blocks', 'data'],
-      rel => rel.endsWith('.json') || isMarkdown(rel),
+      rel => !attributes(rel) && (rel.endsWith('.json') || isMarkdown(rel)),
     )
     // islands/<name>.js is the module text: read as text for its hash, never run; kept inside islands/ to match islandHashes
     islandsWalked = await walkFiles(dir, ['islands'], islandFile, true)
@@ -159,7 +185,11 @@ export async function readFolder(dir: string): Promise<Scan> {
   await Promise.all(
     [...files].map(async ([rel, abs]) => {
       try {
-        texts.set(rel, await readFile(abs, 'utf8'))
+        const bytes = await readFile(abs)
+        // Culm edits a file from its text, so bytes that text cannot hold would be lost. The code of an island is never written.
+        if (!isUtf8(bytes) && !islandModule(rel))
+          refused.set(rel, 'it is not UTF-8 text. Save it as UTF-8')
+        else texts.set(rel, bytes.toString('utf8'))
       } catch {
         refused.set(rel, 'it could not be read')
       }
@@ -1190,6 +1220,7 @@ async function build(
 
   const listed = new Set<string>()
   const pages: Page[] = []
+  const missingInMenu: string[] = []
   for (const [i, name] of names.entries()) {
     const at: JsonPath = ['pages', i]
     if (typeof name !== 'string') {
@@ -1225,6 +1256,15 @@ async function build(
       continue
     }
     const id = typeof v.id === 'string' ? v.id : ''
+    // Before beta.11 a missing inMenu meant true. Only JSON pages existed then.
+    if (
+      v.inMenu === undefined &&
+      !isMarkdown(file) &&
+      v.on !== false &&
+      !v.notFound &&
+      v.each === undefined
+    )
+      missingInMenu.push(id)
     const tree: TreeRef = { page: id }
     pageFiles.set(id, file)
     const root = nodeOf(file, ['root'], v.root, undefined, tree)
@@ -1457,6 +1497,15 @@ async function build(
   // the build that follows takes this answer, so the document may not change after this
   const read = !problems.length && !opts.lostSources?.length
   const first = validateOnce(doc, registry)
+  if (read && !first.length && missingInMenu.length && usesSiteMenu(doc))
+    say(
+      notices,
+      'INVALID_DOCUMENT',
+      `${missingInMenu.join(', ')}: no inMenu, so not in the menu`,
+      'site.json',
+      ['pages'],
+      { path: 'inMenu' },
+    )
   const all =
     opts.registryFailed || (read && !first.length)
       ? undefined
@@ -1510,6 +1559,21 @@ const folderCache = new Map<
     loaded: Loaded
   }
 >()
+
+/** Keeps what a commit loaded to check the files it then wrote, which it gives away: the next `loadFolder` that reads these very files takes it. */
+export function keepFolder(
+  dir: string,
+  registry: Registry,
+  files: ReadonlyMap<string, string>,
+  loaded: Loaded,
+) {
+  folderCache.set(resolve(dir), {
+    fp: folderFingerprint(files),
+    registry,
+    alreadyReported: false,
+    loaded,
+  })
+}
 
 export async function loadFolder(
   dir: string,

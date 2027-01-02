@@ -11,7 +11,7 @@ In `site.json`:
 - **`backends`**: the web services pages may call, `{ name, url, reports? }`. A url is `https://host[:port][/base]`, `http://localhost[:port]` or a path of this site such as `/api`; no user name, query or fragment. With a path, one build works on a test host and on the live one, and the browser needs no CORS headers. The server that has the pages must also answer the path: `culm dev` serves files and passes no request on.
 - **`values`**: named state that outlives a page view, `{ name, type, initial, keep, secret?, query?, pattern? }`.
 - **`liveSources`**: a request a page may make, `{ name, backend, path, method?, cookies? }`. `path` starts with `/` and is literal. `method` is `GET` (the default) or `POST`.
-- **`navigation: "swap"`**: pages change in place (below).
+- **`navigation: "swap"`**: pages change in place (below). The other value, `"prefetch"`, fetches the next page as a link is pressed ([policy.md](policy.md#fetching-the-next-page-as-a-link-is-pressed)).
 
 On a node, `live: { source, load, send?, rows?, then?, else? }`:
 
@@ -26,7 +26,7 @@ A node with `repeat` and `live` is a live list. A form field takes `key` (the na
 
 These are fixed. Each one is a limit on what a site can say.
 
-- **Where `send` goes.** In the query string for `GET`, in a JSON body for `POST`. A request is never sent as a form encoding.
+- **Where `send` goes.** In the query string for `GET`, in a JSON body for `POST`, in the alphabetical order of the names, whatever the order in the file. A request is never sent as a form encoding.
 - **`field` only on a form.** A `{ field }` entry is allowed only on a `form` node (the live setting sits on the form itself), and is read from the field whose `key` it names when the request is sent.
 - **A disabled field is left out.** A `{ field }` entry that names a disabled field puts nothing in the request (the key is absent, not empty), and the action that sets a site value from a field, `{ value, from }`, does nothing for one: the value stays as it was.
 - **No password in a `GET`.** A `{ field }` that names a password field on a `GET` source is refused at validation (`POLICY_VIOLATION`), so a password cannot land in a URL, a log or a history. Use a `POST` source.
@@ -41,14 +41,14 @@ These are fixed. Each one is a limit on what a site can say.
 - **A short `POST` goes on to its end when the visitor leaves the page.** Short is up to about 4,000 characters, where one outside ASCII counts for more. A longer one can be lost then. The next page may ask before the server has the write. A write that the browser refuses, or whose connection is lost, shows `error` and is not sent again by itself: the server may have it already. What an island sends with `ctx.load` ends with the page, whatever its length.
 - **After a minute without an answer the block shows `error`, though the server may still finish the write.** The visitor may then send it again. So let the server take the same order twice without harm: send an id with it, such as an order number, by which the server knows an order it already has.
 - **A value change reloads once, after 300 ms.** A live node reloads when a value named in its `send` changes, 300 ms after the last change. A form does not: it waits for its own submit. Nor does a `POST` loaded by a trigger: it is sent only when the trigger fires.
-- **`every` is in seconds, at least 5.** Validation refuses less. A timer stops when its node leaves the document.
+- **`every` is in seconds, at least 5.** Validation refuses less. The timer skips a tick if the node is still waiting for an answer. A visitor can still change a filter to start a new request. The timer stops when its node leaves the document. A refresh updates the rows in place by position, so a link keeps keyboard focus while its row and address remain. If the order changes, focus stays at the same position. A row that holds a field or a `details` is drawn anew when its data changes or it moves, so nothing typed or opened in it passes to another row: what the visitor typed there is lost. For a form about a row, open [a sheet](../lists.md), which keeps the words with their row.
 - **`{ value, by }` never goes below 0.**
 - **No build-time rows.** A live source has no rows at build time (files only): the built page holds a template and the loading appearance. Measure never calls a backend; a live node is measured in its `loading` appearance, then a live list filled with the rows of the file its `repeat.source` names ([other states](../folder-sites.md#the-other-states-of-a-page)); an island is measured as its fallback.
 
 A live node holds the reserved state `live` with values `loading`, `sending` (a `POST` from a form or a trigger is on its way), `ready`, `empty` and `error`. A `when` layer reads it like any state: on the live node and on what is inside it, and nowhere else. A block outside it needs a state of its own, on a block around both, which `then` and `else` set with `{ show, is }`. Three things about it that a site should know:
 
 - **A `submit` or `trigger` node starts at `loading` and stays there until it is used.** Nothing runs it at view, so a `when` layer on `live: loading` shows on a form from first paint. For "a request is in flight" use `sending`; a `GET` form has only `loading`.
-- **An `every` reload sets `loading` again** each time, so a `when` layer on `loading` flashes on each interval.
+- **An `every` reload sets `loading` again** each time, so a `when` layer on `loading` flashes when the next request starts.
 - **Words beside a list** ("Looking", "None yet", "Could not load") go in a second live block with the same `source`, `load`, `send` and `rows`, which is `empty` when its rows are. Each text in it is hidden, and shown by a `when` layer on `live`. It is a request of its own.
 
 ## Values and their three lifetimes
@@ -134,31 +134,32 @@ It is taken over only when all of these hold; otherwise the browser does an ordi
 
 **The list tools after a change of page.** The scheme a visitor chose stays, on every page with a scheme button; a page with none shows as it was built. A filter is in the address, so the back button finds it again. The rows that `more` had shown are not kept. With storage blocked the scheme is not kept either.
 
-The back button swaps too. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
+The back and forward buttons swap too, and each page opens where the visitor left it, also after a reload. Two pages open at the top: one that is only tall once its live rows are there, and one that this step loads in full. In a browser without the `scrollend` event, Forward opens the page at the top. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
 
-Cost: the navigation script is 2,496 bytes.
+Cost: the navigation script is 2,701 bytes.
 
 ## Bytes
 
 A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, measured from the build:
 
-| Script                                                    | Bytes |
-| --------------------------------------------------------- | ----: |
-| live                                                      | 5,094 |
-| navigation                                                | 2,496 |
-| islands (+broker)                                         | 2,852 |
-| pointer (`track`)                                         | 1,036 |
-| `page.js`: copy, progress, scheme                         | 1,480 |
-| `list-tools.js`: filter, more, turn                       | 2,574 |
-| `tools.js`: a page with some of both, in place of the two | 3,693 |
-| `rows.js`: rows and lists by their data                   | 9,997 |
-| the scheme's restore, on a page with a scheme button      |   275 |
-| a frame's runtime                                         |   714 |
+| Script                                                    |  Bytes |
+| --------------------------------------------------------- | -----: |
+| live                                                      |  5,466 |
+| live, on a site with a list that loads `every`            |  5,787 |
+| navigation                                                |  2,701 |
+| islands (+broker)                                         |  3,035 |
+| pointer (`track`)                                         |  1,065 |
+| `page.js`: copy, progress, scheme                         |  1,594 |
+| `list-tools.js`: filter, more, turn                       |  2,909 |
+| `tools.js`: a page with some of both, in place of the two |  4,229 |
+| `rows.js`: rows and lists by their data                   | 11,225 |
+| the scheme's restore, on a page with a scheme button      |    276 |
+| a frame's runtime                                         |    734 |
 
 `rows.js` ([lists and rows](../lists.md)) is outside `appScripts`, as the states script is.
 
-The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,156 before any module; each further frame adds 714 and its module. In the sample application the items page is 10,851 with navigation (5,094 + 2,496 + 2,852 + 409 for its chart module). With a `more` list button it is 10,929 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 10,110.
+The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 13,508 (12,073 until 0.0.1-beta.11). A page with live, navigation, islands and one frame is 11,936 before any module; each further frame adds 734 and its module. In the sample application the items page is 11,611 with navigation (5,466 + 2,701 + 3,035 + 409 for its chart module). With a `more` list button it is 11,819 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 13,481 with navigation.
 
-A page with live data, an island and a scheme button has 2,372 bytes for the island's module (5,094 + 2,852 + 1,480 + 275 are the rest). Live, islands and `tools.js` leave 434, and 159 with a scheme button. Such a page is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when it adds more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
+A page with live data, an island and a scheme button has 3,137 bytes for the island's module (5,466 + 3,035 + 1,594 + 276 are the rest). Live, islands and `tools.js` leave 778, and 502 with a scheme button. A list that loads `every` few seconds takes 321 of them. Such a page is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when it adds more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,456 bytes, outside `appScripts`. The second one, `_culm/agent-tools.js`, has the same ceiling, and the one of a [surface](surface-in-a-page.md#page-tools), `_culm/surface-tools.js`, 4,000. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling (three with the second script): the tool table and the scripts' tags.

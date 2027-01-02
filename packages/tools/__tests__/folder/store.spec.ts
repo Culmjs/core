@@ -1,7 +1,8 @@
 import test, { after, mock } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import type { PathLike } from 'node:fs'
 import {
   existsSync,
   lstatSync,
@@ -25,9 +26,11 @@ import { SCHEMA_VERSION } from '@culmjs/core'
 import type { Registry, SiteDocument } from '@culmjs/core'
 import { storeContract } from '../../../core/__tests__/ops/storeContract.ts'
 import { text, twoPages } from '../../../core/__tests__/kit.ts'
-import { loadFiles, readProject } from '../../src/folder/load.ts'
+import { loadFiles, readFolder, readProject } from '../../src/folder/load.ts'
 import { loadPlugins } from '../../src/folder/plugins.ts'
+import { openProject } from '../../src/folder/project.ts'
 import { fileEdits } from '../../src/folder/write.ts'
+import { writeFolderFile } from '../../src/folder/writeFile.ts'
 import {
   fileStore,
   journalDamaged,
@@ -40,7 +43,9 @@ import {
 } from '../../src/folder/store.ts'
 
 const made: string[] = []
+const children: ReturnType<typeof spawn>[] = []
 after(async () => {
+  for (const c of children) c.kill('SIGKILL')
   for (const d of made.splice(0)) await rm(d, { recursive: true, force: true })
 })
 
@@ -155,6 +160,83 @@ const two = () =>
 const both = (base: number, key: string) =>
   req(base, key, [set('t1', 'A'), set('a1', 'B', { page: 'about' })])
 
+test('head reads no stored texts when the history is intact and there is no journal', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const reads = mock.method(fsp, 'readFile')
+  syncBuiltinESMExports()
+  try {
+    assert.equal((await headOf(store)).revision, r0 + 1)
+    const blobs = join(dir, '.culm/blobs')
+    const record = join(dir, '.culm/revisions', `${r0 + 1}.json`)
+    const files = reads.mock.calls.map(c => String(c.arguments[0]))
+    assert.equal(files.filter(f => f === record).length, 1)
+    assert.deepEqual(
+      files.filter(f => dirname(f) === blobs),
+      [],
+    )
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('each commit reads each existing revision once under the lock', async () => {
+  const reads = mock.method(fsp, 'readFile')
+  syncBuiltinESMExports()
+  try {
+    const { dir, registry, store } = await open(two(), {
+      after(step) {
+        // Leave out the reads by head, replay and get before commit takes the lock.
+        if (step === 1) reads.mock.resetCalls()
+      },
+    })
+    const r0 = (await headOf(store)).revision
+    const check = (head: number) => {
+      for (let n = r0; n <= head; n++) {
+        const file = join(dir, '.culm/revisions', `${n}.json`)
+        const calls = reads.mock.calls.filter(c => c.arguments[0] === file)
+        assert.equal(calls.length, 1, file)
+      }
+    }
+    const first = await apply(store, registry, req(r0, 'a', [set('t1', 'X')]))
+    assert.ok(first.ok)
+    assert.ok((await apply(store, registry, both(r0 + 1, 'b'))).ok)
+    check(r0 + 1)
+    const back = await restore(store, registry, {
+      site: SITE,
+      to: r0,
+      baseRevision: r0 + 2,
+      key: 'back',
+    })
+    assert.ok(back.ok)
+    check(r0 + 2)
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('a commit sweeps temporary files and .old copies left by stopped writes, leaving other names and folders alone', async () => {
+  const { dir, registry, store } = await open(two())
+  const { revision } = await headOf(store)
+  const tmp = join(dir, '.culm/tmp')
+  const id = 'c25a89eb-b496-4cf6-933d-7459b1c54407'
+  const folder = 'ea6e3227-2b88-4d98-b395-93b46d11b6a8.old'
+  await mkdir(join(tmp, folder), { recursive: true })
+  for (const name of [id, `${id}.old`, 'notes.old', `${id}.old.bak`])
+    await writeFile(join(tmp, name), 'x')
+  assert.ok(
+    (await apply(store, registry, req(revision, 'k', [set('t1', 'A')]))).ok,
+  )
+  assert.deepEqual(readdirSync(tmp).sort(), [
+    `${id}.old.bak`,
+    folder,
+    'notes.old',
+  ])
+})
+
 test('an edit keeps the page file mode of 0640', async t => {
   const { dir, registry, store } = await open(two())
   const page = join(dir, 'pages/home.json')
@@ -175,10 +257,9 @@ test('a read-only page refuses the whole edit and keeps its contents', async () 
   const { revision } = await headOf(store)
   await chmod(page, 0o444)
   try {
-    await assert.rejects(
-      apply(store, registry, both(revision, 'k')),
-      /about\.json.*read-only/,
-    )
+    await assert.rejects(apply(store, registry, both(revision, 'k')), {
+      message: 'Cannot overwrite pages/about.json because it is read-only.',
+    })
     assert.deepEqual(await readProject(dir), before)
     assert.equal(statSync(page).mode & 0o777, 0o444)
   } finally {
@@ -774,6 +855,112 @@ test('a second process holding the lock makes commit wait and then succeed', asy
   assert.ok(!readdirSync(join(dir, '.culm')).includes('lock'))
 })
 
+// Clear the planted locks on failure so a regression cannot leave the test waiting a minute.
+async function checkFolderLock(dir: string) {
+  const path = join(dir, '.culm', 'lock')
+  let timedOut = false
+  const rescue = setTimeout(() => {
+    timedOut = true
+    rmSync(path, { force: true })
+    rmSync(`${path}.takeover`, { force: true })
+  }, 5000)
+  try {
+    await withFolderLock(dir, async () => {
+      assert.ok(!timedOut, 'the abandoned lock blocked the next writer')
+      assert.equal(JSON.parse(readFileSync(path, 'utf8')).pid, process.pid)
+    })
+  } finally {
+    clearTimeout(rescue)
+  }
+  assert.deepEqual(readdirSync(dir), [])
+}
+
+test('empty lock and takeover files left by a crash are reclaimed quietly even after the clock goes back', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  await mkdir(join(dir, '.culm'))
+  const future = new Date(Date.now() + 90_000)
+  for (const name of ['lock', 'lock.takeover']) {
+    const path = join(dir, '.culm', name)
+    await writeFile(path, '')
+    utimesSync(path, future, future)
+  }
+  const notice = t.mock.method(console, 'error', () => {})
+  await checkFolderLock(dir)
+  assert.equal(notice.mock.callCount(), 0)
+})
+
+test('a disk without hard links (ENOTSUP) takes the folder lock and recovers empty locks after a crash', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const fault = mock.method(fsp, 'link', async () => {
+    throw Object.assign(new Error('no hard links'), { code: 'ENOTSUP' })
+  })
+  syncBuiltinESMExports()
+  try {
+    await checkFolderLock(dir)
+    assert.ok(fault.mock.callCount() > 0)
+
+    // A writer can stop between opening either file exclusively and filling it.
+    await mkdir(join(dir, '.culm'))
+    await writeFile(join(dir, '.culm', 'lock'), '')
+    await writeFile(join(dir, '.culm', 'lock.takeover'), '')
+    const start = performance.now()
+    await checkFolderLock(dir)
+    assert.ok(
+      performance.now() - start >= 500,
+      'gave the writer time to fill the lock',
+    )
+  } finally {
+    fault.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('a reused pid gets one wait message and expires one stale interval after the last refresh despite clock rollback', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  await mkdir(join(dir, '.culm'))
+  const path = join(dir, '.culm', 'lock')
+  await writeFile(path, '')
+  const future = Date.now() + 90_000
+  // Observe the lock at these elapsed times. The writer fills it between
+  // the first two reads and refreshes it at 20 s, then its pid is reused.
+  const times = [0, 100, 3000, 20_000, 61_000, 65_000, 80_000]
+  let elapsed = 0
+  t.mock.method(performance, 'now', () => elapsed)
+  const notice = t.mock.method(console, 'error', () => {
+    assert.equal(elapsed, 3000)
+  })
+  const realStat = fsp.stat
+  const clock = mock.method(
+    fsp,
+    'stat',
+    async (...a: Parameters<typeof realStat>) => {
+      if (String(a[0]) !== path) return realStat(...a)
+      elapsed = times.shift() ?? elapsed
+      if (elapsed === 20_000)
+        utimesSync(path, new Date(future), new Date(future))
+      const s = await realStat(...a)
+      if (elapsed === 0)
+        writeFileSync(path, JSON.stringify({ pid: process.pid, time: future }))
+      return s
+    },
+  )
+  syncBuiltinESMExports()
+  try {
+    await checkFolderLock(dir)
+  } finally {
+    clock.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(elapsed, 20_000 + LOCK_STALE_MS)
+  assert.equal(notice.mock.callCount(), 1)
+  const message = String(notice.mock.calls[0]!.arguments[0])
+  assert.match(message, /waiting/i)
+  assert.ok(message.includes(path))
+})
+
 test('a stale lock is taken over by exactly one of two contenders', async () => {
   const NOW = 1_700_000_000_000
   const log: string[] = []
@@ -951,14 +1138,16 @@ test('get(revision) returns the document of that revision with comments ignored 
 })
 
 // Review Focus 5
-const damages: [string, (dir: string, head: number) => string][] = [
+const damages: [string, (dir: string, head: number) => string, RegExp][] = [
   [
     'head empty',
     dir => (writeFileSync(join(dir, '.culm/head'), ''), '.culm/head'),
+    /write revision \d+ into \.culm\/head/,
   ],
   [
     'head not a number',
     dir => (writeFileSync(join(dir, '.culm/head'), 'abc\n'), '.culm/head'),
+    /write revision \d+ into \.culm\/head/,
   ],
   [
     'a revision record that does not parse',
@@ -966,10 +1155,12 @@ const damages: [string, (dir: string, head: number) => string][] = [
       writeFileSync(join(dir, `.culm/revisions/${head}.json`), '{ "files": '),
       `.culm/revisions/${head}.json`
     ),
+    /write revision \d+ into \.culm\/head/,
   ],
   [
     'head deleted while revisions exist',
     dir => (rmSync(join(dir, '.culm/head')), '.culm/head'),
+    /write revision \d+ into \.culm\/head/,
   ],
   [
     'a non-head record that does not parse',
@@ -977,6 +1168,7 @@ const damages: [string, (dir: string, head: number) => string][] = [
       writeFileSync(join(dir, `.culm/revisions/${head - 1}.json`), 'nope'),
       `.culm/revisions/${head - 1}.json`
     ),
+    /delete \.culm\/revisions\/\d+\.json/,
   ],
   [
     'a blob missing',
@@ -988,25 +1180,141 @@ const damages: [string, (dir: string, head: number) => string][] = [
       rmSync(join(dir, '.culm/blobs', h))
       return `.culm/blobs/${h}`
     },
+    /write revision \d+ into \.culm\/head/,
   ],
 ]
-for (const [damage, hurt] of damages)
+for (const [damage, hurt, advice] of damages)
   test(`${damage}: head returns a problem naming the file, and nothing is rewritten`, async () => {
     const { dir, registry, store } = await open(two())
     const r0 = (await headOf(store)).revision
     assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
-    const file = hurt(dir, r0 + 1)
+    const r1 = r0 + 1
+    assert.ok((await apply(store, registry, req(r1, 'b', [set('t1', 'B')]))).ok)
+    const head = r1 + 1
+    const file = hurt(dir, head)
     const before = snap(join(dir, '.culm'))
     const s = await fileStore(dir, registry)
     const h = await s.head(SITE)
     assert.ok('problems' in h, JSON.stringify(h))
     assert.equal((h.problems[0] as { file?: string }).file, file)
-    assert.match(h.problems[0].message, /delete \.culm to/)
+    assert.match(h.problems[0].message, advice)
     assert.equal(await s.get(SITE, r0), undefined)
-    const r = await apply(s, registry, req(r0 + 1, 'b', [set('t1', 'B')]))
+    const r = await apply(s, registry, req(head, 'c', [set('t1', 'C')]))
     assert.ok(!r.ok)
     assert.deepEqual(snap(join(dir, '.culm')), before)
   })
+
+test('removing a damaged old record leaves the later history writable', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const first = r0 + 1
+  assert.ok(
+    (await apply(store, registry, req(first, 'b', [set('t1', 'B')]))).ok,
+  )
+  const head = first + 1
+  const file = join(dir, `.culm/revisions/${first}.json`)
+  writeFileSync(file, '')
+
+  const damaged = await fileStore(dir, registry)
+  const h = await damaged.head(SITE)
+  assert.ok('problems' in h, JSON.stringify(h))
+  assert.match(
+    h.problems[0].message,
+    new RegExp(`delete \\.culm/revisions/${first}\\.json`),
+  )
+
+  rmSync(file)
+  const repaired = await fileStore(dir, registry)
+  assert.equal((await headOf(repaired)).revision, head)
+  const result = await apply(
+    repaired,
+    registry,
+    req(head, 'c', [set('t1', 'C')]),
+  )
+  assert.ok(result.ok, JSON.stringify(result))
+  assert.ok(existsSync(join(dir, `.culm/revisions/${head}.json`)))
+})
+
+test('an unreadable head gives advice that preserves the history', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const head = join(dir, '.culm/head')
+  const real = fsp.readFile
+  const fault = mock.method(
+    fsp,
+    'readFile',
+    async (...a: Parameters<typeof real>) => {
+      if (a[0] === head)
+        throw Object.assign(new Error('injected'), { code: 'EACCES' })
+      return real(...a)
+    },
+  )
+  syncBuiltinESMExports()
+  try {
+    const check = async (advice: RegExp) => {
+      const h = await store.head(SITE)
+      assert.ok('problems' in h, JSON.stringify(h))
+      const { message } = h.problems[0]
+      assert.match(message, /\.culm\/head cannot be read/)
+      assert.doesNotMatch(message, /delete \.culm/)
+      assert.match(message, advice)
+    }
+    await check(new RegExp(`write revision ${r0 + 1} into \\.culm/head`))
+
+    await fsp.rename(join(dir, '.culm/revisions'), join(dir, 'revisions'))
+    await check(/make \.culm\/head readable to keep the rest of the history/)
+  } finally {
+    fault.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('writing the newest whole revision into a damaged head leaves history writable', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const head = r0 + 1
+  writeFileSync(join(dir, '.culm/head'), '')
+
+  const damaged = await fileStore(dir, registry)
+  const h = await damaged.head(SITE)
+  assert.ok('problems' in h, JSON.stringify(h))
+  assert.match(
+    h.problems[0].message,
+    new RegExp(`write revision ${head} into \\.culm/head`),
+  )
+
+  writeFileSync(join(dir, '.culm/head'), `${head}\n`)
+  const repaired = await fileStore(dir, registry)
+  assert.equal((await headOf(repaired)).revision, head)
+  const result = await apply(
+    repaired,
+    registry,
+    req(head, 'b', [set('t1', 'B')]),
+  )
+  assert.ok(result.ok, JSON.stringify(result))
+  assert.ok(existsSync(join(dir, `.culm/revisions/${head}.json`)))
+})
+
+test('a damaged head with a newer Culm record calls for an upgrade even when an older revision is whole', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  const file = join(dir, `.culm/revisions/${r0 + 1}.json`)
+  const rec = JSON.parse(readFileSync(file, 'utf8'))
+  writeFileSync(file, JSON.stringify({ ...rec, v: 2 }))
+  writeFileSync(join(dir, '.culm/head'), '')
+  const before = snap(join(dir, '.culm'))
+
+  const reopened = await fileStore(dir, registry)
+  const h = await reopened.head(SITE)
+  assert.ok('problems' in h, JSON.stringify(h))
+  assert.match(h.problems[0].message, /newer Culm.*upgrade @culmjs\/tools/)
+  assert.doesNotMatch(h.problems[0].message, /write revision|delete/)
+  assert.deepEqual(snap(join(dir, '.culm')), before)
+})
 
 const laterRecords: [string, (rec: Record<string, unknown>) => void, number][] =
   [
@@ -1093,6 +1401,120 @@ test('restore after removePage writes the stored files back, comments and tabs i
   const head = await headOf(store)
   assert.equal(head.revision, n + 2)
   assert.deepEqual(await store.get(SITE, n + 2), await store.get(SITE, n))
+})
+
+async function renamedPage() {
+  const { dir, registry, store } = await open(two())
+  await commented(dir)
+  const upper = join(dir, 'pages/About.json')
+  const lower = join(dir, 'pages/about.json')
+  await fsp.rename(lower, upper)
+  hand(dir, 'about.json', 'About.json', 'site.json')
+  const to = (await headOf(store)).revision
+  const original = await readProject(dir)
+  const edit = await apply(store, registry, both(to, 'edit'))
+  assert.ok(edit.ok, JSON.stringify(edit))
+  await fsp.rename(upper, lower)
+  hand(dir, 'About.json', 'about.json', 'site.json')
+  const baseRevision = (await headOf(store)).revision
+  return {
+    dir,
+    registry,
+    store,
+    original,
+    request: { site: SITE, to, baseRevision, key: 'restore' },
+  }
+}
+
+test('restore after a case-only page rename puts back the stored name and text', async () => {
+  const { dir, registry, store, original, request } = await renamedPage()
+  const r = await restore(store, registry, request)
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.deepEqual(await readProject(dir), original)
+  assert.equal((await headOf(store)).revision, r.revision)
+})
+
+test('restore after a case-only page rename refuses a later save and keeps it', async () => {
+  const { dir, registry, request } = await renamedPage()
+  const expected = await readProject(dir)
+  const page = 'pages/about.json'
+  const saved = expected.get(page)!.replace('"B"', '"Saved"')
+  expected.set(page, saved)
+  const store = await fileStore(dir, registry, {
+    after(step) {
+      if (step === 5) writeFileSync(join(dir, page), saved)
+    },
+  })
+  const r = await restore(store, registry, request)
+  assert.equal(codeOf(r), 'SOURCE_CONFLICT')
+  assert.deepEqual(await readProject(dir), expected)
+  assert.ok(!existsSync(journalFile(dir)))
+})
+
+test('an interrupted restore undoes a case-only page rename and its edits', async () => {
+  const { dir, registry, request } = await renamedPage()
+  const before = await readProject(dir)
+  const store = await fileStore(dir, registry, {
+    after(step) {
+      if (step === 7) throw new Error('disk full')
+    },
+  })
+  await assert.rejects(restore(store, registry, request), /disk full/)
+  assert.deepEqual(await readProject(dir), before)
+  assert.equal((await headOf(store)).revision, request.baseRevision)
+  assert.ok(!existsSync(journalFile(dir)))
+})
+
+test('a case-only restore and rollback set the page name when replacement keeps its spelling (APFS)', async t => {
+  const { dir, registry, store, original, request } = await renamedPage()
+  const before = await readProject(dir)
+  const pages = join(dir, 'pages')
+  const lower = join(pages, 'about.json')
+  const upper = join(pages, 'About.json')
+  // Give both names the same lookup even on Linux. Replacing the entry
+  // keeps its spelling, but renaming the entry itself changes it.
+  const entry = (p: PathLike) => {
+    if (p !== lower && p !== upper) return p
+    return readdirSync(pages).includes('About.json') ? upper : lower
+  }
+  for (const name of ['lstat', 'realpath', 'open'] as const) {
+    const lookup = fsp[name]
+    t.mock.method(fsp, name, (p: PathLike, ...args: unknown[]) =>
+      Reflect.apply(lookup, fsp, [entry(p), ...args]),
+    )
+  }
+  const move = fsp.rename
+  t.mock.method(fsp, 'rename', (from: PathLike, to: PathLike) =>
+    move(from, from === lower || from === upper ? to : entry(to)),
+  )
+  syncBuiltinESMExports()
+  try {
+    const interrupted = await fileStore(dir, registry, {
+      after(step) {
+        if (step !== 7) return
+        assert.deepEqual(
+          readdirSync(pages).filter(n => n.toLowerCase() === 'about.json'),
+          ['About.json'],
+        )
+        assert.equal(
+          readFileSync(upper, 'utf8'),
+          original.get('pages/About.json'),
+        )
+        throw new Error('disk full')
+      },
+    })
+    await assert.rejects(restore(interrupted, registry, request), /disk full/)
+    assert.deepEqual(await readProject(dir), before)
+    assert.ok(!existsSync(journalFile(dir)))
+
+    const r = await restore(store, registry, request)
+    assert.ok(r.ok, JSON.stringify(r))
+    assert.deepEqual(await readProject(dir), original)
+    assert.equal((await headOf(store)).revision, r.revision)
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
 })
 
 test('a store that outlives the deletion of .culm/ never restarts at an old number', async () => {
@@ -1200,7 +1622,10 @@ test('a revision record that names a path outside the project is damage; restore
     JSON.stringify(r.problems).includes(`.culm/revisions/${n}.json`),
     JSON.stringify(r.problems),
   )
-  assert.match(JSON.stringify(r.problems), /delete \.culm to/)
+  assert.match(
+    JSON.stringify(r.problems),
+    new RegExp(`delete \\.culm/revisions/${n}\\.json`),
+  )
   assert.ok(!existsSync(join(dir, '..', 'evil.json')))
   rmSync(join(dir, '..', 'evil.json'), { force: true })
 })
@@ -1973,19 +2398,19 @@ test('journalDamaged is true for a journal that is there and is not JSON or has 
   }
 })
 
-/** Fails the lock file's `open` with `c` for its first `times` calls (all of them for Infinity), counting every call into `n.calls`. */
-async function lockOpenFails(
+/** Fails publication of the lock with `c` for its first `times` calls, counting every attempt into `n.calls`. */
+async function lockLinkFails(
   c: string,
   times: number,
   n: { calls: number },
   run: () => Promise<unknown>,
 ) {
-  const real = fsp.open
+  const real = fsp.link
   const fault = mock.method(
     fsp,
-    'open',
+    'link',
     async (...a: Parameters<typeof real>) => {
-      if (String(a[0]).endsWith(join('.culm', 'lock')) && ++n.calls <= times)
+      if (String(a[1]).endsWith(join('.culm', 'lock')) && ++n.calls <= times)
         throw Object.assign(new Error('injected'), { code: c })
       return real(...a)
     },
@@ -1999,13 +2424,13 @@ async function lockOpenFails(
   }
 }
 
-test('a lock open that fails with EINVAL or ENOENT a few times is retried, and the holder then runs and leaves no .culm', async () => {
+test('a lock link that fails with EINVAL or ENOENT a few times is retried, and the holder then runs and leaves no .culm', async () => {
   for (const c of ['EINVAL', 'ENOENT']) {
     const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
     made.push(dir)
     const n = { calls: 0 }
     let ran = 0
-    await lockOpenFails(c, 3, n, () =>
+    await lockLinkFails(c, 3, n, () =>
       withFolderLock(dir, async () => void ran++),
     )
     assert.equal(ran, 1, c)
@@ -2014,14 +2439,14 @@ test('a lock open that fails with EINVAL or ENOENT a few times is retried, and t
   }
 })
 
-test('an open that always fails with EINVAL is thrown on the 51st failure, not retried for ever', async () => {
+test('a lock link that always fails with EINVAL is thrown on the 51st failure, not retried for ever', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
   made.push(dir)
   const n = { calls: 0 }
   let ran = false
   const t0 = Date.now()
   await assert.rejects(
-    lockOpenFails('EINVAL', Infinity, n, () =>
+    lockLinkFails('EINVAL', Infinity, n, () =>
       withFolderLock(dir, async () => void (ran = true)),
     ),
     { code: 'EINVAL' },
@@ -2032,7 +2457,7 @@ test('an open that always fails with EINVAL is thrown on the 51st failure, not r
   assert.ok(Date.now() - t0 >= 300, `${Date.now() - t0} ms`)
 })
 
-test('a lock write failure closes the handle and removes the empty lock file so the next holder proceeds at once', async () => {
+test('a lock write failure closes the handle and removes the temporary file without publishing an empty lock', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
   made.push(dir)
   const realOpen = fsp.open
@@ -2043,7 +2468,7 @@ test('a lock write failure closes the handle and removes the empty lock file so 
     'open',
     async (...a: Parameters<typeof realOpen>) => {
       const fh = await realOpen(...a)
-      if (!failedOnce && String(a[0]).endsWith(join('.culm', 'lock'))) {
+      if (!failedOnce && String(a[0]).startsWith(join(dir, '.culm', 'lock.'))) {
         failedOnce = true
         const realClose = fh.close.bind(fh)
         return Object.assign(fh, {
@@ -2070,7 +2495,7 @@ test('a lock write failure closes the handle and removes the empty lock file so 
     syncBuiltinESMExports()
   }
   assert.equal(closed, true, 'file handle closed')
-  assert.equal(existsSync(join(dir, '.culm', 'lock')), false, 'lock removed')
+  assert.deepEqual(readdirSync(join(dir, '.culm')), [])
   let ran = false
   await withFolderLock(dir, async () => {
     ran = true
@@ -2202,22 +2627,22 @@ test('withTakeoverLock treats macOS EINVAL during concurrent .culm removal like 
   )
   utimesSync(lockPath, new Date(0), new Date(0))
 
-  const realOpen = fsp.open
+  const realLink = fsp.link
   let failedOnce = false
   const fault = mock.method(
     fsp,
-    'open',
-    async (...a: Parameters<typeof realOpen>) => {
+    'link',
+    async (...a: Parameters<typeof realLink>) => {
       if (
         !failedOnce &&
-        String(a[0]).endsWith(join('.culm', 'lock.takeover'))
+        String(a[1]).endsWith(join('.culm', 'lock.takeover'))
       ) {
         failedOnce = true
-        // Simulate concurrent holder removing .culm while we open lock.takeover (macOS reports EINVAL)
+        // Simulate concurrent removal while publishing lock.takeover (macOS reports EINVAL).
         await rm(lockPath, { force: true })
         throw Object.assign(new Error('EINVAL'), { code: 'EINVAL' })
       }
-      return realOpen(...a)
+      return realLink(...a)
     },
   )
   syncBuiltinESMExports()
@@ -2463,4 +2888,339 @@ test('a name in a foreign journal is cut and on one line', async () => {
   const said = h.problems[0]!.message
   assert.match(said, /"pages\/a\\ny+", .* and 2 more\./)
   assert.ok(said.length < 2000 && !said.includes('\n'), said)
+})
+
+const latin1 = (dir: string, file: string, from: string) => {
+  const p = join(dir, file)
+  const b = Buffer.from(
+    readFileSync(p, 'utf8').replace(from, 'cr\u00e9\u00e9'),
+    'latin1',
+  )
+  writeFileSync(p, b)
+  return b
+}
+
+test('a file that is not UTF-8 is refused by name at the read, and an edit leaves its bytes as they are', async () => {
+  const { dir, registry, store } = await open(two())
+  const h = await headOf(store)
+  const bytes = latin1(dir, 'pages/home.json', 'One')
+  const s = await fileStore(dir, registry)
+  const now = await s.head(SITE)
+  assert.ok('problems' in now, JSON.stringify(now).slice(0, 200))
+  assert.match(
+    now.problems[0].message,
+    /^pages\/home\.json is refused: it is not UTF-8 text/,
+  )
+  for (const id of [store, s])
+    assert.ok(
+      !(
+        await apply(
+          id,
+          registry,
+          req(h.revision, 'k', [set('a1', 'B', { page: 'about' })]),
+        )
+      ).ok,
+    )
+  assert.deepEqual(readFileSync(join(dir, 'pages/home.json')), bytes)
+  assert.ok(!existsSync(join(dir, '.culm/head')))
+})
+
+test('the JSON of an island that is not UTF-8 is refused by name, and its code is not looked at', async () => {
+  const { dir } = await project(two())
+  mkdirSync(join(dir, 'islands'))
+  writeFileSync(join(dir, 'islands/counter.json'), '{"guide":"One"}')
+  writeFileSync(join(dir, 'islands/counter.js'), '// One')
+  latin1(dir, 'islands/counter.json', 'One')
+  latin1(dir, 'islands/counter.js', 'One')
+  const { refused } = await readFolder(dir)
+  assert.deepEqual(
+    [...refused],
+    [['islands/counter.json', 'it is not UTF-8 text. Save it as UTF-8']],
+  )
+})
+
+test('an edit keeps a byte order mark and letters outside ASCII byte for byte', async () => {
+  const { dir, registry, store } = await open(two())
+  const p = join(dir, 'pages/home.json')
+  const was =
+    '\ufeff' +
+    readFileSync(p, 'utf8').replace('One', 'cr\u00e9\u00e9 \u{1f33e} \ufffd')
+  writeFileSync(p, was)
+  const h = await headOf(store)
+  const r = await apply(
+    store,
+    registry,
+    req(h.revision, 'k', [{ op: 'setPage', page: 'home', title: 'New' }]),
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  const now = readFileSync(p, 'utf8')
+  assert.ok(now.startsWith('\ufeff{'))
+  assert.ok(now.includes('cr\u00e9\u00e9 \u{1f33e} \ufffd'))
+})
+
+test('a data file that is not UTF-8 is put right by a write of the whole file, and its bytes are kept', async () => {
+  const { dir } = await project(two())
+  const file = join(dir, 'data/teas.json')
+  const rows = '{"fields":{"name":"text"},"rows":[{"name":"One"}]}'
+  mkdirSync(dirname(file))
+  writeFileSync(file, rows)
+  const old = latin1(dir, 'data/teas.json', 'One')
+  const { registry, loaded } = await openProject(dir)
+  assert.match(loaded.problems[0].message, /^data\/teas\.json is refused/)
+  const r = await writeFolderFile(dir, registry, {
+    path: 'data/teas.json',
+    text: rows,
+    replaces: createHash('sha256').update(old).digest('hex'),
+  })
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.deepEqual(readFileSync(join(dir, r.replaced!.kept)), old)
+  assert.deepEqual((await openProject(dir)).loaded.problems, [])
+})
+
+/** Leaves the lock of `dir` as one whose holder last touched it long ago. */
+const age = (dir: string) => {
+  const lock = join(dir, '.culm/lock')
+  const was = JSON.parse(readFileSync(lock, 'utf8'))
+  writeFileSync(lock, JSON.stringify({ ...was, time: 0 }))
+  utimesSync(lock, new Date(0), new Date(0))
+}
+/** A write in a process of its own, which stops as a whole at `step` of its commit. The function returned lets it go on and gives its answer. */
+async function stalledWrite(dir: string, base: number, step: number, env = {}) {
+  const at = (p: string) => JSON.stringify(new URL(p, import.meta.url).href)
+  const go = `${dir}.go`
+  made.push(go)
+  const child = spawn(
+    process.execPath,
+    [
+      '--conditions=@culmjs/source',
+      '--import',
+      'tsx',
+      '--input-type=module',
+      '-e',
+      `
+      import { existsSync, writeSync } from 'node:fs'
+      import { apply } from '@culmjs/core/ops'
+      import { fileStore } from ${at('../../src/folder/store.ts')}
+      import { loadPlugins } from ${at('../../src/folder/plugins.ts')}
+      import { readProject } from ${at('../../src/folder/load.ts')}
+      const dir = ${JSON.stringify(dir)}
+      const { registry } = await loadPlugins(dir, await readProject(dir))
+      const store = await fileStore(dir, registry, {
+        after(step) {
+          if (step !== ${step}) return
+          writeSync(1, 'stopped\\n')
+          while (!existsSync(${JSON.stringify(go)}))
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+        },
+      })
+      console.log(JSON.stringify(await apply(store, registry, ${JSON.stringify(both(base, 'stalled'))})))`,
+    ],
+    {
+      cwd: fileURLToPath(new URL('../../../..', import.meta.url)),
+      env: { ...process.env, ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  )
+  children.push(child)
+  let out = ''
+  let err = ''
+  const ended = new Promise<void>(done => child.once('close', () => done()))
+  child.stderr.on('data', d => (err += d))
+  await new Promise<void>((done, fail) => {
+    child.stdout.on('data', d => {
+      out += d
+      if (out.startsWith('stopped')) done()
+    })
+    child.once('close', () => fail(new Error(err || out)))
+  })
+  return async () => {
+    writeFileSync(go, '')
+    await ended
+    assert.equal(err, '')
+    return JSON.parse(out.replace('stopped\n', '')) as Awaited<
+      ReturnType<typeof apply>
+    >
+  }
+}
+
+for (const step of [2, 4, 5, 6, 7, 8])
+  test(`a writer stopped at step ${step} until another one took its lock and committed changes nothing more`, async () => {
+    const { dir, registry, store } = await open(two())
+    const n = (await headOf(store)).revision
+    assert.ok((await apply(store, registry, req(n, 'a', [set('t1', 'A0')]))).ok)
+    const go = await stalledWrite(dir, n + 1, step)
+    age(dir)
+    const other = await fileStore(dir, registry)
+    const base = (await headOf(other)).revision
+    // at step 8 its head is written: that write is saved, and the other one goes on top of it
+    assert.equal(base, step === 8 ? n + 2 : n + 1)
+    const theirs = await apply(
+      other,
+      registry,
+      req(base, 'other', [set('t1', 'Other')]),
+    )
+    assert.ok(theirs.ok, JSON.stringify(theirs))
+    const files = snap(dir)
+    const r = await go()
+    assert.equal(r.ok, step === 8, JSON.stringify(r))
+    if (!r.ok) assert.match(r.problems[0].message, /Nothing was saved/)
+    assert.deepEqual(snap(dir), files)
+    const again = await fileStore(dir, registry)
+    assert.equal((await headOf(again)).revision, theirs.revision)
+    for (const f of readdirSync(join(dir, '.culm/revisions')))
+      assert.ok(await again.get(SITE, Number.parseInt(f, 10)), f)
+  })
+
+for (const home of ['a key', 'no key'])
+  test(
+    `a writer stopped halfway undoes its own write when the next holder of the lock did not, with ${home} to sign with`,
+    { skip: process.platform === 'win32' && 'HOME is not the home folder' },
+    async () => {
+      const { dir, registry, store } = await open(two())
+      const n = (await headOf(store)).revision
+      assert.ok(
+        (await apply(store, registry, req(n, 'a', [set('t1', 'A0')]))).ok,
+      )
+      const old = await readProject(dir)
+      const go = await stalledWrite(
+        dir,
+        n + 1,
+        6,
+        home === 'no key' ? { HOME: '/dev/null' } : {},
+      )
+      age(dir)
+      // a build takes the lock and leaves the history alone
+      await withFolderLock(dir, async () => {})
+      assert.notDeepEqual(await readProject(dir), old)
+      const r = await go()
+      assert.ok(!r.ok)
+      assert.match(r.problems[0].message, /Nothing was saved/)
+      assert.deepEqual(await readProject(dir), old)
+      assert.ok(!existsSync(journalFile(dir)))
+      assert.equal((await headOf(store)).revision, n + 1)
+    },
+  )
+
+test('taking a stale lock over removes the temporary files its holder could still rename into place, and nothing else', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const tmp = join(dir, '.culm/tmp')
+  const id = 'c25a89eb-b496-4cf6-933d-7459b1c54407'
+  await mkdir(join(tmp, 'add-abc123'), { recursive: true })
+  for (const name of [id, `${id}.old`, 'notes'])
+    await writeFile(join(tmp, name), 'x')
+  await writeFile(join(dir, '.culm/lock'), JSON.stringify({ pid: process.pid }))
+  age(dir)
+  await withFolderLock(dir, async () =>
+    assert.deepEqual(readdirSync(tmp).sort(), [
+      'add-abc123',
+      `${id}.old`,
+      'notes',
+    ]),
+  )
+})
+
+const ID = 'c25a89eb-b496-4cf6-933d-7459b1c54407'
+/** A folder with a temporary file that a stopped holder of the lock could still rename. */
+async function leftover() {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const tmp = join(dir, '.culm/tmp')
+  await mkdir(tmp, { recursive: true })
+  await writeFile(join(tmp, ID), 'x')
+  return { dir, tmp, file: join(tmp, ID), lock: join(dir, '.culm/lock') }
+}
+
+for (const [what, name] of [
+  ['removed', 'rm'],
+  ['looked at', 'lstat'],
+] as const)
+  test(`a temporary file of an earlier holder that cannot be ${what} refuses the lock to each writer, and leaves it free`, async () => {
+    const { dir, file, lock } = await leftover()
+    await writeFile(lock, JSON.stringify({ pid: process.pid }))
+    age(dir)
+    const real = fsp[name] as (...a: unknown[]) => Promise<unknown>
+    const fails = mock.method(fsp, name, (async (...a: unknown[]) => {
+      if (a[0] === file)
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+      return real(...a)
+    }) as never)
+    syncBuiltinESMExports()
+    try {
+      // the first takes a stale lock over, the second finds none
+      for (let i = 0; i < 2; i++) {
+        await assert.rejects(
+          withFolderLock(dir, async () => assert.fail('entered')),
+          /busy/,
+        )
+        assert.ok(!existsSync(lock))
+      }
+    } finally {
+      fails.mock.restore()
+      syncBuiltinESMExports()
+    }
+    await withFolderLock(dir, async () => assert.ok(!existsSync(file)))
+  })
+
+test('a writer that loses the lock while it cleans up leaves the files of the next holder, and waits its turn', async () => {
+  const { dir, tmp, file, lock } = await leftover()
+  const real = fsp.readdir
+  let lost = false
+  const reads = mock.method(fsp, 'readdir', (async (
+    ...a: Parameters<typeof real>
+  ) => {
+    if (!lost && a[0] === tmp) {
+      lost = true
+      writeFileSync(
+        lock,
+        JSON.stringify({ pid: process.pid, time: Date.now(), token: 'next' }),
+      )
+    }
+    return real(...a)
+  }) as typeof real)
+  syncBuiltinESMExports()
+  let inside = false
+  try {
+    const held = withFolderLock(dir, async () => void (inside = true))
+    await new Promise(r => setTimeout(r, 300))
+    assert.ok(lost)
+    assert.ok(!inside)
+    assert.ok(existsSync(file))
+    rmSync(lock)
+    await held
+    assert.ok(inside)
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('a lock whose process is not found here is taken over at once, unless it names another host: that one is waited for until it is old', async () => {
+  const gone = { pid: 99_999_999, token: 'x' }
+  const enter = async (lock: object, ms: number, old = false) => {
+    const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+    made.push(dir)
+    const path = join(dir, '.culm/lock')
+    await mkdir(dirname(path))
+    await writeFile(path, JSON.stringify({ ...lock, time: Date.now() }))
+    if (old) age(dir)
+    let inside = false
+    const held = withFolderLock(dir, async () => {
+      inside = true
+      return JSON.parse(readFileSync(path, 'utf8'))
+    })
+    for (const end = Date.now() + ms; !inside && Date.now() < end;)
+      await new Promise(r => setTimeout(r, 20))
+    const waited = !inside
+    if (waited) rmSync(path)
+    return { waited, ours: await held }
+  }
+  // the locks of beta.11 and before name no host
+  const { waited, ours } = await enter(gone, 5000)
+  assert.equal(waited, false)
+  assert.equal(ours.pid, process.pid)
+  assert.equal((await enter({ ...gone, host: ours.host }, 5000)).waited, false)
+  const other = { ...gone, host: `${ours.host}-container` }
+  assert.equal((await enter(other, 300)).waited, true)
+  assert.equal((await enter(other, 5000, true)).waited, false)
 })

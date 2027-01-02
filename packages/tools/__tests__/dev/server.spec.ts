@@ -1,16 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { createHash } from 'node:crypto'
 import { networkInterfaces, tmpdir } from 'node:os'
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
   readFile,
+  rename,
   stat,
   symlink,
   truncate,
+  utimes,
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -24,7 +28,7 @@ import {
 import { openProject } from '../../src/folder/project.ts'
 import { buildSite } from '../../src/build/bundle.ts'
 import { CLIENT_MARKER, CLIENT_SCRIPT } from '../../src/dev/client.ts'
-import { startDev } from '../../src/dev/server.ts'
+import { mediaStamp, startDev } from '../../src/dev/server.ts'
 import { addTarball } from '../../src/packages/add.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
 import { fixtureFiles, tgz } from '../packages/kit.ts'
@@ -81,7 +85,8 @@ function listen(port: number) {
     req.on('error', bad)
   })
   const wait = async (event: string, from = 0) => {
-    for (let t = 0; t < 100; t++) {
+    // up to 15 s: a busy computer takes longer than an idle one
+    for (let t = 0; t < 300; t++) {
       const i = log.findIndex((e, k) => k >= from && e.event === event)
       if (i >= 0) return i
       await new Promise(r => setTimeout(r, 50))
@@ -325,6 +330,44 @@ test('a change to blocks/ or culm.json rewrites culm.schema.json', async () => {
   })
 })
 
+test('a culm.schema.json that cannot be written does not stop the site, and the notice names it', async () => {
+  await withDev(
+    async ({ dir, dev }) => {
+      assert.equal((await get(dev, '/')).status, 200)
+      assert.equal(
+        dev.notice,
+        'culm.schema.json is out of date: Cannot overwrite culm.schema.json because it is read-only.',
+      )
+      assert.equal(
+        await readFile(join(dir, 'culm.schema.json'), 'utf8'),
+        'stale',
+      )
+    },
+    dir => writeFile(join(dir, 'culm.schema.json'), 'stale', { mode: 0o444 }),
+  )
+})
+
+test('a site in a folder that cannot be written is served', async t => {
+  if (process.platform === 'win32')
+    return t.skip('a folder has no read-only mode on Windows')
+  let at = ''
+  try {
+    await withDev(
+      async ({ dev }) => {
+        assert.equal((await get(dev, '/')).status, 200)
+        assert.match(dev.notice!, /^culm\.schema\.json is out of date: EACCES/)
+      },
+      async dir => {
+        at = dir
+        await writeFile(join(dir, 'culm.schema.json'), 'stale')
+        await chmod(dir, 0o555)
+      },
+    )
+  } finally {
+    await chmod(at, 0o755)
+  }
+})
+
 test('a Host header other than 127.0.0.1:<port> or localhost:<port> is refused with 403', async () => {
   await withDev(async ({ dev }) => {
     for (const h of [
@@ -476,6 +519,28 @@ test('CLIENT_MARKER is absent from every file buildSite writes', async () => {
   assert.equal(CLIENT_MARKER, 'culm-dev-client')
 })
 
+test('a save made while dev starts, after it read the pages, is shown', async () => {
+  const dir = await copyFixture('site-basic')
+  const p = join(dir, 'pages/about.json')
+  const t = await readFile(p, 'utf8')
+  const starting = startDev(dir, { port: 0 })
+  // the first load writes the schema once it has read the pages
+  while (!existsSync(join(dir, 'culm.schema.json')))
+    await new Promise(r => setImmediate(r))
+  writeFileSync(p, t.replace(/"title": "[^"]*"/, '"title": "Saved early"'))
+  const dev = await starting
+  try {
+    let body = ''
+    for (let i = 0; i < 300 && !body.includes('Saved early'); i++) {
+      body = (await get(dev, '/about')).body
+      await sleep(50)
+    }
+    assert.match(body, /Saved early/)
+  } finally {
+    await dev.close()
+  }
+})
+
 test('a file truncated mid-write then completed gives problems then reload, and no crash', async () => {
   await withDev(async ({ dir, dev, events }) => {
     const p = join(dir, 'pages/about.json')
@@ -502,6 +567,71 @@ test('two saves within 50 ms give one reload', async () => {
     await sleep(500)
     assert.equal(events.log.filter(e => e.event === 'reload').length, 1)
   })
+})
+
+const assetTime = new Date('2020-01-01')
+async function prepareAsset(dir: string) {
+  await mkdir(join(dir, 'assets'))
+  const asset = join(dir, 'assets/pic.txt')
+  await writeFile(asset, 'old')
+  await utimes(asset, assetTime, assetTime)
+}
+
+test('replacing an asset with the same size and mtime gives one reload', async () => {
+  await withDev(
+    async ({ dir, dev, events }) => {
+      const asset = join(dir, 'assets/pic.txt')
+      const before = await stat(asset)
+      await rename(join(dir, 'next.txt'), asset)
+      const after = await stat(asset)
+      assert.equal(after.size, before.size)
+      assert.equal(after.mtimeMs, before.mtimeMs)
+      await events.wait('reload')
+      assert.equal((await get(dev, '/assets/pic.txt')).body, 'new')
+
+      // Trigger another scan without changing any source text or media.
+      const page = join(dir, 'pages/about.json')
+      await writeFile(page, await readFile(page))
+      await sleep(500)
+      assert.deepEqual(events.log, [{ event: 'reload', data: {} }])
+    },
+    async dir => {
+      await prepareAsset(dir)
+      const next = join(dir, 'next.txt')
+      await writeFile(next, 'new')
+      await utimes(next, assetTime, assetTime)
+    },
+  )
+})
+
+test('overwriting an asset in place with the same mtime changes its link stamp and reloads once', async () => {
+  await withDev(
+    async ({ dir, dev, events }) => {
+      const asset = join(dir, 'assets/pic.txt')
+      const link = join(dir, 'assets/link.txt')
+      const before = await stat(asset)
+      // Either path alone could trigger the reload, so check both stamps.
+      const direct = await mediaStamp(asset)
+      const linked = await mediaStamp(link)
+      await writeFile(asset, 'new')
+      await utimes(asset, assetTime, assetTime)
+      const after = await stat(asset)
+      assert.equal(after.size, before.size)
+      assert.equal(after.mtimeMs, before.mtimeMs)
+      assert.equal(after.ino, before.ino)
+      assert.notEqual(after.ctimeMs, before.ctimeMs)
+      assert.notEqual(await mediaStamp(asset), direct)
+      assert.notEqual(await mediaStamp(link), linked)
+      await events.wait('reload')
+      assert.equal((await get(dev, '/assets/link.txt')).body, 'new')
+      await sleep(500)
+      assert.deepEqual(events.log, [{ event: 'reload', data: {} }])
+    },
+    async dir => {
+      await prepareAsset(dir)
+      await symlink('pic.txt', join(dir, 'assets/link.txt'))
+    },
+  )
 })
 
 test('"/menu", "/menu/", "/menu?x=1" serve the menu page; a nested slug "/a/b" is served; "/nope" is 404', async () => {

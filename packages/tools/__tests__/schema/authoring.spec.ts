@@ -2040,6 +2040,36 @@ test('a scrolling block takes scrollbar, scrollPadding, overscroll and edgeFade 
   assert.ok(!hover.ok)
 })
 
+test('scrollbarGutter is stable or auto in the authoring schema, on kinds with overflow and never in paint-only layers', () => {
+  const reg = createRegistry()
+  const ok = check(reg)
+  const row = (l: string, d: object) => page({ kind: 'row', style: { [l]: d } })
+  const btn = (l: string) =>
+    page({
+      kind: 'button',
+      props: { label: 'Go' },
+      style: { [l]: { scrollbarGutter: 'stable' } },
+    })
+  for (const l of ['base', 'tablet', 'md', 'sm', 'phone', 'dark'])
+    for (const scrollbarGutter of ['stable', 'auto'])
+      assert.ok(ok(row(l, { scrollbarGutter })).ok, `${l} ${scrollbarGutter}`)
+  for (const bad of ['both-edges', true])
+    assert.ok(
+      ok(row('base', { scrollbarGutter: bad })).errors.some(
+        e => e.instancePath === '/root/style/base/scrollbarGutter',
+      ),
+    )
+  for (const l of ['darkHover', 'focusWithin', 'disabled'])
+    assert.ok(!ok(row(l, { scrollbarGutter: 'stable' })).ok, l)
+  assert.ok(ok(btn('base')).ok && !ok(btn('darkFocus')).ok)
+  const defs = authoringSchema(reg).$defs as Record<
+    string,
+    { properties?: Record<string, unknown> }
+  >
+  assert.ok('scrollbarGutter' in (defs['decl.row']?.properties ?? {}))
+  assert.ok(!('scrollbarGutter' in (defs['decl.table-row']?.properties ?? {})))
+})
+
 test('cache is true, false or 1 to 31536000 whole seconds in the schema, on the site and on a page', () => {
   const ok = check(createRegistry())
   const { page, site } = authoringSchema(createRegistry()).$defs as Record<
@@ -2052,6 +2082,13 @@ test('cache is true, false or 1 to 31536000 whole seconds in the schema, on the 
     assert.ok(ok({ name: 'x', cache }).ok, `${cache}`)
   for (const cache of [0, 1.5, 31536001, 'no', null])
     assert.ok(!ok({ name: 'x', cache }).ok, `${cache}`)
+})
+
+test('navigation is swap or prefetch in the schema', () => {
+  const ok = check(createRegistry())
+  for (const v of ['swap', 'prefetch'])
+    assert.ok(ok({ name: 'x', navigation: v }).ok, v)
+  assert.ok(!ok({ name: 'x', navigation: 'fade' }).ok)
 })
 
 test('dnsPrefetch is true or false in the schema, on the site and on a page', () => {

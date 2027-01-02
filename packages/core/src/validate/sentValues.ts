@@ -168,6 +168,7 @@ function drawn(n: Node, site: Site): boolean {
       d =>
         d.clampLines !== undefined ||
         d.nowrap ||
+        d.truncate ||
         d.appearAfter !== undefined ||
         d.overflow?.startsWith('scroll') ||
         displaced(d, site),

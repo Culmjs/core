@@ -254,8 +254,12 @@ export function checkApp(
   checkDelivery(doc, out)
   checkAbout(doc, out, registry)
   out.push(...redirectProblems(doc as Parameters<typeof redirectProblems>[0]))
-  if (doc.navigation !== undefined && doc.navigation !== 'swap')
-    add('INVALID_DOCUMENT', 'navigation must be "swap".', 'navigation')
+  if (![undefined, 'swap', 'prefetch'].includes(doc.navigation as string))
+    add(
+      'INVALID_DOCUMENT',
+      'navigation must be "swap" or "prefetch".',
+      'navigation',
+    )
   if (backends !== undefined) {
     if (!Array.isArray(backends))
       add('INVALID_DOCUMENT', 'The backends must be a list.', 'backends')

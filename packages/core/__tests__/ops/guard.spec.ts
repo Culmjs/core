@@ -860,6 +860,36 @@ test('I1 refused: a setting function that writes chrome on a required title the 
   )
 })
 
+test('a component whose required text becomes a sample is refused, though the page that uses it did not change', () => {
+  const before = { ...siteWith([inst('u')]), components: [card()] }
+  assert.deepEqual(validateSite(before, reg), [])
+  const marked = card()
+  marked.root.children![0]!.props!.sample = true
+  const after = { ...before, components: [marked] }
+  const p = droppedRequired(before as never, after as never, reg)
+  assert.deepEqual([p?.rule, p?.nodeId], ['required', 'u'])
+  assert.equal(
+    droppedRequired(before as never, before as never, reg),
+    undefined,
+  )
+})
+
+test('a page is judged by its own change, also when another page shares its blocks', () => {
+  const doc = twoPages([text('title', 'Hi', { required: true })], [])
+  const [home, about] = doc.pages
+  const marked = structuredClone(home!.root)
+  marked.children![0]!.props!.sample = true
+  const site = (root: Node) => ({
+    ...doc,
+    pages: [
+      { ...home!, root },
+      { ...about!, root: home!.root },
+    ],
+  })
+  const p = droppedRequired(site(home!.root), site(marked), reg)
+  assert.deepEqual([p?.rule, p?.nodeId], ['required', 'title'])
+})
+
 test('minor 1 refused: add of a subtree that carries a sample or chrome mark, with the path to it', () => {
   const addNode = (nodeValue: object) =>
     firstProblem(

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -19,6 +20,7 @@ import {
 } from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { derivedId } from '../../src/folder/ids.ts'
+import { islandHashes } from '../../src/folder/islands.ts'
 import { parseFile } from '../../src/folder/jsonc.ts'
 import { loadFiles, loadFolder, readProject } from '../../src/folder/load.ts'
 import { loadPlugins } from '../../src/folder/plugins.ts'
@@ -81,6 +83,41 @@ test('pages come in the order of the pages list', async () => {
     l.doc?.pages.map(p => p.id),
     ['about', 'home', 'menu'],
   )
+})
+
+test('no inMenu advice for pages the menu cannot list or for a site without a menu of its pages', async () => {
+  const about = swap('pages/about.json', '"inMenu": true,', '')
+  const cases: Record<string, string | null>[] = [
+    { 'pages/about.json': about.replace('"on": true', '"on": false') },
+    { 'pages/about.json': about.replace('"on": true', '"notFound": true') },
+    {
+      'pages/about.json': about.replace(
+        '"slug": "/about"',
+        '"each": "menu", "slug": "/bread/{name}"',
+      ),
+    },
+    {
+      'site.json': swap('site.json', '"about.json"', '"about.md"'),
+      'pages/about.json': null,
+      'pages/about.md': '---\ntitle: About\n---\nAbout us.\n',
+    },
+    {
+      'pages/about.json': about,
+      'site.json': swap(
+        'site.json',
+        '{ "block": "top" }',
+        '{ "kind": "row", "children": [{ "kind": "menu", "props": { "which": "footer" } }] }',
+      ),
+    },
+  ]
+  for (const changes of cases) {
+    const l = await load(changes)
+    assert.deepEqual(l.problems, [])
+    assert.deepEqual(
+      l.notices.filter(n => n.path === 'inMenu'),
+      [],
+    )
+  }
 })
 
 test('a short form is expanded with the registered block and its settings applied', async () => {
@@ -309,6 +346,23 @@ test('a missing page file', async () => {
     ['site.json', lineOf(text('site.json'), '"pages"')],
   )
   assert.match(l.problems[0]!.message, /pages\/about\.json is missing/)
+})
+
+test('the files macOS puts beside others on an exFAT or FAT disk are no part of the site', async () => {
+  const dir = await copyFixture('site-basic')
+  mkdirSync(join(dir, 'islands'), { recursive: true })
+  writeFileSync(join(dir, 'islands/home.js'), 'export default {}')
+  const state = async () => [
+    await readProject(dir),
+    await islandHashes(dir, registry),
+  ]
+  const before = await state()
+  for (const at of ['', 'pages/', 'data/', 'islands/'])
+    for (const name of ['_home.json', '_home.md', '_home.js'])
+      writeFileSync(join(dir, `${at}.${name}`), Buffer.from([0, 5, 22, 7, 255]))
+  assert.deepEqual(await state(), before)
+  rmSync(join(dir, 'islands/home.js'))
+  assert.deepEqual((await loadFolder(dir, registry)).problems, [])
 })
 
 test('a page file the list does not name', async () => {

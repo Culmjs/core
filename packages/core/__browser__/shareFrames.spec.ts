@@ -40,12 +40,17 @@ async function read<T>(
   { reduced = false, edit = (h: string) => h } = {},
 ): Promise<T> {
   const r = compile(nodes, on)
+  // a pulse starts and stops by itself as it comes into view and leaves it (offScreen), at a moment no test can hold it: here it always plays
+  const html = r.html.replaceAll(
+    'animation-trigger:var(--s-tr,--s-iv play pause)',
+    '',
+  )
   const files = new Map((r.assets ?? []).map(a => [url + a.path, a.content]))
   const p = await browser.newPage()
   try {
     await p.answer(async u =>
       u === url
-        ? { type: 'text/html', body: edit(r.html) }
+        ? { type: 'text/html', body: edit(html) }
         : files.has(u)
           ? { type: 'text/javascript', body: files.get(u)! }
           : undefined,
@@ -196,6 +201,7 @@ type Played = {
 test('every element plays the same animations, frame for frame, with equal motions shared', async () => {
   const on = compile(PAGE, true).css
   const off = compile(PAGE, false).css
+  assert.ok(on.includes('animation-trigger:var(--s-tr,--s-iv play pause)'))
   const frames = (css: string) => css.match(/@keyframes cm-k/g)!.length
   assert.ok(frames(on) < frames(off) / 2, `${frames(off)} to ${frames(on)}`)
   // at rest, and with every hover and press on at once

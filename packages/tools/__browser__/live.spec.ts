@@ -290,7 +290,7 @@ test('search_and_paging: typing sets the value, one request follows the pause, n
   )
   await until(r.p, `${state('items')}==='ready'`)
   assert.equal(r.calls('/items').length, 2)
-  assert.equal(r.calls('/items')[1]!.path, '/items?q=abc&page=0')
+  assert.equal(r.calls('/items')[1]!.path, '/items?page=0&q=abc')
   assert.match(
     await r.p.evaluate<string>(`${live('items')}.textContent`),
     /item abc\/0\/0/,
@@ -299,8 +299,120 @@ test('search_and_paging: typing sets the value, one request follows the pause, n
   await until(r.p, `/\\/1\\//.test(${live('items')}.textContent)`)
   const calls = r.calls('/items')
   assert.equal(calls.length, 3)
-  assert.equal(calls[2]!.path, '/items?q=abc&page=1')
+  assert.equal(calls[2]!.path, '/items?page=1&q=abc')
   assert.equal(calls[2]!.auth, 'Bearer t-1')
+})
+
+test('every keeps focus on a row link as its text changes', async t => {
+  const r = await open(
+    t,
+    [
+      feed('updates', 'updates', {
+        live: { source: 'updates', load: { every: 5 }, rows: 'rows' },
+      }),
+    ],
+    { liveSources: [{ name: 'updates', backend: 'api', path: '/updates' }] },
+  )
+  const list = live('updates')
+  await until(r.p, `${list}.textContent.includes('before')`)
+  await r.p.evaluate(`${list}.querySelector('li a').focus()`)
+  const focused = `document.activeElement === ${list}.querySelector('li a')`
+  assert.equal(await r.p.evaluate(focused), true)
+  await until(r.p, `${list}.textContent.includes('after')`)
+  assert.equal(await r.p.evaluate(focused), true)
+  assert.equal(await r.p.evaluate(`${list}.querySelectorAll('li').length`), 2)
+  assert.equal(
+    await r.p.evaluate(`${list}.querySelectorAll('li a[href]').length`),
+    1,
+  )
+})
+
+test('every never moves what a visitor typed or opened in a row to another row', async t => {
+  const list = feed('queue', 'queue', {
+    live: { source: 'queue', load: { every: 5 }, rows: 'rows' },
+  })
+  list.children![0]!.children!.push(
+    {
+      ...field('note', 'note'),
+      on: [{ on: 'change', do: { value: 'q', from: 'note' } }],
+    },
+    {
+      id: 'more',
+      kind: 'details',
+      name: 'more',
+      slot: {},
+      props: { summary: 'More' },
+      children: [text('body', 'Body')],
+    },
+  )
+  const r = await open(t, [list], {
+    liveSources: [{ name: 'queue', backend: 'api', path: '/queue' }],
+  })
+  const rows = `[...${live('queue')}.querySelectorAll('li')]`
+  const seen = () =>
+    r.p.evaluate(
+      `${rows}.map(x => [x.querySelector('p').textContent, x.querySelector('input').value, x.querySelector('details').open])`,
+    )
+  await until(r.p, `${rows}.length === 2`)
+  await r.p.evaluate(
+    `(x => { x.querySelector('details').open = true; x = x.querySelector('input'); x.focus(); x.value = 'for a' })(${rows}[0])`,
+  )
+  // the same rows again: nothing is lost
+  await when(() => r.calls('/queue').length === 2, 'the second answer')
+  await r.p.evaluate('new Promise(f => setTimeout(f, 300))')
+  assert.deepEqual(await seen(), [
+    ['a', 'for a', true],
+    ['b', '', false],
+  ])
+  assert.equal(
+    await r.p.evaluate(
+      `document.activeElement === ${rows}[0].querySelector('input')`,
+    ),
+    true,
+  )
+  // a new row on top: its fields are its own
+  await until(r.p, `${rows}.length === 3`)
+  assert.deepEqual(await seen(), [
+    ['c', '', false],
+    ['a', '', false],
+    ['b', '', false],
+  ])
+})
+
+test('every shows the rows even when the answer takes longer than the interval', async t => {
+  const r = await open(
+    t,
+    [
+      feed('orders', 'orders', {
+        live: { source: 'orders', load: { every: 5 }, rows: 'rows' },
+      }),
+    ],
+    { liveSources: [{ name: 'orders', backend: 'api', path: '/orders' }] },
+    { '/orders': 7000 },
+  )
+  await until(r.p, `${live('orders')}.textContent.includes('order 1')`)
+})
+
+test('live_script_early: the head names the live script, which the page policy lets through and which is fetched once', async t => {
+  // a site with a timed list ships another live script, with its own integrity
+  for (const load of ['view', { every: 5 }] as const) {
+    const r = await open(t, [
+      feed('items', 'items', { live: { source: 'items', load, rows: 'rows' } }),
+    ])
+    // once, whichever of the two tags Chrome counts it for; a link that names another integrity is fetched beside the script
+    assert.deepEqual(
+      await r.p.evaluate(
+        `[performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/_culm/live.js')).length, document.head.querySelector('link[rel=preload][href="/_culm/live.js"]')?.integrity === document.querySelector('script[src="/_culm/live.js"]').integrity]`,
+      ),
+      [1, true],
+    )
+    // Chrome reports the 401 that /items gives without a key, and nothing of a policy or a hash
+    assert.deepEqual(
+      r.p.errors.filter(e => /polic|integrity|preload/i.test(String(e))),
+      [],
+    )
+    await when(() => r.calls('/items').length, 'the live script did not run')
+  }
 })
 
 test('save_shows_result: the form posts JSON and the then state shows', async t => {
@@ -666,13 +778,16 @@ test('superseded_reply_is_dropped: the rows of the later request win over a slow
       }),
     ],
     {},
-    { '/items?q=slow&page=0': 1500 },
+    { '/items?page=0&q=slow': 1500 },
   )
   await until(r.p, `${state('items')}==='error'`)
   await r.p.evaluate(`__culm.set('token','t-1');__culm.set('q','slow')`)
   // the slow request goes out after the pause and is still waiting when the next one is made
-  await when(() => r.calls('/items?q=slow').length, 'no call for the slow rows')
-  assert.equal(r.calls('/items?q=slow').length, 1)
+  await when(
+    () => r.calls('/items?page=0&q=slow').length,
+    'no call for the slow rows',
+  )
+  assert.equal(r.calls('/items?page=0&q=slow').length, 1)
   await r.p.evaluate(`__culm.set('q','fast')`)
   await until(r.p, `/item fast/.test(${live('items')}.textContent)`)
   // wait past the slow answer: it must not replace the newer rows

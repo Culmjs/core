@@ -4,6 +4,7 @@ import type { LookFamily } from './lookFamilies.ts'
 import type { Backend, Grant, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
+import type { StrokeCap, StrokeJoin, StrokeVectorEffect } from './shapePaint.ts'
 
 export type Look = {
   id: string
@@ -391,6 +392,8 @@ export type Decl = Partial<{
   snap: boolean
   // A scrolling block (any kind that takes `overflow`). The scrollbar is hidden (`none`) or thin.
   scrollbar: 'none' | 'thin'
+  // Reserves room for a classic scrollbar so content width does not shift when overflow starts (`stable`), or restores the default (`auto`).
+  scrollbarGutter: 'stable' | 'auto'
   // px kept clear at each edge of the scrollport when the block scrolls to a snap point or a link.
   scrollPadding: number
   // A horizontal scroll that reaches the block's end does not carry on to the page (a back swipe); `overflow: scroll-y` already does this for vertical.
@@ -447,10 +450,14 @@ export type Decl = Partial<{
   // `auto` divides long words at a line's end by the rules of the text's language, where the browser has them (none has any for Persian or Arabic), and evens the last lines.
   hyphens: 'auto' | 'manual'
   clampLines: number
+  // Text only. Keeps a single line and ends overflowing words with an ellipsis; full text stays in the DOM.
+  truncate: boolean
   // Text only. The first letter stands as tall as this many lines; `none` takes it back in a later layer. In a script whose letters join there is none.
   dropCap: { lines: number; color?: Color; font?: FontRef } | 'none'
   // Text only. An opening quote mark at the start stands outside the edge, so the first word starts at it.
   hangQuotes: boolean
+  // Text only. `anywhere` breaks an overlong word (such as a URL) that would overflow its line, also under `centreMaxWidth`; `normal` keeps words whole.
+  overflowWrap: 'anywhere' | 'normal'
   balance: boolean
   transition: {
     what: 'colour' | 'transform' | 'opacity' | 'size' | 'all'
@@ -914,10 +921,14 @@ export type ShapePaint =
       radial?: [number, number, number]
     }
   | 'none'
+export type { StrokeCap, StrokeJoin, StrokeVectorEffect }
 export type ShapeStroke = {
   color: Color
   width: number
   dash?: [number, number]
+  cap?: StrokeCap
+  join?: StrokeJoin
+  vectorEffect?: StrokeVectorEffect
 }
 export type MarkRepeat = {
   count: number
@@ -1276,8 +1287,11 @@ export type SiteDocument = {
   liveSources?: LiveSource[]
   /** The live sources each framed island may read. Only a person writes these (the folder's `site.json`). */
   grants?: Grant[]
-  /** `swap`: a link to another page of the site replaces the page body without a reload. */
-  navigation?: 'swap'
+  /**
+   * `swap`: a link to another page of the site replaces the page body without a reload. `prefetch`: a browser with speculation rules
+   * (Chrome, Edge) fetches that page as the link is pressed, before the click is done, and then loads it as usual.
+   */
+  navigation?: 'swap' | 'prefetch'
   /** How long a visitor's browser keeps a page that sets no `cache` of its own. Unset: the host decides. */
   cache?: boolean | number
   /** The `dnsPrefetch` of a page that sets none of its own. Unset: the browser decides. */

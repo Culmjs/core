@@ -83,7 +83,12 @@ export type Sent =
 export const flatReplies = (list: readonly unknown[]): unknown[] =>
   list.flatMap(r =>
     isObj(r) && isObj(r.store)
-      ? Object.entries(r.store).map(([store, field]) => ({ store, field }))
+      ? Object.keys(r.store)
+          .sort()
+          .map(store => ({
+            store,
+            field: (r.store as Record<string, unknown>)[store],
+          }))
       : [r],
   )
 export type Live = {

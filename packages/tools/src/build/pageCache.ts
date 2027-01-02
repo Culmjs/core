@@ -19,15 +19,19 @@ import { signingKey } from '../folder/signingKey.ts'
 const sha256 = (s: string | Buffer) =>
   createHash('sha256').update(s).digest('hex')
 
+type Salted = {
+  config: Pick<Project['config'], 'forms'>
+  plugins: Pick<Project['plugins'], 'loaded'>
+}
 /** What culm.json gives the links, which are functions, and the code plug-ins with the code of each that is being written. */
-const saltOf = (project: Project) =>
+const saltOf = (project: Salted) =>
   JSON.stringify([
     [...(project.config.forms ?? [])],
     project.plugins.loaded.map(p => [p.name, p.npmVersion, p.hash]),
   ])
 
-/** The pages of the last build that `culm dev` made, held in memory: the program has loaded each listed plug-in once, so its code cannot change meanwhile. */
-export function pagesInMemory(): (project: Project) => PageReuse {
+/** The pages of the last build of one program, held in memory: it has loaded each listed plug-in once, so its code cannot change meanwhile. */
+export function pagesInMemory(): (project: Salted) => PageReuse {
   let last = new Map<string, KeptPage>()
   let used = new Map<string, KeptPage>()
   return project => {

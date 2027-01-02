@@ -12,7 +12,7 @@ import { defaultSiteStyles } from '../../src/style/index.ts'
 import { dv, fs, n, put, reg, text as t0 } from './helpers.ts'
 import { aliasStyles } from '../../src/ops/aliases.ts'
 import { bigPage, node as kn, siteWith, text as kt } from '../kit.ts'
-import { droppedRequired } from '../../src/validate/required.ts'
+import { checkShown, droppedRequired } from '../../src/validate/required.ts'
 import { PROFILE, n as sn, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const text0 = (id: string) => t0(id, { slot: fs() })
@@ -148,6 +148,27 @@ test('droppedRequired: a form dropped with its sample box is a problem by defaul
     )
   assert.equal(droppedRequired(doc(false), doc(true), reg)?.rule, 'required')
   assert.equal(droppedRequired(doc(false), doc(true), reg, true), undefined)
+})
+
+test('checkShown skips sizes without a range and sees edits on the same page', () => {
+  let reads = 0
+  const phone = {
+    get size() {
+      reads++
+      return 9
+    },
+  }
+  const doc = put(
+    text('t', { required: true, hide: { phone: true }, style: { phone } }),
+  )
+  const paths = () => checkShown(doc, reg).map(p => p.path)
+  assert.deepEqual(paths(), ['hide.phone'])
+  assert.equal(reads, 0)
+  const { styles } = withRange(doc)
+  doc.styles = styles
+  assert.deepEqual(paths(), ['hide.phone', 'style.phone.size'])
+  styles.textRange.min = 8
+  assert.deepEqual(paths(), ['hide.phone'])
 })
 
 test('no textRange: no size is refused', () => {

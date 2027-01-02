@@ -37,7 +37,8 @@ export const shown = (text: string): string =>
 
 /** What a refusal may choose from, in words: each in quotes and cut at 40 characters, the first 24, then how many more. */
 export const choices = (all: Iterable<unknown>): string => {
-  const xs = [...all]
+  // an entry with no id or key has a refusal of its own
+  const xs = [...all].filter(x => x !== undefined)
   const said = xs.slice(0, 24).map(
     x =>
       // cut before too, so a long value is not escaped whole

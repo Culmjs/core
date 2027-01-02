@@ -19,6 +19,7 @@ import {
   isRefusal,
   lostRequired,
   merge,
+  noSuch,
   ref,
   requiredRefusal,
 } from './nodes.ts'
@@ -71,7 +72,7 @@ const pageOf = (doc: SiteDocument, o: Fields) =>
 /** The page of the operation, or the refusal. */
 function target(doc: SiteDocument, o: Fields) {
   const page = typeof o.page === 'string' ? pageOf(doc, o) : undefined
-  return page ?? bad(`No page "${String(o.page)}".`, { path: 'page' })
+  return page ?? bad(noSuch('page', o.page), { path: 'page' })
 }
 
 const PAGE_FIELDS = {
@@ -289,7 +290,7 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
     name: isStr,
     languages: Array.isArray,
     centreMaxWidth: v => v === 'all' || isBool(v),
-    navigation: v => v === null || v === 'swap',
+    navigation: v => v === null || v === 'swap' || v === 'prefetch',
     cache: v => v === null || isCache(v),
     dnsPrefetch: v => v === null || isBool(v),
     hideEmails: v => v === null || isBool(v),

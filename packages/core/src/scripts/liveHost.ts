@@ -1,5 +1,6 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page config and the answers are parsed JSON, read through own-property checks
 type J = any
+
 type H = HTMLElement & {
   /** The live setting, the latest request (an AbortController, with `<value>0` set for each value it sent that changed since), the rows drawn; the reload timer, set from the moment a value that was sent changes until the next request (-1: it does not ask by itself). */
   _c?: J
@@ -22,14 +23,15 @@ type H = HTMLElement & {
  * Everything the page's request needs goes through `win` so a test can stand in for it. No text is ever written as markup:
  * rows are copies of the `<template>` row filled by `textContent` and `setAttribute`, and an address is checked before it is set.
  * `win.__culm = { get, set, load, scan }` is for the navigation script and the islands.
- * Keep it plain: the minified text must stay within the 6,000 byte budget.
+ * Keep it plain: the minified text must stay within the 3,000 byte budget, with Brotli.
  */
 export function hostLive(d: Document, w: Window & typeof globalThis): void {
   // a second run (or a page that already has the script) leaves the first one in charge
   if ((w as J).__culm) return
+  // The generator omits polling on sites without timed loads.
+  const polling = true
   const C: J = { b: {}, s: {}, v: {}, pages: {} }
   const V = new Map<string, J>()
-  let L: H[] = []
   const isA = Array.isArray,
     F = (w as J).HTMLFormElement,
     // call through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods or getters
@@ -61,6 +63,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         e => e.textContent != x && (e.textContent = x),
       )
   }
+  /** The live blocks of the page as it is now: a list of its own would hold those of the pages that were left. */
+  const lives = () => d.querySelectorAll<H>('[data-l]')
   // `by`: the block that sets it by an answer whose rows it has just drawn
   const set = (n: string, x: J, by?: J) => {
     const v = vd(n)
@@ -79,7 +83,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       /* storage refused: the value stays in memory */
     }
     mirror(x, n)
-    ;(L = L.filter(e => cm(e))).forEach(e => {
+    lives().forEach(e => {
       if (
         e._a &&
         (v[3] || Object.values(e._c.send || {}).some((x: J) => x.value == n))
@@ -115,7 +119,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     })
   }
 
-  const wipe = (e: H) => (e._d = e._d?.map(r => r.remove() as J) && [])
+  const wipe = (e: H, keep = 0) => e._d?.splice(keep).forEach(r => r.remove())
 
   /** Whether it is a write a visitor starts: a `POST` of a form or a trigger. */
   const writes = (e: H) =>
@@ -181,8 +185,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     if (!here) return
     e._L = writes(e)
     const me: J = (e._a = new AbortController())
+    // `p`: 1 until this request finishes. A late reply cannot mark a newer request as done.
     // `n`: 1 while the press that sent it is being handled, 2 after it (the 1 is the delay too)
-    w.setTimeout(() => (me.n = 2), (me.n = 1))
+    w.setTimeout(() => (me.n = 2), (me.p = me.n = 1))
     cm(e, 'setAttribute', 'data-s-live', e._L ? 'sending' : 'loading')
     for (const k in c.send) {
       const s = c.send[k],
@@ -192,7 +197,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     }
     // `x`: what a request that failed threw, with the status of a refusal; `by`: this block, once its rows are drawn; `to`: the page a reply goes to
     const fin = (j: J, x?: J, by?: J, to?: J) => {
-      e._L = 0 as J
+      me.p = e._L = 0 as J
       if (e._a != me || !cm(e)) return
       const rs = c.rows ? own(j, c.rows) : j,
         bad = x || (mx && !isA(rs)),
@@ -201,12 +206,21 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       // a refresh that failed keeps the rows of the last good answer, but not where the visitor may no longer see them;
       // rows for a value that has changed since, perhaps another person's, are not drawn
       if (mx && (bad ? /40[13]/.test(no) : !e._t)) {
-        wipe((by = e))
-        const t = e.querySelector('template'),
+        const items: J[] = (bad ? [] : rs).slice(0, mx),
+          t = e.querySelector('template'),
           row = t?.content.firstElementChild
+        // A timed list has no row keys. Keep its positions in the document so a refresh keeps focus.
+        wipe((by = e), polling && row && c.load.every ? items.length : 0)
         if (row)
-          e._d = (bad ? [] : rs).slice(0, mx).map((o: J) => {
-            const x = row.cloneNode(true) as Element
+          e._d = items.map((o, i) => {
+            // A row that now shows other data is drawn anew where a visitor may have typed or opened something in it: that belongs to the data that was there.
+            const old: J = polling && e._d?.[i],
+              x: J =
+                old &&
+                (JSON.stringify(old._R) == JSON.stringify(o) ||
+                  !old.querySelector('[data-key],details'))
+                  ? old
+                  : row.cloneNode(true)
             // the rows script reads the row its parts follow
             ;(x as J)._R = o
             ;[x, ...x.querySelectorAll('*')].forEach(a => {
@@ -215,20 +229,29 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
                 if (k != null)
                   try {
                     const v = own(o, k)
-                    if (at > 't') a.textContent = none(v) ? '' : v
-                    else {
+                    if (at > 't') {
+                      const text = none(v) ? '' : '' + v
+                      if (!polling || a.textContent != text)
+                        a.textContent = text
+                    } else {
                       // an address from an answer: a link may be http, https or mailto, an image http or https; anything else is not set.
                       // Anything but a text has no trim to call, and is no address
                       const u = v.trim() && '' + new URL(v, d.URL)
-                      if (u.match('^https?:' + (at < 's' ? '|^mailto:' : '')))
+                      if (!u.match('^https?:' + (at < 's' ? '|^mailto:' : '')))
+                        throw 0
+                      if (!polling || a.getAttribute(at) != u)
                         a.setAttribute(at, u)
                     }
                   } catch {
-                    /* not an address */
+                    // A missing or malformed address must not leave the old one in place.
+                    if (polling) a.removeAttribute(at)
                   }
               })
             })
-            t.before(x)
+            // The rows script sees new rows on insertion. Tell it when a row was reused.
+            if (polling && x.parentNode) (x as J)._dress?.(x, o)
+            else if (old) old.replaceWith(x)
+            else t.before(x)
             return x
           })
         scan(e)
@@ -289,8 +312,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         a.remove()
       }
     }
-    // no answer in a minute is no answer: the form can be sent again
-    w.setTimeout(() => me.abort(), 6e4)
+    // no answer in a minute is no answer: the form can be sent again. Bound, so that the timer holds the request alone and not a block that has left the page
+    w.setTimeout(me.abort.bind(me), 6e4)
     call(c.source, p, me.signal).then(fin, x => fin(x.j, x))
   }
 
@@ -373,7 +396,6 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     all('[data-l]', e => {
       const c = (e._c = JSON.parse(cm(e, 'getAttribute', 'data-l'))),
         l = c.load
-      L.push(e)
       // a form around a live node never submits natively: the page sends what it is told to and nothing else
       const fm = cm(e, 'closest', 'form') as H | null
       if (fm)
@@ -382,12 +404,14 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       if (/-/.test(l)) view(e, out => out || e._a || run(e))
       else if (l == 'submit') cm(e, 'addEventListener', 'submit', () => run(e))
       else if (l != 'trigger') run(e)
-      if (l.every) {
-        const t = w.setInterval(
-          () => (cm(e) ? run(e) : w.clearInterval(t)),
+      // Only the timer waits for the current request. A visitor can still replace it.
+      const t =
+        polling &&
+        l.every &&
+        w.setInterval(
+          () => (cm(e) ? e._a?.p || run(e) : w.clearInterval(t)),
           Math.max(5, l.every) * 1e3,
         )
-      }
     })
   }
 
@@ -395,7 +419,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   w.addEventListener(
     'click',
     e =>
-      L.some(
+      [...lives()].some(
         x =>
           x._L &&
           (e.target as Element).closest(

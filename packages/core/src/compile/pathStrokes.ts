@@ -83,6 +83,9 @@ export function subpaths(d: string): string[] | undefined {
   return parts.length > 1 ? parts : undefined
 }
 
+const VECTOR_EFFECT_RE =
+  /(?:^|;)(vector-effect:(?:none|non-scaling-stroke))(?:;|$)/
+
 /** Keep the original compound fill (including winding holes) and authored
  * stroke. A draw effect switches on the normalized per-subpath strokes; at
  * other times, including before a delayed step, the original paints normally. */
@@ -92,11 +95,26 @@ export function prepareCompound(el: HtmlNode): boolean {
     strokes = subpaths(d)
   if (!strokes) return false
   delete el.attrs!.d
+  const rawStyle = typeof el.attrs!.style === 'string' ? el.attrs!.style : ''
+  const ve = VECTOR_EFFECT_RE.exec(rawStyle)?.[1]
+  if (ve) {
+    const rest = rawStyle
+      .split(';')
+      .filter(s => s && s !== ve)
+      .join(';')
+    if (rest) el.attrs!.style = rest
+    else delete el.attrs!.style
+  }
   el.tag = 'g'
   el.children = [
     {
       tag: 'path',
-      attrs: { d, style: 'stroke-opacity:var(--cm-original,inherit)' },
+      attrs: {
+        d,
+        style: ve
+          ? `stroke-opacity:var(--cm-original,inherit);${ve}`
+          : 'stroke-opacity:var(--cm-original,inherit)',
+      },
     },
     {
       tag: 'g',
@@ -107,7 +125,7 @@ export function prepareCompound(el: HtmlNode): boolean {
       },
       children: strokes.map(d => ({
         tag: 'path',
-        attrs: { d, pathLength: 1 },
+        attrs: { d, pathLength: 1, ...(ve ? { style: ve } : {}) },
       })),
     },
   ]

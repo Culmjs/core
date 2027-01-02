@@ -12,6 +12,7 @@ import {
 } from '../../src/document/index.ts'
 import {
   blockIds,
+  copyJson,
   localTarget,
   orderedChildren,
   refsTo,
@@ -101,6 +102,16 @@ test('a copied block never shares a style object between nodes', () => {
   assert.equal(Object.hasOwn(shared.base, 'hidden'), false)
 })
 
+test('copyJson copies as JSON does and shares nothing', () => {
+  const x: unknown = JSON.parse('{"__proto__":{"a":1},"b":[null,{"c":""}]}')
+  assert.equal(JSON.stringify(copyJson(x)), JSON.stringify(x))
+  assert.equal(Object.getPrototypeOf(copyJson(x)), Object.prototype)
+  const twice = { a: 1 }
+  const copy = copyJson({ x: twice, y: twice, z: undefined })
+  assert.notEqual(copy.x, copy.y)
+  assert.deepEqual(Object.keys(copy), ['x', 'y'])
+})
+
 test('insert, remove, replace and parentOf leave the input alone', () => {
   assert.equal(parentOf(page, 'a')!.id, 'row')
   assert.equal(count(remove(page, 'a')), 3)
@@ -110,6 +121,32 @@ test('insert, remove, replace and parentOf leave the input alone', () => {
   )
   assert.equal(find(replace(page, 'b', t('c', 'icon')), 'c')!.kind, 'icon')
   assert.equal(count(page), 4)
+})
+
+test('an edit makes new only the nodes on the way to it', () => {
+  const [row, side] = [
+    t('row', 'row', [t('a', 'text'), t('b', 'text')]),
+    t('side', 'column', [t('c', 'text')]),
+  ]
+  const root = t('root', 'column', [row, side])
+  const was = JSON.stringify(root)
+  for (const [out, ids] of [
+    [replace(root, 'a', t('x', 'text')), ['x', 'b']],
+    [remove(root, 'a'), ['b']],
+    [insert(root, 'row', 1, t('x', 'text')), ['a', 'x', 'b']],
+    [move(root, 'b', 'row', 0), ['b', 'a']],
+  ] as const) {
+    assert.deepEqual(
+      out.children![0]!.children!.map(w => w.id),
+      ids,
+    )
+    assert.equal(out.children![1], side)
+    assert.equal(JSON.stringify(root), was)
+  }
+  assert.deepEqual(
+    move(root, 'c', 'row', 2).children!.map(w => w.children!.length),
+    [3, 0],
+  )
 })
 
 test('refsTo also finds a trigger that points at the block', () => {

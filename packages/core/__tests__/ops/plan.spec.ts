@@ -19,6 +19,7 @@ import { OPERATIONS } from '../../src/ops/catalogue.ts'
 import { diffAll } from '../../src/ops/diff.ts'
 import {
   bigPage,
+  kitRegistry,
   node,
   sampleRegistry,
   siteWith,
@@ -1500,4 +1501,40 @@ test('another first language is told with the number of pages it changes, once f
   // the first one stays, or there was none to change
   assert.deepEqual(said(['fa', 'en'], ['fa', 'de', 'en']), [])
   assert.deepEqual(said([], ['fa', 'en']), [])
+})
+
+test('a refusal of what is left out, or is of another type, says so and shows no JavaScript word', () => {
+  const messages = (op: object) => {
+    const r = plan(base(), kitRegistry({ gpu: { enabled: true } }), req([op]))
+    assert.ok(!r.ok, JSON.stringify(op))
+    return r.problems.map(p => p.message)
+  }
+  const node = { kind: 'text', props: { runs: [{ text: 'x' }] } }
+  for (const v of [undefined, { x: 1 }, { toString: 1 }]) {
+    for (const op of [
+      { op: 'add', tree: T, parent: v, index: 0, node },
+      { op: 'move', tree: T, id: 't1', parent: v, index: 0 },
+      { op: 'insertBlock', tree: T, parent: v, index: 0 },
+    ])
+      assert.deepEqual(messages(op), [
+        'The operation needs "parent", the id of a block, as a text.',
+      ])
+    for (const op of ['setPage', 'removePage', 'movePage'])
+      assert.deepEqual(messages({ op, page: v, index: 0 }), [
+        'The operation needs "page", the id of a page, as a text.',
+      ])
+    assert.deepEqual(messages({ op: 'removeComponent', component: v }), [
+      'The operation needs "component", the id of a component, as a text.',
+    ])
+    assert.deepEqual(
+      messages({
+        op: 'addCustomEffect',
+        effect: { name: 'glow', settings: {}, source: v },
+      }),
+      ['A GPU effect needs "source", its shader as a text.'],
+    )
+  }
+  assert.deepEqual(messages({ op: 'removePage', page: 'nope' }), [
+    'No page "nope".',
+  ])
 })

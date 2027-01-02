@@ -44,7 +44,7 @@ A page is a tree of nodes. A node has:
 
 - `id`, `kind` and `name`
 - `props`: the settings its kind allows
-  - A `pattern` (on a `free`, `box`, `row` or `column`) may take `drift: "x" | "y" | "xy"` and `driftMs`, a whole number from 4000 to 120000 (absent: 30000). The tiles then move along that axis by exactly one tile per `driftMs`, forever, on `background-position`, so the loop has no seam. A `lines` or `diagonal` tile is given a tile size of its own to move by. `lines` are horizontal and look the same at every x, so they move on `y` only: with `x` they hold still. It is CSS only. It holds still under `prefers-reduced-motion: reduce`, in the editor and under `culm check`; the pattern stays. A drift on a `rings` pattern is refused at `props.pattern`, as is any other axis or a `driftMs` out of range.
+  - A `pattern` (on a `free`, `box`, `row` or `column`) may take `drift: "x" | "y" | "xy"` and `driftMs`, a whole number from 4000 to 120000 (absent: 30000). The tiles then move along that axis by exactly one tile per `driftMs`, forever, on `background-position`, so the loop has no seam. A `lines` or `diagonal` tile is given a tile size of its own to move by. `lines` are horizontal and look the same at every x, so they move on `y` only: with `x` they hold still. It is CSS only. It holds still under `prefers-reduced-motion: reduce`, in the editor and under `culm check`, and it waits [while it is far from the window](#animate-far); the pattern stays. A drift on a `rings` pattern is refused at `props.pattern`, as is any other axis or a `driftMs` out of range.
   - A block's `tip`, a `spotlight` in any of its style layers and a `pattern` with `cursor` each draw in its `::after`, so a node takes at most one of them (a `tip` from a field counts); a second is refused at `props.tip`, or at `style.<layer>.spotlight` when there is no tip. A part a component use puts together is held to the same rule: when its overrides, its set values, or the variant they or a property's default pick bring the second, the use is refused at `parts.<part>.props.tip` (or `.style.<layer>.spotlight`).
   - **The width of a code text.** A code text (`level: "code"`) on a site with `centreMaxWidth` that sets no width is `min-width:0;contain:inline-size;width:100%`, and fits wherever it sits (in a grid, a column or a row): a long line scrolls inside the block and never widens a phone's page.
     - **With a `width`.** One with a `width` in any layer (base, tablet, md, sm or phone) keeps that width and is contained too (`contain:inline-size`, with `max-width:100%` unless every width it sets is `"fill"`, and `width:100%` when its base layer sets none), so it fits in a grid as well.
@@ -178,7 +178,7 @@ A page is a tree of nodes. A node has:
     - `{ scheme: "light" | "dark" | "auto" | "toggle" }` makes the site light, dark or automatic (the visitor's own setting), or flips it from what shows now.
       - **A button** naming `light`, `dark` or `auto` is `aria-pressed="true"` when it is the chosen one and `"false"` otherwise; a `toggle` button has no `aria-pressed`.
       - **What it changes.** It replaces the `s-scheme-<which>` class of `.s-site`, which the look's dark colours already follow, and sets `color-scheme` on the root (`light dark` for automatic). Without a button, a page whose scheme is dark (fixed, or automatic on a system set to dark) declares `color-scheme: dark` in its CSS, so its form controls and scroll areas are dark too.
-      - **The choice is kept** in `localStorage` under `culm-scheme` and applied again before a page that has a scheme button paints: a small inline script (275 bytes, counted in the page's `tools` script bytes and listed as `scheme` in the manifest's `scripts`, its hash in the page's policy) follows the site and applies a stored `light`, `dark` or `auto`; any other stored value, or storage that is blocked, leaves the scheme the page was written with.
+      - **The choice is kept** in `localStorage` under `culm-scheme` and applied again before a page that has a scheme button paints: a small inline script (276 bytes, counted in the page's `tools` script bytes and listed as `scheme` in the manifest's `scripts`, its hash in the page's policy) follows the site and applies a stored `light`, `dark` or `auto`; any other stored value, or storage that is blocked, leaves the scheme the page was written with.
       - **A page with no scheme button** has no such script and does not apply it, so put the buttons in the header to keep the choice on every page.
       - **Pages that change in place.** On a site with `navigation: "swap"` a page with these actions still changes in place, as long as its scripts fit `appScripts` together with `nav.js`; else it loads in full.
     - Buttons side by side that `set` one state, one to each of its values (the value it starts on may have none, and a disabled button may stand for one), are the choices of that state: each says whether it is the chosen one (`aria-pressed`), and its `current` layer shows while it is. A lone button, the steps of a wizard, buttons that the state itself hides, and buttons that each open a panel when none is open at first say nothing; give one `pressed` where it is true of it.
@@ -258,6 +258,7 @@ What a node's `style` may hold, beside plain values:
   - **In the dark scheme** the band has its own, brighter centre, shadcn's (`oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4))`, with the same stops, angle and timing), so the letters at the centre lift and are not dimmed.
   - **`shimmer` is for letters.** It takes a `text` or a `button` only (`Its animate shimmer paints letters, so it applies to a text or a button only: use pulse or spin here.`, at `style.base.animate`). In a shimmering text a run's own colour and a link run's colour are not seen while it plays, because the letters take the block's colour; a run's own `bg` is refused (`its props.runs[<i>].style.bg also sets`, in the sentence above), because its span would paint a flat box over the clipped letters. A details' `summary` is its summary's own style, another element, and is not scanned.
   - **When it plays.** Each loop's `@keyframes` (`s-lp-spin`, `s-lp-pulse`, `s-lp-shimmer`) and the rule that plays it are written once per page, for the loops it uses, inside `@media (prefers-reduced-motion: no-preference)`, and only on a live page: the editor and a measured page (`culm check`) write the marker `--s-an:<loop>` in the block's rule and nothing that plays, and under reduced motion a block is drawn still, the text in its plain colour.
+  - <a id="animate-far"></a>**Far from the window.** A `shimmer`, a `pulse` style (`ping` or `beat`) and a pattern's `drift` cost work in every frame, so on a site they wait while they are more than half a window above or below the visible part, in a browser with `animation-trigger`; another plays them all the time. In a block that is fixed or pinned, and in a dialog or popover, they always play. So two of them that start in one page may not be in step. A surface plays them all the time.
   - The shimmer rule also asks `@supports` for `background-clip:text` and `color-mix()`, and `@media (forced-colors:none)`, so a browser without one of them shows the plain colour and never transparent letters.
   - **The dark band** is a second rule inside the same guards, after the light one, written only on a page with a shimmer whose look is `dark: "auto"` or `"dark"`, or that holds a `scheme` action on any node (a visitor can switch a light page to dark): it sets the background image alone, under `:where(.s-site.s-scheme-dark)` and, inside `@media (prefers-color-scheme: dark)`, `:where(.s-site.s-scheme-auto)` (as every dark rule is written, so it follows the system, a fixed dark site and a scheme switch, in a surface too), and it asks `@supports` for relative colour as well; a browser without it keeps the light band in dark.
   - It reads no custom property and declares no `@property`, so it works in a surface's shadow root.
@@ -268,7 +269,7 @@ What a node's `style` may hold, beside plain values:
   - **Which styles go together.** The compiler is asked per key, so a `follow` with `rotate` (it writes the `rotate` property) is refused beside a spin, in any layer, while one that only moves or scales is not; a `bg`, `gradient`, `bgImage`, `bgClip` or `textStroke` is refused beside a shimmer (a filled button cannot shimmer: shimmer a text, or put the fill on a block around it); a `pulse` or a `spin` takes a `bg` and a `gradient`, and a shimmer takes a `color`, in any layer.
   - **Refused beside a motion.** A `motion` step whose target is the block (its own `self`, a child by `children` or by its id, CSS-driven or script-driven) is refused at `motion.steps.<i>` of the node that holds the motion: `This step moves the block itself, which has animate spin, and a motion would replace or hold what the loop draws: put the spin on a block inside it, or the motion on a block around it.` (a `path` target is another element, and a motion on the block's parent or child is not refused).
   - **Motion on the letters.** A step on the `lines`, `words` or `letters` of a text is accepted beside a spin or a pulse, where the units move inside the block and both show, and refused beside a shimmer, because the shimmer paints the letters from the block's background and a unit that moves by itself leaves it (measured in Chrome on a wrapped text: a step on its lines, words or letters under a shimmer left 1,298, 490 and 85 of 1,644 marked pixels, so each loses ink): `This step moves the letters of a text with animate shimmer, which paints the letters from the block's background; letters that move by themselves leave it: drop the step or the shimmer, or use a pulse.`, at `motion.steps.<i>`. A part of a component is judged as it is used, and its refusal lands at the instance (`parts.<partId>.style.base.animate`).
-  - **Live lists and surfaces.** A live list draws its rows anew on each refresh, so an `animate` on a row block starts again on each refresh: harmless for a spin or a pulse, a visible jump for a shimmer. A surface takes it as a site does (CSS only).
+  - **Live lists and surfaces.** A list with `every` keeps its rows on a refresh, so an `animate` in them goes on. Any other live list draws its rows anew when it loads again, so the `animate` starts again: harmless for a spin or a pulse, a visible jump for a shimmer. A surface takes it as a site does (CSS only).
 - `backdrop: <colour> | "none"`, on the base layer of a `free`, `box`, `row` or `column` that is a dialog (`props.layer: "dialog"`), paints the dim the browser draws behind a modal dialog (its `::backdrop`).
   - **A colour** is any colour a `bg` takes (a name, a `#rrggbb` or `#rrggbbaa`, a site colour style, or a site colour at an alpha or a mix of two); `"none"` clears the dim (`background:transparent`). It is written as `.c1::backdrop{background:<colour>}` and nothing is written in the dialog's own rule; without the decl the browser's dim stands and nothing is written.
   - **In dark.** A colour that should differ in dark is a site colour style with a dark value: the style's variable is declared on `.s-site` and on the dark scheme's selectors, and `::backdrop` reads it from the dialog it belongs to, so there is no `dark` form (this needs a browser whose `::backdrop` inherits custom properties from its dialog; it is verified in current Chrome).
@@ -347,7 +348,7 @@ There are 23 core kinds, all layout or content: `free`, `box`, `row`, `column`, 
 
 #### Embeds
 
-An `embed` takes a `provider` and an `id`. The providers are `youtube`, `vimeo`, `loom`, `ted`, `spotify`, `soundcloud`, `bandcamp` and `google-maps`, and the form and scheduling providers `google-forms`, `tally` and `calendly`. Every address is built from the provider's fixed template, after the `id` passes the provider's pattern; an `id` that fails draws nothing on the live page.
+An `embed` takes a `provider` and an `id`. The providers are `youtube`, `vimeo`, `loom`, `ted`, `spotify`, `soundcloud`, `bandcamp`, `google-maps` and `internet-archive`, and the form and scheduling providers `google-forms`, `tally` and `calendly`. Every address is built from the provider's fixed template, after the `id` passes the provider's pattern; an `id` that fails draws nothing on the live page.
 
 - **What Culm writes.** Culm writes a plain link to the provider's page, with `data-embed` and `data-embed-id`: "Play YouTube" over the poster when the provider has one, or "Open Tally" with no poster for a form or scheduling provider. Without a host's frame, a form or scheduling embed is a compact link: a box at least 120 px tall in the page's `ink` and `bg` colours, which takes the provider's height only once a frame is inside it.
 - **No frame without your script.** Culm ships no script that turns the link into a frame. A product that wants frames supplies that script itself through `hostScripts` (see below); with none, the visitor follows the link.
@@ -566,7 +567,7 @@ A run of a `text` takes `code: true`, for code among words (`{ "text": "doc.merg
 
 A code text takes `language`, and the build colours its words: `{ "kind": "text", "props": { "level": "code", "language": "ts" }, "text": "const n = 12 // hi" }`.
 
-- **The languages** are `js` (`ts`, `jsx`, `tsx`), `json` (`jsonc`), `html` (`xml`, `svg`), `css`, `scss`, `sh` (`bash`, `shell`, `zsh`), `py` (`python`), `go`, `rust` (`rs`), `java`, `kotlin`, `swift`, `c`, `cpp`, `csharp`, `php`, `ruby`, `sql`, `graphql`, `yaml` (`yml`), `toml`, `hcl`, `dockerfile`, `http`, `md` (`markdown`) and `diff`.
+- **The languages** are `js` (`ts`, `jsx`, `tsx`), `json` (`jsonc`), `html` (`xml`, `svg`), `css`, `scss`, `sh` (`bash`, `shell`, `zsh`), `py` (`python`), `go`, `rust` (`rs`), `java`, `kotlin`, `swift`, `c`, `cpp`, `csharp`, `glsl`, `wgsl`, `php`, `ruby`, `sql`, `graphql`, `yaml` (`yml`), `toml`, `hcl`, `dockerfile`, `http`, `md` (`markdown`) and `diff`.
 - **In the page.** It needs no script: the page holds a `span` for each coloured piece, which counts as an element, and `<code class="language-ts">`.
 - **The colours.** Comments, strings, keywords, numbers and names each have a colour for a light and a dark scheme that has 4.5:1 on the ground of the block. On a ground where no set has it, or a picture or gradient, the words keep the colour of the text.
 - **Your own colours.** `styles.code` gives the site's own, a part at a time, in any colour form: `"code": { "comment": "muted", "keyword": { "style": "leaf" } }`; its contrast is yours to keep. `setSiteStyles` sets it, and `null` removes it.
@@ -666,7 +667,7 @@ A layer can open on hover: a `button` whose command shows a popover (`toggle-pop
 - **A link or a submit.** A button with a `link`, or one of `type: "submit"`, takes `opens` and `openOn` and no `command`: a hover card on a link, a tooltip on a submit. The mouse and the keyboard focus open its layer as above, and its click stays its own: the link goes to its page, the form is sent. A finger, and a visitor with scripts off, never see such a layer, so it must not hold the only copy of anything.
 - Such a button is written with `data-hover="<the layer's id>"`.
 - **Refused.** Anywhere else it is refused at `props.openOn` (`Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or give it a link beside its opens, or remove openOn.`), and on a surface under `surface.overlay`, as `opens` and `command` are.
-- **In the page.** A button with a `command` is written with `data-hover`, and a page with a button of either kind, and only that page, adds 3,018 bytes to its base script.
+- **In the page.** A button with a `command` is written with `data-hover`, and a page with a button of either kind, and only that page, adds 3,416 bytes to its base script.
 - **With `opening`.** A layer with `transition.opening` closes as it does after a click: it counts as closed the moment it starts to, so the mouse on a fading layer does not hold it, and a new visit to the button opens it again.
 
 ## Shapes and placement
@@ -674,6 +675,10 @@ A layer can open on hover: a `button` whose command shows a popover (`toggle-pop
 #### Drawn in the text colour
 
 A `shape`'s `fill` and its `stroke.color` take `"currentColor"`: the text colour of the element around the shape, so a chevron in a button turns with the button's own hover colour. It compiles to `fill:currentColor` and `stroke:currentColor` and names no site colour. Nothing else takes it: a mark's own `fill` and `stroke` and a gradient's colours are refused at their path (`props.marks`, `props.fill`) with a sentence that says only the shape's own fill and stroke follow the text colour, and a chart series colour and a diagram node's `fill` are refused at `props.geometry` as a colour that is not allowed. A drawn mark that names no paint takes the shape's own, `"currentColor"` included; a `label` mark's words stay ink unless it names a fill. A shape has no `hover` or `focus` layer of its own. A surface takes it as a site does.
+
+#### Stroke caps, joins and non-scaling strokes
+
+A `shape`'s `stroke` (and a scene mark's `stroke`) takes three optional allowlisted keys: `cap` (`"butt"`, `"round"` or `"square"`, writing `stroke-linecap`), `join` (`"miter"`, `"round"` or `"bevel"`, writing `stroke-linejoin`) and `vectorEffect` (`"none"` or `"non-scaling-stroke"`, writing `vector-effect` directly on each painted geometry element since SVG does not inherit `vector-effect`). In a `layer` group a part with no `vectorEffect` of its own inherits the group's and can override it (including to `"none"`); in `union` and `subtract` groups the outer group's stroke rules, except for a scene mark, which keeps a stroke and a `vectorEffect` of its own, while `subtract` mask cutters stay unstroked with no `vector-effect`; scene `label` text stays `stroke:none` with no `vector-effect`. A `draw` motion targeting a path with effective `vectorEffect: "non-scaling-stroke"` (including inherited group values) is refused at `motion.steps.<i>.target` — remove `vectorEffect` or set it to `"none"` for `draw` (`along`, non-`draw` motions, dashes, groups and marks all support `"non-scaling-stroke"`). Omitting these keys writes nothing for them, preserving existing SVG output byte-for-byte. Any other value or unknown stroke key is refused at `props.stroke` (or `props.marks` on a mark) and by the authoring JSON Schema. A surface takes them as a site does.
 
 #### Links to a part of a page
 
@@ -693,6 +698,8 @@ What a right-to-left page turns around, so that one design serves both direction
 | a chart (its first value, its numbers and its legend)                              | a chart with a `dir`                                                                                                                                                |
 
 `start` and `end` (`align`, `place`, `anchor`, `placement.from`) follow the reading direction. So do the `start` and `end` of an `inset` and a `fade`: use them, not `left` and `right`, for a block held to the side where reading starts or ends. A `move` beside them is turned around, unless another layer of the block has `left` or `right`. Keep to one pair in all layers of a block: on a right-to-left page a phone layer's `left` does not replace the `start` of its base, which is the right side there.
+
+A `row`, `column`, `grid` or `box` may set `props.dir` (`"ltr"` or `"rtl"`) to override the page's or an outer container's reading direction for that subtree—for example, to keep chart labels aligned left-to-right on a right-to-left page—while leaving siblings unchanged and keeping compiled HTML and CSS identical when omitted. Setting `props.dir` writes the HTML `dir` attribute on that container; nested containers inherit it unless they override it again, CSS logical sides (`align`, `justify`, `place`, `textAlign`, `float`, `placement.from`, `divide`) follow it, and compiled direction-dependent rules (`inset` `start`/`end`, `fade`, `edgeFade`, mirrored box, transform and pattern rules, list markers, select arrows, language menus and sideways motion) resolve against the effective container direction. `text` and `chart` keep their own defaults: `text`'s `props.dir` still accepts `"auto"`, `"ltr"` or `"rtl"`, and a `chart`'s `geometry.dir` still overrides the surrounding direction when set and otherwise follows the effective reading direction. Other containers refuse `props.dir`, and any value other than `"ltr"` or `"rtl"` is refused at `props.dir`. A surface accepts `props.dir` on `row`, `column`, `grid` and `box` as a site does, while `text`'s `props.dir` stays refused under `surface.dir`.
 
 #### Placed from the end edge
 
@@ -772,15 +779,16 @@ In a row that scrolls, a child keeps the width it is given and the gap comes on 
 
 `overflow` is `visible`, `clip`, `scroll-x` (sideways), `scroll-y` (up and down) or `scroll` (both ways, for a map or a wide table in a low box).
 
-`scrollbar`, `scrollPadding`, `overscroll` and `edgeFade` are four more decls of a block that scrolls, taken by every kind that takes `overflow`, in every layer but the paint-only ones (`darkHover`, `darkFocus` and `disabled` refuse them at their own path).
+`scrollbar`, `scrollbarGutter`, `scrollPadding`, `overscroll` and `edgeFade` are five more decls of a block that scrolls, taken by every kind that takes `overflow`, in every layer but the paint-only ones (`darkHover`, `darkFocus`, `focusWithin` and `disabled` refuse them at their own path).
 
 - **`scrollbar`** is `"none"` or `"thin"` (`scrollbar-width`; a browser that does not know the property keeps its scrollbar).
+- **`scrollbarGutter`** is `"stable"` or `"auto"` (`scrollbar-gutter`: `"stable"` reserves room for a classic scrollbar so content width does not shift when overflow begins, and `"auto"` restores the browser default in a later layer; overlay scrollbars and browsers without `scrollbar-gutter` keep their usual layout).
 - **`scrollPadding`** is px from 0 to 200 (`scroll-padding`: the room kept at each edge of the scrollport when a snap point or a link scrolls into view; shadcn's `scroll-px-1` is 4).
 - **`overscroll`** is `"contain"` (`overscroll-behavior-x: contain`: a horizontal scroll that reaches the block's end does not carry on to the page, for example a back swipe; an `overflow: "scroll-y"` block already contains its vertical scroll).
 - **`edgeFade: true`** fades each end of a row that scrolls along its inline axis, by `min(12%, 40px)`, only while there is more to scroll to that way: the start is clear at scroll 0 and the end is clear at the far end, so a row that fits shows no fade. It is a mask (`-webkit-mask-image` and `mask-image`) with two registered custom properties, `--s-efs` and `--s-efe`, that a scroll timeline (`animation-timeline: scroll(self inline)`) animates over the first and last 96 px of the scroll, so it needs no script.
 - **In the page.** The page's CSS holds the `@property` rules and the keyframes once, under `@supports (animation-timeline: scroll())`, written only where a block uses it; a browser without scroll timelines draws no fade and the row scrolls as before. A right-to-left page runs the gradient from the right edge, where the row starts.
 - **Refused beside.** The fade writes the block's `mask-image` and `animation`, so an `edgeFade` (`true` or `false`, on any layer) beside a `mask`, a `fade`, a `pulse`, an `appearAfter` (each on any layer of the block) or an `animate` is refused at the `edgeFade` (`Its edgeFade and its mask both write the block's mask: keep one.`, `... its pulse both write the block's animation: keep one.`; an `animate` by its own sentence about what the loop drives), a `motion` step that moves the block is refused at `motion.steps.<i>` (`This step moves the block itself, which has an edgeFade, and a motion would replace the animation that draws the fade: ...`), and a mask or a motion on an inner or an outer block is fine.
-- `edgeFade: false` on a later layer undoes it (`mask-image: none; animation: none`). A document that uses none of the four compiles as before.
+- `edgeFade: false` on a later layer undoes it (`mask-image: none; animation: none`). A document that uses none of the five compiles as before.
 
 #### The width of a container, siblings and children
 
@@ -855,7 +863,7 @@ registry.limits // { depth: 17, appScripts: 21000 }
 | Limit        | Default | Allowed                                |
 | ------------ | ------- | -------------------------------------- |
 | `depth`      | 12      | a whole number, 12 to 32               |
-| `appScripts` | 12,073  | a whole number, 12,073 to 48,000 bytes |
+| `appScripts` | 13,508  | a whole number, 13,508 to 48,000 bytes |
 
 Any other value, or another key, makes `createRegistry` throw (`Registry refused: limits.depth must be a whole number from 12 to 32.`). A limit can only be raised: the defaults are the lowest values. The validator, `compilePage`, `compileSite` and `compileSurface` all read the registry's limits, so a node nested deeper than 12 is checked like any other. `CompileOptions.limits` and the MCP `limits` op take `css` only. A folder's `culm.json` `limits` may also set `depth` and `appScripts`, which go to the registry it makes; an agent cannot write either. A registry made with no `limits` behaves as in 0.0.1-beta.2.
 
@@ -1232,12 +1240,12 @@ Each of these validates first. If the document, the rows or an option has a prob
 
 | Script    | Size             | Included when                                                     |
 | --------- | ---------------- | ----------------------------------------------------------------- |
-| base      | 105–26,731 bytes | only the parts the page uses: keys, hover, forms, layers, tabs, … |
-| states    | 3,947 bytes      | a node on the page uses states or triggers                        |
-| pictures  | 1,383 bytes      | a picture waits in a block that scrolls, a layer or a tab         |
-| timeline  | 6,297–10,368 B   | the rendered page needs the motion host                           |
-| gpuLoader | 892 bytes        | the page renders GPU/WASM regions in main                         |
-| gpuHost   | 8,143 bytes      | lazy `_culm/gpu.js` asset (loaded via SRI)                        |
+| base      | 105–27,129 bytes | only the parts the page uses: keys, hover, forms, layers, tabs, … |
+| states    | 4,221 bytes      | a node on the page uses states or triggers                        |
+| pictures  | 1,428 bytes      | a picture waits in a block that scrolls, a layer or a tab         |
+| timeline  | 6,647–10,986 B   | the rendered page needs the motion host                           |
+| gpuLoader | 918 bytes        | the page renders GPU/WASM regions in main                         |
+| gpuHost   | 8,177 bytes      | lazy `_culm/gpu.js` asset (loaded via SRI)                        |
 
 - A site can opt into five more scripts, each its own file loaded with an integrity hash, only on a page that uses it:
   - Live data and sign-in (`_culm/live.js`).
@@ -1274,6 +1282,7 @@ A built page depends on browser features that include these. The list is not com
 | `overlay`                                                                               | `transition.opening` on a dialog or popover (Chrome 117 only)                                        | the `@supports` leaves out the layer's closing half: it closes at once (Safari and Firefox), and still fades in                         |
 | `::details-content`                                                                     | `transition.opening` on a `details` (Chrome 131, Safari 18.4, Firefox 143)                           | the `@supports` leaves out the rule: the details snaps open and shut, as it did                                                         |
 | The individual `rotate` property                                                        | `animate: "spin"` (Chrome 104, Safari 14.1, Firefox 72)                                              | the block does not turn                                                                                                                 |
+| `animation-trigger`, `timeline-trigger`                                                 | `animate: "shimmer"`, `pulse` and a pattern's `drift` (Chrome 146)                                   | they also play while they are far from the window                                                                                       |
 | `background-clip: text` with `color-mix()`                                              | `animate: "shimmer"` (Chrome 111, Safari 16.2, Firefox 113)                                          | the `@supports` leaves out the rule: the text keeps its plain colour and nothing slides                                                 |
 | `interpolate-size`                                                                      | `transition.opening` on a `details` (Chrome 129 only)                                                | the details slides by a grid row instead (measured in WebKit on macOS 27.3 and Firefox 162)                                             |
 | `::backdrop` custom properties                                                          | `backdrop` naming a site colour style or a palette name (the backdrop reads the dialog's variables)  | a site colour style paints its light value, a palette name paints no dim; a `#rrggbb` colour is not affected                            |
@@ -1292,35 +1301,35 @@ The inline scripts and the opt-in script files are built with esbuild's `es2017`
 | CSS per page (a site can change it: `limits.css` in `culm.json`)                        | 40,000 bytes                |
 | Elements per page (the skip link and the cookie prompt are not counted)                 | 2,000                       |
 | Nesting depth                                                                           | 12                          |
-| Live, navigation, islands, pointer and tools scripts, island modules and frame runtimes | 12,073 bytes (`appScripts`) |
+| Live, navigation, islands, pointer and tools scripts, island modules and frame runtimes | 13,508 bytes (`appScripts`) |
 | Tool script (`toolScript`), checked when its plug-in registers                          | 3,456 bytes                 |
 
 A host can raise the nesting depth and `appScripts` for every page it builds ([Plug-ins](#plug-ins)); the table gives the defaults.
 
-Sizes are raw minified bytes. Culm's own script sizes are reported per page, in `stats.scriptBytes`, and not capped. Shader source counts the final text shipped, one trailing newline per definition. The 512-byte raw / 684-byte base64 WASM module ceilings are enforced when an effect is registered, not per page. `compilePage` reports a page that passes a ceiling as a `RESOURCE_LIMIT_EXCEEDED` problem, with the figure in `measured` and the ceiling in `limit`, and returns its real figures in `stats`. A page nested past the depth ceiling as written is refused by the validator instead (`This layout is nested more than 12 deep.`, at the first node past it); a page that passes it only once its components are filled in is built and reported at `depth`.
+Sizes are raw minified bytes: a page is checked as it is built, where Culm cannot compress. A visitor downloads less, and Culm's own scripts are written to be small once they are compressed. Culm's own script sizes are reported per page, in `stats.scriptBytes`, and not capped. Shader source counts the final text shipped, one trailing newline per definition. The 512-byte raw / 684-byte base64 WASM module ceilings are enforced when an effect is registered, not per page. `compilePage` reports a page that passes a ceiling as a `RESOURCE_LIMIT_EXCEEDED` problem, with the figure in `measured` and the ceiling in `limit`, and returns its real figures in `stats`. A page nested past the depth ceiling as written is refused by the validator instead (`This layout is nested more than 12 deep.`, at the first node past it); a page that passes it only once its components are filled in is built and reported at `depth`.
 
 The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm/islands.js`, `_culm/pointer.js` and one file of list tools, each loaded with an integrity hash), loaded only on a page that opts in, and count against `appScripts`, not the shared scripts. At the time of writing they are:
 
 | File                  | Bytes |
 | --------------------- | ----- |
-| `_culm/live.js`       | 5,094 |
-| `_culm/nav.js`        | 2,496 |
-| `_culm/islands.js`    | 2,852 |
-| `_culm/pointer.js`    | 1,036 |
-| `_culm/page.js`       | 1,480 |
-| `_culm/list-tools.js` | 2,574 |
-| `_culm/tools.js`      | 3,693 |
+| `_culm/live.js`       | 5,466 |
+| `_culm/nav.js`        | 2,701 |
+| `_culm/islands.js`    | 3,035 |
+| `_culm/pointer.js`    | 1,065 |
+| `_culm/page.js`       | 1,594 |
+| `_culm/list-tools.js` | 2,909 |
+| `_culm/tools.js`      | 4,229 |
 
-A page has one of the three files of list tools, with 275 bytes more when it has a scheme button. A frame's runtime is 714 bytes for each frame on a page.
+On a site with a list that loads `every` few seconds, `_culm/live.js` is 5,787 bytes on each page, 321 more. A page has one of the three files of list tools, with 276 bytes more when it has a scheme button. A frame's runtime is 734 bytes for each frame on a page.
 
-- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 10,442, so a page with them passes the default `appScripts` of 12,073 until its island modules and frames add 1,632 bytes. Live, islands, pointer and `tools.js` are 12,675 (12,950 with a scheme button), over 12,073 before any module or frame; with `page.js` they are 10,462.
+- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 11,202, so a page with them passes the default `appScripts` of 13,508 until its island modules and frames add 2,307 bytes. Live, islands, pointer and `tools.js` are 13,795 (14,071 with a scheme button), over 13,508 before any module or frame; with `page.js` they are 11,160.
 - A host raises `limits.appScripts` ([Plug-ins](#plug-ins)); a folder site sets it in `culm.json`. See [app/live-data.md](app/live-data.md).
 
 The tool script (`_culm/agent.js`) is also a separate file with an integrity hash; its bytes are reported and are not counted against `appScripts`, and it is held to 3,456 bytes when its plug-in registers.
 
-The page-view beacon (`_culm/beacon.js`, 760 bytes) is a sixth file of its own and is not one of the app scripts: a site that names Plausible or Umami in `culm.json` loads it on every page, it is reported as its own `beacon` row, and it counts in neither `appScripts` nor the shared scripts. A site without it has no such file, no such row and a page byte for byte as before.
+The page-view beacon (`_culm/beacon.js`, 763 bytes) is a sixth file of its own and is not one of the app scripts: a site that names Plausible or Umami in `culm.json` loads it on every page, it is reported as its own `beacon` row, and it counts in neither `appScripts` nor the shared scripts. A site without it has no such file, no such row and a page byte for byte as before.
 
-The vendor loader (`_culm/vendors.js`, 2,230 bytes) is one more file of its own, outside `appScripts` and the shared scripts, with its own reported `vendors` row. A site that names `analytics.vendors` (Google Analytics 4, Tag Manager, Meta Pixel, Fathom or Cloudflare Web Analytics) with `"widenPolicy": true` loads it on every page.
+The vendor loader (`_culm/vendors.js`, 2,394 bytes) is one more file of its own, outside `appScripts` and the shared scripts, with its own reported `vendors` row. A site that names `analytics.vendors` (Google Analytics 4, Tag Manager, Meta Pixel, Fathom or Cloudflare Web Analytics) with `"widenPolicy": true` loads it on every page.
 
 - Its settings are `data-` attributes on its own tag, so no inline script is written and swap stays on; it writes each vendor's documented bootstrap and inserts the vendor's own `<script>`, which `script-src` lists by host.
 - **The table of vendors** is public and frozen, like `EMBEDS`: `VENDORS` comes from `@culmjs/core/document` (and `@culmjs/core`), one row for each vendor with the ID pattern and the `script`, `connect`, `img` and `frame` origins the policy is built from, so a person types an ID and never an origin.
@@ -1424,7 +1433,7 @@ What the code holds today, each backed by tests:
 - Addresses are limited to `http`, `https`, `mailto`, in-page anchors and in-site paths. Anything else writes no `href` or `src`.
 - Every value from the document that reaches CSS is checked first as a known keyword, a number or a colour.
 - A file path produced by `compileSite` comes from a validated slug and cannot leave the bundle.
-- The same document, rows and options compile to the same bytes.
+- The same document, rows and options compile to the same bytes. The order of the keys in an object is no part of the document: a tool that rewrites the JSON with its keys in another order gets the same page.
 
 What the tools add, each backed by tests:
 

@@ -45,6 +45,7 @@ const arrange = (content: Content[], order: string[]): Content[] => {
   return each(content, () => by.get(order[i++]!)!)
 }
 const own = Object.hasOwn
+const stringify = JSON.stringify
 const attr = (x: Element, n: string) => x.getAttribute(n)
 const isEl = (x: unknown): x is Element => x instanceof Element
 const views = new WeakMap<Element, SurfaceView>()
@@ -337,7 +338,7 @@ export function mountSurface(
   const runtime = (x: Element, n: string, was: Record<string, string>) => {
     const v = attr(x, n)
     return (
-      (isState(n) || /^(aria-(expanded|pressed|selected)|tabindex)$/.test(n)) &&
+      (isState(n) || /^(aria-(pressed|selected)|tabindex)$/.test(n)) &&
       own(was, n) &&
       v !== null &&
       v !== was[n]
@@ -357,8 +358,9 @@ export function mountSurface(
     ))
       if ((!own(was, n) || was[n] !== v) && !runtime(x, n, was))
         x.setAttribute(nm(n, svg), v)
-    // a toggle that a patch gave `pressed`: the states script's older mark goes
-    if (now['aria-pressed']) x.removeAttribute('aria-expanded')
+    // Only the states script writes aria-expanded. It restores it for any remaining toggle.
+    if (now['aria-pressed'] || was['data-s-on'] !== now['data-s-on'])
+      x.removeAttribute('aria-expanded')
     applied.set(x, now)
   }
   // a radio or an option of another value is another choice: kept, the person's pick would pass to it
@@ -452,8 +454,8 @@ export function mountSurface(
     if (new Set(there).size < there.length) return now
     let order = rowsOf(held.get(id)?.content ?? [])
     const done = () =>
-      JSON.stringify(order.filter(k => there.includes(k))) ===
-      JSON.stringify(there.filter(k => order.includes(k)))
+      stringify(order.filter(k => there.includes(k))) ===
+      stringify(there.filter(k => order.includes(k)))
     while (left.length && !done()) {
       order = redo(order, left[0]!)
       left = left.slice(1)
@@ -508,7 +510,7 @@ export function mountSurface(
     for (const [id, e] of next)
       if (
         fresh.has(id) ||
-        JSON.stringify(held.get(id)?.content) !== JSON.stringify(e.content) ||
+        stringify(held.get(id)?.content) !== stringify(e.content) ||
         refs(e.content, false).some(([c]) => fresh.has(c))
       ) {
         fill(els.get(id)!, svgOf.get(id)!, settle(id, e.content, all))

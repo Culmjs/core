@@ -11,6 +11,7 @@ import {
   onlyScheme,
   type Limits,
   type CompiledPage,
+  type CompiledSite,
   walk,
   type Data,
   type Problem,
@@ -99,8 +100,12 @@ export type MeasureInput = {
   browser?: Browser
   /** The Chrome to open when no `browser` is given (else `CULM_CHROME`, Playwright's Chromium, the system Chrome). */
   executable?: string
+  /** Ends the run early: the Chrome it opened is ended, and the pages left are not measured. With one, the run may wait for its turn to open Chrome (`OpenOptions.signal`). */
+  signal?: AbortSignal
   /** Confirmed project files, for optional media eligibility and the build identity. */
   files?: MediaFile[]
+  /** The full site compiled for this revision, including scripts on pages outside `pages`. */
+  compiled?: CompiledSite
   /** The bytes of a file the page asks for, by project path (`assets/…`, `fonts/…`), or undefined. */
   assets?(path: string): Promise<Uint8Array | undefined>
   /** Called once per page and direction with the probe's layouts, before the checks (the fixture capture reads them). */
@@ -561,6 +566,7 @@ async function measurePage(
       )
     for (const width of widths) {
       await page.setViewport(width, HEIGHT)
+      let scheme = probeTheme
       if (probeTheme) {
         await page.setScheme(probeTheme)
         await page.evaluate(SETTLE)
@@ -570,8 +576,11 @@ async function measurePage(
       for (const theme of themes) {
         // what the pictures of a page tell, contrast and what is painted over, is class 2
         if (classes.includes(2)) {
-          await page.setScheme(theme)
-          await page.evaluate(SETTLE)
+          if (theme !== scheme) {
+            await page.setScheme(theme)
+            await page.evaluate(SETTLE)
+            scheme = theme
+          }
           const seen = await contrastOf(page, theme, width)
           contrast.push(...seen.contrast)
           covered.push(...seen.covered)
@@ -884,6 +893,7 @@ export function ids(input: MeasureInput): string[] {
 const compiles = (classes: number[] = [1, 2]) => classes.every(c => c === 1)
 
 async function measureAll(input: MeasureInput): Promise<Report> {
+  input.signal?.throwIfAborted()
   const { doc } = input
   const asked = input.widths ?? Object.keys(LAYOUT).map(Number)
   const widths = asked.filter(w => Object.hasOwn(LAYOUT, w))
@@ -946,6 +956,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
     const o = await openBrowser({
       addArgs: SEALED,
       executable: input.executable,
+      signal: input.signal,
     })
     if (o.ok) {
       browser = o.browser
@@ -966,7 +977,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       ...input.trackers,
     }
     const policy = browser
-      ? deploymentPolicy(compileSite(doc, compileOptions))
+      ? deploymentPolicy(input.compiled ?? compileSite(doc, compileOptions))
       : NO_SCRIPTS
     const per: Parameters<typeof buildReport>[3] = []
     const onSurface = new Map<string, number>()
@@ -976,6 +987,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
     const late = new Map<string, string[]>()
     let looking = 0
     for (const [nth, page] of pages.entries()) {
+      input.signal?.throwIfAborted()
       /** An even share of the time left for the pages to come, once each has been measured as it opens, which takes as long as it did so far. */
       const until = () => {
         if (input.until === undefined) return Infinity
@@ -1078,7 +1090,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
  * those of `since` cannot be rebuilt nothing is compared, and the result says `notCompared: 'limits'`.
  */
 export async function measureSince(
-  input: Omit<MeasureInput, 'doc' | 'revision'> & {
+  input: Omit<MeasureInput, 'doc' | 'revision' | 'compiled'> & {
     store: SiteStore
     site: string
     since: number
@@ -1118,6 +1130,7 @@ export async function measureSince(
     const o = await openBrowser({
       addArgs: SEALED,
       executable: rest.executable,
+      signal: rest.signal,
     })
     if (o.ok) {
       browser = o.browser

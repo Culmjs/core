@@ -11,7 +11,7 @@ import type {
   StepMotion,
 } from '../document/index.ts'
 import { find, orderedChildren, stepMotions, walk } from '../document/tree.ts'
-import { LINKABLE, isOff } from '../document/kinds.ts'
+import { LINKABLE, containerDir, isOff } from '../document/kinds.ts'
 import { hoverOnScript, motionTier } from '../document/motionSteps.ts'
 import { scrollScene } from './scrollScene.ts'
 import { sharing } from './shareRules.ts'
@@ -1109,13 +1109,33 @@ function lowered(w: Node, m: StepMotion, registry: Registry, rtl?: boolean) {
   return { tier, steps: turned ? aside(steps, w) : steps }
 }
 
+const effectiveRtl = (
+  chain: readonly Node[],
+  depth: number,
+  pageRtl?: boolean,
+): boolean => {
+  for (let i = depth; i >= 0; i--) {
+    const d = containerDir(chain[i]!)
+    if (d) return d === 'rtl'
+  }
+  return !!pageRtl
+}
+
 /** `startsUnseen` of the motions of a composed tree. */
 const endsOf = (
   tree: Node,
   registry: Registry,
   o: { rtl?: boolean; texts: SiteStyles['text'] | undefined },
-) =>
-  startsUnseen(
+) => {
+  const rtlOf = new Map<Node, boolean>()
+  walk(tree, (w, parent) => {
+    const d = containerDir(w)
+    rtlOf.set(
+      w,
+      d ? d === 'rtl' : ((parent ? rtlOf.get(parent) : undefined) ?? !!o.rtl),
+    )
+  })
+  return startsUnseen(
     tree,
     w =>
       stepMotions(w)
@@ -1124,12 +1144,13 @@ const endsOf = (
           ['load', 'enter-view', 'scroll'].includes(m.trigger as string),
         )
         .map(m => ({
-          steps: lowered(w, m, registry, o.rtl).steps,
+          steps: lowered(w, m, registry, rtlOf.get(w)).steps,
           loops: !!m.repeat,
           pinned: !!m.pinPx,
         })),
     o.texts ?? [],
   )
+}
 
 /** The colours that motions leave blocks in on a printed page, by node id, or those that the block's `print` gives instead. */
 export const printedColours = (
@@ -1224,7 +1245,12 @@ export function motionCss(
       // A hover owner inside a link adds no tab stop: the link's focus plays the motion.
       const lk =
         m.trigger === 'hover' ? linkAbove(chain, depth, rendered) : undefined
-      const { tier, steps } = lowered(w, m, registry, style.rtl)
+      const { tier, steps } = lowered(
+        w,
+        m,
+        registry,
+        effectiveRtl(chain, depth, style.rtl),
+      )
       const state = bindState(m, chain, depth, header, site, rendered)
       const hostOnly = tier === 2 || (m.trigger === 'press' && !cssPress(owner))
       if (lk && (hostOnly || m.scrollFallback)) {

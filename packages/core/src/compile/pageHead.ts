@@ -1,3 +1,4 @@
+import { canonicalJson } from '../document/hash.ts'
 import type { Page, SiteDocument } from '../document/index.ts'
 import type { HtmlNode } from './html.ts'
 import { knownMedia, type Links } from './links.ts'
@@ -91,7 +92,7 @@ export function pageTags(
       data.map(d => ({
         tag: 'script',
         attrs: { type: 'application/ld+json' },
-        raw: { kind: 'json' as const, content: JSON.stringify(d) },
+        raw: { kind: 'json' as const, content: canonicalJson(d) },
       })),
     )
 }

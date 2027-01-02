@@ -4,6 +4,7 @@
 //   InMemoryTransport             from '@modelcontextprotocol/sdk/inMemory.js'
 //   StreamableHTTPServerTransport from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { isDeepStrictEqual } from 'node:util'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import {
   CallToolRequestSchema,
@@ -57,12 +58,18 @@ import { FILE_CHARS, type FileWritten } from '../folder/writeFile.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
 import { measureReply, said } from './measureReply.ts'
 import { createHash } from 'node:crypto'
-import { canonicalJson, choices, json } from '@culmjs/core/internal/projection'
+import {
+  canonicalJson,
+  choices,
+  json,
+  type Ahead,
+} from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
 import { lostLists, writeLosses } from './replaced.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { buildFiles, unheldFonts } from '../build/bundle.ts'
+import { pagesInMemory } from '../build/pageCache.ts'
 import { checkNotices } from '../folder/load.ts'
 import { lookUp } from './lookup.ts'
 import { nameHint } from '../cli/blank.ts'
@@ -934,23 +941,34 @@ export function createMcpServer(o: McpOptions): Server {
   /**
    * The pages of a written document that pass a ceiling, which `culm build` refuses: a write is kept, so its reply says it. Judged by the
    * limits of revision `n`, without the project's files: the fonts and icons a write fetches are held by then. The pages `ops` write come
-   * first; three are said whole and the rest named, so a site with many does not fill every reply.
+   * first; three are said whole and the rest named, so a site with many does not fill every reply. A page that is as the last write left
+   * it is not compiled again.
    */
+  const keptPages = pagesInMemory()
   const overLimits = async (
     doc: SiteDocument | undefined,
     n: number,
     ops: unknown = [],
+    checked?: Ahead['checked'],
   ): Promise<Problem[]> => {
     if (!doc) return []
     const limits = await limitsOf(n)
     const held = o.held ? await o.held() : undefined
     const pages = new Map<string, Problem[]>()
-    for (const p of compileSite(doc, {
-      registry,
-      data: o.data,
-      ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
-      ...(limits ? { limits } : {}),
-    }).problems) {
+    for (const p of compileSite(
+      doc,
+      {
+        registry,
+        data: o.data,
+        ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
+        ...(limits ? { limits } : {}),
+      },
+      // no links are given, and the plug-ins of a session are fixed
+      {
+        reuse: keptPages({ config: {}, plugins: { loaded: [] } }),
+        ...(checked && { checked }),
+      },
+    ).problems) {
       const page = /^pages\.([^.]+)\./.exec(p.path ?? '')?.[1]
       if (p.code !== 'RESOURCE_LIMIT_EXCEEDED' || !page) continue
       pages.set(page, [
@@ -1044,8 +1062,9 @@ export function createMcpServer(o: McpOptions): Server {
     n: h.revision,
     ...(h.readStamp !== undefined ? { stamp: h.readStamp } : {}),
   })
-  /** The call a reading tool runs in: what was there before it began, and the head it read. */
+  /** The call a tool runs in: its cancellation, which only what opens Chrome looks at (a write is never cut short), and for a reading tool what was there before it began, and the head it read. */
   const calls = new AsyncLocalStorage<{
+    signal: AbortSignal
     before: typeof lastRead
     head?: Head
   }>()
@@ -1149,6 +1168,8 @@ export function createMcpServer(o: McpOptions): Server {
       ordered?: OrderedWrite,
       /** The operations come from a write that has checked them itself. */
       checked?: boolean,
+      /** The plan that check made, of the head it read. */
+      ahead?: Ahead,
     ) => Promise<Result>
   > = {
     async describe(a) {
@@ -1476,7 +1497,7 @@ export function createMcpServer(o: McpOptions): Server {
         : reply(summary(r, r.doc, { revision: h.revision }))
     },
 
-    async apply(a, snapshot, ordered, checked) {
+    async apply(a, snapshot, ordered, checked, made) {
       const badRev = badBase(a)
       if (badRev) return badRev
       const h = snapshot ?? (await headOf())
@@ -1513,6 +1534,9 @@ export function createMcpServer(o: McpOptions): Server {
       if (lists.length) return fail(lists)
       const f = offline && !offline.refusal ? offline : await fetched(a, h.doc)
       if (f.refusal) return f.refusal
+      // the head was read again, so the plan stands only for a document that is the same all through
+      const ahead =
+        made && isDeepStrictEqual(made.from, h.doc) ? made : undefined
       // Keep the same optimistic source read through fetch, compact projection
       // and core's plan. Even another head read on this server cannot replace it.
       // once the commit has been tried the snapshot has served: a refused commit reads the head as it is now
@@ -1525,7 +1549,7 @@ export function createMcpServer(o: McpOptions): Server {
               head: s =>
                 tried || (h.readStamp === undefined && !ordered)
                   ? store.head(s)
-                  : Promise.resolve(h),
+                  : Promise.resolve(ahead ? { ...h, doc: ahead.from } : h),
               replay: (s, k) => store.replay(s, k),
               get: (s, n) => store.get(s, n),
               commit: async (s, c) => {
@@ -1533,7 +1557,14 @@ export function createMcpServer(o: McpOptions): Server {
                 const problems = await f.publish?.()
                 if (problems?.length) throw new AssetRefusal(problems)
                 const passed = ordered
-                  ? (over = await overLimits(c.doc, c.expected, f.ops))
+                  ? (over = await overLimits(
+                      c.doc,
+                      c.expected,
+                      f.ops,
+                      ahead && c.doc === ahead.plan.doc
+                        ? ahead.checked
+                        : undefined,
+                    ))
                   : []
                 const receipt = ordered && {
                   identity: ordered.identity,
@@ -1542,7 +1573,10 @@ export function createMcpServer(o: McpOptions): Server {
                 }
                 const receiptFor = ordered
                   ? (revision: number) =>
-                      ordered.response(c.doc, revision, passed).content[0]!.text
+                      revision === c.expected + 1
+                        ? receipt!.text
+                        : ordered.response(c.doc, revision, passed).content[0]!
+                            .text
                   : undefined
                 return store.commit(
                   s,
@@ -1559,6 +1593,7 @@ export function createMcpServer(o: McpOptions): Server {
         registry,
         request(a, f.ops),
         allow,
+        ahead,
       ).catch((e: unknown) => {
         if (e instanceof AssetRefusal)
           return { ok: false as const, problems: e.problems }
@@ -1830,6 +1865,7 @@ export function createMcpServer(o: McpOptions): Server {
             },
           }
         : undefined
+      let ahead: Ahead | undefined
       // every problem in the JSX at once, before anything is saved or fetched
       if (!seen) {
         // a page write has said it already, at the element
@@ -1838,7 +1874,7 @@ export function createMcpServer(o: McpOptions): Server {
         )
         const found = [
           ...lists.map(p => locateJsx(b, p)),
-          ...diagnose(b, doc, registry, allow),
+          ...diagnose(b, doc, registry, allow, made => (ahead = made)),
         ]
         if (found.length) return rejected(found)
       }
@@ -1858,6 +1894,7 @@ export function createMcpServer(o: McpOptions): Server {
           h.readStamp === undefined ? undefined : h,
           ordered,
           true,
+          ahead,
         )
         const j = JSON.parse(res.content[0]!.text) as Obj
         if (res.isError) {
@@ -2213,6 +2250,7 @@ export function createMcpServer(o: McpOptions): Server {
           ),
         ])
       if (a.cursor === undefined) {
+        const signal = calls.getStore()?.signal
         const s = await snapshotOf(h)
         if (s && 'content' in s) return s
         const held = s ? s.held : o.held ? await o.held() : undefined
@@ -2231,6 +2269,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(a.classes ? { classes: a.classes as (1 | 2 | 3)[] } : {}),
           states: a.states !== false,
           until,
+          signal,
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
           // the fonts just read, so the identity is of the fonts measured even when a fetch writes meanwhile
@@ -2264,6 +2303,8 @@ export function createMcpServer(o: McpOptions): Server {
                 // the head read above, before the held fonts: a write committed since adds fonts this one does not name
                 head: h,
               })
+        // a cut-short report is not held for a cursor
+        signal?.throwIfAborted()
         if (!m.ok) return fail(m.problems)
         // folder sites: each finding names its file and line
         const at = (f: Finding): Finding => {
@@ -2468,6 +2509,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(o.assets ? { assets: o.assets } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
+          signal: calls.getStore()?.signal,
           images: o.images,
           imageProvider: o.imageProvider,
         },
@@ -3014,7 +3056,7 @@ export function createMcpServer(o: McpOptions): Server {
 
   server.setRequestHandler(
     CallToolRequestSchema,
-    async (req): Promise<Result> => {
+    async (req, { signal }): Promise<Result> => {
       const { name, arguments: args } = req.params
       const run = Object.hasOwn(tools, name) ? tools[name] : undefined
       if (!run || (profile && !profile.includes(name)))
@@ -3027,9 +3069,11 @@ export function createMcpServer(o: McpOptions): Server {
         ])
       try {
         // a reading tool counts as a read once its reply is not a refusal, and not over a read of a newer head that finished meanwhile. Two reads of one revision keep the first finisher's stamp; a stale stamp only makes a later write ask for a read
-        const call: { before: typeof lastRead; head?: Head } = {
-          before: lastRead,
-        }
+        const call: {
+          signal: AbortSignal
+          before: typeof lastRead
+          head?: Head
+        } = { signal, before: lastRead }
         const r = await calls.run(call, () => run(isObj(args) ? args : {}))
         if (
           !r.isError &&

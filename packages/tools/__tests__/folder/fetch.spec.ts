@@ -1583,3 +1583,151 @@ test('a store failure on the second family in a multi-family batch blames that f
     await rm(outside, { recursive: true, force: true })
   }
 })
+
+test('a batch with no Google font requests skips the text-usage search while keeping disk reads, held checks, component icons, images and offline parity', async () => {
+  const { dir, doc: d0, o } = await site()
+  assert.ok((await fetchFor(dir, d0, set(slab()), o)).ok)
+  await writeFile(
+    join(dir, 'data/items.json'),
+    JSON.stringify({ fields: { title: 'text' }, rows: [{ title: 'Привет' }] }),
+  )
+  const doc = structuredClone(d0)
+  let textReads = 0
+  let metaReads = 0
+  let rowReads = 0
+  const saidNode = { id: 'said', kind: 'text', name: 'said', slot: {} }
+  Object.defineProperty(saidNode, 'props', {
+    enumerable: true,
+    get() {
+      textReads++
+      return { runs: [{ text: 'Привет' }] }
+    },
+  })
+  doc.pages[0]!.root.children = [
+    ...(doc.pages[0]!.root.children ?? []),
+    saidNode as never,
+  ]
+  Object.defineProperty(doc.pages[0]!, 'navLabel', {
+    enumerable: true,
+    get() {
+      metaReads++
+      return 'Новости'
+    },
+  })
+  const part = (id: string, kind: string, more: object) =>
+    ({ id, kind, name: id, slot: {}, ...more }) as never
+  doc.components = [
+    {
+      id: 'act',
+      name: 'Act',
+      root: part('top', 'row', {
+        children: [
+          part('go', 'button', {
+            props: { label: 'Go' },
+            showIf: { from: 'item', field: 'open' },
+          }),
+        ],
+      }),
+      props: [
+        {
+          key: 'picture',
+          label: 'picture',
+          type: 'text',
+          part: 'go',
+          field: 'icon',
+        },
+      ],
+      variants: [],
+    },
+  ]
+  const realReadFile = fsp.readFile
+  const readSpy = mock.method(
+    fsp,
+    'readFile',
+    async (...a: Parameters<typeof realReadFile>) => {
+      if (String(a[0]).endsWith('items.json')) rowReads++
+      return realReadFile(...a)
+    },
+  )
+  syncBuiltinESMExports()
+  try {
+    fake.hits.length = 0
+    const heldOp = set('up:roboto-slab')
+    const rHeld = await fetchFor(dir, doc, heldOp, o)
+    assert.ok(rHeld.ok, JSON.stringify(rHeld))
+    assert.deepEqual(rHeld.ops, heldOp)
+    assert.deepEqual([textReads, metaReads, rowReads], [0, 0, 1])
+    assert.deepEqual(fake.hits, [])
+
+    const useIcon = [
+      {
+        op: 'add',
+        tree: T,
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'u1',
+          kind: 'instance',
+          component: 'act',
+          set: { picture: 'lucide:camera' },
+        },
+      },
+    ]
+    const rIcon = await fetchFor(dir, doc, useIcon, o)
+    assert.ok(rIcon.ok, JSON.stringify(rIcon))
+    assert.deepEqual([textReads, metaReads], [0, 0])
+    assert.deepEqual(Object.keys((await readHeld(dir)).icons), [
+      'lucide:camera',
+    ])
+
+    fake.hits.length = 0
+    const rHeldIcon = await fetchFor(dir, doc, useIcon, o, true)
+    assert.ok(rHeldIcon.ok, JSON.stringify(rHeldIcon))
+    assert.equal(rHeldIcon.publish, undefined)
+    assert.deepEqual([textReads, metaReads], [0, 0])
+    assert.deepEqual(fake.hits, [])
+
+    const rImg = await fetchFor(
+      dir,
+      doc,
+      [
+        {
+          op: 'add',
+          tree: T,
+          parent: 'homeroot',
+          index: 0,
+          node: {
+            id: 'im1',
+            kind: 'image',
+            props: { generate: 'a quiet harbor' },
+          },
+        },
+      ],
+      { ...o, offline: true },
+    )
+    assert.equal(rImg.ok, false)
+    assert.equal(rImg.problems[0]?.code, 'FETCH_FAILED')
+    assert.deepEqual([textReads, metaReads], [0, 0])
+
+    fake.hits.length = 0
+    const rOff = await fetchFor(dir, doc, set(slab()), { ...o, offline: true })
+    assert.ok(rOff.ok, JSON.stringify(rOff))
+    assert.deepEqual(fake.hits, [])
+
+    textReads = 0
+    metaReads = 0
+    rowReads = 0
+    fake.hits.length = 0
+    const rFont = await fetchFor(dir, doc, set(slab()), o)
+    assert.ok(rFont.ok, JSON.stringify(rFont))
+    assert.ok(textReads > 0 && metaReads > 0 && rowReads > 0)
+    assert.ok(
+      (await readdir(join(dir, 'fonts/roboto-slab'))).some(f =>
+        /cyrillic/.test(f),
+      ),
+    )
+  } finally {
+    readSpy.mock.restore()
+    syncBuiltinESMExports()
+  }
+})

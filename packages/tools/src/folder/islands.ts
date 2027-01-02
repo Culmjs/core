@@ -11,12 +11,12 @@ import { fileDigest, walkFiles } from './files.ts'
 import type { JsonPath } from './jsonc.ts'
 import type { Located } from './plugins.ts'
 
-/** `islands/<name>.js`: an island's module text, which the loader reads as text and never runs. */
+/** `islands/<name>.js`: an island's module text, which the loader reads as text and never runs. Not `._<name>.js`, which macOS makes (load.ts). */
 export const islandModule = (file: string): boolean =>
-  /^islands\/[^/]+\.js$/.test(file)
+  /^islands\/(?!\._)[^/]+\.js$/.test(file)
 /** The files an island is made of. */
 export const islandFile = (file: string): boolean =>
-  /^islands\/[^/]+\.(js|json)$/.test(file)
+  /^islands\/(?!\._)[^/]+\.(js|json)$/.test(file)
 
 /** What one JSON file reports through: a problem at a path of the file, and where a path is in it. */
 type Read = (file: string) => {

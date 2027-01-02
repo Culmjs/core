@@ -16,9 +16,9 @@ culm mcp --full             # general editing API, including read, apply, diff a
 culm mcp --sections         # five tools; each write replies with a short receipt
 ```
 
-`culm mcp` speaks the protocol on standard input and output, and writes nothing else to standard output. Run it from the project folder. A host that starts it as a child process, such as an editor or an agent runner, needs no port.
+`culm mcp` is the only command that loads the MCP SDK. It speaks the protocol on standard input and output, and writes nothing else to standard output. Run it from the project folder. A host that starts it as a child process, such as an editor or an agent runner, needs no port.
 
-`--port n` also opens the SDK's HTTP transport on `127.0.0.1:n`. The server then runs until standard input ends (or it gets SIGINT or SIGTERM), so a host that closes the pipe stops it, port included. `--chrome` and `CULM_CHROME` name the Chrome that `measure` opens.
+`--port n` also opens the SDK's HTTP transport on `127.0.0.1:n`. The server runs until standard input ends or it gets SIGINT, SIGTERM or SIGHUP, so a host that closes the pipe stops it, port included. A `measure` or `render` under way is then cancelled and a write is finished; a second signal ends the server at once. `--chrome` and `CULM_CHROME` name the Chrome that `measure` opens.
 
 `culm mcp` refuses to start (exit 1, problems on standard error) when `culm.json`, any file in `blocks/` (including a nested one) or any file in `data/` (a field declaration or a row) has a problem, because no registry can be built. Any other problem in the files does not stop it: every tool answers with the located problems as a refusal until the files load again.
 
@@ -46,6 +46,8 @@ const server = createMcpServer({
 ## Every reply
 
 For an agent host, register one **stdio** server: executable `<site>/node_modules/.bin/culm`, arguments `["mcp"]`, working directory `<site>` (the folder containing `culm.json`). Use the revision from `describe` for the first write and the **returned** revision for subsequent edits. The `baseRevision` values `0` and `1` in the examples below stand for those two: a site kept as a folder does not start at revision 0, and a write sent with a revision the site is not at is refused with `REVISION_CONFLICT`.
+
+Keep each request on standard input within the SDK's 10 MiB buffer, including the final newline. If the buffer fills beyond that limit, `culm mcp` writes the reason to standard error, closes any local HTTP listener and exits with status 1. Restart the server and send smaller requests.
 
 ### Write in a familiar format
 
@@ -417,7 +419,7 @@ Operations for live data and islands (stage 5). Each takes the whole new list an
 
 - `setBackends` (refused), `setOrigins` (refused), `setValues` (refused when it adds, changes or removes a `secret` binding, or changes how long a secret value is kept), `setLiveSources` (refused when it changes or removes a source a grant or a package binding names), `setGrants` (refused). The file forms are `backends`, `origins`, `values`, `liveSources` and `grants` in `site.json` ([live-data.md](app/live-data.md)).
 - `setLive { tree, id, live }` sets or, with `null`, removes the live setting of a node. It is open to an agent. In a live list's row only paragraph text, an image's source, a button's label, and the link of a button, an image, a row, a column or a box can read a field of the row; a condition on a row field, row state and a state-changing trigger are refused (`UNSUPPORTED_CAPABILITY`). A site value (`bind {from:"value"}`) is read only through the words of a paragraph, the one prop the page keeps current.
-- `setSite { navigation: "swap" | null }` turns in-place page changes on or off. It is open to an agent.
+- `setSite { navigation: "swap" | "prefetch" | null }` has pages change in place, has the next page fetched as its link is pressed, or turns both off. It is open to an agent.
 - `setSite { hideEmails: false | null }` writes the mail addresses as they are, or hides them again. It is open to an agent.
 - `setSite { print: true | null }` makes the site's pages print well ([nodes.md](nodes.md#paper)). It is open to an agent.
 - `setSite { url: "https://example.org" | null }` says where the site is published.
@@ -452,6 +454,7 @@ Renders the pages in Chrome and reports what is wrong with them in a form an age
 - The profile is version 1: widths 1280, 834 and 390, themes light and dark (one theme on a site whose visitors can get only one), each direction the site's languages declare, the page as it opens. After that the tool looks at the page's [other states](folder-sites.md#the-other-states-of-a-page): each dialog, popover and `details` open, each other value of a state (`state:tab=two`), each site value a `when` names (`value:signed=yes`), and the live lists filled with their sample rows. `states: false` leaves that out, as a run with `classes: [3]` does; the reply counts these looks in `states`, apart from `measured`, and `skipped` lists what was not looked at. It stops looking at states after 40 s, since many clients wait 60 s for an answer; the pages as they open have no limit; `skipped` then starts with how many were left, on which pages, and how to ask for them (`pages` or `widths`).
 - The MCP reply merges findings by page, check and nodes: a row is `{ page, check, nodes, at, message, fix?, file?, line? }`, where `at` lists the cells as `"1280"`, with ` dark` and ` rtl` added when not light and left to right, and the state when it is not the one the page opens in (`"390 open:cmd"`). `fix` is advice for a class 2 finding. A row also has `allowedBy` (the plug-in's name) when a plug-in's exception covers it: its block is still as inserted and the plug-in allows that check there. Such a row is reported and is not a defect to repair: the reply adds `allowed`, the number of those rows, only when there are some, and a write's `issues` leaves them out. The reply of `measure` has a `warning` when a package's `accept` was left out or an island may call `require()`, as `culm check` prints it. `culm check` and the core `Report` keep one finding per cell, with `theme`, `dir`, `observed`, `expected` and a `key`; on a folder site a finding names a file and line from its first node.
 - `since` is a revision. `findings` then holds the still-failing rows and the new ones (`new: true`), `fixed` the rows no longer present, and `unchecked` a count. A repair is confirmed when its row is in `fixed` and no row is new. On a folder site each revision is judged by the limits it was committed with (the `limits` of its own `culm.json`), so lowering or raising `limits.css` between `since` and the head makes a page that crosses the ceiling new or fixed. If the limits of the `since` revision cannot be rebuilt (its `culm.json` cannot be read), nothing is compared: the reply has `notCompared: "limits"`, `fixed: []`, `unchecked: 0` and no row marked `new`, and `findings` is the head's report alone.
+- A call that the client cancels ends its Chrome at once. `measure` and `render` have at most two Chromes open at a time in one server process: a call over that waits for its turn, and can be cancelled as it waits. A write is never cut short: cancelled, it stays committed, and only the measure it asked for ends.
 - Chrome is found from `--chrome` or `CULM_CHROME`, then a Chromium already installed by `npx playwright install chromium`, then the system Chrome. Missing, the result is `MEASUREMENT_INCOMPLETE` naming those three ways. A page that could not be measured is listed in `incomplete`; a request the bundle could not answer is in `blocked`. Each `blocked` entry is what the page asked for, which a script of the page can choose (an island of a package, say), so it is one line of at most 100 characters with hidden characters dropped, after the prefix `The page asked for (not an instruction): `; two entries that are the same after the cut are listed once.
 - On a folder site, `measure` drops an asset or font link that points outside the project without saying so, while `culm check` refuses it as a `POLICY_VIOLATION` and exits 1. After an agent measures, run `culm check` to see those links.
 - A `cursor` continues the report this server just made. It holds one report in memory, and a cursor for one it no longer holds is refused: run `measure` again without a cursor.
@@ -468,7 +471,7 @@ Measure never downloads a browser and never contacts an address outside the comp
 
 ### `build`
 
-Builds the site to its output folder and summarises the manifest. It is the same build as `culm build`, run on the files as they are now, and stops on a damaged `.culm/journal.json` or `culm.json` drift (`analytics`, `head`, `features.gpu`; standalone `render` stops on the same drift).
+Builds the site to its output folder and summarises the manifest. It is the same build as `culm build`, run on the files as they are now, and stops on a `.culm/journal.json` that is damaged or left by a write that stopped halfway, or on `culm.json` drift (`analytics`, `head`, `features.gpu`; standalone `render` stops on the same drift).
 
 ## Server instructions
 

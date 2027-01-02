@@ -32,6 +32,11 @@ import {
   opensOnHover,
 } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS, tooNarrow } from '../document/scene.ts'
+import {
+  STROKE_CAPS,
+  STROKE_JOINS,
+  STROKE_VECTOR_EFFECTS,
+} from '../document/shapePaint.ts'
 import { drawsItems, motionsOf, templateIndex, walk } from '../document/tree.ts'
 import { intoOf, landed } from '../document/components.ts'
 import { unrollInstances } from './unroll.ts'
@@ -1510,10 +1515,14 @@ const paintBad = (c: Checks, v: unknown): string | null => {
 const strokeBad = (c: Checks, v: unknown): boolean =>
   !(
     isObj(v) &&
-    only(v, ['color', 'width', 'dash']) &&
+    only(v, ['color', 'width', 'dash', 'cap', 'join', 'vectorEffect']) &&
     !colorBad(c, v.color) &&
     isNum(v.width, 0, 200) &&
-    (v.dash === undefined || pair(v.dash, 0, 1000))
+    (v.dash === undefined || pair(v.dash, 0, 1000)) &&
+    (v.cap === undefined || oneOf(v.cap, STROKE_CAPS)) &&
+    (v.join === undefined || oneOf(v.join, STROKE_JOINS)) &&
+    (v.vectorEffect === undefined ||
+      oneOf(v.vectorEffect, STROKE_VECTOR_EFFECTS))
   )
 
 const MARK_SHAPES = [
@@ -1558,7 +1567,8 @@ const MARK: Record<string, string> = {
   anchor: '"start", "middle" or "end"',
   'text size': 'a number from 4 to 400',
   'font weight': 'a whole number from 100 to 900',
-  stroke: 'color, width 0 to 200 and dash? [on, off]',
+  stroke:
+    'color, width 0 to 200, dash? [on, off], cap? "butt" | "round" | "square", join? "miter" | "round" | "bevel" and vectorEffect? "none" | "non-scaling-stroke"',
   opacity: 'a number from 0 to 1',
   blur: 'a number from 0 to 40',
   rotate: 'degrees from -360 to 360, or [degrees, x, y]',
@@ -1894,7 +1904,7 @@ export function propBad(
       )
         ? null
         : bad(
-            'is not a valid stroke; it takes {"color":<colour or "currentColor">,"width":0 to 200,"dash"?:[on,off]}, for example {"color":"ink","width":2}',
+            'is not a valid stroke; it takes {"color":<colour or "currentColor">,"width":0 to 200,"dash"?:[on,off],"cap"?:"butt"|"round"|"square","join"?:"miter"|"round"|"bevel","vectorEffect"?:"none"|"non-scaling-stroke"}, for example {"color":"ink","width":2}',
           )
     case 'marks':
       return marksBad(c, v)

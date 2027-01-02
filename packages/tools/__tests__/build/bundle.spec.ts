@@ -1,6 +1,8 @@
 import '../../../core/__tests__/asWritten.ts'
-import test, { after } from 'node:test'
+import test, { after, mock } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import {
   existsSync,
   mkdirSync,
@@ -10,8 +12,9 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { createHash } from 'node:crypto'
-import {
+import fsp, {
   chmod,
+  cp,
   lstat,
   mkdir,
   mkdtemp,
@@ -22,22 +25,26 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { buildIdentity } from '@culmjs/core'
+import { apply } from '@culmjs/core/ops'
 import { copyFixture, toolButton, toolSite } from '../fixtures.ts'
 import { attachedGpuFolder, invalid, mist } from '../fixtures/shader.ts'
+import { main } from '../../src/cli/main.ts'
 import { CLIENT_MARKER } from '../../src/dev/client.ts'
 import { startFake } from '../fakeSources.ts'
 import { fetchFor } from '../../src/folder/fetch.ts'
 import { media } from '../../src/folder/files.ts'
 import { openProject } from '../../src/folder/project.ts'
-import { withFolderLock } from '../../src/folder/store.ts'
+import { fileStore, withFolderLock } from '../../src/folder/store.ts'
 import {
   buildFiles,
   buildPreflight,
   buildSite,
   MANIFEST_FILE,
+  openWhole,
   usedPackages,
 } from '../../src/build/bundle.ts'
 import { withUses } from '../../../core/__tests__/islandKit.ts'
@@ -64,7 +71,9 @@ const exists = (p: string) =>
     () => false,
   )
 const all = async (dir: string): Promise<string[]> =>
-  (await readdir(dir, { recursive: true })).sort()
+  (await readdir(dir, { recursive: true }))
+    .map(n => n.replaceAll(sep, '/'))
+    .sort()
 
 test('build writes index.html, menu/index.html, about/index.html, assets/ and culm-manifest.json with a 64-character `build`', async () => {
   const dir = await site()
@@ -119,10 +128,70 @@ test('a picture whose assetId differs from the file name in letter case is refus
   assert.ok(!(await exists(join(dir, 'dist'))))
 })
 
+test('a build killed between the two renames leaves staging only until the next successful build', async () => {
+  const outer = await copyFixture('site-basic')
+  const dir = join(outer, 'nested')
+  await cp(await copyFixture('site-basic'), dir, { recursive: true })
+  const target = join(dir, 'dist')
+  const staging = () =>
+    readdirSync(dir).filter(n => n.startsWith('.dist-build-'))
+  assert.ok((await buildSite(await openProject(dir))).ok)
+
+  // Pause after moving the old output aside, before moving the new one into place.
+  const at = (p: string) => JSON.stringify(new URL(p, import.meta.url).href)
+  const code = `
+    import fs from 'node:fs/promises'
+    import { syncBuiltinESMExports } from 'node:module'
+    const rename = fs.rename
+    fs.rename = async (from, to) => {
+      await rename(from, to)
+      if (from === ${JSON.stringify(target)}) {
+        process.send(to)
+        await new Promise(resolve => process.once('message', resolve))
+      }
+    }
+    syncBuiltinESMExports()
+    const { openProject } = await import(${at('../../src/folder/project.ts')})
+    const { buildSite } = await import(${at('../../src/build/bundle.ts')})
+    await buildSite(await openProject(${JSON.stringify(dir)}))`
+  const child = spawn(
+    process.execPath,
+    [
+      '--conditions=@culmjs/source',
+      '--import',
+      'tsx',
+      '--input-type=module',
+      '-e',
+      code,
+    ],
+    { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], timeout: 30_000 },
+  )
+  const exited = once(child, 'exit')
+  try {
+    const [previous] = await Promise.race([once(child, 'message'), exited])
+    assert.equal(typeof previous, 'string')
+    assert.equal(existsSync(target), false)
+    assert.deepEqual(staging(), [basename(dirname(previous))])
+    // A second project can build to the same output under a different lock.
+    assert.ok((await buildSite(await openProject(outer), target)).ok)
+    assert.ok(existsSync(join(previous, MANIFEST_FILE)))
+    assert.ok(existsSync(join(dirname(previous), 'next', MANIFEST_FILE)))
+  } finally {
+    child.kill('SIGKILL')
+    await exited
+  }
+  assert.equal(child.signalCode, 'SIGKILL')
+  assert.equal(staging().length, 1)
+  assert.ok((await buildSite(await openProject(dir))).ok)
+  assert.ok(existsSync(join(target, MANIFEST_FILE)))
+  assert.deepEqual(staging(), [])
+})
+
 test('what an interrupted build left beside the output, marked for it, is removed by the next build; a kept previous output and unmarked folders are not', async () => {
   const dir = await site()
   const target = join(dir, 'dist')
   const left = join(dir, '.dist-build-Ab12Cd')
+  const swapped = join(dir, '.dist-build-Aa22Bb')
   const kept = join(dir, '.dist-build-Zz99Yy')
   const unmarked = join(dir, '.dist-build-Qq11Ww')
   const elsewhere = join(dir, '.dist-build-Ee55Ff')
@@ -130,6 +199,13 @@ test('what an interrupted build left beside the output, marked for it, is remove
   await mkdir(join(left, 'next/assets'), { recursive: true })
   await writeFile(join(left, 'next/assets/half.mp4'), 'half')
   await writeFile(join(left, '.culm-staging'), target)
+  // A path-only marker from an older release, with a complete Culm output.
+  await mkdir(join(swapped, 'previous'), { recursive: true })
+  await writeFile(join(swapped, '.culm-staging'), target)
+  await writeFile(
+    join(swapped, 'previous', MANIFEST_FILE),
+    JSON.stringify({ build: 'a'.repeat(64) }),
+  )
   // the folder a failed swap names as the only copy of the earlier output
   await mkdir(join(kept, 'previous'), { recursive: true })
   await writeFile(join(kept, 'previous/index.html'), 'earlier')
@@ -411,6 +487,10 @@ test('a generator refreshing a readable image between hashing and staging keeps 
 test('a folder that appears at the output during the build, not written by Culm, is left as it is', async () => {
   const dir = await site(),
     project = await openProject(dir)
+  // A build that cannot publish must leave earlier staging alone too.
+  const old = '.dist-build-Ab12Cd'
+  await mkdir(join(dir, old))
+  await writeFile(join(dir, old, '.culm-staging'), join(dir, 'dist'))
   const r = await buildSite({
     ...project,
     links: {
@@ -428,7 +508,7 @@ test('a folder that appears at the output during the build, not written by Culm,
   assert.deepEqual(await readdir(join(dir, 'dist')), ['notes.txt'])
   assert.deepEqual(
     (await readdir(dir)).filter(n => n.startsWith('.dist-build-')),
-    [],
+    [old],
   )
 })
 
@@ -1110,6 +1190,11 @@ async function built(culm?: string) {
 // beta.11: the live, rows and search scripts changed; with the digest of before, the hash is the one of before.
 // beta.11: the source of the split text changed for the room in a mask; with the digest of before, the hash is the one of before.
 // beta.11: the date, follow, form, film and rows scripts changed, so the digest moved `build` and nothing else in the manifest.
+// The live polling fix changes the scripts digest and only `build` in the manifest.
+// The GPU script checks for a refused canvas context; with the digest of before, the hash is the one of before.
+// The live row focus change moves only the manifest's build field through the scripts digest.
+// The navigation and live scripts changed; with the scripts of before, the hash is the one of before.
+// The scripts share no names (#90); with the scripts of before, the hash is the one of before.
 const BEFORE = JSON.parse(
   readFileSync(
     new URL('./fixtures/site-basic.hashes.json', import.meta.url),
@@ -1413,6 +1498,169 @@ test('buildSite and buildPreflight refuse a damaged .culm/journal.json and write
       )
     assert.equal(existsSync(join(dir, 'dist')), false, content)
   }
+})
+
+/** A site with one stored revision, the words of its two pages, and a write of both that has renamed only the first. */
+async function halfway() {
+  const dir = await site()
+  const { registry } = await openProject(dir)
+  const write = async (word: string, after?: (step: number) => void) => {
+    const store = await fileStore(dir, registry, { after })
+    const head = await store.head('site')
+    assert.ok('doc' in head, JSON.stringify(head))
+    const r = await apply(store, registry, {
+      site: 'site',
+      baseRevision: head.revision,
+      key: word,
+      ops: ['home', 'about'].map(page => ({
+        op: 'setPage',
+        page,
+        title: `${page} ${word}`,
+      })),
+    } as Parameters<typeof apply>[2])
+    assert.ok(r.ok, JSON.stringify(r))
+  }
+  const files = async () =>
+    Promise.all(
+      ['home', 'about'].map(async page => ({
+        file: join(dir, `pages/${page}.json`),
+        text: await readFile(join(dir, `pages/${page}.json`), 'utf8'),
+      })),
+    )
+  const words = (p: Awaited<ReturnType<typeof openWhole>>) => {
+    assert.ok(!('problems' in p), JSON.stringify(p))
+    return p.loaded
+      .doc!.pages.filter(x => ['home', 'about'].includes(x.id))
+      .map(x => x.title.split(' ')[1])
+  }
+  await write('old')
+  return { dir, write, files, words, registry }
+}
+
+test('a build or a check beside a writer reads the pages of one write, also when the write begins and ends during the read', async () => {
+  const { dir, write, words } = await halfway()
+  const real = fsp.readFile
+  let begun = false
+  const reads = mock.method(fsp, 'readFile', (async (
+    ...a: Parameters<typeof real>
+  ) => {
+    // the pages are read at the same time: this one only after a whole write, the other as it was before it
+    if (!begun && a[0] === join(dir, 'pages', 'about.json')) {
+      begun = true
+      await write('new')
+    }
+    return real(...a)
+  }) as typeof real)
+  syncBuiltinESMExports()
+  try {
+    assert.deepEqual(words(await openWhole(dir)), ['new', 'new'])
+    assert.ok(begun)
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('a build or a check reads again when a write failed and was rolled back during the read', async () => {
+  const { dir, write, files, words } = await halfway()
+  const old = await files()
+  let half: typeof old = []
+  const fail = () =>
+    assert.rejects(
+      write('new', step => {
+        if (step !== 6) return
+        half = old.map(o => ({ ...o, text: readFileSync(o.file, 'utf8') }))
+        throw new Error('stopped')
+      }),
+      /stopped/,
+    )
+  await fail()
+  assert.deepEqual(await files(), old)
+  const changed = half.find((h, i) => h.text !== old[i]!.text)!
+  const real = fsp.readFile
+  let begun = false
+  const reads = mock.method(fsp, 'readFile', (async (
+    ...a: Parameters<typeof real>
+  ) => {
+    if (begun || a[0] !== changed.file) return real(...a)
+    begun = true
+    await fail()
+    // what this read would have seen halfway through that write
+    return a[1] ? changed.text : Buffer.from(changed.text)
+  }) as typeof real)
+  syncBuiltinESMExports()
+  try {
+    assert.deepEqual(words(await openWhole(dir)), ['old', 'old'])
+    assert.ok(begun)
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('a write that stopped halfway is never built or checked: both wait for it, then refuse, until it is undone or finished', async () => {
+  const { dir, write, files, words, registry } = await halfway()
+  const journal = join(dir, '.culm/journal.json')
+  const old = await files()
+  // what a killed write leaves: its journal, and one page of the two renamed
+  let left = ''
+  let half: typeof old = []
+  await write('new', step => {
+    if (step === 5) left = readFileSync(journal, 'utf8')
+    if (step === 6)
+      half = old.map(o => ({ ...o, text: readFileSync(o.file, 'utf8') }))
+  })
+  assert.equal(half.filter((h, i) => h.text === old[i]!.text).length, 1)
+  const whole = await files()
+  const put = (all: typeof old) =>
+    Promise.all(all.map(f => writeFile(f.file, f.text)))
+  const head = join(dir, '.culm/head')
+  const n = Number(readFileSync(head, 'utf8'))
+  const crash = async () => {
+    await writeFile(head, `${n - 1}\n`)
+    await put(half)
+    await writeFile(journal, left)
+  }
+  await crash()
+
+  // under way: it is waited for
+  setTimeout(async () => {
+    await put(whole)
+    await writeFile(head, `${n}\n`)
+    await rm(journal)
+  }, 200)
+  assert.deepEqual(words(await openWhole(dir)), ['new', 'new'])
+
+  // left: refused, and no file is touched
+  await crash()
+  const run = async (...args: string[]) => {
+    let err = ''
+    const code = await main(args, {
+      cwd: dir,
+      out: () => {},
+      err: s => void (err += s),
+    })
+    return { code, err }
+  }
+  for (const r of await Promise.all([
+    run('build'),
+    run('check', '--classes', '1'),
+  ])) {
+    assert.equal(r.code, 1)
+    assert.match(r.err, /^\.culm\/journal\.json .*stopped halfway/)
+  }
+  const direct = await buildSite(await openProject(dir))
+  assert.ok(!direct.ok)
+  assert.equal(direct.problems[0]!.file, '.culm/journal.json')
+  assert.equal(await exists(join(dir, 'dist')), false)
+  assert.equal(await readFile(journal, 'utf8'), left)
+  assert.deepEqual(await files(), half)
+
+  // what culm mcp does when it opens the folder
+  await fileStore(dir, registry)
+  assert.deepEqual(await files(), old)
+  assert.equal((await run('build')).code, 0)
+  assert.deepEqual(words(await openWhole(dir)), ['old', 'old'])
 })
 
 test('a build says what a page asks for and leaves out, at its file and line, and still builds', async () => {

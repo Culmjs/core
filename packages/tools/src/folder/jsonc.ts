@@ -59,6 +59,34 @@ export function tooDeep(body: string): number | undefined {
   return undefined
 }
 
+/** Whether a text that `JSON.parse` takes is nested deeper than `MAX_NESTING`: `tooDeep` without the scanner. */
+function deepJson(body: string): boolean {
+  let depth = 0
+  let quoted = false
+  for (let i = 0; i < body.length; i++) {
+    // codes, not characters: this reads every byte of a site at each load
+    const c = body.charCodeAt(i)
+    if (quoted) {
+      if (c === 0x5c) i++
+      else if (c === 0x22) quoted = false
+    } else if (c === 0x22) quoted = true
+    else if (c === 0x7b || c === 0x5b) {
+      if (++depth > MAX_NESTING) return true
+    } else if (c === 0x7d || c === 0x5d) depth--
+  }
+  return false
+}
+
+/** The value of a text that is plain JSON, no deeper than `MAX_NESTING`. */
+function plainJson(body: string): { value: unknown } | undefined {
+  try {
+    const value: unknown = JSON.parse(body)
+    return deepJson(body) ? undefined : { value }
+  } catch {
+    return undefined
+  }
+}
+
 /** `at` points at the key when the path ends in a key, at the value when it ends in an index. */
 export function parseFile(
   text: string,
@@ -70,6 +98,23 @@ export function parseFile(
 } {
   const [bom, body] = split(text)
   const placeOf = placesOf(body, bom.length)
+  const placeIn = (tree: Node, path: JsonPath) => {
+    const node = findNodeAtLocation(tree, path)
+    if (!node) return undefined
+    const target =
+      node.parent?.type === 'property' ? node.parent.children![0]! : node
+    return placeOf(target.offset)
+  }
+  // The tree is many times the size of the text: plain JSON gets one only when a place is asked for.
+  const plain = plainJson(body)
+  if (plain) {
+    let tree: Node | undefined
+    return {
+      value: plain.value,
+      errors: [],
+      at: path => placeIn((tree ??= parseTree(body)!), path),
+    }
+  }
   const deep = tooDeep(body)
   if (deep !== undefined)
     return {
@@ -94,14 +139,7 @@ export function parseFile(
     // the public folder document expects, preserving numeric values verbatim.
     value: tree && structuredClone(getNodeValue(tree)),
     errors,
-    at(path) {
-      if (!tree) return undefined
-      const node = findNodeAtLocation(tree, path)
-      if (!node) return undefined
-      const target =
-        node.parent?.type === 'property' ? node.parent.children![0]! : node
-      return placeOf(target.offset)
-    },
+    at: path => tree && placeIn(tree, path),
   }
 }
 
@@ -206,7 +244,7 @@ function spliceInsert(
 /** The text when it parses without error, else undefined: no edit ever hands back JSON that does not parse. */
 export const onlyIfValid = (text: string): string | undefined => {
   const [, body] = split(text)
-  return parsed(body) ? text : undefined
+  return plainJson(body) || parsed(body) ? text : undefined
 }
 
 const change = (

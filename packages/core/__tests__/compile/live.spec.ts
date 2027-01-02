@@ -1,3 +1,4 @@
+import { brotliCompressSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
@@ -24,6 +25,7 @@ import {
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
+  POLLING_SCRIPT,
   BACK_SCRIPT,
 } from '../../src/scripts/scriptsMin.ts'
 import {
@@ -147,6 +149,34 @@ test('no_feature_page_is_unchanged: a page with no live node has the same script
   assert.deepEqual(names(withApp([text('a', 'Hello')])), [])
 })
 
+test('a timed list on the next page chooses one live script for the whole site', () => {
+  const timed: Node = {
+    ...projectsList('timed'),
+    live: { source: 'items', load: { every: 5 }, rows: 'rows' },
+  }
+  const doc = twoPages([liveList()], [timed], {
+    navigation: 'swap',
+    backends: [API],
+    liveSources: [ITEMS],
+  })
+  const s = compileSite(doc, { registry, links })
+  assert.deepEqual(s.problems, [])
+  assert.deepEqual(
+    s.files.filter(f => f.path === LIVE_PATH).map(f => f.content),
+    [POLLING_SCRIPT],
+  )
+  const hash =
+    'sha256-' + createHash('sha256').update(POLLING_SCRIPT).digest('base64')
+  for (const path of ['index.html', 'about/index.html']) {
+    const html = s.files.find(f => f.path === path)!.content
+    // the preload and the script tag name the same file
+    assert.equal(html.split(`live.js" integrity="${hash}"`).length, 3)
+  }
+  assert.equal(compile(doc).stats.scriptBytes.live, byteLength(POLLING_SCRIPT))
+  assert.ok(brotliCompressSync(POLLING_SCRIPT).length <= 3000)
+  assert.ok(byteLength(LIVE_SCRIPT) < byteLength(POLLING_SCRIPT))
+})
+
 test('live_page_adds_one_script', () => {
   const r = compile(withApp([liveList()]))
   // the integrity the page carries is the hash of the file it ships, however the script is produced
@@ -171,6 +201,14 @@ test('live_page_adds_one_script', () => {
     ),
   )
   assert.deepEqual(r.assets, [{ path: LIVE_PATH, content: LIVE_SCRIPT }])
+  // the head names it too, so the browser need not read to the end of the page to find it
+  assert.ok(
+    r.html
+      .slice(0, r.html.indexOf('<style>'))
+      .includes(
+        `<link rel="preload" as="script" href="/${LIVE_PATH}" integrity="${LIVE_INTEGRITY}">`,
+      ),
+  )
   assert.equal(r.stats.scriptBytes.live, byteLength(LIVE_SCRIPT))
   // the inline script stays what it was: no live code in it
   assert.equal(r.html.match(/<script>/g)?.length, 1)
@@ -487,8 +525,9 @@ test('a store map is written out as single entries, which the live script reads'
       withApp(
         [
           node([
-            { store: 'theme', field: 'a' },
+            // in the order of the names, whatever the order in the map
             { store: 'eta', field: 'b' },
+            { store: 'theme', field: 'a' },
             last,
           ]),
         ],
@@ -577,12 +616,12 @@ test('over_ceiling', () => {
   }
   const at = (scriptBytes: Partial<PageStats['scriptBytes']>) =>
     checkBudgets({ ...ok, scriptBytes: { ...ok.scriptBytes, ...scriptBytes } })
-  assert.deepEqual(BUDGETS.appScripts, 12_073)
+  assert.deepEqual(BUDGETS.appScripts, 13_508)
   // live, nav and islands are held to appScripts together; the shared scripts never count in it
   assert.deepEqual(at({ live: 6000, nav: 2500, islands: 3500 }), [])
-  assert.deepEqual(at({ live: 12_073 }), [])
+  assert.deepEqual(at({ live: 13_508 }), [])
   assert.deepEqual(
-    at({ live: 12_073, nav: 1 }).map(p => [p.code, p.path]),
+    at({ live: 13_508, nav: 1 }).map(p => [p.code, p.path]),
     [['RESOURCE_LIMIT_EXCEEDED', 'appScripts']],
   )
   assert.deepEqual(
@@ -782,9 +821,11 @@ test('live node: a goTo to a page that is off has no address in the config', () 
 })
 
 test('a page with a tool table leaves its live lists two elements fewer', () => {
-  const doc = withApp([liveList(), pressTool('go')], {
-    agents: { tools: true },
-  })
+  // the two boxes bring the page to where two elements more take a row
+  const doc = withApp(
+    [liveList(), pressTool('go'), node('x', 'box'), node('y', 'box')],
+    { agents: { tools: true } },
+  )
   const [without, withTools] = [undefined, 'void 0'].map(code => {
     const r = agentRegistry(code)
     r.use(DEMO_PLUGIN)
@@ -794,8 +835,8 @@ test('a page with a tool table leaves its live lists two elements fewer', () => 
   })
   assert.equal(withTools!.stats.elements, without!.stats.elements + 2)
   // a row of this list is three elements (li, p, span): two fewer elements are one row fewer here
-  assert.deepEqual(attr(without!.html, 'data-l-max'), ['661'])
-  assert.deepEqual(attr(withTools!.html, 'data-l-max'), ['660'])
+  assert.deepEqual(attr(without!.html, 'data-l-max'), ['660'])
+  assert.deepEqual(attr(withTools!.html, 'data-l-max'), ['659'])
 })
 
 test('a live table whose template row is omitted by showIf keeps its header row outside template', () => {

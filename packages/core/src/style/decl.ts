@@ -2,6 +2,7 @@ import {
   BAND_REFUSED,
   DARK_STATE_STYLES,
   DISABLED_STYLES,
+  KINDS,
   kindSpec,
   type AssetId,
   type Decl,
@@ -1304,6 +1305,7 @@ export const PROPS = {
   },
   snap: flag('scroll-snap-type:x mandatory'),
   scrollbar: map('scrollbar-width', { none: 'none', thin: 'thin' }),
+  scrollbarGutter: map('scrollbar-gutter', { stable: 'stable', auto: 'auto' }),
   scrollPadding: px('scroll-padding', 0, 200, 4),
   overscroll: map('overscroll-behavior-x', { contain: 'contain' }),
   // Both ends fade by a length that a scroll timeline animates from 0 to `min(12%,40px)` over the first and last 96px of the scroll; `compileStyles` writes the registered properties and the keyframes once, under `@supports`, so a browser without scroll timelines shows no fade.
@@ -1707,6 +1709,10 @@ export const PROPS = {
     check: bool,
     css: (v: boolean) => `--s-hq:${v ? '0px' : 'auto'}`,
   },
+  overflowWrap: map('overflow-wrap', {
+    anywhere: 'anywhere',
+    normal: 'normal',
+  }),
   indent: {
     forms: 'a number from 0 to 8, in em, for the first line',
     example: 1.5,
@@ -1722,6 +1728,11 @@ export const PROPS = {
       `-webkit-hyphens:${v};hyphens:${v};text-wrap:${v === 'auto' ? 'pretty' : 'wrap'}`,
   },
   balance: flag('text-wrap:balance'),
+  // Single-line ellipsis: keeps text on one line, clips overflow with an ellipsis and lets the box shrink.
+  // After `hyphens` and `balance`, whose `text-wrap` would let the line break again.
+  truncate: flag(
+    'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%',
+  ),
   // Only the strength is written here; compile.ts draws the noise in one shared rule per page (a ::before under the content).
   grain: {
     forms: '0 to 1 in steps of 0.05',
@@ -2101,7 +2112,10 @@ function valueProblems(at: string, k: keyof Decl, v: unknown): string[] {
   return said.length && !wrong.includes('transition') ? said : whole
 }
 
-const KEYS = Object.keys(PROPS) as (keyof Decl)[]
+/** Where each property stands in the CSS. */
+const PLACE = new Map(
+  Object.keys(PROPS).map((k, i) => [k as keyof Decl, i] as const),
+)
 
 const TRANSFORMS: (keyof Decl)[] = ['move', 'rotate', 'scale', 'skew', 'flip']
 /** One `transform` from whichever of move, rotate, scale and skew are set, in that order. */
@@ -2128,6 +2142,7 @@ const FLAG_OFF: Partial<Record<keyof Decl, string>> = {
   upper: 'text-transform:none',
   snap: 'scroll-snap-type:none',
   edgeFade: '-webkit-mask-image:none;mask-image:none;animation:none',
+  truncate: 'white-space:normal;overflow:visible;text-overflow:clip',
   balance: 'text-wrap-style:auto',
 }
 
@@ -2162,8 +2177,10 @@ export const propsOf = (k: keyof Decl, v: unknown): string[] => {
 export function declCss(d: Decl, ctx: StyleCtx, later = false): string {
   const out: string[] = []
   let moved = false
-  for (const k of KEYS) {
-    if (d[k] === undefined) continue
+  const set = (Object.keys(d) as (keyof Decl)[])
+    .filter(k => d[k] !== undefined && PLACE.has(k))
+    .sort((a, b) => PLACE.get(a)! - PLACE.get(b)!)
+  for (const k of set) {
     if (TRANSFORMS.includes(k)) {
       if (!moved) out.push(transformCss(d))
       moved = true
@@ -2183,7 +2200,15 @@ export function declCss(d: Decl, ctx: StyleCtx, later = false): string {
     if (k === 'borderWidth' && !d.border && !SIDE_PROPS.some(x => d[x]))
       s += ';border-style:solid'
     if (k === 'filter' && d.flip?.blur) s += ` blur(${d.flip.blur}px)`
+    if (k === 'truncate' && d.truncate === true) {
+      if (d.minWidth !== undefined) s = s.replace(';min-width:0', '')
+      if (d.maxWidth !== undefined) s = s.replace(';max-width:100%', '')
+    }
     if (!s && later && d[k] === false && FLAG_OFF[k]) s = FLAG_OFF[k]!
+    if (k === 'truncate' && d.truncate === false) {
+      if (d.nowrap) s = s.replace('white-space:normal;', '')
+      if (d.overflow) s = s.replace('overflow:visible;', '')
+    }
     if (s) out.push(s)
   }
   return out.join(';')
@@ -2305,6 +2330,48 @@ export const styleNamed = (
   const k = name.replace(/-/g, '').toLowerCase()
   return styles.find(x => x.toLowerCase() === (CSS_NAMES[k] ?? k))
 }
+/** Declarations that apply on `style.base` only. */
+const BASE_ONLY: ReadonlySet<string> = new Set([
+  'appearance',
+  'backdrop',
+  'animate',
+  'appearAfter',
+  'reveal',
+  'side',
+  'fitWidth',
+  'unitHover',
+  'queryWidth',
+])
+
+const CORE_ALLOWED = new Map<readonly string[], ReadonlySet<string>>()
+for (const spec of Object.values(KINDS))
+  if (Object.isFrozen(spec.styles))
+    CORE_ALLOWED.set(spec.styles, new Set<string>(spec.styles))
+
+const MUTABLE_ALLOWED = new WeakMap<
+  readonly string[],
+  { snapshot: string[]; set: ReadonlySet<string> }
+>()
+
+const sameStyles = (a: readonly string[], b: readonly string[]): boolean => {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+function allowedStyles(spec: KindSpec): ReadonlySet<string> {
+  const { styles } = spec
+  const core = CORE_ALLOWED.get(styles)
+  if (core) return core
+  if (!Array.isArray(styles)) return new Set<string>(styles)
+  const cached = MUTABLE_ALLOWED.get(styles)
+  if (cached && sameStyles(styles, cached.snapshot)) return cached.set
+  const snapshot = [...styles]
+  const set = new Set<string>(snapshot)
+  MUTABLE_ALLOWED.set(styles, { snapshot, set })
+  return set
+}
+
 /** With `styles`, a reference to a site colour or shadow it does not hold is a problem; without, only the shape is checked. `extraKinds` are the kinds a registry's plug-ins add. */
 export function checkStyle(
   kind: Kind,
@@ -2319,7 +2386,7 @@ export function checkStyle(
   if (!isObj(s)) return { problems: ['style must be an object'] }
   const spec = specFor(kind, linked, extraKinds)
   if (!spec) return { problems: [`${kind} is not a known kind`] }
-  const allowed = new Set<string>(spec.styles)
+  const allowed = allowedStyles(spec)
   for (const key of Object.keys(s))
     if (
       key !== 'when' &&
@@ -2328,17 +2395,6 @@ export function checkStyle(
       !(STATES as readonly string[]).includes(key)
     )
       problems.push(`style.${key.slice(0, 40)} is not a style state`)
-  const BASE_ONLY = new Set([
-    'appearance',
-    'backdrop',
-    'animate',
-    'appearAfter',
-    'reveal',
-    'side',
-    'fitWidth',
-    'unitHover',
-    'queryWidth',
-  ])
   /** One layer's declarations: only properties the kind has, each held to its own check. */
   const layer = (label: string, d: Record<string, unknown>): Decl => {
     const clean: Record<string, unknown> = {}

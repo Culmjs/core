@@ -57,6 +57,13 @@ test('the row of a live list carries what the rows script judges for each answer
   assert.ok(!tpl.includes('data-l-on'))
   const files = [...r.html.matchAll(/src="\/(_culm\/[^"]+)"/g)].map(m => m[1])
   assert.deepEqual(files, ['_culm/rows.js', '_culm/live.js'])
+  // the live script runs after it, so the head names both
+  assert.deepEqual(
+    [...r.html.matchAll(/<link rel="preload"[^>]* href="\/([^"]+)"/g)].map(
+      m => m[1],
+    ),
+    files,
+  )
   // in that order: `defer` keeps it, and `async` would not
   for (const [tag] of r.html.matchAll(/<script[^>]*_culm[^>]*>/g))
     assert.match(tag, /^(?!.*\basync\b).*\bdefer\b/)

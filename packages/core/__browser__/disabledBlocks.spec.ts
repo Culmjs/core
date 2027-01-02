@@ -346,8 +346,9 @@ test('a disabled block, text and button fill less than their parent, and a disab
     ],
     async p => {
       const kid = `document.querySelector('[data-off]').parentElement.children`
+      // a shimmer stands still until a frame has found it near the window
       const read = await p.evaluate<[number, string, string[]][]>(
-        `[...${kid}].map(e => [e.parentElement.getBoundingClientRect().width - e.getBoundingClientRect().width, getComputedStyle(e).opacity, e.getAnimations().map(a => a.animationName + ' ' + a.playState)])`,
+        `new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => [...${kid}].map(e => [e.parentElement.getBoundingClientRect().width - e.getBoundingClientRect().width, getComputedStyle(e).opacity, e.getAnimations().map(a => a.animationName + ' ' + a.playState)]))`,
       )
       assert.deepEqual(read, [
         [32, '0.5', []],

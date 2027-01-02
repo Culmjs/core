@@ -95,11 +95,17 @@ export function checkSafe(
 const treeRoot = (doc: SiteDocument, o: Fields): Node | Refusal =>
   rootOf(doc, o.tree as TreeRef) ?? bad('No such tree.', { path: 'tree' })
 
+/** The words for a parent, page or component an operation names: left out or no text, or not on the site. */
+export const noSuch = (what: 'parent' | 'page' | 'component', id: unknown) =>
+  typeof id === 'string'
+    ? `No ${what} "${id.slice(0, 40)}".`
+    : `The operation needs "${what}", the id of a ${what === 'parent' ? 'block' : what}, as a text.`
+
 /** The refusal for an id that is not one, at `path`. */
 export const badId = (id: unknown, path: string) => {
-  const nodeId = String(id).slice(0, 40)
+  const nodeId = typeof id === 'string' ? id.slice(0, 40) : undefined
   return bad(
-    `${choices([nodeId])} is not a valid id: write 1 to 20 lower-case letters or digits.`,
+    `${choices([id])} is not a valid id: write 1 to 20 lower-case letters or digits.`,
     { nodeId, path },
   )
 }
@@ -291,7 +297,7 @@ export const add: OpFn<'add'> = (doc, registry, op) => {
   if (isRefusal(root)) return root
   const parent = typeof o.parent === 'string' ? find(root, o.parent) : undefined
   if (!parent)
-    return bad(`No parent "${String(o.parent)}".`, {
+    return bad(noSuch('parent', o.parent), {
       nodeId: typeof o.parent === 'string' ? o.parent : undefined,
       path: 'parent',
     })
@@ -489,7 +495,7 @@ export const move: OpFn<'move'> = (doc, _registry, op) => {
   const parent =
     typeof o.parent === 'string' ? find(t.root, o.parent) : undefined
   if (!parent)
-    return bad(`No parent "${String(o.parent)}".`, {
+    return bad(noSuch('parent', o.parent), {
       nodeId: id,
       path: 'parent',
     })

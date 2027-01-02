@@ -1191,9 +1191,10 @@ test('a document that uses none of the new forms compiles byte for byte as it di
       .digest('hex')
   }
   // taken at the base this task started from (885a89b7); the live page moved in beta.11 with the states script and its policy hash, and both pages with the exact `fitWidth` of `t1` (its last step, the two rules that hide the copy where the estimate stands): without it they are as they were
+  // the scripts share no names (#90): with the scripts of before, the live hash is the one of before
   assert.equal(
     sha('live'),
-    'bcbb33054fd85990af3afda672dd20f1f4f29dc002bae844a4d888fdb9fc84d5',
+    '794f289b5a55c8b480aa0e9afe0a7d44daef002c4bb19f04f2854aedd19c3381',
   )
   assert.equal(
     sha('edit'),

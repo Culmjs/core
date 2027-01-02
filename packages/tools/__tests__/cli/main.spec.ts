@@ -67,7 +67,7 @@ const childArgs = (...args: string[]) => [
   '--conditions=@culmjs/source',
   '--import',
   import.meta.resolve('tsx'),
-  new URL('./culm.ts', import.meta.url).pathname,
+  fileURLToPath(new URL('./culm.ts', import.meta.url)),
   ...args,
 ]
 /** The command as its own process; the folder is its working folder. */
@@ -165,6 +165,28 @@ test('check and build: a note that fails neither is printed as advice, with no c
   const made = await run(['build'], dir)
   assert.equal(made.code, 0, made.err)
   assert.match(made.err, line)
+})
+
+test('check and build give one line of advice for pages left out of the menu since beta.11', async () => {
+  const dir = await copyFixture('site-basic')
+  async function advice(expected: string[]) {
+    for (const r of [await checkErr(dir), await run(['build'], dir)]) {
+      assert.equal(r.code, 0, r.err)
+      const lines = r.err
+        .split('\n')
+        .filter(line => line.includes('inMenu'))
+        .map(line => line.replace(/^site\.json:\d+:\d+ /, ''))
+      assert.deepEqual(lines, expected)
+    }
+  }
+  await advice([])
+  await edit(dir, 'pages/menu.json', ['inMenu'], undefined)
+  await edit(dir, 'pages/about.json', ['inMenu'], undefined)
+  await edit(dir, 'pages/about.json', ['on'], undefined)
+  await advice(['menu, about: no inMenu, so not in the menu (advice)'])
+  await edit(dir, 'pages/menu.json', ['inMenu'], false)
+  await edit(dir, 'pages/about.json', ['inMenu'], true)
+  await advice([])
 })
 
 test('check: one line for each loaded code plug-in on standard error', async () => {
@@ -314,6 +336,28 @@ test('mcp defaults to the authoring tools and add_package over stdio, with no ex
       .sort(),
     ['add_package', 'build', 'describe', 'find', 'measure', 'render', 'write'],
   )
+})
+
+test('mcp reports a request over the stdio limit and closes the local server', async () => {
+  const dir = await copyFixture('site-basic')
+  const c = child(dir, 'mcp', '--port', '0')
+  const stop = setTimeout(() => c.p.kill('SIGKILL'), 30_000)
+  try {
+    await c.until('err', /MCP listening/)
+    // The transport can close the pipe before the whole line has been written.
+    c.p.stdin.on('error', (e: NodeJS.ErrnoException) => {
+      if (e.code !== 'EPIPE' && e.code !== 'ECONNRESET' && e.code !== 'EOF')
+        throw e
+    })
+    c.p.stdin.write('x'.repeat(11 * 1024 * 1024) + '\n')
+    assert.equal(await c.exit, 1)
+    assert.match(c.err, /request.*10 MiB/)
+    assert.equal(c.out, '')
+  } finally {
+    clearTimeout(stop)
+    if (c.p.exitCode === null && c.p.signalCode === null) c.p.kill('SIGKILL')
+    await c.exit
+  }
 })
 
 test('mcp --port 0: prints the token on standard error and refuses a request without it', async () => {

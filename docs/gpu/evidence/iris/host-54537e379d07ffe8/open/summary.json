@@ -1,0 +1,144 @@
+{
+  "runs": [
+    {
+      "clip": "cyan-grey-control",
+      "clipSha256": "06a00eeb908965db5337c7c5af942a7ad8afb639d8c0c5212b59377425702eea",
+      "fixtureHost": "54537e379d07ffe8d9483cf3ef00c65223a7ba2faad118f8ba9f79ed074ee73a",
+      "fixtureWorkerBodySha256": "2cbaf187dd649dbbc603457b9797756634d437d8e7d0864f00e6e99a33c6f566",
+      "reportSha256": "84bca3ebf8598fb268e50b90788cdffc8ffe5141af2ba974809deac47c9fe714",
+      "frameResults": {
+        "Luminance": {
+          "0": 37,
+          "1": 235,
+          "3": 88
+        },
+        "Red": {
+          "0": 37,
+          "1": 235,
+          "3": 88
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 255,
+      "picturesThatChange": 37,
+      "picturesOverOneCode": 37,
+      "picturesCompared": [359],
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 7,
+          "partOverTheLimit": 0.9997
+        },
+        "Red": {
+          "most": 7,
+          "partOverTheLimit": 0.9998
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "cyan-grey-limited",
+      "clipSha256": "9551358fd804ca42866ad94462034fe13910915476900c2b7d2e81734f10a23c",
+      "fixtureHost": "54537e379d07ffe8d9483cf3ef00c65223a7ba2faad118f8ba9f79ed074ee73a",
+      "fixtureWorkerBodySha256": "d5c84c304810f528abeccee7c7e420cec32394e65fef9475d903a445dfd6823a",
+      "reportSha256": "bb0be0156e0111cdc7ee90e3e411fb22436fed565c2382a44acaa7e6d2a90836",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 92,
+          "1": 208,
+          "3": 60
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 1,
+      "picturesThatChange": 168,
+      "picturesOverOneCode": 0,
+      "picturesCompared": [359],
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 3,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": false
+    },
+    {
+      "clip": "cyan-red-control",
+      "clipSha256": "06a00eeb908965db5337c7c5af942a7ad8afb639d8c0c5212b59377425702eea",
+      "fixtureHost": "54537e379d07ffe8d9483cf3ef00c65223a7ba2faad118f8ba9f79ed074ee73a",
+      "fixtureWorkerBodySha256": "2cbaf187dd649dbbc603457b9797756634d437d8e7d0864f00e6e99a33c6f566",
+      "reportSha256": "84bca3ebf8598fb268e50b90788cdffc8ffe5141af2ba974809deac47c9fe714",
+      "frameResults": {
+        "Luminance": {
+          "0": 37,
+          "1": 235,
+          "3": 88
+        },
+        "Red": {
+          "0": 37,
+          "1": 235,
+          "3": 88
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 255,
+      "picturesThatChange": 37,
+      "picturesOverOneCode": 37,
+      "picturesCompared": [359],
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 7,
+          "partOverTheLimit": 0.9997
+        },
+        "Red": {
+          "most": 7,
+          "partOverTheLimit": 0.9998
+        }
+      },
+      "asExpected": true
+    },
+    {
+      "clip": "cyan-red-limited",
+      "clipSha256": "9551358fd804ca42866ad94462034fe13910915476900c2b7d2e81734f10a23c",
+      "fixtureHost": "54537e379d07ffe8d9483cf3ef00c65223a7ba2faad118f8ba9f79ed074ee73a",
+      "fixtureWorkerBodySha256": "d5c84c304810f528abeccee7c7e420cec32394e65fef9475d903a445dfd6823a",
+      "reportSha256": "bb0be0156e0111cdc7ee90e3e411fb22436fed565c2382a44acaa7e6d2a90836",
+      "frameResults": {
+        "Luminance": {
+          "0": 360
+        },
+        "Red": {
+          "0": 92,
+          "1": 208,
+          "3": 60
+        }
+      },
+      "overall": ["FAIL"],
+      "largestStepInARegion": 1,
+      "picturesThatChange": 168,
+      "picturesOverOneCode": 0,
+      "picturesCompared": [359],
+      "changesAtOnePixel": {
+        "Luminance": {
+          "most": 0,
+          "partOverTheLimit": 0.0
+        },
+        "Red": {
+          "most": 3,
+          "partOverTheLimit": 0.0
+        }
+      },
+      "asExpected": false
+    }
+  ],
+  "binarySha256": "f84820bf69b9d6121239f41e8363c5354814b1e3e10de4cc738f5616313d25c7",
+  "settingsSha256": "9b9bbaec85c3c0a04a16d12e1c71299fe58797c42f4b24a04f6489d69b541572",
+  "hostSha256": "54537e379d07ffe8d9483cf3ef00c65223a7ba2faad118f8ba9f79ed074ee73a",
+  "passed": false
+}

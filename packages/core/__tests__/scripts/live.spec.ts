@@ -109,6 +109,10 @@ class El {
   before(k: El) {
     this.parent!.insertBefore(k, this)
   }
+  replaceWith(k: El) {
+    this.before(k)
+    this.remove()
+  }
   querySelector(sel: string) {
     return El.prototype.querySelectorAll.call(this, sel)[0] ?? null
   }
@@ -1291,10 +1295,37 @@ test('trap field: a filled website field sends nothing', () => {
   assert.equal(r.calls.length, 1)
 })
 
+test('a timed list reuses its rows, clears stale fields and grows again after an empty answer', async () => {
+  const ul = list({ source: 'items', load: { every: 5 }, rows: 'rows' })
+  const r = rig({ config: cfg(), html: [ul] })
+  r.calls[0]!.ok({ rows: [{ title: 'old', url: '/old', img: '/old.png' }] })
+  await flush()
+  const first = rowsOf(ul)[0]!
+  assert.ok(first.kids[1]!.getAttribute('href'))
+  assert.ok(first.kids[2]!.getAttribute('src'))
+  await r.tick(5000)
+  r.calls[1]!.ok({ rows: [{ url: 'javascript:alert(1)' }, { title: 'new' }] })
+  await flush()
+  assert.equal(rowsOf(ul)[0], first)
+  assert.deepEqual(titles(ul), ['', 'new'])
+  assert.equal(first.kids[1]!.getAttribute('href'), null)
+  assert.equal(first.kids[2]!.getAttribute('src'), null)
+  await r.tick(5000)
+  r.calls[2]!.ok({ rows: [] })
+  await flush()
+  assert.equal(rowsOf(ul).length, 0)
+  await r.tick(5000)
+  r.calls[3]!.ok({ rows: [{ title: 'back' }] })
+  await flush()
+  assert.deepEqual(titles(ul), ['back'])
+})
+
 test('every reloads on its interval (never faster than 5 s) and stops when the node leaves the page', async () => {
   const ul = list({ source: 'items', load: { every: 1 }, rows: 'rows' })
   const r = rig({ config: cfg(), html: [ul] })
   assert.equal(r.calls.length, 1)
+  r.calls[0]!.ok({ rows: [] })
+  await flush()
   await r.tick(4999)
   assert.equal(r.calls.length, 1)
   await r.tick(1)
@@ -1302,6 +1333,34 @@ test('every reloads on its interval (never faster than 5 s) and stops when the n
   ul.remove()
   await r.tick(20000)
   assert.equal(r.calls.length, 2)
+})
+
+test('every waits for an answer, but a value change replaces the request and a timeout allows the next tick', async () => {
+  const ul = list({
+    source: 'items',
+    load: { every: 5 },
+    send: { q: { value: 'q' } },
+  })
+  const r = rig({ config: cfg(), html: [ul], ignoreAbort: [0] })
+  await r.tick(5000)
+  assert.equal(r.calls.length, 1)
+  assert.equal(r.calls[0]!.init.signal.aborted, false)
+
+  r.culm().set('q', 'new')
+  await r.tick(300)
+  assert.equal(r.calls[0]!.init.signal.aborted, true)
+  assert.match(r.calls[1]!.url, /\?q=new$/)
+
+  // The replaced request answers late. The timer must still wait for the new one.
+  r.calls[0]!.ok([])
+  await flush()
+  assert.equal(at(ul), 'loading')
+  await r.tick(60_000)
+  assert.equal(r.calls.length, 2)
+  assert.equal(r.calls[1]!.init.signal.aborted, true)
+  assert.equal(at(ul), 'error')
+  await r.tick(4700)
+  assert.equal(r.calls.length, 3)
 })
 
 test('a shown value follows the value, and a second scan wires nothing twice', async () => {

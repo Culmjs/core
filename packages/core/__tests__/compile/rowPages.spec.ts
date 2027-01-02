@@ -165,10 +165,7 @@ test('a page with each is written once for each row, with the row in its address
     oak,
     /rel="canonical" href="https:\/\/example\.org\/articles\/oak"/,
   )
-  assert.match(
-    oak,
-    /"headline":"Oak & ash","at":\["oak"\]|"headline":"Oak \\u0026 ash","at":\["oak"\]/,
-  )
+  assert.match(oak, /"at":\["oak"\],"headline":"Oak (?:&|\\u0026) ash"/)
   // a list inside the page reads its own row, and the page's one level out
   assert.match(oak, />wood<[\s\S]*>oak<[\s\S]*>tree<[\s\S]*>oak</)
   assert.match(elm, /<h1[^>]*>Elm<\/h1>/)
@@ -517,5 +514,39 @@ test('a card from data that links to a part of a page gives that part its id', (
   assert.match(
     r.files.find(f => f.path === 'guide/index.html')!.content,
     /id="w-part"/,
+  )
+})
+
+test('navigation "prefetch" marks a link to a page made from a row, and not the link of that page to itself', () => {
+  const to = (id: string, link: object) => ({
+    id,
+    kind: 'button',
+    name: id,
+    slot: {},
+    props: { label: id, link },
+  })
+  const doc = site({}, { navigation: 'prefetch' }, [
+    to('oak', { page: '/articles/oak' }),
+    to('elm', { page: '/articles/elm' }),
+  ])
+  doc.pages[0]!.root.children!.push(
+    to('first', { page: '/articles/oak' }) as Node,
+  )
+  const r = compileSite(doc, {
+    registry: reg,
+    data: { rows: { articles: rows } },
+  })
+  assert.deepEqual(r.problems, [])
+  const marked = (path: string) =>
+    [
+      ...r.files
+        .find(f => f.path === path)!
+        .content.matchAll(/<a [^>]*data-own[^>]*>/g),
+    ].map(m => /href="([^"]*)"/.exec(m[0])![1])
+  assert.deepEqual(
+    [marked('index.html'), marked('articles/oak/index.html')].map(l => [
+      ...new Set(l),
+    ]),
+    [['/articles/oak'], ['/articles/elm']],
   )
 })

@@ -300,6 +300,69 @@ for (const [what, left, edit] of EDITS)
     assert.equal(again.reused, left)
   })
 
+/** The words of the other pages, and who draws them: how many pages a new one leaves as they were. */
+const DRAWN: [string, number, (s: Site) => void][] = [
+  // the page itself, and the one with a search list
+  ['no page has a menu', PAGES - 2, () => {}],
+  [
+    'one page has a menu',
+    PAGES - 3,
+    s =>
+      void pageAt(s, 'icon').root.children!.push({
+        ...node('m1', 'menu'),
+        props: { which: 'groups' },
+      } as Node),
+  ],
+  [
+    'a component has a menu',
+    0,
+    s =>
+      void s.doc.components[0]!.root.children!.push({
+        ...node('m1', 'menu'),
+        props: { which: 'menu' },
+      } as Node),
+  ],
+  [
+    'the footer has a menu',
+    0,
+    s =>
+      void (s.doc.footer.children = [
+        { ...node('m1', 'menu'), props: { which: 'footer' } } as Node,
+      ]),
+  ],
+]
+for (const [who, left, put] of DRAWN)
+  test(`new words of a page compile only the pages that draw them: ${who}`, () => {
+    const start = () => {
+      const s = site()
+      s.doc.header.children = [text('hh', 'Top')]
+      put(s)
+      return s
+    }
+    const guard = guarded()
+    compileSite(start().doc, start().options, { llms: true, reuse: guard })
+    assert.deepEqual(guard.reads, [])
+    assert.equal(guard.pages, PAGES)
+    for (const words of [
+      { title: 'New words' },
+      { navLabel: 'New words' },
+      { description: 'New words' },
+      { group: 'New words' },
+      { inMenu: false, inFooter: true },
+      { search: false },
+    ]) {
+      const kept = new Map<string, KeptPage>()
+      build(start(), kept)
+      const changed = start()
+      Object.assign(pageAt(changed, 'rows'), words)
+      const fresh = build(changed)
+      assert.deepEqual(fresh.out.problems, [])
+      const again = build(changed, kept)
+      assert.equal(again.text, fresh.text)
+      assert.equal(again.reused, left, JSON.stringify(words))
+    }
+  })
+
 test('one edit compiles one page', () => {
   const kept = new Map<string, KeptPage>()
   build(site(), kept)
@@ -319,6 +382,66 @@ test('a check that crosses pages runs for a kept page too', () => {
   const { out } = build(changed, kept)
   assert.deepEqual(out.problems, build(changed).out.problems)
   assert.ok(out.problems.some(p => p.nodeId === 'd1'))
+})
+
+test('a tool says that it sends once a block of another page sends what it sets', () => {
+  const hinted = (kept: Map<string, KeptPage>, posts: boolean) => {
+    const go = pressTool('go', {
+      on: [
+        {
+          on: 'click',
+          do: { value: 'chosen', to: { from: 'item', field: 'title' } },
+        },
+      ],
+    } as Partial<Node>)
+    const doc = siteWith(
+      [
+        {
+          ...node('rows', 'list', [node('row', 'column', [go])]),
+          repeat: { source: 'items' },
+        } as Node,
+      ],
+      {
+        agents: { tools: true },
+        backends: [{ name: 'api', url: 'https://api.example' }],
+        liveSources: [
+          { name: 'save', backend: 'api', path: '/s', method: 'POST' },
+        ],
+        values: [{ name: 'chosen', type: 'text', initial: '', keep: 'view' }],
+      } as Partial<SiteDocument>,
+    )
+    const sends = {
+      source: 'save',
+      load: 'view',
+      send: { t: { value: 'chosen' } },
+    }
+    doc.pages.push({
+      ...doc.pages[0]!,
+      id: 'two',
+      slug: '/two',
+      root: {
+        ...node('r2', 'column', [text('t2', 'Two')]),
+        ...(posts && { live: sends }),
+      } as Node,
+    })
+    const { out } = build(
+      {
+        doc,
+        options: {
+          registry: itemsRegistry(agentRegistry('0')),
+          data: { rows: { items: [{ title: 'First', themes: [] }] } },
+        },
+        more: {},
+        salt: '',
+      },
+      kept,
+    )
+    assert.deepEqual(out.problems, [])
+    return out.files[0]!.content.includes('consequentialHint')
+  }
+  const kept = new Map<string, KeptPage>()
+  assert.equal(hinted(kept, false), false)
+  assert.equal(hinted(kept, true), true)
 })
 
 test('the document a loader has just checked is not checked again, and any other is', () => {
@@ -591,11 +714,13 @@ test('a page is compiled from six things, each in its key', () => {
 
 test('the guard notices a read of another page, of rows and of the registry that is not in the key', () => {
   const s = site()
+  // with no menu and no search list, not the words of another page either
+  s.doc.header.children = []
   const [page] = s.doc.pages
   const g = guarded()
   const others = {
     asked: new Set<string>(),
-    states: { held: new Set<string>(), swaps: false },
+    states: { held: new Set<string>(), swaps: false, polling: false },
     partAt: () => 'block' as const,
   }
   const [doc, options, told] = g.watch!(page!, s.doc, s.options, others)
@@ -604,6 +729,8 @@ test('the guard notices a read of another page, of rows and of the registry that
     () => doc.pages[1]!.root,
     () => idsOn(doc, doc.pages[1]!.slug, undefined),
     () => (doc.pages[1] as { row?: unknown }).row,
+    () => doc.pages[1]!.title,
+    () => doc.pages[1]!.navLabel,
     () => options.data!.rows.items,
     () => options.registry.source('items')!.sample,
     () => options.registry.rules(),
@@ -613,7 +740,7 @@ test('the guard notices a read of another page, of rows and of the registry that
     () => g.watch!(page!, s.doc, s.options, { ...others, more: 1 } as never),
   ])
     assert.throws(read, /is not in the key of the page/)
-  assert.equal(g.reads.length, 9)
+  assert.equal(g.reads.length, 11)
   // its own parts, and one that a link of the site names
   assert.equal(told.partAt(page!.slug, 'any'), 'block')
   assert.equal(told.partAt('/sync', 'merge'), 'block')
@@ -633,7 +760,7 @@ function key(change: (k: Keys) => void = () => {}, keys = pageKeys): string {
       salt: 's',
       also: [true],
       asked: new Map([['/sync', new Set(['merge'])]]),
-      states: { held: new Set(['a']), swaps: false },
+      states: { held: new Set(['a']), swaps: false, polling: false },
     },
   ]
   change(k)
@@ -667,6 +794,8 @@ test('the key of a page holds each thing its compile reads', () => {
       void (k[3].states = { ...k[3].states, held: new Set() }),
     'a state that swaps': k =>
       void (k[3].states = { ...k[3].states, swaps: true }),
+    'a timed load on another page': k =>
+      void (k[3].states = { ...k[3].states, polling: true }),
     'whatever else is said of the states of the site': k =>
       void (k[3].states = { ...k[3].states, more: 1 } as never),
     'a site value': k => void (k[1].data!.values = { open: 'no' }),

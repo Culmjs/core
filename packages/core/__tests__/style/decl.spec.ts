@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { KINDS, type KindSpec } from '../../src/document/index.ts'
+import { specFor } from '../../src/document/kinds.ts'
+import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import {
   checkStyle,
   colorCss,
@@ -1225,4 +1228,188 @@ test('a wrong part of textColumns is named, and the keys are refused where a kin
   )
   assert.match(said({ indent: 9 }), /indent/)
   assert.match(said({ hyphens: 'auto' }, 'image'), /hyphens does not apply/)
+})
+
+test('checkStyle keeps exact diagnostics and order across repeated plain, linked and base-only calls', () => {
+  for (let i = 0; i < 2; i++) {
+    for (const kind of ['box', 'row', 'column'] as const) {
+      assert.deepEqual(
+        checkStyle(kind, {
+          bogus: {},
+          base: { outline: 'none', fit: 'cover' },
+          hover: { animate: 'spin', appearAfter: 100 },
+          focus: { outline: { color: 'brand' } },
+        }).problems,
+        [
+          'style.bogus is not a style state',
+          `style.base.outline does not apply to ${kind}`,
+          `style.base.fit does not apply to ${kind}`,
+          'style.hover.animate applies on the base layer only',
+          'style.hover.appearAfter applies on the base layer only',
+          `style.focus does not apply to ${kind} unless it has a link`,
+        ],
+      )
+      assert.deepEqual(
+        checkStyle(
+          kind,
+          {
+            base: { animate: 'spin', appearAfter: 100, fit: 'cover' },
+            hover: { outline: 'none' },
+            focus: { outline: { color: 'brand' } },
+          },
+          undefined,
+          undefined,
+          true,
+        ).problems,
+        [
+          `style.base.fit does not apply to ${kind}`,
+          'style.hover.outline does not belong in this layer: an outline is the focus mark, so set it in style.focus (or style.darkFocus for the dark scheme)',
+        ],
+      )
+      assert.deepEqual(
+        checkStyle(
+          kind,
+          { focus: { outline: { color: 'brand' } } },
+          undefined,
+          undefined,
+          true,
+        ).problems,
+        [],
+      )
+    }
+  }
+})
+
+test('checkStyle reflects in-place mutations and replacements of a custom kind spec.styles', () => {
+  const spec: KindSpec = { ...KINDS.divider, styles: ['bg', 'color'] }
+  const extra = new Map<string, KindSpec>([['badge', spec]])
+  const check = (style: unknown) =>
+    checkStyle('badge', style, undefined, extra).problems
+
+  assert.deepEqual(check({ base: { bg: 'brand', padding: 8 } }), [
+    'style.base.padding does not apply to badge',
+  ])
+  assert.deepEqual(check({ base: { bg: 'brand', color: 'ink' } }), [])
+
+  spec.styles.push('padding')
+  assert.deepEqual(check({ base: { bg: 'brand', padding: 8 } }), [])
+
+  spec.styles[0] = 'margin'
+  assert.deepEqual(check({ base: { bg: 'brand', margin: 4, padding: 8 } }), [
+    'style.base.bg does not apply to badge',
+  ])
+
+  spec.styles.pop()
+  assert.deepEqual(check({ base: { padding: 8, margin: 4 } }), [
+    'style.base.padding does not apply to badge',
+  ])
+
+  spec.styles = ['textAlign']
+  assert.deepEqual(check({ base: { align: 'center', margin: 4 } }), [
+    'style.base.align does not apply to badge; use textAlign, which takes one of start, center, end, justify, for example "start"',
+    'style.base.margin does not apply to badge',
+  ])
+
+  const shared: KindSpec = { ...KINDS.box }
+  const extraShared = new Map<string, KindSpec>([['callout', shared]])
+  assert.deepEqual(
+    checkStyle('callout', { base: { bg: 'brand' } }, undefined, extraShared)
+      .problems,
+    [],
+  )
+  shared.styles = ['color']
+  assert.deepEqual(
+    checkStyle('callout', { base: { bg: 'brand' } }, undefined, extraShared)
+      .problems,
+    ['style.base.bg does not apply to callout'],
+  )
+})
+
+test('checkStyle keeps separate registries with the same plug-in kind isolated', () => {
+  const plug = (name: string, styles: KindSpec['styles']) => ({
+    name,
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build' as const],
+    trust: 'declarative' as const,
+    kinds: { badge: { ...KINDS.divider, styles } },
+  })
+  const first = createRegistry()
+  first.use(plug('first-plugin', ['bg', 'padding']))
+  const second = createRegistry()
+  second.use(plug('second-plugin', ['color', 'textAlign']))
+  const input = { base: { bg: 'brand', color: 'ink', align: 'center' } }
+
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(
+      checkStyle('badge', input, undefined, first.kinds()).problems,
+      [
+        'style.base.color does not apply to badge',
+        'style.base.align does not apply to badge',
+      ],
+    )
+    assert.deepEqual(
+      checkStyle('badge', input, undefined, second.kinds()).problems,
+      [
+        'style.base.bg does not apply to badge',
+        'style.base.align does not apply to badge; use textAlign, which takes one of start, center, end, justify, for example "start"',
+      ],
+    )
+  }
+})
+
+test('checkStyle tracks same-length in-place edits to linked spec.styles and its aliases', () => {
+  const linkedBox = specFor('box', true)
+  assert.ok(linkedBox)
+  const { styles } = linkedBox
+  const i = styles.indexOf('outline')
+  assert.ok(i >= 0)
+  const original = styles[i]
+  const alias = new Map<string, KindSpec>([
+    ['linked-alias', { ...linkedBox, styles }],
+  ])
+  const input = {
+    base: { fit: 'cover' },
+    focus: { outline: { color: 'brand' } },
+  }
+
+  assert.deepEqual(
+    checkStyle('box', input, undefined, undefined, true).problems,
+    ['style.base.fit does not apply to box'],
+  )
+  assert.deepEqual(
+    checkStyle('linked-alias', input, undefined, alias).problems,
+    ['style.base.fit does not apply to linked-alias'],
+  )
+
+  try {
+    styles[i] = 'fit'
+    assert.deepEqual(
+      checkStyle('box', input, undefined, undefined, true).problems,
+      ['style.focus.outline does not apply to box'],
+    )
+    assert.deepEqual(
+      checkStyle('linked-alias', input, undefined, alias).problems,
+      ['style.focus.outline does not apply to linked-alias'],
+    )
+  } finally {
+    styles[i] = original
+  }
+
+  assert.deepEqual(
+    checkStyle('box', input, undefined, undefined, true).problems,
+    ['style.base.fit does not apply to box'],
+  )
+  assert.deepEqual(
+    checkStyle('linked-alias', input, undefined, alias).problems,
+    ['style.base.fit does not apply to linked-alias'],
+  )
+})
+
+test('the CSS of a declaration has one order, whatever the order of its keys, and leaves out a key Culm does not know', () => {
+  const d = { scale: 1.1, color: 'brand', padding: 16, rotate: 4, gap: 8 }
+  const css = declCss(d as never, ctx)
+  const turned = Object.fromEntries(Object.entries(d).toReversed())
+  assert.equal(declCss({ nope: 1, ...turned } as never, ctx), css)
+  assert.equal(css.match(/transform:/g)?.length, 1)
 })

@@ -1,9 +1,16 @@
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
-import { createReadStream, existsSync, watch } from 'node:fs'
-import type { FSWatcher } from 'node:fs'
-import { lstat, readdir, readFile, readlink, stat } from 'node:fs/promises'
+import { constants, createReadStream, existsSync, watch } from 'node:fs'
+import type { FSWatcher, Stats } from 'node:fs'
+import {
+  lstat,
+  open,
+  readdir,
+  readFile,
+  readlink,
+  stat,
+} from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { compileSite, policyHeader, policyMeta } from '@culmjs/core'
@@ -17,7 +24,7 @@ import {
 } from '../build/bundle.ts'
 import { pagesInMemory } from '../build/pageCache.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
-import { linkedHistory } from '../folder/links.ts'
+import { linkedHistory, NO_LINK } from '../folder/links.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
 import { withFolderLock, writeAtomic } from '../folder/store.ts'
@@ -37,6 +44,19 @@ const PAUSE_MS = 50
 /** The key of the page for an unknown address: no request path is empty. */
 const NOT_FOUND = ''
 const clientHash = `'sha256-${createHash('sha256').update(CLIENT_SCRIPT).digest('base64')}'`
+
+// A replacement can keep the size and mtime. An in-place copy can keep the inode too.
+const details = (s: Stats) => `${s.size} ${s.mtimeMs} ${s.ino} ${s.ctimeMs}`
+
+/** One asset or font, including the target of a symbolic link. */
+export async function mediaStamp(path: string) {
+  const ls = await lstat(path).catch(() => undefined)
+  if (!ls) return
+  if (!ls.isSymbolicLink()) return details(ls)
+  const target = await readlink(path).catch(() => '')
+  const st = await stat(path).catch(() => undefined)
+  return `link:${target} ${st ? details(st) : 'broken'}`
+}
 
 /** The site's policy with what the dev client needs: its own script, and `fetch` to this server for its event stream. */
 const forDev = (policy: string) =>
@@ -91,25 +111,15 @@ export async function startDev(
     for (const c of [...clients]) send(c, event, data)
   }
 
-  /** The text of every source file, package state, problems, and the size, time and link targets of assets and fonts. */
+  /** The text of every source file, package state, problems, and the metadata and link targets of assets and fonts. */
   const stamp = async (project: Project) => {
     const media: string[] = []
     for (const d of ['assets', 'fonts'])
       for (const n of await readdir(join(root, d), { recursive: true }).catch(
         () => [],
       )) {
-        const p = join(root, d, n)
-        const ls = await lstat(p).catch(() => undefined)
-        if (!ls) continue
-        if (ls.isSymbolicLink()) {
-          const target = await readlink(p).catch(() => '')
-          const st = await stat(p).catch(() => undefined)
-          media.push(
-            `${d}/${n} link:${target} ${st ? `${st.size} ${st.mtimeMs}` : 'broken'}`,
-          )
-        } else {
-          media.push(`${d}/${n} ${ls.size} ${ls.mtimeMs}`)
-        }
+        const entry = await mediaStamp(join(root, d, n))
+        if (entry !== undefined) media.push(`${d}/${n} ${entry}`)
       }
     const pkgs = [...packagesOf(project.registry).values()]
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
@@ -139,18 +149,28 @@ export async function startDev(
       const schema = `${JSON.stringify(authoringSchema(project.registry), null, 2)}\n`
       const schemaFile = join(root, 'culm.schema.json')
       const linked = await linkedHistory(root)
+      let unwritten: string | undefined
       if (
         !linked &&
         (await readFile(schemaFile, 'utf8').catch(() => '')) !== schema
       )
+        // only an editor reads the schema: the site is served without it, also from a folder that takes no lock
         await withFolderLock(root, () =>
           writeAtomic(root, 'culm.schema.json', schema),
-        )
+        ).catch(e => {
+          unwritten = `culm.schema.json is out of date: ${e instanceof Error ? e.message : String(e)}`
+        })
       const { loaded } = project
-      notice = widenedNotice(
-        project.config.analytics,
-        loaded.doc?.origins?.img !== undefined,
-      )
+      notice =
+        [
+          widenedNotice(
+            project.config.analytics,
+            loaded.doc?.origins?.img !== undefined,
+          ),
+          unwritten,
+        ]
+          .filter(Boolean)
+          .join('\n') || undefined
       let next: Map<string, string> | undefined
       let found: Located[] = [
         ...(linked ? [linked] : []),
@@ -250,7 +270,6 @@ export async function startDev(
       chain = chain.then(reload, reload)
     }, PAUSE_MS)
   }
-  await reload() // the first load; its event goes to nobody
   const ignored = (name: string) => {
     const p = resolve(root, name)
     const top = name.split(/[\\/]/)[0]
@@ -262,10 +281,13 @@ export async function startDev(
       inside(outDir, p)
     )
   }
+  /** When the watcher last saw a change. */
+  let seen = 0
   let watcher: FSWatcher | undefined = watch(
     root,
     { recursive: true },
     (_e, name) => {
+      seen = performance.now()
       if (name && !ignored(name.toString())) schedule()
     },
   )
@@ -280,6 +302,31 @@ export async function startDev(
           schedule()
       }).on('error', () => {}),
     )
+  // macOS: `watch` returns before the file events begin, and a save in between is never reported. So the first load waits (2 s at most) until
+  // the watcher has seen a change, the mode of culm.json set to what it is, and the events of that are over.
+  if (process.platform === 'darwin') {
+    // one handle, no link followed: the mode read and the mode set are those of one file of the project
+    const file = await open(
+      join(root, 'culm.json'),
+      NO_LINK | constants.O_NONBLOCK,
+    ).catch(() => undefined)
+    try {
+      const at = await file?.stat()
+      const from = performance.now()
+      for (let now = from; at?.isFile() && now < from + 2000;) {
+        if (!seen) await file!.chmod(at.mode & 0o7777).catch(() => {})
+        else if (now > seen + 100) break
+        await new Promise(r => setTimeout(r, 20))
+        now = performance.now()
+      }
+    } finally {
+      await file?.close()
+    }
+    clearTimeout(timer)
+  }
+  // the first load, once every later save is seen; its event goes to nobody
+  chain = chain.then(reload)
+  await chain
 
   const page = (html: string) => {
     const at = html.lastIndexOf('</body>')

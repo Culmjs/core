@@ -9,7 +9,7 @@ import {
 } from '../document/languages.ts'
 import { pageTags, shareImage } from './pageHead.ts'
 import { SAFE_ID, domId } from './elementsBase.ts'
-import { idsOn, sectionsAsked } from '../document/sections.ts'
+import { hasAddress, idsOn, sectionsAsked } from '../document/sections.ts'
 import { gpuMotion, stepMotions } from '../document/tree.ts'
 import {
   walk,
@@ -102,6 +102,8 @@ import {
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
+  POLLING_SCRIPT,
+  POLLING_INTEGRITY,
   ROWS_INTEGRITY,
   ROWS_PATH,
   ROWS_SCRIPT,
@@ -139,7 +141,7 @@ import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
 import { CONSENT_CSS, consentPrompt, vendorsOf } from './vendors.ts'
 import { nameAnchors } from './anchor.ts'
-import { baseGroups, scriptGroups } from './baseGroups.ts'
+import { baseGroups, directedTrapCss, scriptGroups } from './baseGroups.ts'
 import { heaviest, shortCss } from './shortCss.ts'
 import { el, labelOf, refusable } from './elementsBase.ts'
 import {
@@ -293,6 +295,7 @@ export function checkedInput(
   doc: SiteDocument,
   options: CompileOptions,
   surface?: SurfaceProfile,
+  known?: ReturnType<typeof checkedCore>,
 ) {
   // site-only, like `SITE`: a surface never reaches this function, so the sentences stay out of its client
   const analytics = analyticsProblems(options.analytics)
@@ -301,7 +304,7 @@ export function checkedInput(
     options,
     surface,
     SITE,
-    surface ? undefined : judgedAlready(doc, options.registry),
+    surface ? undefined : (known ?? judgedAlready(doc, options.registry)),
     {
       problems: [
         ...optionProblems(options),
@@ -822,6 +825,46 @@ function surfaceTools(site: HtmlNode, islands: IslandUse[]) {
   ]
 }
 
+/**
+ * Speculation rules of a site with `navigation: "prefetch"`: a link to another of its pages is fetched as it is pressed. One text for
+ * every page, so the policy of the site lists one hash. Never `/*` in place of the mark: that is also each file and sign-out address of the host.
+ */
+const PREFETCH_RULES =
+  '{"prefetch":[{"where":{"selector_matches":"a[data-own]"},"eagerness":"conservative"}]}'
+
+/** Marks the links to the site's other pages for `PREFETCH_RULES`. Whether there is one. */
+function markOwn(
+  site: HtmlNode,
+  pages: SiteDocument['pages'],
+  here: string,
+  links: Links,
+): boolean {
+  // with no part, and no last slash before the query
+  const bare = (to: string) =>
+    to.replace(/#.*/, '').replace(/(.)\/+(?=\?|$)/, '$1')
+  // a host may tell its pages apart by the query alone, so only an address without one takes a link that adds one
+  const own = new Set(
+    pages
+      .filter(p => p.slug !== here && hasAddress(p))
+      .map(p => bare(links.page(p.slug))),
+  )
+  let found = false
+  anyElement(site, e => {
+    const to = e.tag === 'a' && e.attrs?.href
+    if (
+      typeof to === 'string' &&
+      // a live row writes this address in the browser
+      e.attrs!['data-l-href'] === undefined &&
+      (own.has(bare(to)) || own.has(bare(to).replace(/\?.*/, '')))
+    ) {
+      e.attrs = { ...e.attrs, 'data-own': true }
+      found = true
+    }
+    return false
+  })
+  return found
+}
+
 /** An IP address (the parser writes v4 as four numbers and v6 in brackets) or this machine: no DNS server is asked for it. */
 const NO_LOOKUP = /^\[|^[\d.]+$|(?:^|\.)localhost$/
 const hostOf = (url: unknown) => {
@@ -981,12 +1024,15 @@ export type SiteStates = {
   held: ReadonlySet<string>
   /** A button that a `when` hides or shows, itself or with the block around it, may hide itself. */
   swaps: boolean
+  /** All pages use the same live.js, also when a swap brings in the first timed list. */
+  polling: boolean
 }
 export function statesOf(doc: SiteDocument): SiteStates {
   const held = new Set<string>()
   const pressable = (w: Node): boolean =>
     (w.kind === 'button' && !!w.on?.length) || !!w.children?.some(pressable)
-  let swaps = false
+  let swaps = false,
+    polling = false
   // pages made from rows share one tree
   for (const t of new Set([
     ...chromeRoots(doc),
@@ -994,6 +1040,7 @@ export function statesOf(doc: SiteDocument): SiteStates {
     ...doc.components.map(x => x.root),
   ]))
     walk(t, w => {
+      polling ||= typeof w.live?.load === 'object'
       swaps ||=
         Array.isArray(w.style?.when) &&
         w.style.when.some(x =>
@@ -1003,7 +1050,7 @@ export function statesOf(doc: SiteDocument): SiteStates {
       for (const x of Array.isArray(w.state) ? w.state : [])
         if (isObj(x) && typeof x.name === 'string') held.add(x.name)
     })
-  return { held, swaps }
+  return { held, swaps, polling }
 }
 
 /**
@@ -1433,6 +1480,11 @@ export function build(
         near.push({ tag: 'link', attrs: { rel, href } })
       return near.length === 2
     })
+  const early =
+    mode === 'live' &&
+    !p.ids &&
+    doc.navigation === 'prefetch' &&
+    markOwn(site, doc.pages, page.slug, p.links)
   const dns: HtmlNode[] =
     prefetch === undefined
       ? []
@@ -1478,6 +1530,7 @@ export function build(
           8 +
             Number(!!favicon) +
             dns.length +
+            Number(early) +
             near.length +
             about.length +
             siteCount +
@@ -1491,15 +1544,16 @@ export function build(
             Number(vendors) +
             Number(!!toolFile) +
             Number(search) +
-            Number(rows) +
+            // the rows script and its preload
+            (rows ? 2 : 0) +
             Number(scheme) +
             // the tool table and the tag of each tool script
             (tools ? 1 : 0) +
             agentFiles.length +
             // the islands script, the import map and a module tag for each island
             (hasIslands ? islands.length + (islands.length ? 2 : 1) : 0) +
-            // the config and the script tag
-            2,
+            // the config, the script tag and its preload
+            3,
           {
             used: liveUsed,
             sources: islandSources,
@@ -1517,6 +1571,10 @@ export function build(
   const moduleBytes =
     islands.reduce((n, u) => n + (u.def.surface ? 0 : u.file.bytes), 0) +
     frames.reduce((n, f) => n + f.script.module, 0)
+  const liveScript = others.states.polling ? POLLING_SCRIPT : LIVE_SCRIPT
+  const liveIntegrity = others.states.polling
+    ? POLLING_INTEGRITY
+    : LIVE_INTEGRITY
   const roomForNav =
     !(toolFile || search || tools) ||
     siteCount + islands.length + 12 < BUDGETS.elements
@@ -1528,7 +1586,7 @@ export function build(
       (search ? byteLength(SEARCH_SCRIPT) : 0) +
       moduleBytes +
       byteLength(NAV_SCRIPT) +
-      (live?.used ? byteLength(LIVE_SCRIPT) : 0) +
+      (live?.used ? byteLength(liveScript) : 0) +
       (hasIslands ? byteLength(ISLANDS_SCRIPT) : 0) +
       frames.length * byteLength(FRAME_SCRIPT) <=
       options.registry.limits.appScripts
@@ -1542,7 +1600,7 @@ export function build(
     scripts.push({
       name: 'live',
       src: `/${LIVE_PATH}`,
-      integrity: LIVE_INTEGRITY,
+      integrity: liveIntegrity,
     })
   if (swaps)
     scripts.push({
@@ -1617,6 +1675,7 @@ export function build(
         ? // what stands off the page stands off its end, where nothing scrolls to it
           baseCss(groups).replace('left:-9999px', 'right:-9999px')
         : baseCss(groups)) +
+        (groups.has('form') ? directedTrapCss(site) : '') +
         // the live header is sticky, so a focused field or an anchor scrolls in below it; its height is the content's, known only at run time, so 6em covers a usual header (57 to 84 px in the examples)
         (p.mode === 'live' && shows(p.trees[1], p.mode)
           ? 'html{scroll-padding-top:6em}'
@@ -1637,6 +1696,12 @@ export function build(
     body.push({
       tag: 'script',
       raw: { kind: 'script', content: SCHEME_SCRIPT },
+    })
+  if (early)
+    body.push({
+      tag: 'script',
+      attrs: { type: 'speculationrules' },
+      raw: { kind: 'script', content: PREFETCH_RULES },
     })
   if (gpu) body.push(gpu.element)
   const written = joinScripts(inline)
@@ -1661,7 +1726,7 @@ export function build(
         attrs: {
           defer: true,
           src: `/${LIVE_PATH}`,
-          integrity: LIVE_INTEGRITY,
+          integrity: liveIntegrity,
         },
         raw: { kind: 'script', content: '' },
       },
@@ -1792,6 +1857,21 @@ export function build(
               href: doc.url ? new URL(a.href, doc.url).href : a.href,
             },
           })),
+          // found at the end of the page otherwise, and the first request of a live page waits for them; they run in the order of their tags
+          ...(live?.used
+            ? [
+                ...(rows ? [[ROWS_PATH, ROWS_INTEGRITY]] : []),
+                [LIVE_PATH, liveIntegrity],
+              ].map(([path, integrity]) => ({
+                tag: 'link',
+                attrs: {
+                  rel: 'preload',
+                  as: 'script',
+                  href: `/${path}`,
+                  integrity,
+                },
+              }))
+            : []),
           { tag: 'style', raw: { kind: 'style', content: css } },
         ],
       },
@@ -1803,6 +1883,7 @@ export function build(
       ...executableHashes(scripts),
       ...hostScripts.map(s => integrityOf(new TextEncoder().encode(s))),
       ...(scheme ? [SCHEME_INTEGRITY] : []),
+      ...(early ? [integrityOf(new TextEncoder().encode(PREFETCH_RULES))] : []),
     ]
     if (siteHashes) hashes.forEach(h => siteHashes.add(h))
     else
@@ -1867,7 +1948,7 @@ export function build(
         gpuLoader: byteLength(GPU_LOADER_SCRIPT) + Number(inline.length > 1),
         gpuHost: byteLength(GPU_HOST_SCRIPT),
       }),
-      ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
+      ...(live?.used && { live: byteLength(liveScript) }),
       ...(rows && { rows: byteLength(ROWS_SCRIPT) }),
       ...(swaps && { nav: byteLength(NAV_SCRIPT) }),
       ...(pointer && { pointer: byteLength(POINTER_SCRIPT) }),
@@ -1939,7 +2020,7 @@ export function build(
       assets: [
         ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
         ...(rows ? [{ path: ROWS_PATH, content: ROWS_SCRIPT }] : []),
-        ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
+        ...(live?.used ? [{ path: LIVE_PATH, content: liveScript }] : []),
         ...(swaps ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
         ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
         ...(beacon ? [{ path: BEACON_PATH, content: BEACON_SCRIPT }] : []),

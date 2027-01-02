@@ -113,6 +113,8 @@ export function refusal(
 ) {
   if (limit === 'defined helper or builtin')
     return `There is no function "${got}" (line ${line}). A shader may call its own helpers and: ${[...builtinOps.keys()].sort().join(', ')}.`
+  if (rule === 'shader.source')
+    return 'A GPU effect needs "source", its shader as a text.'
   if (limit === '=, +=, -=, *= or /=')
     return `A shader has no ${got} (line ${line}). Write v = v ${String(got).slice(0, -1)} 2: only +=, -=, *= and /= exist.`
   return `GPU effect refused by ${rule} at shader line ${line}: ${got} (limit: ${limit}).`

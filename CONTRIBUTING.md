@@ -51,13 +51,15 @@ npm run check:layers
 npm run check:terms
 ```
 
-CI runs the unit tests with Node 22.18 and Node 24, and the browser suite, all on Linux. Nothing is tested on macOS or Windows in CI. If you are on one of them, say so in the pull request.
+CI runs the unit tests with Node 22.18 and Node 24, and the browser suite, on Linux. The unit tests also run on macOS, where they must pass, and on Windows, which only reports for now ([#22](https://github.com/Culmjs/core/issues/22)). The browser suite runs on neither, so if you tried a change there, say so in the pull request.
 
 Keep a pull request to one change. Describe what changed and how you checked it.
 
 ## Releases
 
 Pushing a tag such as `v0.0.1-beta.1` to a commit of `main` runs the [release workflow](.github/workflows/release.yml). It runs everything CI runs, the browser suite included, checks that the tag matches every package version, publishes the five packages to npm by trusted publishing, with no npm token stored, and attaches the tarballs to a GitHub release. If a run stops after some packages are published, run it again: it publishes the ones that are missing. The workflows name each action by commit, and no test can tell that a commit exists, so after changing one, see a CI run pass on the branch before you tag.
+
+After a beta release, follow the [npm tag checklist](docs/release-checklist.md#after-publishing-a-beta-to-npm) before announcing it.
 
 ## Security
 

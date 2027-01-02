@@ -313,7 +313,7 @@ test('a revision record that is a link is a damaged history', async t => {
   link(join(out, 'r.json'), record)
   assert.match(
     await acts.mcp(dir),
-    /is missing or unreadable.*delete \.culm to/,
+    /is missing or unreadable.*write revision \d+ into \.culm\/head to keep the rest of the history\./,
   )
 })
 

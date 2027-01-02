@@ -1,4 +1,4 @@
-import test, { after } from 'node:test'
+import test, { after, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   chmod,
@@ -17,6 +17,10 @@ import {
   openBrowser,
   systemChromes,
 } from '../../src/measure/browser.ts'
+import { runMeasure } from '../../src/measure/run.ts'
+import { openProject } from '../../src/folder/project.ts'
+import { copyFixture } from '../fixtures.ts'
+import { fakeChrome } from './fakeChrome.ts'
 
 const made: string[] = []
 after(async () => {
@@ -169,6 +173,74 @@ fs.createReadStream(null, { fd: 3 }).on('data', d => {
     Date.now() - started < 10_000,
     `close took ${Date.now() - started} ms`,
   )
+})
+
+/** Until `done`, moves a clock that only the timers of this process read; gives the ms it moved. */
+async function pass(done: () => Promise<boolean> | boolean, step: number) {
+  let ms = 0
+  while (!(await done())) {
+    mock.timers.tick(step)
+    ms += step
+    await new Promise(r => setImmediate(r))
+  }
+  return ms
+}
+
+test('a frozen Chrome is asked for a page once, and the pages after it are not waited for', async t => {
+  const chrome = await fakeChrome(
+    await empty(),
+    `on['Target.createTarget'] = () => {}`,
+  )
+  const project = await openProject(await copyFixture('site-basic'))
+  const o = await openBrowser({ executable: chrome.executable })
+  assert.ok(o.ok, JSON.stringify(o))
+  t.after(() => o.browser.close())
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  let report: Awaited<ReturnType<typeof runMeasure>> | undefined
+  void runMeasure({
+    doc: project.loaded.doc!,
+    registry: project.registry,
+    data: project.loaded.data,
+    revision: 0,
+    browser: o.browser,
+  }).then(r => (report = r))
+  // the clock starts once Chrome was asked: the run may take long to get there on a busy machine
+  while (!(await chrome.sent('Target.createTarget')))
+    await new Promise(r => setImmediate(r))
+  const waited = await pass(() => !!report, 5000)
+  mock.timers.reset()
+  assert.ok(waited <= 130_000, `waited ${waited} ms`)
+  const said = report!.incomplete.map(i => i.problem.message)
+  assert.equal(said.length, 3)
+  assert.match(said[0]!, /Target\.createTarget did not answer/)
+  for (const m of said.slice(1)) assert.match(m, /Chrome stopped answering/)
+  assert.equal(await chrome.sent('Target.createTarget'), 1)
+})
+
+test('a Chrome so slow that a page takes 100 s to open is waited for, and asked once', async t => {
+  const dir = await empty()
+  const go = join(dir, 'go')
+  const chrome = await fakeChrome(
+    dir,
+    `const open = on['Target.createTarget']
+on['Target.createTarget'] = m => {
+  const late = setInterval(() => fs.existsSync(${JSON.stringify(go)}) && (clearInterval(late), open(m)), 20)
+}`,
+  )
+  const o = await openBrowser({ executable: chrome.executable })
+  assert.ok(o.ok, JSON.stringify(o))
+  t.after(() => o.browser.close())
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  const page = o.browser.newPage()
+  page.catch(() => {})
+  let waited = 0
+  await pass(() => (waited += 5000) > 100_000, 5000)
+  await writeFile(go, '')
+  await (await page).close()
+  mock.timers.reset()
+  assert.equal(await chrome.sent('Target.createTarget'), 1)
 })
 
 test('a long standard error is cut to its end', async () => {

@@ -24,6 +24,7 @@ import { checkIconSize } from '../document/icons.ts'
 import {
   LAYERS,
   STYLE_GROUPS,
+  containerDir,
   isLinked,
   isOff,
   openedBy,
@@ -114,6 +115,7 @@ import {
   STATE_SEL,
   TF,
   LOOPS,
+  offScreen,
   SHIMMER_DARK,
   PULSES,
   TIP_CSS,
@@ -251,6 +253,11 @@ const scrolls = (w: Node, centre: Centre | undefined): boolean =>
   (!centre && w.kind === 'text' && w.props?.level === 'code') ||
   !!w.children?.some(c => scrolls(c, centre))
 
+/** Whether a block, or one inside it, truncates a single line with an ellipsis. */
+const truncates = (w: Node): boolean =>
+  declsOf(w.style ?? {}).some(d => d.truncate === true) ||
+  !!w.children?.some(truncates)
+
 /** What lets go of the edges a dialog or a popover is held to (the browser centres it with a margin on every side and holds it to every edge): the side across from a place or an edge the author names. */
 const letGo = (d: Decl | undefined, base: Decl | undefined): string[] => {
   const { place: at, margin, inset } = d ?? {}
@@ -306,7 +313,7 @@ function lastOf(parts: string[]): string[] {
     .flatMap(part => {
       if (!part) return [part]
       const own = part
-        .split(/;(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+        .split(part.includes('"') ? /;(?=(?:[^"]*"[^"]*")*[^"]*$)/ : ';')
         .toReversed()
         .filter(d => !later.has(d) && later.add(d))
       return own.length ? [own.toReversed().join(';')] : []
@@ -353,9 +360,10 @@ export function prepareStyles(
   const prefix = classStart(ctx.prefix ?? '')
   // A class rule names a look font by the look's variable, which holds the same stack; the look block itself keeps `ctx.style`, or it would write `--s-head:var(--s-head)`.
   const { headingFont, bodyFont, labelFont } = ctx.look
-  const declStyle: StyleCtx = {
+  const pageRtl = ctx.dir === 'rtl'
+  const pageDeclStyle: StyleCtx = {
     ...ctx.style,
-    rtl: ctx.dir === 'rtl',
+    rtl: pageRtl,
     fontFamily: ref => {
       const stack = ctx.style.fontFamily(ref)
       return stack === undefined
@@ -369,7 +377,12 @@ export function prepareStyles(
               : stack
     },
   }
-  const rtl = ctx.dir === 'rtl'
+  const rtlDeclStyle: StyleCtx = pageRtl
+    ? pageDeclStyle
+    : { ...pageDeclStyle, rtl: true }
+  const ltrDeclStyle: StyleCtx = pageRtl
+    ? { ...pageDeclStyle, rtl: false }
+    : pageDeclStyle
   // Stored values are checked again here, as at save: a site's styles that fail fall back to the defaults, and a block's style that fails writes nothing.
   const pluginStyles = ctx.plugin ?? { colors: [], shadows: [] }
   const pluginColors = new Set(pluginStyles.colors.map(c => c.id))
@@ -392,7 +405,7 @@ export function prepareStyles(
   const textStyles = siteStyles.text
   const print =
     ctx.print && ctx.mode === 'live'
-      ? ctx.parts?.sitePrint(t, ctx.look, siteStyles, declStyle, ctx.moved)
+      ? ctx.parts?.sitePrint(t, ctx.look, siteStyles, pageDeclStyle, ctx.moved)
       : undefined
   // `extra` writes more base rules for the class, right after its own; its `key` puts what they depend on in the dedup key.
   const classes = new Map<
@@ -422,6 +435,7 @@ export function prepareStyles(
   const grainy: string[] = [],
     filled: string[] = [],
     capped: string[] = [],
+    wrapped: string[] = [],
     // the textFill blocks that have a fill of their own on any layer, or clip it (bgClip)
     boxed: string[] = [],
     fitted: string[] = []
@@ -479,6 +493,9 @@ export function prepareStyles(
     pulseKinds = new Set<'ping' | 'beat'>()
   // the blocks that loop (`animate`), by loop: written once per page like the pulses
   const looping = new Map<keyof typeof LOOPS, string[]>()
+  // the drifting patterns, and the blocks held to the window
+  const drifts: string[] = [],
+    fixtures: string[] = []
   // a scheme action on any node: the visitor can switch a light-look page to dark
   let schemed = false
   const boxes = new Map<string, Map<string, Box>>()
@@ -496,10 +513,11 @@ export function prepareStyles(
     sum?: Record<Variant, string>,
     opens?: string,
   ) => {
-    for (const v of VARIANTS) rules[v] = lastOf(rules[v])
-    const r = Object.fromEntries(
-      VARIANTS.map(v => [v, rules[v].join(';')]),
-    ) as Record<Variant, string>
+    const r = {} as Record<Variant, string>
+    for (const v of VARIANTS) {
+      if (rules[v].length) rules[v] = lastOf(rules[v])
+      r[v] = rules[v].join(';')
+    }
     const defaults = Object.hasOwn(KIND_CSS, kind)
     if (!defaults && !extra && !sum && VARIANTS.every(v => !r[v])) return
     // Kind is part of the key so each class gets one kind's defaults.
@@ -536,7 +554,8 @@ export function prepareStyles(
     classOf.set(id, e.cls)
   }
 
-  walk(t, (w, p) => {
+  const styleNode = (w: Node, p: Node | null, rtl: boolean) => {
+    const declStyle = rtl ? rtlDeclStyle : ltrDeclStyle
     const link = isLinked(w)
     const spec = specFor(w.kind, link, ctx.kinds)
     // a kind the core does not know (a plug-in's) has no defaults here: it writes no rules
@@ -596,8 +615,8 @@ export function prepareStyles(
       }
     }
     if (w.kind === 'grid') {
-      // a column that holds a sideways scroller may be narrower than its content, or nothing would scroll
-      const whole = ctx.centre && !scrolls(w, true)
+      // a column that holds a sideways scroller or a truncated text may be narrower than its content, or nothing would scroll or truncate
+      const whole = ctx.centre && !scrolls(w, true) && !truncates(w)
       r.base.push(cols(n(props.cols, 1), whole))
       // the same count keeps the widths the author gave the columns
       const same = (n: unknown) => !!st.base?.columns && n === props.cols
@@ -693,6 +712,13 @@ export function prepareStyles(
         resetAt = r.base.length
     }
     const isCode = w.kind === 'text' && props.level === 'code'
+    // an inline span ignores overflow and text-overflow until it is a box of its own
+    if (
+      w.kind === 'text' &&
+      props.level === 'span' &&
+      declsOf(st).some(d => d.truncate === true)
+    )
+      r.base.push('display:inline-block;vertical-align:bottom')
     // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
     const entries = [
       ...(Array.isArray(st.when) ? st.when : []).flatMap(x =>
@@ -731,11 +757,13 @@ export function prepareStyles(
       } else if (!w.hide?.phone) r.phone.push('display:none')
     } else if (p && FLEX.has(p.kind)) {
       const f = w.slot as FlowSlot
-      // under `centreMaxWidth` a text item never shrinks below its longest word
-      // (a code text under `centreMaxWidth` has its min width from the rule above)
-      if (!(ctx.centre && isCode))
+      // under `centreMaxWidth` a text item never shrinks below its longest word, unless it opts into breaking them
+      // (a code text under `centreMaxWidth` and a truncated text set their own min-width)
+      if (!(ctx.centre && isCode) && !st.base?.truncate)
         r.base.push(
-          ctx.centre && w.kind === 'text'
+          ctx.centre &&
+            w.kind === 'text' &&
+            st.base?.overflowWrap !== 'anywhere'
             ? 'min-width:min-content'
             : 'min-width:0',
         )
@@ -807,8 +835,13 @@ export function prepareStyles(
       const [gc, gr] = [posInt(g.cols), posInt(g.rows)]
       // an `fr` track is as wide as its content at least, and a height the row stretches makes one through the ratio
       if (
-        (w.style?.base?.aspect !== undefined || scrolls(w, ctx.centre)) &&
-        !w.style?.base?.minWidth
+        (w.style?.base?.aspect !== undefined ||
+          scrolls(w, ctx.centre) ||
+          (truncates(w) && !st.base?.truncate) ||
+          (w.kind === 'text' &&
+            !isCode &&
+            st.base?.overflowWrap === 'anywhere')) &&
+        !st.base?.minWidth
       )
         r.base.push('min-width:0')
       if (gc) r.base.push(`grid-column:span ${gc}`)
@@ -974,6 +1007,36 @@ export function prepareStyles(
       plays && declsOf(st).some(d => d !== st.base && ownList(d))
     const hasBox = !!st.base?.textFill && hasOwnBox(st)
     if (print?.bare(w.id)) r.base.push('--s-pf:0px')
+    const cuts = w.kind === 'text' && truncates(w)
+    const limits = (['minWidth', 'maxWidth'] as const).filter(
+      k => cuts && declsOf(st).some(d => d[k] !== undefined),
+    )
+    const floors = cuts && declsOf(st).some(d => d.overflowWrap === 'normal')
+    // which layers and entries hold at once is known only in the browser, so on a text that truncates in any of them none may undo another:
+    // `balance` and `hyphens` set how lines break and not whether they do, and `truncate` reads the limits the others set
+    const ownCss = (d: Decl, over: boolean) => {
+      let css = declCss(d, declStyle, over)
+      if (!cuts) return css
+      css = css.replace(
+        /(^|;)text-wrap:(\w+)/g,
+        (_, at: string, v: string) =>
+          `${at}text-wrap-style:${v === 'wrap' ? 'auto' : v}`,
+      )
+      // the floor that `overflowWrap: "normal"` brings back (`beside`) is none while the text is cut
+      if (floors && d.truncate !== undefined)
+        css += `;--s-ww:${d.truncate ? '0px' : 'initial'}`
+      for (const k of limits) {
+        const [name, none, held] =
+          k === 'minWidth'
+            ? ['min-width', '0', '--s-tn']
+            : ['max-width', '100%', '--s-tx']
+        if (d[k] !== undefined)
+          css += `;${held}:${declCss({ [k]: d[k] }, declStyle).slice(name.length + 1)}`
+        else if (d.truncate)
+          css = css.replace(`;${name}:${none}`, `;${name}:var(${held},${none})`)
+      }
+      return css
+    }
     // the css of a layer or an entry, with a divider's border kept to its top edge (an hr draws it twice as thick, and a `sides` list has no meaning there)
     const layerCss = (d: Decl, over: boolean) => {
       // a textFill block's own picture and clip are handed to its shared rule (below), which draws them under the letters' gradient
@@ -988,7 +1051,7 @@ export function prepareStyles(
               ? 'currentcolor'
               : from && colorCss(isClear(from) ? to! : from)
         return [
-          declCss(d, declStyle, over)
+          ownCss(d, over)
             .replace(/(^|;)background-image:/, '$1--s-fi:')
             .replace(/(^|;)background-clip:/, '$1--s-bc:'),
           plain && `--s-tc:${plain}`,
@@ -996,16 +1059,46 @@ export function prepareStyles(
           .filter(Boolean)
           .join(';')
       }
-      if (w.kind !== 'divider') return declCss(d, declStyle, over)
+      if (w.kind !== 'divider') return ownCss(d, over)
       const border = d.border && { ...d.border, sides: undefined }
       return declCss(border ? { ...d, border } : d, declStyle, over).replace(
         /(^|;)border:/,
         '$1border:0;border-top:',
       )
     }
-    // what a layer or an entry of the block writes beside its declarations
-    const beside = (d: Decl | undefined): string[] => {
+    // what a layer after base inherits
+    const underOf = (v: Variant): Decl =>
+      Object.assign(
+        {},
+        st.base,
+        ...(v === 'print'
+          ? [st.tablet, st.md]
+          : WIDTH_LAYERS.slice(
+              0,
+              Math.max(0, (WIDTH_LAYERS as readonly string[]).indexOf(v)),
+            ).map(l => st[l])),
+      )
+    // the css of a layer after base or an entry: without the ellipsis, the block's own `nowrap` and `overflow` hold again
+    const overCss = (d: Decl, under: Decl = {}) =>
+      layerCss(
+        w.kind === 'text' && d.truncate === false
+          ? { ...pick(under, ['nowrap', 'overflow']), ...d }
+          : d,
+        true,
+      )
+    const floor = (v: string) => `min-width:${floors ? `var(--s-ww,${v})` : v}`
+    // what a layer or an entry of the block writes beside its declarations; `under` is what it inherits, and base has none
+    const beside = (d: Decl | undefined, under?: Decl): string[] => {
       const ta = w.kind === 'button' ? d?.textAlign : undefined
+      const wrap =
+        under &&
+        w.kind === 'text' &&
+        !isCode &&
+        under.minWidth === undefined &&
+        d?.minWidth === undefined &&
+        !(d?.truncate ?? under.truncate)
+          ? d?.overflowWrap
+          : undefined
       return [
         // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
         w.kind === 'menu' &&
@@ -1019,6 +1112,17 @@ export function prepareStyles(
         ta &&
           d?.justify === undefined &&
           `justify-content:${ta === 'center' ? 'center' : ta === 'end' ? 'flex-end' : 'flex-start'}`,
+        // a text that opts into breaking overlong words in a later layer also drops the flex/grid min-content floor unless it sets a minWidth of its own
+        wrap &&
+          (ctx.centre && p && FLEX.has(p.kind)
+            ? wrap === 'anywhere'
+              ? 'min-width:0'
+              : floor('min-content')
+            : p?.kind === 'grid'
+              ? wrap === 'anywhere'
+                ? 'min-width:0'
+                : floor('auto')
+              : undefined),
       ].filter(x => typeof x === 'string')
     }
     const aligns = (d: Decl | undefined) =>
@@ -1028,7 +1132,7 @@ export function prepareStyles(
         ? `display:grid;grid-template-columns:minmax(0,max-content);justify-content:${list.align};align-items:start`
         : 'display:flex;align-items:' + list.align
     for (const v of VARIANTS) {
-      if (!OWN(spec, v)) continue
+      if (!st[v] || !OWN(spec, v)) continue
       const d = pick(st[v], keysOf)
       // The three layouts write z-index themselves, below.
       if (v === 'base' || (WIDTH_LAYERS as readonly string[]).includes(v))
@@ -1046,7 +1150,8 @@ export function prepareStyles(
         ]
         Object.assign(d, ...from.map(x => pick(x, TF)), pick(st[v], TF))
       }
-      let s = layerCss(d, v !== 'base')
+      const under = v === 'base' ? undefined : underOf(v)
+      let s = under ? overCss(d, under) : layerCss(d, false)
       if (print) s = print.mark(w.id, s, d, v)
       if (v !== 'base' && ownList(d) && holds) s = holds(s)
       if (s) r[v].push(s)
@@ -1056,7 +1161,7 @@ export function prepareStyles(
           declStyle,
           v !== 'base',
         )
-      r[v].push(...beside(st[v]))
+      r[v].push(...beside(st[v], under))
     }
     if (resetAt >= 0) {
       // only what the author leaves unset: a full `border:` shorthand or a `font-weight:` of the author's own would be doubled
@@ -1316,10 +1421,24 @@ export function prepareStyles(
         // the base's `justify` places the label, as a width layer's own would
         ...(placed
           ? []
-          : beside({ ...d, justify: d.justify ?? under?.justify })),
+          : beside({ ...d, justify: d.justify ?? under?.justify }, under)),
       ]
         .filter(Boolean)
         .join(';')
+    const divided =
+      props.divide === true &&
+      ['row', 'column', 'grid', 'list'].includes(w.kind)
+    // A direct container child whose explicit props.dir opposes this container's resolves border-inline-start on its outer edge; pin to the parent's start edge only when mixed.
+    const divideSide: 'left' | 'right' | undefined =
+      divided &&
+      (w.children ?? []).some(c => {
+        const cd = containerDir(c)
+        return cd !== undefined && (cd === 'rtl') !== rtl
+      })
+        ? rtl
+          ? 'right'
+          : 'left'
+        : undefined
     // the side a divided block's lines take where an entry turns it
     const turnOf = (d: Decl) =>
       props.divide === true && w.kind !== 'grid' && d.direction
@@ -1357,7 +1476,7 @@ export function prepareStyles(
         // Like a state layer, a layer that sets part of a transform restates the parts it inherits from base.
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(under, TF), pick(x.d, TF))
-        let css = layerCss(d, true)
+        let css = overCss(d, under)
         if (ownList(d) && holds) css = holds(css)
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)
@@ -1475,7 +1594,7 @@ export function prepareStyles(
         // an entry that sets part of a transform restates the parts it inherits
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(underAt(i), TF), pick(x.decl, TF))
-        let css = layerCss(d, true)
+        let css = overCss(d, underAt(i))
         if (ownList(d) && holds) css = holds(css)
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)
@@ -1503,7 +1622,7 @@ export function prepareStyles(
             list
               .map(
                 x =>
-                  `@container s-q (min-width:${x.min}px){.${cls}${x.on ? ON[x.on] : ''}{${x.css}}${x.turn ? turnedLines(`.${cls}`, x.turn) : ''}}`,
+                  `@container s-q (min-width:${x.min}px){.${cls}${x.on ? ON[x.on] : ''}{${x.css}}${x.turn ? turnedLines(`.${cls}`, x.turn, divideSide) : ''}}`,
               )
               .join('')
         : undefined
@@ -1601,7 +1720,7 @@ export function prepareStyles(
                   whenSels(x.at, !!x.site, cls, x.part),
                   x.on ? ON[x.on] : '',
                   at =>
-                    `${at.join(',')}{${css}}${x.turn ? at.map(a => turnedLines(a, x.turn!)).join('') : ''}`,
+                    `${at.join(',')}{${css}}${x.turn ? at.map(a => turnedLines(a, x.turn!, divideSide)).join('') : ''}`,
                 )
               })
               .join('')
@@ -1807,10 +1926,7 @@ export function prepareStyles(
       })
     }
     // `divide`: a line where the items touch, laid out as each layer lays the container out
-    if (
-      props.divide === true &&
-      ['row', 'column', 'grid', 'list'].includes(w.kind)
-    ) {
+    if (divided) {
       type Down = 'base' | (typeof WIDTH_LAYERS)[number]
       const dir = (v: Down) =>
         (v === 'base'
@@ -1845,8 +1961,8 @@ export function prepareStyles(
         sig('phone'),
       ]
       more.push({
-        key: `divide|${sigs.join(',')}`,
-        rules: divideRules(sigs),
+        key: `divide|${sigs.join(',')}${divideSide ? `|${divideSide}` : ''}`,
+        rules: divideRules(sigs, divideSide),
       })
       // the lines of an entry that turns the block come later, so a width layer that lays it out writes its own again after them
       if (entries.some(turnOf))
@@ -1854,13 +1970,13 @@ export function prepareStyles(
           WIDTH_LAYERS.map((v, i) =>
             st[v]?.direction ||
             (v === 'phone' && (folds || sigs[i + 1] !== sigs[i]))
-              ? turnedAt(v, `.${cls}`, sigs[i + 1]!)
+              ? turnedAt(v, `.${cls}`, sigs[i + 1]!, divideSide)
               : '',
           ).join('') +
           refold
             .map(x =>
               x.turn
-                ? `@media (max-width:600px){@container s-q (min-width:${x.min}px){${turnedLines(`.${cls}`, x.turn)}}}`
+                ? `@media (max-width:600px){@container s-q (min-width:${x.min}px){${turnedLines(`.${cls}`, x.turn, divideSide)}}}`
                 : '',
             )
             .join('')
@@ -2121,6 +2237,7 @@ export function prepareStyles(
     if (decls.some(d => d.edgeFade)) edgeFaded = true
     if (decls.some(d => d.hyphens)) hyphenated = true
     if (decls.some(d => d.dropCap)) capped.push(w.id)
+    if (decls.some(d => d.overflowWrap !== undefined)) wrapped.push(w.id)
     hung ||= decls.some(d => d.hangQuotes !== undefined)
     if (st.base?.textFill) (hasBox ? boxed : filled).push(w.id)
     if (ctx.parts && ctx.mode === 'live') {
@@ -2144,6 +2261,7 @@ export function prepareStyles(
     )
       tips = true
     if (decls.some(d => d.spotlight)) spotty.push(w.id)
+    if (decls.some(d => d.pin || d.position === 'fixed')) fixtures.push(w.id)
     const pulses = decls.flatMap(d => d.pulse ?? [])
     if (pulses.length && moves) {
       pulsing.push(w.id)
@@ -2316,7 +2434,13 @@ export function prepareStyles(
         control,
         cw.length || ca.length || cs
           ? {
-              key: JSON.stringify([cw, ca, cs ?? '', arrowed]),
+              key: JSON.stringify([
+                cw,
+                ca,
+                cs ?? '',
+                arrowed,
+                ...(arrowed && rtl !== pageRtl ? [rtl] : []),
+              ]),
               when: (cls: string) => {
                 const css =
                   (whenFn(cw, false)?.(cls) ?? '') +
@@ -2559,7 +2683,10 @@ export function prepareStyles(
       const drift = moves
         ? drifting(pattern, ctx.look.brand, ctx.look.ink)
         : undefined
-      if (drift) base[1] = `background:${drift.bg}`
+      if (drift) {
+        base[1] = `background:${drift.bg}`
+        drifts.push(`${w.id}:pattern`)
+      }
       const ms = driftMs(pattern)
       add(
         `${w.id}:pattern`,
@@ -2612,7 +2739,14 @@ export function prepareStyles(
           )
       })
     }
-  })
+  }
+  const visit = (w: Node, p: Node | null, inheritedRtl: boolean) => {
+    const ownDir = containerDir(w)
+    const rtl = ownDir ? ownDir === 'rtl' : inheritedRtl
+    styleNode(w, p, rtl)
+    for (const c of w.children ?? []) visit(c, w, rtl)
+  }
+  visit(t, null, pageRtl)
 
   const all = [...classes.values()]
   const clsOf = (ids: string[]) => [
@@ -2723,6 +2857,10 @@ export function prepareStyles(
         .join(',')
       css += dropCapCss(c)
     }
+    // inner links and spans of a text that sets `overflowWrap` inherit it over the zero-weight site default
+    const ws = clsOf(wrapped)
+    if (ws.length)
+      css += `${ws.map(c => `.${c} :where(a,span)`).join(',')}{overflow-wrap:inherit}`
     // the base sheet gives every button the hand; no weight, so a cursor the author chooses wins (the editor disables every button)
     if (offKinds.has('button') && ctx.mode !== 'edit')
       css += ':where(.s-site button:disabled){cursor:default}'
@@ -2963,6 +3101,15 @@ export function prepareStyles(
           : ''
       }}}}`
     }
+    // these loops repaint in every frame, so on a site they wait while they are more than half a window away. `appearAfter` puts a second animation on its block, which must not wait.
+    const late = new Set([...appearing.values()].flat())
+    const waits = [
+      ...drifts,
+      ...(looping.get('shimmer') ?? []),
+      ...pulsing.filter(id => !late.has(id)),
+    ]
+    if (ctx.parts && waits.length)
+      css += offScreen(clsOf(waits), clsOf(fixtures))
     // forced colours: a drawn control gives the browser's own, system-coloured one back (its paint is overridden there, and a mark painted as a background can vanish); a switch is a plain box again
     if (drawnTicks.length) {
       const all = clsOf(drawnTicks.map(t => `${t.id}:control`))

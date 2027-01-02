@@ -1,8 +1,8 @@
 import {
   isRequired,
+  namedTextSizes,
   nodeSizes,
   reasonOf,
-  textSizes,
   textRangeFor,
   trees,
   walkWithAncestors,
@@ -85,6 +85,8 @@ export function* views(
   doc: SiteDocument,
   registry: Registry,
   explicitOnly: boolean,
+  /** Trees to pass over, by `where`. */
+  skip?: ReadonlySet<string>,
 ) {
   const env = unrollEnv(doc, registry.kinds(), registry.styles())
   const byId = new Map<string, Component>(doc.components.map(c => [c.id, c]))
@@ -96,6 +98,7 @@ export function* views(
     ['footer', doc.footer, false],
   ]
   for (const [where, root, off] of roots) {
+    if (skip?.has(where)) continue
     const own = new Map<string, Node>()
     walkWithAncestors(root, x => void own.set(x.id, x))
     const state = { n: 0, over: false }
@@ -156,8 +159,6 @@ export function checkShown(
     }
   }
   const range = doc.styles?.textRange
-  const allowed = range ? [String(range.min), String(range.max)] : []
-  const outside = (s: number) => !!range && (s < range.min || s > range.max)
   const byId = new Map<string, Component>(doc.components.map(c => [c.id, c]))
   /** Whether a tree holds required content: a required node, or an instance (at any depth) of a component that holds some. */
   const memo = new Map<string, boolean>()
@@ -238,20 +239,21 @@ export function checkShown(
       return l.rest ? `The part "${l.rest}" of "${l.top}"` : 'This block'
     }
     walkWithAncestors(tree, (n, up) => {
-      const range = textRangeFor(doc.styles, n.kind, n.props?.level)
-      for (const s of nodeSizes(n))
-        if (range && (s.size < range.min || s.size > range.max))
-          add(
-            sizes,
-            policy(
-              'textRange',
-              `A text size of ${s.size} is outside the site's range of ${range!.min} to ${range!.max}${locate(n.id).rest ? ` (the part "${n.id}")` : ''}.`,
-              {
-                ...place(locate(n.id), s.path),
-                allowed: [String(range.min), String(range.max)],
-              },
-            ),
-          )
+      const limit = textRangeFor(doc.styles, n.kind, n.props?.level)
+      if (limit)
+        for (const s of nodeSizes(n))
+          if (s.size < limit.min || s.size > limit.max)
+            add(
+              sizes,
+              policy(
+                'textRange',
+                `A text size of ${s.size} is outside the site's range of ${limit.min} to ${limit.max}${locate(n.id).rest ? ` (the part "${n.id}")` : ''}.`,
+                {
+                  ...place(locate(n.id), s.path),
+                  allowed: [String(limit.min), String(limit.max)],
+                },
+              ),
+            )
       if (!isReq(n, up)) return
       // a closed `details` hides what it holds, never itself
       const by = [n, ...[...up].reverse()].find(
@@ -286,12 +288,13 @@ export function checkShown(
         )
     })
   }
-  // Named text styles are not in any tree.
-  for (const s of textSizes(doc))
-    if (s.nodeId === undefined && outside(s.size)) {
+  if (!range) return required
+  const allowed = [String(range.min), String(range.max)]
+  for (const s of namedTextSizes(doc))
+    if (s.size < range.min || s.size > range.max) {
       const style = doc.styles?.text[Number(s.path.split('.')[2])]
       const id = style?.id ?? '?'
-      const has = `text style "${id}" has a text size of ${s.size}, outside the site's range of ${range!.min} to ${range!.max} (styles.textRange)`
+      const has = `text style "${id}" has a text size of ${s.size}, outside the site's range of ${range.min} to ${range.max} (styles.textRange)`
       // an author who wrote none of the text styles does not know this one
       const built = defaultSiteStyles(doc.look).text.some(
         t => canonicalJson(t) === canonicalJson(style),
@@ -301,7 +304,7 @@ export function checkShown(
         policy(
           'textRange',
           built
-            ? `The built-in ${has}. Write your own "${id}" in styles.text, or set "${s.size < range!.min ? 'min' : 'max'}" to ${s.size}.`
+            ? `The built-in ${has}. Write your own "${id}" in styles.text, or set "${s.size < range.min ? 'min' : 'max'}" to ${s.size}.`
             : `The ${has}.`,
           { path: s.path, allowed },
         ),
@@ -315,10 +318,11 @@ function liveRequired(
   doc: SiteDocument,
   registry: Registry,
   explicitOnly: boolean,
+  skip: ReadonlySet<string>,
 ) {
   const required = new Map<string, { l: Loc; text: boolean }>()
   const kept = new Set<string>()
-  for (const v of views(doc, registry, explicitOnly)) {
+  for (const v of views(doc, registry, explicitOnly, skip)) {
     // a cut tree is refused by `checkShown` when it holds required content
     if (v.over) continue
     const mine = new Set<string>()
@@ -351,8 +355,24 @@ export function droppedRequired(
   let was: Set<string>
   let now: ReturnType<typeof liveRequired>
   try {
-    was = liveRequired(before, registry, explicitOnly).kept
-    now = liveRequired(after, registry, explicitOnly)
+    // a tree the change did not touch keeps what it kept, when what it is unrolled with is the same too
+    const same = (['components', 'styles', 'look', 'fonts'] as const).every(
+      k => before[k] === after[k],
+    )
+    const roots = (d: SiteDocument) =>
+      new Map([
+        ...d.pages.map(p => [`pages.${p.id}`, p.root] as const),
+        ['header', d.header],
+        ['footer', d.footer],
+      ])
+    const had = roots(before)
+    const skip = new Set<string>()
+    if (same)
+      for (const [where, root] of roots(after))
+        if (had.get(where) === root) skip.add(where)
+    was = liveRequired(before, registry, explicitOnly, skip).kept
+    if (!was.size) return undefined
+    now = liveRequired(after, registry, explicitOnly, skip)
   } catch {
     // a document that cannot be unrolled is not the expected shape: validation reports it, and there is nothing to compare
     return undefined

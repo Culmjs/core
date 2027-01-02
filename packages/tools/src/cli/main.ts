@@ -5,13 +5,13 @@ import { join, relative, resolve, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   buildFiles,
   buildPreflight,
   buildSite,
   everyProblem,
   lossNotices,
+  openWhole,
 } from '../build/bundle.ts'
 import { readAsset } from '../folder/files.ts'
 import { parseFile } from '../folder/jsonc.ts'
@@ -35,8 +35,6 @@ import { failsCheck } from '@culmjs/core/measure'
 import { runMeasure } from '../measure/run.ts'
 import type { Browser } from '../measure/browser.ts'
 import { folderMcpOptions } from '../mcp/folderOptions.ts'
-import { createMcpServer } from '../mcp/server.ts'
-import { listenLocal } from '../mcp/http.ts'
 import { authoringSchema } from '../schema/authoring.ts'
 import { locateFinding } from '../folder/locateFinding.ts'
 import type { Finding, Report } from '@culmjs/core/measure'
@@ -155,8 +153,8 @@ const closedPipe = (e: NodeJS.ErrnoException) => {
   if (e.code !== 'EPIPE') throw e
 }
 
-/** Resolves on the first of SIGINT, SIGTERM and `also`. */
-const untilStopped = (also: Promise<unknown> = new Promise(() => {})) =>
+/** Resolves on the first of SIGINT and SIGTERM. */
+const untilStopped = () =>
   new Promise<void>(done => {
     const stop = () => {
       process.off('SIGINT', stop)
@@ -165,18 +163,18 @@ const untilStopped = (also: Promise<unknown> = new Promise(() => {})) =>
     }
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
-    void also.then(stop)
   })
+
+/** The signals that end a command that has Chrome open, with the exit code of each. */
+const SIGNALS = [
+  ['SIGHUP', 129],
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+] as const
 
 /** Runs work that opens Chrome. A signal meanwhile ends the process with 128 + its number through `process.exit`, so the browser's `exit` handler removes its temporary profile; a signal's default action would skip it. */
 async function interruptible<T>(work: () => Promise<T>): Promise<T> {
-  const on = (
-    [
-      ['SIGHUP', 129],
-      ['SIGINT', 130],
-      ['SIGTERM', 143],
-    ] as const
-  ).map(([signal, code]) => {
+  const on = SIGNALS.map(([signal, code]) => {
     const exit = () => process.exit(code)
     process.once(signal, exit)
     return [signal, exit] as const
@@ -854,7 +852,15 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       return 0
     }
 
-    const project: Project = await openProject(cwd, { plugins })
+    const opened = await (
+      command === 'build' || command === 'check' ? openWhole : openProject
+    )(cwd, {
+      plugins,
+      // only a session opens the folder again: another command would copy the site for nothing
+      cache: command === 'mcp',
+    })
+    if ('problems' in opened) return (show(opened.problems), 1)
+    const project: Project = opened
     const { loaded } = project
     // a plug-in, a block file or a data field that fails leaves no registry to serve; any other problem is the agent's to see, located
     const registryProblem = (p: Located) =>
@@ -1006,7 +1012,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
       if (widened) err(`${widened}\n`)
       // what `culm build` refuses, before any browser: media, slugs, packages, the site's own problems and fonts
-      const { problems, site } = await buildPreflight(project, {
+      const { problems, site, hashes } = await buildPreflight(project, {
         checking: true,
       })
       if (problems.length) {
@@ -1024,7 +1030,13 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         out(`${n}\n`)
       out(swapText(site.swap))
       out(surfaceText(site.surface))
-      const files = await buildFiles(project, loaded.doc!, loaded.data)
+      const files = await buildFiles(
+        project,
+        loaded.doc!,
+        loaded.data,
+        hashes,
+        site,
+      )
       const report = await interruptible(() =>
         (io.measure ?? runMeasure)({
           doc: loaded.doc!,
@@ -1037,6 +1049,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           ...(widths ? { widths: widths.map(Number) } : {}),
           states: !values['no-states'],
           files,
+          compiled: site,
           fonts: project.held.fonts,
           icons: project.held.icons,
           ...(project.config.limits ? { limits: project.config.limits } : {}),
@@ -1056,6 +1069,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
     }
 
+    // Only mcp reaches here. Keep the SDK out of every other command's startup.
+    const [{ createMcpServer }, { StdioServerTransport }] = await Promise.all([
+      import('../mcp/server.ts'),
+      import('@modelcontextprotocol/sdk/server/stdio.js'),
+    ])
     const options = Object.assign(
       await folderMcpOptions(cwd, project, values.chrome, undefined, {
         local: true,
@@ -1065,20 +1083,49 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         sections: values.sections,
       },
     )
-    const local =
-      port === undefined
-        ? undefined
-        : await listenLocal(
-            () => createMcpServer(options),
-            port,
-            line => err(`${line}\n`),
-          )
-    if (local) err(`MCP listening on http://127.0.0.1:${local.port}/\n`)
+    let local
+    if (port !== undefined) {
+      const { listenLocal } = await import('../mcp/http.ts')
+      local = await listenLocal(
+        () => createMcpServer(options),
+        port,
+        line => err(`${line}\n`),
+      )
+      err(`MCP listening on http://127.0.0.1:${local.port}/\n`)
+    }
     const server = createMcpServer(options)
+    // The SDK closes the transport on a buffer overflow, even if the
+    // client keeps stdin open. Other errors (such as bad JSON) can recover.
+    let closed = false
+    let tooLarge = false
+    const stopped = new Promise<void>(resolve => {
+      // These handlers stay after `main` returns: the process ends once what is under way, such as a commit, is done. A second signal does not
+      // wait for that; it goes through `process.exit`, so Chrome and its profile are removed even then.
+      let signals = 0
+      for (const [signal, code] of SIGNALS)
+        process.on(signal, () => {
+          if (signals++) process.exit(code)
+          resolve()
+        })
+      process.stdin.once('end', resolve)
+      server.onerror = error => {
+        tooLarge = error.message.startsWith('ReadBuffer exceeded maximum size')
+      }
+      server.onclose = () => {
+        closed = true
+        process.stdin.off('end', resolve)
+        resolve()
+      }
+    })
     await server.connect(new StdioServerTransport())
-    await untilStopped(new Promise(r => process.stdin.once('end', r)))
-    await server.close()
+    await stopped
+    // the calls under way are cancelled with the connection: a measure or a render ends its Chrome
+    if (!closed) await server.close()
     await local?.close()
+    if (tooLarge) {
+      err('An MCP request was larger than 10 MiB. Send smaller requests.\n')
+      return 1
+    }
     return 0
   } catch (e) {
     err(

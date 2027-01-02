@@ -15,6 +15,8 @@ export const CODE_LANGUAGES = {
   c: [],
   cpp: [],
   csharp: [],
+  glsl: [],
+  wgsl: [],
   php: [],
   ruby: [],
   sql: [],

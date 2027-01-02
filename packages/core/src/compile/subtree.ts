@@ -4,7 +4,7 @@ import { choices } from '../document/rules.ts'
 import { find, type Problem, type SiteDocument } from '../document/index.ts'
 import { baseCss } from '../style/baseCss.ts'
 import { fontFaceCss } from '../style/fonts.ts'
-import { baseGroups } from './baseGroups.ts'
+import { baseGroups, directedTrapCss } from './baseGroups.ts'
 import { writeHtml, type HtmlNode } from './html.ts'
 import {
   cutProblems,
@@ -95,9 +95,11 @@ function pageWideCss(
   if (!sheet.css.endsWith(sheet.rules))
     throw new Error('the page css does not end with its rules')
   const look = sheet.css.slice(0, sheet.css.length - sheet.rules.length)
+  const groups = baseGroups(site)
   return (
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
-    baseCss(baseGroups(site)) +
+    baseCss(groups) +
+    (groups.has('form') ? directedTrapCss(site) : '') +
     look +
     split(sheet.rules, new Set(p.classOf.values()), false)
   )

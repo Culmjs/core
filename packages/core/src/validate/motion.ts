@@ -21,6 +21,7 @@ import {
 } from '../document/motionSteps.ts'
 import { resolveEffect } from '../registry/effect.ts'
 import { resolveHas } from '../document/has.ts'
+import { MAX_NODES } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { dropSamples } from '../document/samples.ts'
 import {
@@ -574,10 +575,29 @@ export function checkComposedMotions(
       )
     return memo.get(t)!
   }
+  // The parts and the uses that `unrollInstances` counts in a tree: what is over the limit by them is refused without composing it.
+  const counts = new Map<Tree, { parts: number; uses: number }>()
+  const count = (t: Tree) => {
+    let n = counts.get(t)
+    if (n) return n
+    n = { parts: 0, uses: 0 }
+    for (const { w } of t.entries)
+      if (w.kind === 'instance') {
+        const of = count(c.compTrees.get(w.component!)!)
+        n.parts += of.parts
+        n.uses += of.uses + 1
+      } else if (t.comp) n.parts++
+    counts.set(t, n)
+    return n
+  }
   for (const t of trees) {
     if (!hasMotion(t)) continue
     const before = c.out.length
-    const { tree: whole, over } = composed(t)
+    const { parts, uses } = count(t)
+    const { tree: whole, over } =
+      Math.max(parts, uses) > MAX_NODES
+        ? { tree: t.root, over: true }
+        : composed(t)
     // the compiler reads each `has` entry merged into the base layer, so what is visible here is read so too
     const tree = resolveHas(whole)
     if (over) {
@@ -603,7 +623,7 @@ export function checkComposedMotions(
     }
     const scopes: StateScope[] = []
     let pinView: Map<string, Node> | undefined
-    let painted: Set<Node> | undefined
+    let painted: ReturnType<typeof paintedStrokes> | undefined
     let gpuProblems: Map<Node, string> | undefined
     walk(tree, (w, _parent, depth) => {
       const scope = (scopes[depth] = { w, parent: scopes[depth - 1] ?? null })
