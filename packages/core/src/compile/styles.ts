@@ -1076,7 +1076,7 @@ export function prepareStyles(
       }
       if (w.kind !== 'divider') return ownCss(d, over)
       const border = d.border && { ...d.border, sides: undefined }
-      return declCss(border ? { ...d, border } : d, declStyle, over).replace(
+      return ownCss(border ? { ...d, border } : d, over).replace(
         /(^|;)border:/,
         '$1border:0;border-top:',
       )

@@ -663,6 +663,17 @@ test('overscroll "auto" lets the page scroll on at the end of a block, whichever
     'overflow:auto;overscroll-behavior:var(--s-os,contain)',
   ])
     assert.ok(css.includes(part), `${part} in ${css}`)
+  // a divider writes its border by a rule of its own
+  const line = compiled(
+    siteWith([
+      n('d', 'divider', {
+        style: { base: { overflow: 'scroll-y', overscroll: 'auto' } },
+      }),
+    ]),
+  ).css
+  assert.ok(
+    line.includes('overscroll-behavior:var(--s-os,contain);--s-os:auto'),
+  )
   // a block that never says `auto` is written as before
   assert.ok(
     !compiled(
