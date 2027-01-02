@@ -1230,9 +1230,9 @@ const ONLY: Readonly<Record<string, string>> = {
 /** The name of a radio group, as the compiler writes it: never the name of something a form or the document has. */
 const GROUP = /^(r-.+|_\d+)$/
 /** The types of input the compiler writes: never a password, a file or a hidden one. */
-const INPUT = /^(text|email|search|tel|number|date|range|checkbox|radio)$/
-/** A bound or a step: a number, a day, or `any`. */
-const BOUND = /^(any|-?\d*\.?\d+(e[+-]?\d+)?|\d{4}-\d\d-\d\d)$/i
+const INPUT = /^(text|email|search|tel|number|date|time|range|checkbox|radio)$/
+/** A bound or a step: a number, a day, a time, or `any`. */
+const BOUND = /^(any|(-?|(\d\d:)+)\d*\.?\d+(e[+-]?\d+)?|\d{4}-\d\d-\d\d)$/i
 /** The attributes that hold an address. */
 export const ADDRESS = ['href', 'src', 'poster'] as const
 

@@ -240,7 +240,7 @@ test('a control size is input.size, 8 to 240 px: accepted on a text, email, pass
 
 test('input.size on a checkbox, a radio, a switch or a range is refused at its own path in every layer, since their boxes are sized in em', () => {
   const NOTE =
-    'Its input.size applies to a text, email, password, search, number, date, message or select field only: remove it, or set input to one of them.'
+    'Its input.size applies to a text, email, password, search, number, date, time, message or select field only: remove it, or set input to one of them.'
   for (const props of [
     { input: 'checkbox' },
     { input: 'radio', options: OPTS },

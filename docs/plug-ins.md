@@ -124,7 +124,7 @@ export default plugin
 
 - A block's tree is a whole one: each node has an `id`, a `kind`, a `name` and a `slot`. A page file may leave out the last two, a block may not.
 - Ids are the block's own. `insertBlock` writes them under the id of the inserted block: `title` becomes `b1.title`. Paths in `actions` use the short id. A function gets the inserted tree, so it looks for `` `${root.id}.title` ``.
-- A setting has `actions` or `fn`, never both. Take `actions` where they are enough: they are data, and Culm reads the value back by itself. A function gives both `read` and `apply`.
+- A setting has `actions` or `fn`, never both. Take `actions` where they are enough: they are data, and Culm reads the value back by itself. A function gives both `read` and `apply`. Let `read` return a value from which `apply` makes the same block again: `culm check` does so to tell a setting from a change by hand, which ends the [`allow`](overview.md#plug-ins) entries of the block. For a `textarea`, `read` returns the text as one string, though `apply` is given runs.
 - `apply` returns a new tree and changes nothing it was given. It may run more than once for one write. A number outside `min` and `max` is not refused: `apply` gets the nearest one inside, as a whole number.
 - `sample` rows show in an editor. A site gives its own rows.
 

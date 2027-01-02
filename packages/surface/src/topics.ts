@@ -54,8 +54,8 @@ export const TOPICS: Readonly<Record<string, Topic>> = {
     needs: ['form', 'field', 'button'],
     prose: [
       'name is what a field is about, one of a few words; key is your own name for it, which the form sends its value under. Two fields of a form cannot share a key.',
-      'value is what a field starts with: words, "120" in quotes for a number, a date as "2026-12-31", or the value of one of its options. Only a range takes a bare number. checked starts a checkbox or a switch ticked.',
-      'options are for a select and a radio, which need them. min, max and step are for a number, a range and a date.',
+      'value is what a field starts with: words, "120" in quotes for a number, a date as "2026-12-31", a time as "09:05", or the value of one of its options. Only a range takes a bare number. checked starts a checkbox or a switch ticked.',
+      'options are for a select and a radio, which need them. min, max and step are for a number, a range, a date and a time.',
       'hint is a line under the field that helps. error is one that says what is wrong with what was typed: set it when an answer is refused, and take it out with null.',
       'disabled shows a field or a button as not available, and what is in such a field is not sent.',
       'A message field is an area of several lines.',
@@ -119,7 +119,7 @@ export const TOPICS: Readonly<Record<string, Topic>> = {
       'A style is in a layer. base is always on; the others hold only what differs: hover, pressed, focus and current for a pointer, the keyboard and the place a person is at; dark, darkHover and darkFocus for a dark surface; tablet, md, sm and phone for a narrower one, each narrower than the one before.',
       'A colour is one of the names, "#rrggbb", or a colour of the site by its name, {"style":"<name>"}. With "alpha":0.1 in it the colour is let through; {"mix":[{"style":"<name>"},{"style":"<name>"},80]} is two mixed, 80 being the share of the second. accentSoft is a soft tint every site has.',
       'padding is a number of px, or [top, right, bottom, left]. width and height are "fit", "fill" or a length, {"n":320,"unit":"px"} or {"n":50,"unit":"%"}.',
-      'transition makes a change of layer smooth: what is colour, transform, opacity, size or all. animate is pulse, spin or shimmer, for what is not ready yet.',
+      'transition makes a change of layer smooth: what is colour, paint (the colours and the shadow), transform, opacity, size or all. animate is pulse, spin or shimmer, for what is not ready yet.',
       'null takes a style out again.',
     ],
     examples: [

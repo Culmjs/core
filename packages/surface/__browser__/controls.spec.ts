@@ -199,10 +199,11 @@ test('one patch empties a sent field that started with no value, each time it is
   }
 })
 
-test('a sent number or date is emptied the same way', async () => {
+test('a sent number, date or time is emptied the same way', async () => {
   for (const [input, v] of [
     ['number', '5'],
     ['date', '2027-05-14'],
+    ['time', '09:05'],
   ] as const) {
     const s = await shown(field('item', { input }))
     for (const value of ['', null, '']) {
@@ -266,4 +267,33 @@ test('a control inside a disabled fieldset is not sent', async () => {
   )
   await run(`window.root.querySelector('fieldset').disabled = true`)
   assert.deepEqual(await submit(), { a: '' })
+})
+
+test('a time field reports 09:05, 23:59 and empty optional values, and enforces bounds', async () => {
+  await shown(
+    field('start', {
+      input: 'time',
+      min: '09:05',
+      max: '23:59',
+      step: 900,
+      value: '09:05',
+      required: true,
+    }),
+    field('end', { input: 'time' }),
+  )
+  assert.deepEqual(await submit(), { start: '09:05', end: '' })
+  await type('end', '23:59')
+  assert.deepEqual(await submit(), { start: '09:05', end: '23:59' })
+  // invalid 24:00 is emptied by the browser; optional field submits empty string
+  await run(`at('end').value = '24:00'`)
+  assert.equal(await read(`at('end').value`), '')
+  assert.deepEqual(await submit(), { start: '09:05', end: '' })
+  // below min blocks submit
+  await run(`at('start').value = '09:00'`)
+  const before = (await p.events()).length
+  await run(`window.root.querySelector('[data-id=go]').click()`)
+  assert.equal((await p.events()).length, before)
+  // valid stepped value submits
+  await run(`at('start').value = '09:20'`)
+  assert.deepEqual(await submit(), { start: '09:20', end: '' })
 })
