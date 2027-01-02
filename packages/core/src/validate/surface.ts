@@ -844,6 +844,16 @@ export function surfaceProblems(
       )
     if (isObj(p.pattern) && p.pattern.cursor !== undefined)
       no('cursor', 'a pattern that follows the pointer', 'props.pattern.cursor')
+    if (
+      isObj(w.style) &&
+      isObj(w.style.base) &&
+      w.style.base.arrow !== undefined
+    )
+      no(
+        'overlay',
+        'a block that points at the button of a popover',
+        'style.base.arrow',
+      )
     // the arrow keys are the base script's, which a surface does not run; a plug-in kind keeps its own `keys`
     if (
       ['box', 'row', 'column', 'list'].includes(kind as string) &&

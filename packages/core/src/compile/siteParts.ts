@@ -21,6 +21,7 @@ import {
   startsOf,
 } from './siteElements.ts'
 import { sortKey } from '../data/sortKey.ts'
+import { arrowRule } from './anchor.ts'
 import { valueChoices } from '../document/choices.ts'
 import { followIn } from '../document/follows.ts'
 import { rowMarks } from './rows.ts'
@@ -70,6 +71,7 @@ export const SITE_PARTS = {
   sitePrint,
   siteIsland,
   anchored,
+  arrowRule,
   appearPulses,
   backdropFade,
   backdropFill,

@@ -292,6 +292,8 @@ export type Decl = Partial<{
     gap?: number
     width?: 'button' | 'min-button'
   }
+  /** Inside a popover layer with an `anchor`: the block sits on the edge of the layer that faces the button, level with the button, also after the browser moved the layer to the other side. Base layer only; its rule is written by compile/anchor.ts. */
+  arrow: true
   bgImage: AssetId
   /** A fill painted only inside the border, so a border with an alpha shows the page through it and not the fill. */
   bgClip: 'padding'

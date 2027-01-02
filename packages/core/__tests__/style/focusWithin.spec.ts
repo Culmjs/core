@@ -37,6 +37,7 @@ const BASE_ONLY = [
   'fitWidth',
   'unitHover',
   'queryWidth',
+  'arrow',
 ]
 const RING_CSS = 'box-shadow:0px 0px 0px 3px #3b82f680'
 const live = (nodes: Node[]): SiteDocument => siteWith(nodes)
