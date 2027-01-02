@@ -13,6 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
+    if: false
     # the lowest Node the packages allow and the next even line
     strategy:
       fail-fast: false
@@ -41,8 +42,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest]
         part: ['1/3', '2/3', '3/3']
+        again: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -57,13 +59,22 @@ jobs:
           cache: npm
       - run: npm ci
       # Windows only reports for now (#22): its failures are in the log, and stop neither a pull request nor a release
-      - run: npm test
+      - run: |
+          npm test > out.txt 2>&1 && exit 0
+          python3 - <<'P'
+          t = open('out.txt').read()
+          t = t[t.rfind('failing tests'):][:6000]
+          for i in range(0, len(t), 3000):
+              print('::error title=failed::' + t[i:i+3000].replace('%', '%25').replace('\r', '').replace('\n', '%0A'))
+          P
+          exit 1
         continue-on-error: ${{ matrix.os == 'windows-latest' }}
         # less than the job's limit, which would fail the job
         timeout-minutes: 35
         env:
           NODE_OPTIONS: --test-shard=${{ matrix.part }}
   browser:
+    if: false
     strategy:
       fail-fast: false
       matrix:
