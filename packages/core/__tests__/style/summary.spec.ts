@@ -102,7 +102,7 @@ test('summary takes padding, radius, bg, color, underline and shadow, each in th
     )
   assert.equal(
     hint('summary'),
-    '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?,"gap"?,"transition"?}, each in the form of its own decl, but a transition is {"what":"colour"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine","delay"?:0 to 2000} (it plays nothing else on a summary, and takes no opening); at least one; a details only, for example {"padding":16,"shadow":"soft"}',
+    '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?,"gap"?,"transition"?}, each in the form of its own decl, but a transition is {"what":"colour"|"paint"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine","delay"?:0 to 2000} (it plays nothing else on a summary, and takes no opening); at least one; a details only, for example {"padding":16,"shadow":"soft"}',
   )
   for (const bad of [
     {},
@@ -1753,8 +1753,8 @@ test('a surface takes a summary gap and transition as a site does', () => {
 const WHAT_SAY = (path: string, what: string) =>
   `Its ${path}.summary.transition.what "${what}" plays nothing: a summary has no transform, opacity or size to change. Use "colour" for its colours or "all" for its colours and its ring.`
 
-test('a summary transition that changes nothing a summary has is refused at its what: transform, opacity and size; colour and all play', () => {
-  for (const what of ['colour', 'all'])
+test('a summary transition that changes nothing a summary has is refused at its what: transform, opacity and size; colour, paint and all play', () => {
+  for (const what of ['colour', 'paint', 'all'])
     assert.deepEqual(
       said(
         inPage(
@@ -1803,13 +1803,13 @@ test('a summary transition that changes nothing a summary has is refused at its 
       ],
     ],
   )
-  // the authoring schema lists the two that play
+  // the authoring schema lists the three that play
   const t = (
     DECL_SCHEMAS.summary as {
       properties: Record<string, { properties: { what: { enum: string[] } } }>
     }
   ).properties.transition
-  assert.deepEqual(t.properties.what.enum, ['colour', 'all'])
+  assert.deepEqual(t.properties.what.enum, ['colour', 'paint', 'all'])
 })
 
 test('a surface refuses a summary transition that plays nothing as a site does', () => {
@@ -1902,7 +1902,7 @@ test('a summary transition with a what that is not one of the choices gets the u
   assert.deepEqual(at('bounce'), [['style.base.summary', false]])
   assert.deepEqual(at('size'), [['style.base.summary.transition.what', true]])
   assert.equal(
-    hint('summary').includes('"what":"colour"|"all"'),
+    hint('summary').includes('"what":"colour"|"paint"|"all"'),
     true,
     hint('summary'),
   )

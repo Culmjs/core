@@ -397,6 +397,8 @@ export const EASES: Record<Ease, string> = {
 }
 export const TRANSITIONS = {
   colour: 'color,background-color,border-color',
+  // all that a focus ring or a hover changes, and nothing that takes room
+  paint: 'color,background-color,border-color,box-shadow',
   transform: 'transform',
   opacity: 'opacity',
   size: 'width,height',
@@ -1054,7 +1056,7 @@ export const PROPS = {
   // Written on the summary by compile/styles.ts, never in the details' own rule: each key goes through its own decl's check and CSS (`declCss` below), so the summary's `shadow` is a ring the focus guard reads (validate/focusMark.ts).
   summary: {
     forms:
-      '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?,"gap"?,"transition"?}, each in the form of its own decl, but a transition is {"what":"colour"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine","delay"?:0 to 2000} (it plays nothing else on a summary, and takes no opening); at least one; a details only',
+      '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?,"gap"?,"transition"?}, each in the form of its own decl, but a transition is {"what":"colour"|"paint"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine","delay"?:0 to 2000} (it plays nothing else on a summary, and takes no opening); at least one; a details only',
     example: { padding: 16, shadow: 'soft' },
     check: (v: unknown): Record<string, unknown> | undefined => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, [...SUMMARY_KEYS]))
@@ -1852,7 +1854,7 @@ export const PROPS = {
   },
   transition: {
     forms:
-      '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine"|"ease","delay"?:0 to 2000,"opening"?:true}',
+      '{"what":"colour"|"paint"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine"|"ease","delay"?:0 to 2000,"opening"?:true}',
     example: { what: 'all', ms: 200, ease: 'smooth' },
     check: (v: unknown) => {
       if (

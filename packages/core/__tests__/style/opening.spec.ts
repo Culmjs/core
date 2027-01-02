@@ -108,7 +108,7 @@ test('opening is one optional key of a transition: true, and nothing else', () =
     MS('all', { opening: true }),
   )
   const forms =
-    '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine"|"ease","delay"?:0 to 2000,"opening"?:true}'
+    '{"what":"colour"|"paint"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine"|"ease","delay"?:0 to 2000,"opening"?:true}'
   assert.equal(PROPS.transition.forms, forms)
   for (const bad of [false, 1, 'yes', null, {}, [true]])
     assert.match(
