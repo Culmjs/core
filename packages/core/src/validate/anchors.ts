@@ -137,6 +137,7 @@ const KEEPS = [
   'flip',
   'filter',
   'blur',
+  'backdropBlur',
   'animate',
   'follow',
   'clip',

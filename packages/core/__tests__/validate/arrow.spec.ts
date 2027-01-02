@@ -92,6 +92,7 @@ test('a block around it that moves, filters or cuts would lose the button, so it
   for (const [key, style] of [
     ['scale', { base: { ...ANCHOR, scale: 0.9 }, open: { scale: 1 } }],
     ['blur', { base: { ...ANCHOR, blur: 4 } }],
+    ['backdropBlur', { base: { ...ANCHOR, backdropBlur: 8 } }],
     ['clip', { base: { ...ANCHOR, clip: 'circle' } }],
   ] as [string, Style][])
     assert.deepEqual(said(layer(style, arrow())), [
