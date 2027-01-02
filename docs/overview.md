@@ -656,6 +656,16 @@ A `row`, `column`, `box` or `list` takes `props.keys: "arrows"` (its only value)
 - **Not built**: roles, a typeahead (a letter that jumps to an item), and a disabled menu item that the arrow keys stop at (a button with `disabled` is passed over; a button that sets a command with `opens` may carry a click trigger that sets a state or goes to a page, but no `open` or `close` action, and no link unless its command is `close`).
 - A surface does not run the base script, so it refuses `keys` (`surface.trigger`, [app/surfaces.md](app/surfaces.md)).
 
+#### A key that presses a button
+
+A `button` takes `props.shortcut`: with `"mod+b"`, Ctrl and B (Cmd and B on a Mac) press the button from anywhere on the page, so the key does what a click on it does: it opens a sidebar, changes a state, sends a form or follows a link.
+
+- **The keys** are `mod+` and one of `b`, `d`, `e`, `f`, `g`, `i`, `j`, `k`, `o`, `p`, `s` and `u`. The other letters are refused: the browser or the system keeps them (a new tab, reload, the address), or a text field needs them (copy, paste, undo). `mod+f` and `mod+p` take the place of the browser's find and print.
+- **Which button.** The first one with that key that shows and is not disabled, so a button for a phone and one for a desktop may share a key. With a modal dialog open, only a button inside the one on top. While a button with the key shows, the browser's own action for it stays away, also where the button cannot be pressed.
+- **Where it does nothing.** In a place where text is edited with its own bold and italic, and when a script of the page has used the key already.
+- **Screen readers** are told the keys by `aria-keyshortcuts`. Nothing shows them to others: say them in the label, a tip or a `kbd` run.
+- With scripts off the key does nothing and the button works as before. A surface does not run the base script, so it refuses `shortcut` (`surface.trigger`, [app/surfaces.md](app/surfaces.md)).
+
 #### Layers that open on hover
 
 A layer can open on hover: a `button` whose command shows a popover (`toggle-popover` or `show-popover`, on a `popover-auto` or a `popover-manual` layer) takes `props.openOn: "hover"` (its only value) and then also opens the layer when a mouse rests on it for 150 ms or the keyboard focus comes to it. The layer stays open while the mouse is on the button, on the layer or on one opened from it, while it moves from one towards the other, and while the keyboard focus is on the button or in the layer; 300 ms after that it closes.

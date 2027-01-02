@@ -28,6 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Scrolling blocks take `scrollbarGutter` (`"stable"` or `"auto"`, writing `scrollbar-gutter`) in [blocks that scroll](docs/overview.md#blocks-that-scroll), on every kind that takes `overflow` and every layer except the paint-only ones (`darkHover`, `darkFocus`, `focusWithin` and `disabled`), so classic scrollbars can reserve gutter room without shifting content width (part of [#123](https://github.com/Culmjs/core/issues/123)).
 - `overscroll` also takes `"auto"`, so the page scrolls on at the end of an [`overflow: "scroll-y"` block](docs/overview.md#blocks-that-scroll) (part of [#123](https://github.com/Culmjs/core/issues/123)).
 - `"navigation": "prefetch"` has Chrome and Edge [fetch the next page as a link is pressed](docs/app/policy.md#fetching-the-next-page-as-a-link-is-pressed), so it opens sooner. It is off unless you set it ([#84](https://github.com/Culmjs/core/issues/84)).
+- A `button` takes [`props.shortcut`](docs/overview.md#a-key-that-presses-a-button), such as `"mod+b"`: Ctrl and the letter, or Cmd and the letter on a Mac, press it from anywhere on the page, to open a sidebar or a search (part of [#123](https://github.com/Culmjs/core/issues/123)).
 
 ### Changed
 

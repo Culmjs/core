@@ -244,6 +244,8 @@ const sel = (options: string[]): PropField => ({ type: 'select', options })
 const pattern: PropField = { type: 'pattern' }
 /** The arrow keys, Home and End move focus between the buttons and links inside the container (the base script's keys part). A tab list already does, and refuses it. */
 const keys: PropField = sel(['arrows'])
+/** The keys that press a button, with Ctrl (Cmd on a Mac): letters that no browser keeps for itself and no text field needs. */
+const SHORTCUTS = 'bdefgijkopsu'.split('').map(x => `mod+${x}`)
 /** The pointer's place, written on the container for the `follow` and `spotlight` styles of the blocks in it (scripts/pointerHost.ts). Unlisted: the one-line kind listings and the surface description it would grow are pinned. */
 const track: PropField = {
   type: 'track',
@@ -811,6 +813,11 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         hint: 'a button that is on or off (aria-pressed), with the current layer as its look while on; it follows the state its click sets or toggles, or the site value it sets',
       },
       disabled,
+      shortcut: {
+        ...sel(SHORTCUTS),
+        unlisted: true,
+        hint: 'a key that presses the button from anywhere on the page: mod is Ctrl, or Cmd on a Mac',
+      },
       // `button`: a link-less button in a form does not submit it; `submit`: a button that closes a dialog (`command: "close"`) in a form also submits it
       type: {
         ...sel(['button', 'submit']),
