@@ -119,7 +119,7 @@ export const TOPICS: Readonly<Record<string, Topic>> = {
       'A style is in a layer. base is always on; the others hold only what differs: hover, pressed, focus and current for a pointer, the keyboard and the place a person is at; dark, darkHover and darkFocus for a dark surface; tablet, md, sm and phone for a narrower one, each narrower than the one before.',
       'A colour is one of the names, "#rrggbb", or a colour of the site by its name, {"style":"<name>"}. With "alpha":0.1 in it the colour is let through; {"mix":[{"style":"<name>"},{"style":"<name>"},80]} is two mixed, 80 being the share of the second. accentSoft is a soft tint every site has.',
       'padding is a number of px, or [top, right, bottom, left]. width and height are "fit", "fill" or a length, {"n":320,"unit":"px"} or {"n":50,"unit":"%"}.',
-      'transition makes a change of layer smooth: what is colour, transform, opacity, size or all. animate is pulse, spin or shimmer, for what is not ready yet.',
+      'transition makes a change of layer smooth: what is colour, paint (the colours and the shadow), transform, opacity, size or all. animate is pulse, spin or shimmer, for what is not ready yet.',
       'null takes a style out again.',
     ],
     examples: [

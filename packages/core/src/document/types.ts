@@ -322,9 +322,9 @@ export type Decl = Partial<{
       'soft' | 'strong' | ShadowLayerValue | { style: string } | ShadowLayer[]
     /** The room between the words and the marker or icon, as a container's `gap`; only where the summary is a row (an icon or a drawn marker). */
     gap?: Space
-    /** As a node's `transition`, without `opening`: the summary's colours and ring fade (`colour` or `all`; the other `what` values play nothing on a summary and are refused). An underline appears at once. */
+    /** As a node's `transition`, without `opening`: the summary's colours and ring fade (`colour`, `paint` or `all`; the other `what` values play nothing on a summary and are refused). An underline appears at once. */
     transition?: {
-      what: 'colour' | 'all'
+      what: 'colour' | 'paint' | 'all'
       ms: number
       ease: Ease
       delay?: number
@@ -461,7 +461,7 @@ export type Decl = Partial<{
   overflowWrap: 'anywhere' | 'normal'
   balance: boolean
   transition: {
-    what: 'colour' | 'transform' | 'opacity' | 'size' | 'all'
+    what: 'colour' | 'paint' | 'transform' | 'opacity' | 'size' | 'all'
     ms: number
     ease: Ease
     delay?: number
