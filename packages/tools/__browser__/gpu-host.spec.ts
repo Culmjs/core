@@ -979,7 +979,8 @@ test('the real mixed page pays for one host for builtin and checked custom owner
   // and 304 fewer: the pattern script and its separator, on a page with no pattern field
   // and 117 more: all parts of a motion go on with one start when it comes into view, 6,077 to 6,194 B
   // and 34 more: the host leaves a region at its background when the page is refused a canvas context
-  assert.equal(host + inline, 19818)
+  // and 650 more: the scripts share no names, so they are longer but smaller once compressed (#90): states 274, timeline 350, loader 26
+  assert.equal(host + inline, 20468)
   assert.equal(c.html.match(/"builtin":/g)?.length, 1)
   assert.deepEqual(
     [...c.html.matchAll(/ data-gpu-run="([^"]+)"/g)].map(m => m[1]),

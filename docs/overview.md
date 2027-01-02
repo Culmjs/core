@@ -178,7 +178,7 @@ A page is a tree of nodes. A node has:
     - `{ scheme: "light" | "dark" | "auto" | "toggle" }` makes the site light, dark or automatic (the visitor's own setting), or flips it from what shows now.
       - **A button** naming `light`, `dark` or `auto` is `aria-pressed="true"` when it is the chosen one and `"false"` otherwise; a `toggle` button has no `aria-pressed`.
       - **What it changes.** It replaces the `s-scheme-<which>` class of `.s-site`, which the look's dark colours already follow, and sets `color-scheme` on the root (`light dark` for automatic). Without a button, a page whose scheme is dark (fixed, or automatic on a system set to dark) declares `color-scheme: dark` in its CSS, so its form controls and scroll areas are dark too.
-      - **The choice is kept** in `localStorage` under `culm-scheme` and applied again before a page that has a scheme button paints: a small inline script (275 bytes, counted in the page's `tools` script bytes and listed as `scheme` in the manifest's `scripts`, its hash in the page's policy) follows the site and applies a stored `light`, `dark` or `auto`; any other stored value, or storage that is blocked, leaves the scheme the page was written with.
+      - **The choice is kept** in `localStorage` under `culm-scheme` and applied again before a page that has a scheme button paints: a small inline script (276 bytes, counted in the page's `tools` script bytes and listed as `scheme` in the manifest's `scripts`, its hash in the page's policy) follows the site and applies a stored `light`, `dark` or `auto`; any other stored value, or storage that is blocked, leaves the scheme the page was written with.
       - **A page with no scheme button** has no such script and does not apply it, so put the buttons in the header to keep the choice on every page.
       - **Pages that change in place.** On a site with `navigation: "swap"` a page with these actions still changes in place, as long as its scripts fit `appScripts` together with `nav.js`; else it loads in full.
     - Buttons side by side that `set` one state, one to each of its values (the value it starts on may have none, and a disabled button may stand for one), are the choices of that state: each says whether it is the chosen one (`aria-pressed`), and its `current` layer shows while it is. A lone button, the steps of a wizard, buttons that the state itself hides, and buttons that each open a panel when none is open at first say nothing; give one `pressed` where it is true of it.
@@ -667,7 +667,7 @@ A layer can open on hover: a `button` whose command shows a popover (`toggle-pop
 - **A link or a submit.** A button with a `link`, or one of `type: "submit"`, takes `opens` and `openOn` and no `command`: a hover card on a link, a tooltip on a submit. The mouse and the keyboard focus open its layer as above, and its click stays its own: the link goes to its page, the form is sent. A finger, and a visitor with scripts off, never see such a layer, so it must not hold the only copy of anything.
 - Such a button is written with `data-hover="<the layer's id>"`.
 - **Refused.** Anywhere else it is refused at `props.openOn` (`Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or give it a link beside its opens, or remove openOn.`), and on a surface under `surface.overlay`, as `opens` and `command` are.
-- **In the page.** A button with a `command` is written with `data-hover`, and a page with a button of either kind, and only that page, adds 3,018 bytes to its base script.
+- **In the page.** A button with a `command` is written with `data-hover`, and a page with a button of either kind, and only that page, adds 3,416 bytes to its base script.
 - **With `opening`.** A layer with `transition.opening` closes as it does after a click: it counts as closed the moment it starts to, so the mouse on a fading layer does not hold it, and a new visit to the button opens it again.
 
 ## Shapes and placement
@@ -863,7 +863,7 @@ registry.limits // { depth: 17, appScripts: 21000 }
 | Limit        | Default | Allowed                                |
 | ------------ | ------- | -------------------------------------- |
 | `depth`      | 12      | a whole number, 12 to 32               |
-| `appScripts` | 12,282  | a whole number, 12,282 to 48,000 bytes |
+| `appScripts` | 13,508  | a whole number, 13,508 to 48,000 bytes |
 
 Any other value, or another key, makes `createRegistry` throw (`Registry refused: limits.depth must be a whole number from 12 to 32.`). A limit can only be raised: the defaults are the lowest values. The validator, `compilePage`, `compileSite` and `compileSurface` all read the registry's limits, so a node nested deeper than 12 is checked like any other. `CompileOptions.limits` and the MCP `limits` op take `css` only. A folder's `culm.json` `limits` may also set `depth` and `appScripts`, which go to the registry it makes; an agent cannot write either. A registry made with no `limits` behaves as in 0.0.1-beta.2.
 
@@ -1240,11 +1240,11 @@ Each of these validates first. If the document, the rows or an option has a prob
 
 | Script    | Size             | Included when                                                     |
 | --------- | ---------------- | ----------------------------------------------------------------- |
-| base      | 105–26,731 bytes | only the parts the page uses: keys, hover, forms, layers, tabs, … |
-| states    | 3,947 bytes      | a node on the page uses states or triggers                        |
-| pictures  | 1,383 bytes      | a picture waits in a block that scrolls, a layer or a tab         |
-| timeline  | 6,297–10,368 B   | the rendered page needs the motion host                           |
-| gpuLoader | 892 bytes        | the page renders GPU/WASM regions in main                         |
+| base      | 105–27,129 bytes | only the parts the page uses: keys, hover, forms, layers, tabs, … |
+| states    | 4,221 bytes      | a node on the page uses states or triggers                        |
+| pictures  | 1,428 bytes      | a picture waits in a block that scrolls, a layer or a tab         |
+| timeline  | 6,647–10,986 B   | the rendered page needs the motion host                           |
+| gpuLoader | 918 bytes        | the page renders GPU/WASM regions in main                         |
 | gpuHost   | 8,177 bytes      | lazy `_culm/gpu.js` asset (loaded via SRI)                        |
 
 - A site can opt into five more scripts, each its own file loaded with an integrity hash, only on a page that uses it:
@@ -1301,35 +1301,35 @@ The inline scripts and the opt-in script files are built with esbuild's `es2017`
 | CSS per page (a site can change it: `limits.css` in `culm.json`)                        | 40,000 bytes                |
 | Elements per page (the skip link and the cookie prompt are not counted)                 | 2,000                       |
 | Nesting depth                                                                           | 12                          |
-| Live, navigation, islands, pointer and tools scripts, island modules and frame runtimes | 12,282 bytes (`appScripts`) |
+| Live, navigation, islands, pointer and tools scripts, island modules and frame runtimes | 13,508 bytes (`appScripts`) |
 | Tool script (`toolScript`), checked when its plug-in registers                          | 3,456 bytes                 |
 
 A host can raise the nesting depth and `appScripts` for every page it builds ([Plug-ins](#plug-ins)); the table gives the defaults.
 
-Sizes are raw minified bytes. Culm's own script sizes are reported per page, in `stats.scriptBytes`, and not capped. Shader source counts the final text shipped, one trailing newline per definition. The 512-byte raw / 684-byte base64 WASM module ceilings are enforced when an effect is registered, not per page. `compilePage` reports a page that passes a ceiling as a `RESOURCE_LIMIT_EXCEEDED` problem, with the figure in `measured` and the ceiling in `limit`, and returns its real figures in `stats`. A page nested past the depth ceiling as written is refused by the validator instead (`This layout is nested more than 12 deep.`, at the first node past it); a page that passes it only once its components are filled in is built and reported at `depth`.
+Sizes are raw minified bytes: a page is checked as it is built, where Culm cannot compress. A visitor downloads less, and Culm's own scripts are written to be small once they are compressed. Culm's own script sizes are reported per page, in `stats.scriptBytes`, and not capped. Shader source counts the final text shipped, one trailing newline per definition. The 512-byte raw / 684-byte base64 WASM module ceilings are enforced when an effect is registered, not per page. `compilePage` reports a page that passes a ceiling as a `RESOURCE_LIMIT_EXCEEDED` problem, with the figure in `measured` and the ceiling in `limit`, and returns its real figures in `stats`. A page nested past the depth ceiling as written is refused by the validator instead (`This layout is nested more than 12 deep.`, at the first node past it); a page that passes it only once its components are filled in is built and reported at `depth`.
 
 The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm/islands.js`, `_culm/pointer.js` and one file of list tools, each loaded with an integrity hash), loaded only on a page that opts in, and count against `appScripts`, not the shared scripts. At the time of writing they are:
 
 | File                  | Bytes |
 | --------------------- | ----- |
-| `_culm/live.js`       | 5,044 |
-| `_culm/nav.js`        | 2,499 |
-| `_culm/islands.js`    | 2,852 |
-| `_culm/pointer.js`    | 1,036 |
-| `_culm/page.js`       | 1,480 |
-| `_culm/list-tools.js` | 2,574 |
-| `_culm/tools.js`      | 3,693 |
+| `_culm/live.js`       | 5,466 |
+| `_culm/nav.js`        | 2,701 |
+| `_culm/islands.js`    | 3,035 |
+| `_culm/pointer.js`    | 1,065 |
+| `_culm/page.js`       | 1,594 |
+| `_culm/list-tools.js` | 2,909 |
+| `_culm/tools.js`      | 4,229 |
 
-On a site with a list that loads `every` few seconds, `_culm/live.js` is 5,319 bytes on each page, 275 more. A page has one of the three files of list tools, with 275 bytes more when it has a scheme button. A frame's runtime is 714 bytes for each frame on a page.
+On a site with a list that loads `every` few seconds, `_culm/live.js` is 5,787 bytes on each page, 321 more. A page has one of the three files of list tools, with 276 bytes more when it has a scheme button. A frame's runtime is 734 bytes for each frame on a page.
 
-- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 10,395, so a page with them passes the default `appScripts` of 12,282 until its island modules and frames add 1,888 bytes. Live, islands, pointer and `tools.js` are 12,625 (12,900 with a scheme button), over 12,282 before any module or frame; with `page.js` they are 10,412.
+- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 11,202, so a page with them passes the default `appScripts` of 13,508 until its island modules and frames add 2,307 bytes. Live, islands, pointer and `tools.js` are 13,795 (14,071 with a scheme button), over 13,508 before any module or frame; with `page.js` they are 11,160.
 - A host raises `limits.appScripts` ([Plug-ins](#plug-ins)); a folder site sets it in `culm.json`. See [app/live-data.md](app/live-data.md).
 
 The tool script (`_culm/agent.js`) is also a separate file with an integrity hash; its bytes are reported and are not counted against `appScripts`, and it is held to 3,456 bytes when its plug-in registers.
 
-The page-view beacon (`_culm/beacon.js`, 760 bytes) is a sixth file of its own and is not one of the app scripts: a site that names Plausible or Umami in `culm.json` loads it on every page, it is reported as its own `beacon` row, and it counts in neither `appScripts` nor the shared scripts. A site without it has no such file, no such row and a page byte for byte as before.
+The page-view beacon (`_culm/beacon.js`, 763 bytes) is a sixth file of its own and is not one of the app scripts: a site that names Plausible or Umami in `culm.json` loads it on every page, it is reported as its own `beacon` row, and it counts in neither `appScripts` nor the shared scripts. A site without it has no such file, no such row and a page byte for byte as before.
 
-The vendor loader (`_culm/vendors.js`, 2,230 bytes) is one more file of its own, outside `appScripts` and the shared scripts, with its own reported `vendors` row. A site that names `analytics.vendors` (Google Analytics 4, Tag Manager, Meta Pixel, Fathom or Cloudflare Web Analytics) with `"widenPolicy": true` loads it on every page.
+The vendor loader (`_culm/vendors.js`, 2,394 bytes) is one more file of its own, outside `appScripts` and the shared scripts, with its own reported `vendors` row. A site that names `analytics.vendors` (Google Analytics 4, Tag Manager, Meta Pixel, Fathom or Cloudflare Web Analytics) with `"widenPolicy": true` loads it on every page.
 
 - Its settings are `data-` attributes on its own tag, so no inline script is written and swap stays on; it writes each vendor's documented bootstrap and inserts the vendor's own `<script>`, which `script-src` lists by host.
 - **The table of vendors** is public and frozen, like `EMBEDS`: `VENDORS` comes from `@culmjs/core/document` (and `@culmjs/core`), one row for each vendor with the ID pattern and the `script`, `connect`, `img` and `frame` origins the policy is built from, so a person types an ID and never an origin.

@@ -7,12 +7,12 @@ export const MEASURE_PROBE_MAX = 24_576
 /** The most hits one plug-in's measure checks may return for one page in one direction; past it the rest are not read and the run is incomplete. */
 export const MEASURE_HITS_MAX = 200
 
-/** The two ceilings a host may raise when it makes its registry. Each defaults to the lowest value of its range, the beta.2 ceiling (`appScripts`: 12,000 to 12,073 in 0.0.1-beta.9, R03 one state write through `d._P`, ruling 12 dark island tokens; owner ceiling ruling 2026-12-13; to 12,282 after it, a timed list that keeps the focus of its links). */
+/** The two ceilings a host may raise when it makes its registry. Each defaults to the lowest value of its range, the beta.2 ceiling (`appScripts`: 12,000 to 12,073 in 0.0.1-beta.9, R03 one state write through `d._P`, ruling 12 dark island tokens; owner ceiling ruling 2026-12-13; to 12,282 after it, a timed list that keeps the focus of its links; to 13,508 when the scripts stopped sharing repeated names, which made them longer but smaller once compressed: a mix of scripts that fitted still fits). */
 export const HOST_LIMITS = {
   /** Nesting depth of a page, as written and once its components are filled in. */
   depth: { from: MAX_DEPTH, to: 32 },
   /** Live, navigation and islands scripts, island modules and frame runtimes of a page, together, in bytes. */
-  appScripts: { from: 12_282, to: 48_000 },
+  appScripts: { from: 13_508, to: 48_000 },
 } as const
 
 /** What a host passes to `createRegistry` to raise a ceiling. Absent keys keep their default. */

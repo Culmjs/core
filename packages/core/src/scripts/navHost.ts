@@ -12,7 +12,7 @@ type J = any
  * page also has is moved into the new page, not replaced.
  * The inline text is one string the compiler hashed, so it cannot be cut: the email listeners on `document` that it adds (which cannot be
  * deduped) are kept out by hiding `addEventListener` while it runs, once this page has them. Keep it plain: the minified text must
- * stay within the 2,500 byte budget. After the swap (a click, back or forward) it dispatches `culm:nav` on `document`, once, with
+ * stay within the 1,350 byte budget, with Brotli. After the swap (a click, back or forward) it dispatches `culm:nav` on `document`, once, with
  * the new title and address in place; `pushState` runs after the title is replaced and before the new page goes in, so a listener on the history reads the new title and a relative address in the new page resolves against its own address.
  */
 export function hostNav(d: Document, w: Window & typeof globalThis): void {

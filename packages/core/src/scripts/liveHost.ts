@@ -23,7 +23,7 @@ type H = HTMLElement & {
  * Everything the page's request needs goes through `win` so a test can stand in for it. No text is ever written as markup:
  * rows are copies of the `<template>` row filled by `textContent` and `setAttribute`, and an address is checked before it is set.
  * `win.__culm = { get, set, load, scan }` is for the navigation script and the islands.
- * Keep it plain: the minified text must stay within the 6,000 byte budget.
+ * Keep it plain: the minified text must stay within the 3,000 byte budget, with Brotli.
  */
 export function hostLive(d: Document, w: Window & typeof globalThis): void {
   // a second run (or a page that already has the script) leaves the first one in charge
