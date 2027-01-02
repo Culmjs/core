@@ -1413,3 +1413,15 @@ test('the CSS of a declaration has one order, whatever the order of its keys, an
   assert.equal(declCss({ nope: 1, ...turned } as never, ctx), css)
   assert.equal(css.match(/transform:/g)?.length, 1)
 })
+
+test('a transition of "paint" fades the colours and the shadow, and nothing that moves or measures', () => {
+  const transition = { what: 'paint', ms: 200, ease: 'smooth' } as const
+  assert.deepEqual(checkStyle('box', { base: { transition } }).problems, [])
+  assert.match(
+    declCss(
+      { transition },
+      { fileUrl: () => undefined, fontFamily: () => 'x' },
+    ),
+    /^transition-property:color,background-color,border-color,box-shadow;/,
+  )
+})

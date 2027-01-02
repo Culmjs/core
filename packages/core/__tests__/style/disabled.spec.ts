@@ -168,7 +168,7 @@ test('value is the text a text input starts with: accepted on text, email, searc
 
 test('a text input takes value as text, a number input as the text of a number and a date input as a day, and each bad one is told what to write', () => {
   const TEXT =
-    'A text, email, search, number, date or message field takes value as text, what it starts with: write it in quotes.'
+    'A text, email, search, number, date, time or message field takes value as text, what it starts with: write it in quotes.'
   for (const props of [
     {},
     { input: 'text' },

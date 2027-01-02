@@ -439,6 +439,7 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
   )
   assert.ok(await refused({ id: 'b', kind: 'box', props: { layer: 'dialog' } }))
   for (const [input, more] of Object.entries({
+    time: { min: '09:05', max: '23:59', step: 900, value: '09:05' },
     select: { options: OPTIONS_EXAMPLE },
     radio: { options: OPTIONS_EXAMPLE },
     checkbox: { checked: true },
@@ -871,11 +872,15 @@ test('the topic of a kind has every setting a surface takes, with its values', (
     assert.ok(r.ok)
     return r.text
   }
+  assert.match(of('field'), /\n- input: [^\n]*\btime\b/)
   assert.match(of('field'), /\n- hint: text, at most 200 characters\n/)
   assert.match(of('field'), /\n- rows: number, 1 to 20\. /)
   assert.match(of('menu'), /\n- which: menu, footer, languages\n/)
   assert.match(of('details'), /\n- open: true or false/)
   assert.doesNotMatch(of('field'), /password|\n- post/)
+  // a surface announces its own changes, so it refuses the role `status`
+  for (const kind of ['row', 'column', 'grid', 'box'])
+    assert.match(of(kind), /\n- role: toolbar, group\n/, kind)
   assert.doesNotMatch(of('box'), /\n- (layer|open|track|keys|tag):/)
   // a list that searches the pages of a site, and a menu under some of them
   assert.doesNotMatch(of('list'), /\n- search:/)
