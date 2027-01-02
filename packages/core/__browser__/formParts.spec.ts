@@ -2421,3 +2421,49 @@ test('after Back a field that asks for no autocomplete follows its value, and on
     },
   )
 })
+
+test('a live form sends a range with several handles as a list from low to high, and one with one handle as a number', async () => {
+  const slider = (id: string, value: number | number[]) =>
+    ({
+      ...node(id, 'field'),
+      props: { label: id, input: 'range', key: id, value },
+      style: { base: { appearance: 'none' } },
+    }) as Node
+  const live = {
+    ...node('fm', 'form'),
+    live: {
+      source: 'save',
+      load: 'submit',
+      send: { many: { field: 'many' }, one: { field: 'one' } },
+    },
+    children: [
+      slider('many', [20, 80]),
+      slider('one', 7),
+      button('go', { label: 'Send', type: 'submit' }),
+    ],
+  } as Node
+  await openDoc(
+    browser,
+    [live],
+    {
+      site: {
+        backends: [{ name: 'api', url: 'https://api.example' }],
+        liveSources: [
+          { name: 'save', backend: 'api', path: '/save', method: 'POST' },
+        ],
+      },
+    },
+    async p => {
+      const sent = await p.evaluate<string>(`(async () => {
+        let body
+        window.fetch = async (u, o) => ((body = o.body), new Response('{}', { headers: { 'content-type': 'application/json' } }))
+        // the first handle passes the second
+        document.querySelector('[data-key=many]').value = 90
+        document.querySelector('[type=submit]').click()
+        await new Promise(r => setTimeout(r, 50))
+        return body
+      })()`)
+      assert.deepEqual(JSON.parse(sent), { many: [80, 90], one: 7 })
+    },
+  )
+})

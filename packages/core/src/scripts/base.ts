@@ -607,3 +607,24 @@ d.addEventListener("visibilitychange",go,{signal:a.signal});
 still.addEventListener("change",go,{signal:a.signal});
 if(v.paused&&(still.matches||net.saveData))say()
 })`
+
+/**
+ * Added only when the page has a button with a `shortcut` (`aria-keyshortcuts="Control+B Meta+B"`): Ctrl and the letter, or Cmd and the letter on a Mac, press the first such button that shows and is not disabled, so the key does what a click does.
+ * With a modal dialog open only a button inside the one on top counts, as for the mouse: only that one or its backdrop is hit in the middle of the window, since the rest is inert. While such a button shows, the browser's own action of the key is held back, pressed or not. A place where text is edited with its own bold and italic keeps its keys, and a letter of another alphabet is read by its place on the keyboard.
+ * One listener on the document, put there once (see `KEYS_SOURCE`).
+ */
+export const SHORTCUT_SOURCE = `;document._G||(document._G=1,(()=>{
+var d=document,mac=/Mac|iP/.test(navigator.platform);
+EventTarget.prototype.addEventListener.call(d,"keydown",e=>{
+var k=e.key||"",m,b,l;
+if(e.defaultPrevented||e.isComposing||e.altKey||e.shiftKey||e.ctrlKey==mac||e.metaKey!=mac||e.target.isContentEditable)return;
+k=/^[a-z]$/i.test(k)?k.toUpperCase():/^[ -~]*$/.test(k)?"":(/^Key(.)$/.exec(e.code)||"")[1];
+if(!k)return;
+l=[...d.querySelectorAll(':is(button,a[href])[aria-keyshortcuts="Control+'+k+" Meta+"+k+'"]')].filter(x=>x.checkVisibility?x.checkVisibility({visibilityProperty:1}):x.getClientRects().length);
+if(!l[0])return;
+e.preventDefault();
+m=(d.elementFromPoint(innerWidth/2,innerHeight/2)||d.body).closest(":is(:modal)")||[...d.querySelectorAll(":is(:modal)")].pop();
+b=l.find(x=>!x.disabled&&x.getAttribute("aria-disabled")!="true"&&!x.closest("[inert]")&&(!m||m.contains(x)));
+if(b&&!e.repeat)b.click()
+})
+})())`

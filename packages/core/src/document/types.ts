@@ -292,6 +292,8 @@ export type Decl = Partial<{
     gap?: number
     width?: 'button' | 'min-button'
   }
+  /** Inside a popover layer with an `anchor`: the block sits on the edge of the layer that faces the button, level with the button, also after the browser moved the layer to the other side. Base layer only; its rule is written by compile/anchor.ts. */
+  arrow: true
   bgImage: AssetId
   /** A fill painted only inside the border, so a border with an alpha shows the page through it and not the fill. */
   bgClip: 'padding'
@@ -461,6 +463,8 @@ export type Decl = Partial<{
   hangQuotes: boolean
   // Text only. `anywhere` breaks an overlong word (such as a URL) that would overflow its line, also under `centreMaxWidth`; `normal` keeps words whole.
   overflowWrap: 'anywhere' | 'normal'
+  // Text only. Long lines wrap, and the spaces and line breaks of the words stay, as code in a narrow box needs.
+  preWrap: boolean
   balance: boolean
   transition: {
     what: 'colour' | 'paint' | 'transform' | 'opacity' | 'size' | 'all'
@@ -484,6 +488,10 @@ export type Decl = Partial<{
     | 'zoom-in'
     | 'help'
     | 'crosshair'
+  // `none`: a drag or a double click selects none of the words in the block, as in a menu. `text`: a block inside one takes its words back (`auto` there is still none).
+  userSelect: 'none' | 'text' | 'auto'
+  // `none`: a click or a tap goes to what lies behind the block, and so in every block in it that sets no `auto` of its own. The keyboard still reaches a link or a control.
+  pointerEvents: 'none' | 'auto'
   // Look-token hooks label type (dates, venues, menu entries) and a card or button frame from the look.
   label: true
   surface: 'card' | 'button'

@@ -877,7 +877,11 @@ test('the topic of a kind has every setting a surface takes, with its values', (
   assert.match(of('field'), /\n- rows: number, 1 to 20\. /)
   assert.match(of('menu'), /\n- which: menu, footer, languages\n/)
   assert.match(of('details'), /\n- open: true or false/)
-  assert.doesNotMatch(of('field'), /password|\n- post/)
+  assert.doesNotMatch(of('field'), /password|\n- post|\bfile|multiple/)
+  assert.match(of('field'), /\btel\b.*\btime\b|\btime\b.*\btel\b/)
+  // a surface announces its own changes, so it refuses the role `status`
+  for (const kind of ['row', 'column', 'grid', 'box'])
+    assert.match(of(kind), /\n- role: toolbar, group\n/, kind)
   assert.doesNotMatch(of('box'), /\n- (layer|open|track|keys|tag):/)
   // a list that searches the pages of a site, and a menu under some of them
   assert.doesNotMatch(of('list'), /\n- search:/)

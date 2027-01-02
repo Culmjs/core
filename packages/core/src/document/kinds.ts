@@ -1,5 +1,5 @@
 import { CODE_NAMES } from './codeLanguages.ts'
-import { declsOf } from './layers.ts'
+import { declPaths, declsOf, scrollsBy } from './layers.ts'
 import { drawsItems } from './tree.ts'
 import { EMBED_PROVIDERS } from './embed.ts'
 import { PAGE_MENUS } from './pageMenus.ts'
@@ -228,13 +228,15 @@ const disabled: PropField = {
   type: 'switch',
   hint: 'shown as not available; a block may hold no control that still works, and a link cannot be disabled',
 }
-/** What opens first, by kind: Position, Transform, Effects and Motion; `cursor` goes with every kind. */
+/** What opens first, by kind: Position, Transform, Effects and Motion; `cursor`, `userSelect` and `pointerEvents` go with every kind. */
 const FX = [
   ...POSITION,
   ...TRANSFORM,
   ...EFFECTS,
   ...MOTION,
   'cursor',
+  'userSelect',
+  'pointerEvents',
   'follow',
 ] as (keyof Decl)[]
 const prop = (w: Node, k: string) => w.props?.[k]
@@ -242,6 +244,8 @@ const sel = (options: string[]): PropField => ({ type: 'select', options })
 const pattern: PropField = { type: 'pattern' }
 /** The arrow keys, Home and End move focus between the buttons and links inside the container (the base script's keys part). A tab list already does, and refuses it. */
 const keys: PropField = sel(['arrows'])
+/** The keys that press a button, with Ctrl (Cmd on a Mac): letters that no browser keeps for itself and no text field needs. */
+const SHORTCUTS = 'bdefgijkopsu'.split('').map(x => `mod+${x}`)
 /** The pointer's place, written on the container for the `follow` and `spotlight` styles of the blocks in it (scripts/pointerHost.ts). Unlisted: the one-line kind listings and the surface description it would grow are pinned. */
 const track: PropField = {
   type: 'track',
@@ -345,6 +349,11 @@ const isDialog = (w: Node) => prop(w, 'layer') === 'dialog'
 const lang = { type: 'text', maxLength: 35, unlisted: true } as const
 /** Explicit reading direction on a layout container, overriding the page's or an outer container's. */
 const containerDirProp: PropField = { ...sel(['ltr', 'rtl']), unlisted: true }
+/** What a screen reader takes a layout container for. Words that come into a `status` are read out. */
+const containerRole: PropField = {
+  ...sel(['status', 'toolbar', 'group']),
+  unlisted: true,
+}
 
 /** What a page says first when it comes back with something wrong: it takes the focus and is read out. */
 const alert = { type: 'switch' } as const
@@ -420,6 +429,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...EFFECTS,
       ...MOTION,
       'cursor',
+      'userSelect',
+      'pointerEvents',
       ...BOX_FX,
       ...LAYER_STYLES,
     ],
@@ -435,6 +446,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(AS),
       dir: containerDirProp,
+      role: containerRole,
       pattern,
       track,
       tag,
@@ -457,6 +469,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...TYPE_MORE,
       ...BOX_FX,
       ...LAYER_STYLES,
+      'arrow',
     ],
     states: ['open', 'disabled'],
     bindable: ['tag', 'link'],
@@ -477,6 +490,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(['div', 'nav', 'breadcrumb']),
       dir: containerDirProp,
+      role: containerRole,
       divide: { type: 'switch' },
       link: linkOn,
       pattern,
@@ -512,6 +526,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(AS),
       dir: containerDirProp,
+      role: containerRole,
       side: sel(['left']),
       divide: { type: 'switch' },
       link: linkOn,
@@ -551,6 +566,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tabletCols: { type: 'number', min: 1, max: 12 },
       phoneCols: { type: 'number', min: 1, max: 12 },
       dir: containerDirProp,
+      role: containerRole,
       // a thin line between the items (`--s-line`), where they touch
       divide: { type: 'switch' },
       current: currentInside,
@@ -570,6 +586,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...EFFECTS,
       ...MOTION,
       'cursor',
+      'userSelect',
+      'pointerEvents',
       'columns',
       'rows',
       'areas',
@@ -647,7 +665,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     tag: () => 'tr',
     display: () => 'table-row',
     props: {},
-    styles: [...PAINT, ...MOTION, 'cursor'],
+    styles: [...PAINT, ...MOTION, 'cursor', 'userSelect', 'pointerEvents'],
     bindable: [],
     label: 'Table row',
     icon: 'rows',
@@ -666,7 +684,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         hint: 'a header cell only: "asc" or "desc", or {"value":"<site value>","asc":"<its text>","desc":"<its text>"} with at least one of the two',
       },
     },
-    styles: [...BOX, ...PAINT, ...TYPE, ...TYPE_MORE, 'cursor'],
+    styles: [
+      ...BOX,
+      ...PAINT,
+      ...TYPE,
+      ...TYPE_MORE,
+      'cursor',
+      'userSelect',
+      'pointerEvents',
+    ],
     bindable: [],
     label: 'Table cell',
     icon: 'square',
@@ -713,6 +739,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'dropCap',
       'hangQuotes',
       'overflowWrap',
+      'preWrap',
     ],
     states: ['current', 'disabled'],
     bindable: ['text', 'link'],
@@ -786,6 +813,11 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         hint: 'a button that is on or off (aria-pressed), with the current layer as its look while on; it follows the state its click sets or toggles, or the site value it sets',
       },
       disabled,
+      shortcut: {
+        ...sel(SHORTCUTS),
+        unlisted: true,
+        hint: 'a key that presses the button from anywhere on the page: mod is Ctrl, or Cmd on a Mac',
+      },
       // `button`: a link-less button in a form does not submit it; `submit`: a button that closes a dialog (`command: "close"`) in a form also submits it
       type: {
         ...sel(['button', 'submit']),
@@ -1001,7 +1033,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         hint: 'a date field only: 1 to 6 of the days that can be chosen',
         unlisted: true,
       },
-      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text), the number a range starts at or the text another input starts with (not a password, checkbox or switch): all checked with `input` in validate/tree.ts; `value` is left out of the surface's describe text in surface/src/describe.ts
+      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text), the number a range starts at (a list: one handle for each) or the text another input starts with (not a password, checkbox or switch): all checked with `input` in validate/tree.ts; `value` is left out of the surface's describe text in surface/src/describe.ts
       disabled: { type: 'switch', hint: 'left out of what the form sends' },
       checked: {
         type: 'switch',
@@ -1011,10 +1043,12 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       value: {
         type: 'scalar',
         maxLength: 5000,
-        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number, date or time input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
+        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at, or a list of 2 to 10 for as many handles; a text, email, search, number, date or time input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
       },
       // the direction of what is typed, on the control: a phone number or an email in a page that runs from right to left
       dir: { ...sel(['ltr', 'rtl']), unlisted: true },
+      // a range only: which way it runs
+      orientation: { ...sel(['horizontal', 'vertical']), unlisted: true },
       // a file field only: what may be chosen (`accept` in HTML, a word Culm has for a finding), and whether more than one may (validate/tree.ts)
       fileTypes: {
         type: 'text',
@@ -1041,7 +1075,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       icon: {
         type: 'text',
         maxLength: 40,
-        hint: 'a select: an icon of core, drawn at its end; a file field: the icon that is its button (both need style.base.appearance none)',
+        hint: 'a select: an icon of core, drawn at its end (needs style.base.appearance none); a file field: the icon that is its button (needs it too)',
       },
     },
     styles: [
@@ -1130,7 +1164,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       fit: sel(['contain', 'cover', 'stretch']),
       label: { type: 'text', maxLength: 120 },
     },
-    styles: [...BOX, ...FX],
+    styles: [...BOX, ...FX, 'arrow'],
     // a chart has no tip: its label is what a screen reader hears
     bindable: ['label'],
     label: 'Shape',
@@ -1237,22 +1271,46 @@ export const isOff = (w: Pick<Node, 'kind' | 'props' | 'style'>): boolean =>
     w.style.when.some(x => x?.props?.disabled === false)
   )
 
+/** Whether a block of this kind takes keyboard focus where it scrolls: a core container with no focus of its own (a details' focus is its summary's). */
+export const focusScrolls = (
+  kind: Kind,
+  extra?: ReadonlyMap<string, KindSpec>,
+) => {
+  const spec = kindSpec(kind, extra)
+  return (
+    !!spec &&
+    spec === KINDS[kind as CoreKind] &&
+    spec.role === 'container' &&
+    spec.styles.includes('overflow') &&
+    !spec.states.includes('focus')
+  )
+}
+/** Whether some layer of a style makes its block scroll on a screen; a browser gives such a block keyboard focus. */
+export const scrolls = (style: unknown): boolean =>
+  declPaths(style as Node['style']).some(
+    ([at, d]) => at !== 'style.print' && scrollsBy(d),
+  )
+
 const linkedSpecs = new WeakMap<KindSpec, KindSpec>()
 /**
  * The spec a node is judged and compiled by. A row, column or box with a `link` (`linked`) is an `a` that takes focus, so it also takes the `focus` layer
- * (and `darkFocus` with it) and the `outline` decl; without one it keeps refusing both. Every other kind, and a plug-in's, is its own spec.
+ * (and `darkFocus` with it) and the `outline` decl, and so does a container that scrolls (`scrolling`); without either it keeps refusing both.
+ * Every other kind, and a plug-in's, is its own spec.
  */
 export function specFor(
   kind: Kind,
   linked: boolean,
   extra?: ReadonlyMap<string, KindSpec>,
+  scrolling = false,
 ): KindSpec | undefined {
   const spec = kindSpec(kind, extra)
   if (
     !spec ||
-    !linked ||
-    !LINKABLE.includes(kind) ||
-    spec !== KINDS[kind as CoreKind]
+    spec !== KINDS[kind as CoreKind] ||
+    !(
+      (linked && LINKABLE.includes(kind)) ||
+      (scrolling && focusScrolls(kind, extra))
+    )
   )
     return spec
   let out = linkedSpecs.get(spec)

@@ -24,6 +24,7 @@ import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
 import {
+  DIR_CONTAINERS,
   ID_RE,
   SHAPE_LIMITS,
   WEEKDAYS,
@@ -790,6 +791,7 @@ function checkComposedTrees(
         const up = (x: Node | null): Entry | null =>
           x && ({ w: x, parent: up(parentMap.get(x) ?? null) } as Entry)
         checkField({ w, parent: up(parent) } as Entry, say)
+        c.site?.checkRangeHandles?.(w, say)
         c.site?.checkFileField?.(w, say)
       }
       // an island a component use put together: the use may have changed which island a part names, how it runs or what it is set to
@@ -1126,8 +1128,10 @@ export function styleBad(
   style: unknown,
   /** The node carries a `link` (see `specFor`). */
   linked = false,
+  /** The part a change is for scrolls by its own style. */
+  scrolling = false,
 ): { message: string; path: string }[] {
-  const r = checkStyle(kind, style, c.styles, c.kinds, linked)
+  const r = checkStyle(kind, style, c.styles, c.kinds, linked, scrolling)
   const out = r.problems.map(p => ({
     message: `Its ${p}.`,
     path: /^style(?:\.[A-Za-z0-9_]+|\[\d+\])*/.exec(p)?.[0] ?? 'style',
@@ -1979,6 +1983,11 @@ export function propBad(
         : bad('is not a choice of days. Name 1 to 6 days, or leave days out.')
     }
     case 'scalar':
+      // a range with a handle for each
+      if (Array.isArray(v))
+        return v.length > 1 && v.length < 11 && [...v].every(Number.isFinite)
+          ? null
+          : bad('is a list, which takes 2 to 10 numbers.')
       return (typeof v === 'number' && Number.isFinite(v)) ||
         (typeof v === 'string' && v.length <= (f.maxLength ?? 5000))
         ? null
@@ -2060,8 +2069,8 @@ function checkTickStyle(
   const layers: [string, unknown][] = declPaths(style as Style)
   const only = (k: string) =>
     k === 'appearance'
-      ? 'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
-      : 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
+      ? 'Its appearance applies to a checkbox, radio, switch, range or select field, or to a file field with an icon: remove it, or set input to one of them.'
+      : 'Its mark applies to a checkbox, radio, switch or range field, or to a select or a file field with an icon: remove it, or set input to one of them.'
   for (const [at, d] of layers) {
     if (!isObj(d)) continue
     for (const k of ['appearance', 'mark'])
@@ -2171,8 +2180,23 @@ function checkFieldDirection(
     ),
   ]
   for (const [at, d] of layers) {
-    if (!isObj(d) || d.direction === undefined) continue
-    if (!above)
+    if (!isObj(d)) continue
+    if (
+      p.orientation === 'vertical' &&
+      isObj(d.input) &&
+      d.input.height !== undefined
+    )
+      say(
+        'The track of a vertical range is as thick as its input.width and as long as the height of the field: use one of them in place of input.height.',
+        `${at}.input.height`,
+      )
+    if (d.direction === undefined) continue
+    if (p.orientation === 'vertical')
+      say(
+        'A vertical range stands below its label: remove its direction, or its orientation.',
+        `${at}.direction`,
+      )
+    else if (!above)
       say(
         'Its direction applies to a field whose label sits above its control (text, number, date, time, message, select or range): remove it, or change the input.',
         `${at}.direction`,
@@ -2339,7 +2363,9 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       'Its value is longer than 500 characters: only a message field starts with more, up to 5,000.',
       'props.value',
     )
-  if (p.value !== undefined) {
+  if (p.orientation !== undefined && p.input !== 'range')
+    say('Only a range field takes an orientation.', 'props.orientation')
+  if (p.value !== undefined && !Array.isArray(p.value)) {
     if (p.input === 'range') {
       if (typeof p.value === 'string')
         say(
@@ -2985,8 +3011,32 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         'One block is either announced or an alert: remove one.',
         'props.announce',
       )
+    if (pr.role !== undefined && oneOf(w.kind, DIR_CONTAINERS)) {
+      const has =
+        pr.as !== undefined && pr.as !== 'div'
+          ? 'as'
+          : isLinked(w)
+            ? 'link'
+            : ((['tabs', 'alert'] as const).find(k => pr[k]) ??
+              (pr.layer === 'dialog'
+                ? 'layer'
+                : drawsItems(w)
+                  ? 'repeat'
+                  : parent && drawsItems(parent)
+                    ? 'its list'
+                    : // a status is read out already
+                      pr.role === 'status' && pr.announce === true
+                      ? 'announce'
+                      : undefined))
+      if (has)
+        say(
+          `Its role would take the place of what ${has} makes it for a screen reader: remove the role, or put it on a block around or inside this one.`,
+          'props.role',
+        )
+    }
     if (w.kind === 'field') {
       checkField(e, say)
+      c.site?.checkRangeHandles?.(w, say)
       c.site?.checkFileField?.(w, say)
     }
     checkSettings(c, t, e, pr, say)

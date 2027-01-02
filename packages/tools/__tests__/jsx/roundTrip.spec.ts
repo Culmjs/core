@@ -57,6 +57,15 @@ const FORMS: [string, string, Obj, Obj?][] = [
         [`popover ${k}`, k, { layer: 'popover-auto' }],
       ] as [string, string, Obj][],
   ),
+  ...['row', 'grid', 'list', 'free', 'form'].map(
+    k =>
+      [
+        `scrolling ${k}`,
+        k,
+        BARE[k] ?? {},
+        { base: { overflow: 'scroll-y' } },
+      ] as [string, string, Obj, Obj],
+  ),
   ['disabled text', 'text', { disabled: true }],
   ['disabled button', 'button', { label: 'B', disabled: true }],
   ['pressed button', 'button', { label: 'B', pressed: true }],

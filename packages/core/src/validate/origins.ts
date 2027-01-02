@@ -111,6 +111,8 @@ export type Reason =
   | 'unfillable'
   /** The node, or its fire node, is on or inside a form that holds a password `field`. */
   | 'password'
+  /** The same, of a range whose value is a list. */
+  | 'handles'
   /** The same, of a field that takes a file. */
   | 'file'
   /** The block a row's button loads does not wait for a trigger, or has a field in or around it. */
@@ -361,12 +363,15 @@ const noTypeBy = (spot: Spot, spots: Spot[]) =>
   fieldsBy(spot, spots, chain(spot).findLast(isFormSpot)).find(
     s => fieldType({ ...s.node.props }) === 'refused',
   )?.node
-/** The password or the file field in the form around a node. */
+/** The password, the range with several handles or the file field in the form around a node. */
 const refusedBy = (spot: Spot, spots: Spot[]): Judged | undefined => {
   const field = noTypeBy(spot, spots)
   return (
     field && {
-      reason: field.props?.input === 'password' ? 'password' : 'file',
+      reason:
+        field.props?.input === 'password' || field.props?.input === 'file'
+          ? field.props.input
+          : 'handles',
       field,
     }
   )

@@ -1,6 +1,6 @@
 import { hasSignIn } from '../document/app.ts'
 import { languageProblems } from './languages.ts'
-import { checkAnchor } from './anchors.ts'
+import { checkAnchor, checkArrow } from './anchors.ts'
 import { checkApp, imageOriginProblems, siteActionProblems } from './app.ts'
 import { conditionedRequired } from './conditioned.ts'
 import { checkBarOff } from './disabled.ts'
@@ -18,6 +18,7 @@ import { checkFollows } from './follows.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
 import { nestedForms } from './nestedForms.ts'
 import { checkPageMenus } from './pageMenus.ts'
+import { checkRangeHandles } from './rangeHandles.ts'
 import { checkSearch } from './search.ts'
 import {
   checkComposedMotions,
@@ -50,12 +51,14 @@ export const SITE: SiteChecks = {
   nestedForms,
   conditionedRequired,
   checkAnchor,
+  checkArrow,
   checkClosedby,
   checkDialogName,
   checkRawDialog,
   checkComposedDialogs,
   linkedHover,
   checkBarOff,
+  checkRangeHandles,
   checkFileField,
   checkHeadingAnchors,
   languageProblems,

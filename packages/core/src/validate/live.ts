@@ -556,6 +556,15 @@ const judged = (w: Node) =>
   (Array.isArray(w.on) &&
     w.on.some(x => isObj(x) && isObj(x.do) && 'from' in x.do))
 
+/** The first live block inside a block. */
+const liveIn = (w: Node): Node | undefined => {
+  for (const k of w.children ?? []) {
+    const found = k.live ? k : liveIn(k)
+    if (found) return found
+  }
+  return undefined
+}
+
 /**
  * What depends on the composed tree: a form's fields (their keys, and the keys `send` and `from` read) and a live list's surroundings
  * (no repeat around it or inside it). A problem on a part from a component is reported on the authored node that contributes it.
@@ -632,11 +641,20 @@ export function checkComposedLive(
       if (w.kind === 'form') {
         form = new Map()
         const keys = form
+        // a surface refuses every file field
+        const inner = c.site && !w.live && liveIn(w)
         const scan = (n: Node) => {
-          if (w.live && n.kind === 'field' && n.props?.input === 'file')
+          if (
+            c.site &&
+            (w.live || inner) &&
+            n.kind === 'field' &&
+            n.props?.input === 'file'
+          )
             say(
               n,
-              'A live form sends JSON, which holds no file: send the form to an address instead, without live.',
+              w.live
+                ? 'A live form sends JSON, which holds no file: send the form to an address instead, without live.'
+                : `The page does not send a form around a live block, so its file would go nowhere: move "${(inner as Node).id}" out of the form.`,
               'props.input',
             )
           if (n.kind === 'field' && nameOk(n.props?.key)) {
@@ -694,6 +712,12 @@ export function checkComposedLive(
                 'A password is never copied into a value that is kept.',
                 `on.${i}`,
                 'POLICY_VIOLATION',
+              )
+            else if (Array.isArray(f.props?.value))
+              say(
+                w,
+                'A range with more than one handle has no single value to copy: use one range for each number.',
+                `on.${i}`,
               )
             else if (f.props?.input === 'file')
               say(w, 'A file is no value that can be copied.', `on.${i}`)

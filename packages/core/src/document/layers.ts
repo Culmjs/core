@@ -60,7 +60,7 @@ export const declsOf = (s: Style | undefined): Decl[] =>
 
 /** Whether a declaration makes its block scroll, some way. */
 export const scrollsBy = (d: Decl | undefined): boolean =>
-  !!d?.overflow?.startsWith('scroll')
+  typeof d?.overflow === 'string' && d.overflow.startsWith('scroll')
 
 /** The light state layers in the order the compiler writes them, after `base`. */
 export const LIGHT_STATES = [

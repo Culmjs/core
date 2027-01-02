@@ -3,8 +3,9 @@ import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compilePage, validateSite, type Node } from '../../src/index.ts'
-import { node, sampleRegistry, siteWith } from '../kit.ts'
-import { found, surfaceDoc } from '../surfaceKit.ts'
+import { compileStyles } from '../compileStyles.ts'
+import { LOOK, node, sampleRegistry, siteWith } from '../kit.ts'
+import { found, PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const registry = sampleRegistry()
 const file = (props: object = {}, more: object = {}): Node =>
@@ -140,24 +141,94 @@ test('a file is refused where a value is read as text', () => {
   )
   assert.ok(found(surfaceDoc(file({ key: 'cv' }))).length)
   // a surface does not offer what it refuses
-  assert.ok(
-    found(surfaceDoc(file({ key: 'cv', input: 'datee' }))).every(
-      x => !JSON.stringify(x).includes('file'),
-    ),
-  )
-  const site = {
-    ...siteWith([
+  const wrong = validateSite(
+    surfaceDoc(form(file({ key: 'cv', input: 'datee' }))),
+    surfaceRegistry(),
+    PROFILE,
+  ).filter(p => p.path === 'props.input')
+  assert.equal(wrong.length, 1)
+  assert.match(wrong[0]!.message, /"date"/)
+  assert.doesNotMatch(wrong[0]!.message, /"file"/)
+  const live = (w: Node) =>
+    validateSite(
+      {
+        ...siteWith([w]),
+        backends: [{ name: 'api', url: 'https://api.example' }],
+        liveSources: [
+          { name: 'save', backend: 'api', path: '/save', method: 'POST' },
+          { name: 'load', backend: 'api', path: '/load' },
+        ],
+      } as never,
+      registry,
+    ).map(p => [p.nodeId, p.path])
+  assert.deepEqual(
+    live(
       form(file({ key: 'cv' }), {
         live: { source: 'save', load: 'submit', send: {} },
       }),
-    ]),
-    backends: [{ name: 'api', url: 'https://api.example' }],
-    liveSources: [
-      { name: 'save', backend: 'api', path: '/save', method: 'POST' },
-    ],
-  } as never
-  assert.deepEqual(
-    validateSite(site, registry).map(p => p.path),
-    ['props.input'],
+    ),
+    [['f', 'props.input']],
   )
+  // the page stops the sending of a form around a live block, so its file would go nowhere
+  const block = {
+    ...node('lv', 'box', [node('in', 'box')]),
+    live: { source: 'load', load: 'view' },
+  } as Node
+  assert.deepEqual(
+    live({ ...node('fm', 'form', [file(), node('mid', 'box', [block])]) }),
+    [['f', 'props.input']],
+  )
+  assert.deepEqual(live(node('all', 'box', [form(file()), block])), [])
+})
+
+test('the holder of the icon is as wide as the button in every layer that sets its width', () => {
+  const fits = (style: object) => {
+    const r = compileStyles(
+      file(
+        { icon: 'plus' },
+        { style: { base: { appearance: 'none' }, ...style } },
+      ),
+      {
+        look: LOOK,
+        mode: 'live',
+        style: { fileUrl: () => undefined, fontFamily: () => 'x' },
+      },
+    )
+    const holder = `.${r.classOf.get('f:icon')}`
+    return [...r.css.matchAll(/([^{}]*)\{width:fit-content\}/g)].filter(x =>
+      x[1]!.includes(holder),
+    ).length
+  }
+  const decl = { input: { width: 36 } }
+  assert.equal(fits({}), 0)
+  assert.equal(fits({ phone: decl }), 1)
+  assert.equal(fits({ atWidth: [{ min: 900, decl }] }), 1)
+  assert.equal(fits({ when: [{ state: 's', is: 'on', decl }] }), 1)
+  // a height alone leaves it as it is
+  assert.equal(
+    fits({ atWidth: [{ min: 900, decl: { input: { height: 36 } } }] }),
+    0,
+  )
+})
+
+test('what takes an appearance or a mark names a file field with an icon', () => {
+  for (const key of ['appearance', 'mark'])
+    assert.match(
+      validateSite(
+        siteWith([
+          form(
+            file(
+              { input: 'text' },
+              {
+                style: {
+                  base: { [key]: key === 'mark' ? { size: 12 } : 'none' },
+                },
+              },
+            ),
+          ),
+        ]),
+        registry,
+      ).map(p => p.message)[0]!,
+      /a file field with an icon/,
+    )
 })

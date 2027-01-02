@@ -9,6 +9,7 @@ const CLASS_GROUPS: Record<string, BaseGroup> = {
   's-mk-none': 'marker',
   's-mk-end': 'marker',
   's-trap': 'form',
+  's-many': 'handles',
   's-hint': 'help',
   's-to': 'help',
   's-error': 'help',

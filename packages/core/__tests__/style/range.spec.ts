@@ -173,7 +173,7 @@ test("a range's value is a number inside its bounds (0 to 100 when it sets none)
     ])
   assert.equal(
     KINDS.field.props.value!.hint,
-    'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number, date or time input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
+    'a radio or a select: the option it starts on, one of its options; a range: the number it starts at, or a list of 2 to 10 for as many handles; a text, email, search, number, date or time input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
   )
 })
 
@@ -181,9 +181,9 @@ test("a range's value is a number inside its bounds (0 to 100 when it sets none)
 
 const S = (k: string) =>
   k === 'appearance'
-    ? 'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
+    ? 'Its appearance applies to a checkbox, radio, switch, range or select field, or to a file field with an icon: remove it, or set input to one of them.'
     : k === 'mark'
-      ? 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
+      ? 'Its mark applies to a checkbox, radio, switch or range field, or to a select or a file field with an icon: remove it, or set input to one of them.'
       : `Its ${k} applies to a checkbox, radio, switch or range field only: remove it, or set input to one of them.`
 const RANGE_MARK =
   'Its mark is the thumb, drawn only when the control is: set style.base.appearance to "none".'

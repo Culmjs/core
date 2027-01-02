@@ -67,6 +67,7 @@ export type CompileKind =
   | 'field-ph'
   | 'field-legend'
   | 'field-pick'
+  | 'field-many'
   | 'pattern'
   | 'run'
   | 'code'

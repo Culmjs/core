@@ -3,7 +3,7 @@ import { openedBy } from '../document/kinds.ts'
 import { declPaths } from '../document/layers.ts'
 import { hiddenEverywhere } from '../document/names.ts'
 import { isObj } from '../document/rules.ts'
-import { walk } from '../document/tree.ts'
+import { motionsOf, walk } from '../document/tree.ts'
 import { anchorsOf } from './opening.ts'
 
 /** What an `anchor` is refused with on a layer open at load: nothing has been clicked, so there is no button to place it against. */
@@ -122,5 +122,63 @@ export function checkAnchor(
         ))
     )
       say(clash[1], `style.${l}.anchor`)
+  }
+}
+
+/** What an `arrow` is refused with outside a popover that has an `anchor`: there is no button to point at. */
+export const ARROW_NO_LAYER =
+  'Its arrow points at the button that opens a popover, so it goes inside a popover layer with an anchor in its base style: move it there, or remove arrow.'
+/** What makes a browser place a `position: fixed` block against the block that has it and not the window, or cut off what stands out of it. */
+const KEEPS = [
+  'move',
+  'rotate',
+  'scale',
+  'skew',
+  'flip',
+  'filter',
+  'blur',
+  'backdropBlur',
+  'animate',
+  'follow',
+  'clip',
+  'cut',
+  'mask',
+  'fade',
+  'edgeFade',
+] as const
+
+/** What a block's `arrow` needs, asked of the composed block: a popover with an `anchor` above it (`above`, the nearest first), no decl of its own that places it, and nothing up to the popover that keeps it from the button. */
+export function checkArrow(
+  w: Node,
+  above: Node[],
+  say: (message: string, path: string) => void,
+): void {
+  const at = above.findIndex(a => a.props?.layer !== undefined)
+  const layer = above[at]
+  if (
+    !layer ||
+    layer.props?.layer === 'dialog' ||
+    !anchorsOf(layer).includes('base')
+  )
+    return say(ARROW_NO_LAYER, 'style.base.arrow')
+  const decls = declPaths(w.style)
+  for (const key of [...PLACES, 'margin', 'sticky', 'move'] as const)
+    if (decls.some(([, d]) => d[key] !== undefined))
+      say(
+        `Its arrow is placed at the edge of the popover, and its ${key} places it too: remove one of them.`,
+        'style.base.arrow',
+      )
+  for (const a of above.slice(0, at + 1)) {
+    const held = declPaths(a.style)
+    const key =
+      KEEPS.find(k => held.some(([, d]) => d[k] !== undefined)) ??
+      // a beat scales the block, a ping draws on a ring of its own
+      (held.some(([, d]) => d.pulse?.kind === 'beat') ? 'pulse' : undefined) ??
+      (motionsOf(a).length ? 'motion' : undefined)
+    if (key)
+      say(
+        `Its arrow is placed against the button, and the ${key} of "${a.id}" around it keeps it from there: remove that ${key}, or give it to a block beside the arrow.`,
+        'style.base.arrow',
+      )
   }
 }

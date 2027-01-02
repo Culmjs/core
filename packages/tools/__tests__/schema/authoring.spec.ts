@@ -983,9 +983,13 @@ test('a field takes disabled, checked and value, and it, a text, a block and a b
   const field = schema.$defs['kind.field']!.properties
   assert.deepEqual(field.props!.properties.disabled, { type: 'boolean' })
   assert.deepEqual(field.props!.properties.checked, { type: 'boolean' })
-  // a radio or a select starts on a text, a range on a number
+  // a radio or a select starts on a text, a range on a number, or on one for each handle
   assert.deepEqual(field.props!.properties.value, {
-    anyOf: [{ type: 'number' }, { type: 'string' }],
+    anyOf: [
+      { type: 'number' },
+      { type: 'string' },
+      { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 10 },
+    ],
   })
   assert.ok('disabled' in field.style!.properties)
   const kindOf = (kind: string) => schema.$defs[`kind.${kind}`]!.properties

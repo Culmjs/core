@@ -176,7 +176,7 @@ Everything a live form can do, and what it refuses, is in [live-data.md](app/liv
 | `text` (or none)                     | A line of text                    | `placeholder`, `value`, `autocomplete`                                        |
 | `email`, `tel`, `search`, `password` | The same, with the right keyboard | The same. A `password` takes no `value`                                       |
 | `number`                             | A number                          | `min`, `max`, `step`, and `value` as text: `"2"`                              |
-| `range`                              | A number, on a slider             | `min`, `max`, `step`, and `value` as a number: `2`                            |
+| `range`                              | A number, on a slider             | `min`, `max`, `step`, `orientation`, and `value` as a number: `2`             |
 | `date`                               | A day                             | `min` and `max` as `YYYY-MM-DD` or `"today"`, `step` in days, `days`, `value` |
 | `time`                               | A time of day                     | `min` and `max` as `HH:MM` (or `HH:MM:SS`), `step` in seconds, `value`        |
 | `select`, `radio`                    | One of a list                     | `options`, `value`                                                            |
@@ -191,7 +191,9 @@ The words of a radio's question are styled apart from its choices with `legend`:
 
 In a page that runs from right to left, `"dir": "ltr"` on a field sets the direction of what is typed, for a phone number or an email. A checkbox, a radio, a switch and a range have no text of their own and take none.
 
-A `file` field takes a file, or more with `"multiple": true`. `fileTypes` names what may be chosen, by the ending of the name or by media type: `".pdf,image/*"`. Its form must be a static one: it then posts as `multipart/form-data`, so check that your form service takes files. A live form sends JSON, which holds no file, so it takes no such field; nor can a [tool](app/actions.md) or a [surface](app/surfaces.md) use it. The size and the kind of a file are for the server to check.
+A `range` with a list as its `value` has a handle for each number, 2 to 10 of them: `"value": [20, 80]` for a lowest and a highest price. It needs `"style": { "base": { "appearance": "none" } }`. A form posts the numbers under one name, one after the other, and a live form sends a list. `"orientation": "vertical"` stands a range up, as long as the field's `height`.
+
+A `file` field takes a file, or more with `"multiple": true`. `fileTypes` names what may be chosen, by the ending of the name or by media type: `".pdf,image/*"`. Its form must be a static one: it then posts as `multipart/form-data`, so check that your form service takes files. A live form sends JSON, which holds no file, so it takes no such field, and neither does a form with a live block inside it, which the page does not send; nor can a [tool](app/actions.md) or a [surface](app/surfaces.md) use it. The size and the kind of a file are for the server to check.
 
 For a round button with a paper clip or a plus, take the browser's own button away and give an icon. The `placeholder` names it for a screen reader; with a `label` the words stand above it, or beside it with `"direction": "row"`:
 
