@@ -89,7 +89,7 @@ Some styles for a printed page, in `style.base` of a text:
 
 `overflowWrap` on a `text` takes `"anywhere"` or `"normal"`. Under `centreMaxWidth`, `"anywhere"` lets an overlong word such as a long URL break across lines and lets that text shrink inside a narrow column, row or grid track, including linked or styled runs inside it, while other blocks and sibling texts keep their defaults; `"normal"` keeps words whole, so a width or state layer such as `"phone": { "overflowWrap": "anywhere" }` can switch per layout.
 
-`preWrap: true` on a `text` wraps long lines and keeps the spaces and line breaks of the words, so a `level: "code"` text fits a narrow box without a scrollbar; `false` in a later layer takes it back. A word longer than the line breaks with `overflowWrap: "anywhere"` beside it. Not with `truncate` or `fitWidth`, nor with `nowrap` in the same layer.
+`preWrap: true` on a `text` wraps long lines and keeps the spaces and line breaks of the words, so a `level: "code"` text fits a narrow box without a scrollbar; `false` in a later layer takes it back on a screen (on paper a `code` text always wraps). A word longer than the line breaks with `overflowWrap: "anywhere"` beside it. Not with `truncate` or `fitWidth`, nor with `nowrap` in the same layer.
 
 A link is one of these, in a run, a button, an icon, an image or a block:
 

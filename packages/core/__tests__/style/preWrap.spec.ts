@@ -82,6 +82,11 @@ test('preWrap and nowrap write one property, so the one that is taken back leave
     last({ base: { nowrap: true }, phone: { preWrap: false } }),
     'nowrap',
   )
+  // `truncate` writes it too
+  assert.equal(
+    last({ base: { preWrap: true }, phone: { truncate: false } }),
+    'pre-wrap',
+  )
   assert.equal(
     last({
       base: { preWrap: true },

@@ -1096,13 +1096,14 @@ export function prepareStyles(
               Math.max(0, (WIDTH_LAYERS as readonly string[]).indexOf(v)),
             ).map(l => st[l])),
       )
-    // the css of a layer after base or an entry: without the ellipsis, the block's own `nowrap` and `overflow` hold again
+    // the css of a layer after base or an entry: without the ellipsis, the block's own `nowrap`, `preWrap` and `overflow` hold again
     const overCss = (d: Decl, under: Decl = {}) =>
       layerCss(
         w.kind !== 'text'
           ? d
           : {
-              ...(d.truncate === false && pick(under, ['nowrap', 'overflow'])),
+              ...(d.truncate === false &&
+                pick(under, ['nowrap', 'preWrap', 'overflow'])),
               // both write `white-space`: with one taken back, the other holds again
               ...(d.preWrap === false && under.nowrap && { nowrap: true }),
               ...(d.nowrap === false && under.preWrap && { preWrap: true }),

@@ -2224,7 +2224,7 @@ export function declCss(d: Decl, ctx: StyleCtx, later = false): string {
     // a `nowrap` beside it stands: both write `white-space`
     if (k === 'preWrap' && d.preWrap === false && d.nowrap) continue
     if (k === 'truncate' && d.truncate === false) {
-      if (d.nowrap) s = s.replace('white-space:normal;', '')
+      if (d.nowrap || d.preWrap) s = s.replace('white-space:normal;', '')
       if (d.overflow) s = s.replace('overflow:visible;', '')
     }
     if (s) out.push(s)
