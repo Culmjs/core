@@ -91,3 +91,48 @@ test('a file field takes files and its form holds them; drawn as an icon it is o
     })
   })
 })
+
+test('the icon button keeps its size beside and below its words, and shows none of the words of the browser', async () => {
+  const at = (id: string, style: object, more: object = {}) =>
+    ({
+      ...node(id, 'field'),
+      props: {
+        name: 'name',
+        label: 'Attach a long label here',
+        input: 'file',
+        post: id,
+        icon: 'plus',
+        ...more,
+      },
+      style: { base: { appearance: 'none', ...style } },
+    }) as Node
+  const sized = { input: { width: 36, height: 36 } }
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          at('below', sized),
+          at('beside', { ...sized, direction: 'row' }),
+          at('off', sized, { disabled: true }),
+          at('wide', { maxWidth: { n: 220, unit: 'px' } }),
+        ]),
+      } as Node,
+    ],
+    {},
+    async p => {
+      const got = JSON.parse(
+        await p.evaluate<string>(`(() => JSON.stringify(['below','beside','off','wide'].map(k => {
+          const i = document.querySelector('[name=' + k + ']'), r = i.getBoundingClientRect(), g = i.nextElementSibling.getBoundingClientRect()
+          return [r.width, r.height, g.x + g.width / 2 - r.x, getComputedStyle(i).cursor, getComputedStyle(i, '::file-selector-button').width === getComputedStyle(i).width || i.clientWidth - parseFloat(getComputedStyle(i, '::file-selector-button').width) < 1, i.closest('label').getBoundingClientRect().height < 90]
+        })))()`),
+      )
+      assert.deepEqual(got, [
+        [36, 36, 18, 'pointer', true, true],
+        [36, 36, 18, 'pointer', true, true],
+        [36, 36, 18, 'default', true, true],
+        [220, 44, 110, 'pointer', true, true],
+      ])
+    },
+  )
+})

@@ -305,7 +305,7 @@ export function onSurface(
     }
   }
   if (p.path === 'props.input')
-    return { ...p, message: without(p.message, ['password']) }
+    return { ...p, message: without(p.message, ['password', 'file']) }
   if (p.path?.startsWith('bind.'))
     return { ...p, message: without(p.message, ['src', 'tag']) }
   if (!p.allowed || p.path !== 'kind') return p

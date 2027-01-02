@@ -190,9 +190,9 @@ The words of a radio's question are styled apart from its choices with `legend`:
 
 In a page that runs from right to left, `"dir": "ltr"` on a field sets the direction of what is typed, for a phone number or an email. A checkbox, a radio, a switch and a range have no text of their own and take none.
 
-A `file` field takes a file, or more with `"multiple": true`. `fileTypes` names what may be chosen, by the ending of the name or by media type: `".pdf,image/*"`. Its form must be a static one: it then posts as `multipart/form-data`, so check that your form service takes files. A live form sends JSON, which holds no file, so it cannot send the field; nor can a [tool](app/actions.md) or a [surface](app/surfaces.md) use it. The size and the kind of a file are for the server to check.
+A `file` field takes a file, or more with `"multiple": true`. `fileTypes` names what may be chosen, by the ending of the name or by media type: `".pdf,image/*"`. Its form must be a static one: it then posts as `multipart/form-data`, so check that your form service takes files. A live form sends JSON, which holds no file, so it takes no such field; nor can a [tool](app/actions.md) or a [surface](app/surfaces.md) use it. The size and the kind of a file are for the server to check.
 
-For a round button with a paper clip or a plus, take the browser's own button away and give an icon. The `placeholder` names it for a screen reader:
+For a round button with a paper clip or a plus, take the browser's own button away and give an icon. The `placeholder` names it for a screen reader; with a `label` the words stand above it, or beside it with `"direction": "row"`:
 
 ```json
 {
@@ -207,8 +207,7 @@ For a round button with a paper clip or a plus, take the browser's own button aw
   "style": {
     "base": {
       "appearance": "none",
-      "maxWidth": { "n": 36, "unit": "px" },
-      "height": { "n": 36, "unit": "px" },
+      "input": { "width": 36, "height": 36 },
       "radius": 999
     }
   }

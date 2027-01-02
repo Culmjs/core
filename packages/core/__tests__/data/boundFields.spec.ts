@@ -152,6 +152,9 @@ test('a use or a look cannot make a box that data ticks required, nor a filled f
   assert.deepEqual(said(typed, {}, over({ input: 'password' })), [
     ['u', 'parts.agree.bind.value', 'A password field takes no value.'],
   ])
+  assert.deepEqual(said(typed, {}, over({ input: 'file' })), [
+    ['u', 'parts.agree.bind.value', 'A file field takes no value.'],
+  ])
   // what is wrong in the component itself is told there, once
   const secret = inForm([field('agree', {}, { value: from('token') })])
   assert.deepEqual(said(secret, {}), [

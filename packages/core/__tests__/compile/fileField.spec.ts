@@ -102,6 +102,33 @@ test('drawn as an icon, it is a button with that icon, named by its words', () =
   assert.deepEqual(own({ icon: 'plus' }), ['props.icon'])
   assert.deepEqual(own({}, { style }), ['style.base.appearance'])
   assert.deepEqual(own({ icon: 'plus' }, { style }), [])
+  // its size is the control's; what would show nothing is told
+  assert.deepEqual(
+    own(
+      { icon: 'plus' },
+      {
+        style: {
+          base: {
+            appearance: 'none',
+            padding: 30,
+            input: {
+              width: 36,
+              height: 36,
+              color: 'brand',
+              weight: 700,
+              size: 20,
+            },
+          },
+        },
+      },
+    ),
+    [
+      'style.base.padding',
+      'style.base.input.color',
+      'style.base.input.size',
+      'style.base.input.weight',
+    ],
+  )
 })
 
 test('a file is refused where a value is read as text', () => {
@@ -112,14 +139,16 @@ test('a file is refused where a value is read as text', () => {
     ),
   )
   assert.ok(found(surfaceDoc(file({ key: 'cv' }))).length)
+  // a surface does not offer what it refuses
+  assert.ok(
+    found(surfaceDoc(file({ key: 'cv', input: 'datee' }))).every(
+      x => !JSON.stringify(x).includes('file'),
+    ),
+  )
   const site = {
     ...siteWith([
       form(file({ key: 'cv' }), {
-        live: {
-          source: 'save',
-          load: 'submit',
-          send: { cv: { field: 'cv' } },
-        },
+        live: { source: 'save', load: 'submit', send: {} },
       }),
     ]),
     backends: [{ name: 'api', url: 'https://api.example' }],
@@ -129,6 +158,6 @@ test('a file is refused where a value is read as text', () => {
   } as never
   assert.deepEqual(
     validateSite(site, registry).map(p => p.path),
-    ['live.send.cv.field'],
+    ['props.input'],
   )
 })

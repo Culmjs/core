@@ -633,6 +633,12 @@ export function checkComposedLive(
         form = new Map()
         const keys = form
         const scan = (n: Node) => {
+          if (w.live && n.kind === 'field' && n.props?.input === 'file')
+            say(
+              n,
+              'A live form sends JSON, which holds no file: send the form to an address instead, without live.',
+              'props.input',
+            )
           if (n.kind === 'field' && nameOk(n.props?.key)) {
             if (keys.has(n.props!.key as string))
               say(n, 'Two fields of one form have the same key.', 'props.key')
@@ -667,12 +673,6 @@ export function checkComposedLive(
                 'A password is sent in the body of a POST, never in a web address.',
                 at,
                 'POLICY_VIOLATION',
-              )
-            else if (f.props?.input === 'file')
-              say(
-                w,
-                'A live form sends JSON, which holds no file: send the form to an address instead, without live.',
-                at,
               )
           }
       }

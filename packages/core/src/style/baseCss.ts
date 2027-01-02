@@ -216,7 +216,7 @@ const RULES: readonly (readonly [
   ],
   // a file field: the browser's button reads as words of the field. Drawn as an icon the whole control is the button, and its own words are out of sight
   [
-    'input[type=file]::file-selector-button{margin:0;margin-inline-end:.75em;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500}.s-file>input{overflow:hidden;padding:0;color:transparent;cursor:pointer}.s-file>input::file-selector-button{opacity:0}.s-file>input+svg{inset:0;margin:auto}',
+    'input[type=file]::file-selector-button{margin:0;margin-inline-end:.75em;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500}.s-file>input{overflow:hidden;padding:0;color:transparent}.s-file>input:enabled{cursor:pointer}.s-file>input::file-selector-button{width:100%;opacity:0}.s-file>input+svg{inset:0;margin:auto}',
     'file',
   ],
   // the words under a control: help in the text's own colour, an error in a red mixed with it, so it reads on a light or a dark page

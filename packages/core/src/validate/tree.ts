@@ -2007,15 +2007,17 @@ const RANGE_MARK =
 const RANGE_CHECKED_MARK =
   'A range has no checked state, so its thumb has no checked look: remove style.checked.mark.'
 const SELECT_MARK =
-  'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
+  'Its mark is drawn only when the field has an icon: set props.icon, or remove mark.'
 /** One entry of `fileTypes`: a file name ending, a media type, or all of audio, image or video. */
 const FILE_TYPE = /^(\.[\w.+-]+|(audio|image|video)\/\*|[a-z]+\/[\w.+-]+)$/i
 const FILE_BARE =
   "Without the browser's button a file field shows nothing to press: set props.icon, or remove appearance."
+const FILE_ICON = (key: string) =>
+  `A file field drawn as an icon shows no words, so ${key} does nothing: the icon takes its colour and size from mark, and the button its size from input.width and input.height.`
 const BUTTON_ICON_SIZE =
   "Its iconSize sizes the button's icon, and it has none: set props.icon, or remove iconSize."
 const SELECT_CHECKED_MARK =
-  'A select has no checked state, so its icon has no checked look: remove style.checked.mark.'
+  'A select or a file field has no checked state, so its icon has no checked look: remove style.checked.mark.'
 const PLACEHOLDER_ONLY =
   'Its placeholder applies to a text, email, password, search, number or message field only: remove it, or set input to one of them.'
 const SIZING_ONLY =
@@ -2078,16 +2080,18 @@ function checkTickStyle(
             `Its input.${k} is over 96 px, the most this field takes.`,
             `${at}.input.${k}`,
           )
-        else if (
-          k === 'width' &&
-          d.input[k] !== undefined &&
-          (pick || file) &&
-          p.icon
-        )
+        else if (k === 'width' && d.input[k] !== undefined && pick && p.icon)
           say(
-            'A field with an icon takes no input.width: set maxWidth on the field.',
+            'A select with an icon takes no input.width: set maxWidth on the field.',
             `${at}.input.width`,
           )
+    if (file && p.icon !== undefined) {
+      if (d.padding !== undefined) say(FILE_ICON('padding'), `${at}.padding`)
+      if (isObj(d.input))
+        for (const k of ['color', 'size', 'weight'])
+          if (d.input[k] !== undefined)
+            say(FILE_ICON(`input.${k}`), `${at}.input.${k}`)
+    }
     if (
       isObj(d.input) &&
       d.input.weight !== undefined &&
@@ -2305,7 +2309,7 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       )
     else if (base.appearance !== 'none')
       say(
-        'Its icon would be drawn beside the browser\'s own arrow: set style.base.appearance to "none", or remove icon.',
+        'Its icon would be drawn beside the browser\'s own arrow or button: set style.base.appearance to "none", or remove icon.',
         'props.icon',
       )
   }

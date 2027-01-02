@@ -119,7 +119,7 @@ test("accept is refused as a person's to write, wherever an agent puts it", asyn
   assert.equal((await call('describe')).json.revision, before)
 })
 
-test('accept as HTML has it on an input is answered as a setting no field has', async () => {
+test('accept as HTML has it on an input is answered with the name a field has for it', async () => {
   const { said } = await open()
   const field = { kind: 'field', id: 'photo', name: 'photo', label: 'Photo' }
   const form = (more: Obj) =>
@@ -130,7 +130,7 @@ test('accept as HTML has it on an input is answered as a setting no field has', 
   ]) {
     const m = await said(op)
     assert.match(m, /"accept" is not a setting of "field" \(its settings: /)
-    assert.match(m, /No field takes a file/)
+    assert.match(m, /On a file field write fileTypes/)
     assert.doesNotMatch(m, /only a person/)
   }
   for (const op of [

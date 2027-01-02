@@ -125,7 +125,7 @@ test("an icon that is not one of core's is refused at props.icon, and so is a se
 
 test('an icon needs appearance none on the base layer, or the browser draws its own arrow beside it', () => {
   const MSG =
-    'Its icon would be drawn beside the browser\'s own arrow: set style.base.appearance to "none", or remove icon.'
+    'Its icon would be drawn beside the browser\'s own arrow or button: set style.base.appearance to "none", or remove icon.'
   assert.deepEqual(said({ ...SELECT, icon: 'chevron-down' }), [
     ['props.icon', MSG],
   ])
@@ -175,7 +175,7 @@ test("mark is the colour and size of a select's icon: allowed in every layer a t
       l,
     )
   const NEEDS =
-    'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
+    'Its mark is drawn only when the field has an icon: set props.icon, or remove mark.'
   assert.deepEqual(said(SELECT, { base: { ...NONE, mark: { size: 9 } } }), [
     ['style.base.mark', NEEDS],
   ])
@@ -184,7 +184,7 @@ test("mark is the colour and size of a select's icon: allowed in every layer a t
   ])
   // a select has no checked state, so a checked mark would be written and never match
   const NO_CHECKED =
-    'A select has no checked state, so its icon has no checked look: remove style.checked.mark.'
+    'A select or a file field has no checked state, so its icon has no checked look: remove style.checked.mark.'
   for (const props of [{ ...SELECT, icon: 'chevron-down' }, SELECT])
     assert.deepEqual(
       said(props, { base: NONE, checked: { mark: { color: 'ink' } } }),
@@ -375,7 +375,7 @@ test("md and sm write a select's icon colour and size on the holder as tablet an
   )
   // an entry's mark needs the icon as a layer's does, at the entry's path
   const NEEDS =
-    'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
+    'Its mark is drawn only when the field has an icon: set props.icon, or remove mark.'
   assert.deepEqual(
     saidIn(
       doc(

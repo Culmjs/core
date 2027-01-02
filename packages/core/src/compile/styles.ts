@@ -2501,6 +2501,9 @@ export function prepareStyles(
           )
           if (s) holder[v].push(s)
           if (flexOf(v)) holder[v].push(flexOf(v))
+          // the icon stands in the middle of the button, so the holder is as wide as it
+          if (props.input === 'file' && st[v]?.input?.width !== undefined)
+            holder[v].push('width:fit-content')
         }
         const hw = whenRules(['mark'], false, 'field-pick').map(x => ({
           ...x,
