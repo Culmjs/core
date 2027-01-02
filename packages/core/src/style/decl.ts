@@ -2034,6 +2034,13 @@ export const PROPS = {
     help: 'help',
     crosshair: 'crosshair',
   }),
+  userSelect: {
+    ...map('user-select', { none: 'none', text: 'text', auto: 'auto' }),
+    // Safari knows the prefixed name alone
+    css: (v: 'none' | 'text' | 'auto') =>
+      `-webkit-user-select:${v};user-select:${v}`,
+  },
+  pointerEvents: map('pointer-events', { none: 'none', auto: 'auto' }),
 } satisfies Record<keyof Decl, Prop>
 
 /** `<forms>, for example <JSON>`: the end of a refusal about the property. */
@@ -2237,6 +2244,8 @@ const NOT_PRINTED: readonly string[] = [
   'transition',
   'animate',
   'cursor',
+  'userSelect',
+  'pointerEvents',
   'sticky',
   'pin',
   'follow',

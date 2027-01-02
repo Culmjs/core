@@ -586,8 +586,11 @@ export function prepareStyles(
     if (joinsFirst(wordsOf(w))) for (const d of declsOf(st)) delete d.dropCap
     // one line, sized for words nobody knows yet, would run out of the window: such a text wraps
     if (ctx.parts?.wordsLater(w)) for (const d of declsOf(st)) delete d.fitWidth
-    // the canvas is a screen
-    if (ctx.mode === 'edit') delete st.print
+    // the canvas is a screen, and a click on it picks a block
+    if (ctx.mode === 'edit') {
+      delete st.print
+      for (const d of declsOf(st)) delete d.pointerEvents
+    }
     // the layer a button opens; its `expanded` layer has nothing to follow without one
     const opens = ctx.parts && openedBy(w).find(id => SAFE_ID.test(id))
     if (ctx.parts && opens && opensOnHover(w)) hoverLinks.add(opens)

@@ -380,7 +380,7 @@ A style has a `base` and may have `tablet`, `md`, `sm` and `phone` layers. A lay
 
 ## Paper
 
-`print` is a style layer for the printed page, on every kind. It is written after every other layer: `"print": { "hidden": true }` leaves a block out of paper, and `"print": { "hidden": false }` shows one that another layer hides, such as an address only paper carries. On A4 with narrow margins the page is about 718 pixels wide, so `tablet` and `md` hold on it too. `transition`, `animate`, `cursor`, `sticky`, `pin`, `follow` and `anchor` have no use on paper and are refused there. A block that is `required` may be left out of paper.
+`print` is a style layer for the printed page, on every kind. It is written after every other layer: `"print": { "hidden": true }` leaves a block out of paper, and `"print": { "hidden": false }` shows one that another layer hides, such as an address only paper carries. On A4 with narrow margins the page is about 718 pixels wide, so `tablet` and `md` hold on it too. `transition`, `animate`, `cursor`, `userSelect`, `pointerEvents`, `sticky`, `pin`, `follow` and `anchor` have no use on paper and are refused there. A block that is `required` may be left out of paper.
 
 `"print": true` in `site.json`, which `culm init` writes, makes the whole page print well:
 

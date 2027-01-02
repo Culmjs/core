@@ -428,6 +428,8 @@ export const DECL_SCHEMAS = {
   }),
   unitHover: obj({ yPx: num(-40, 40), color }, ['yPx']),
   cursor: word('cursor'),
+  userSelect: word('userSelect'),
+  pointerEvents: word('pointerEvents'),
 } satisfies Record<keyof Decl, Schema>
 
 /** Each property's value schema, described by the words and the example a refusal shows. */
