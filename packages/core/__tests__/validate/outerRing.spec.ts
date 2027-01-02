@@ -115,3 +115,33 @@ test('a layer is drawn away from the block it is written in, so the ring does no
     NO_MARK,
   )
 })
+
+test('a details with a ring of its own is marked by that ring, which the controls in it light too', () => {
+  const details = (style: Style, ...kids: Node[]): Node => ({
+    ...node('d', 'details', kids),
+    props: { summary: 'More', open: true },
+    style,
+  })
+  const own = { focus: { outline: 'none' }, focusWithin: { shadow: RING } }
+  const outer = (...kids: Node[]) =>
+    said(group({ focusWithin: { shadow: RING } }, ...kids))
+  // both rings are lit from the summary and from the button
+  assert.deepEqual(outer(details(own as Style, button('a'))), [
+    ['d', 'style.focus.outline'],
+    ['a', 'style.focus.outline'],
+  ])
+  assert.deepEqual(
+    outer(
+      details(
+        {
+          ...own,
+          focus: { outline: 'none', summary: { shadow: RING } },
+        } as Style,
+        button('a'),
+      ),
+    ),
+    [],
+  )
+  // its second ring tells it from a control beside it
+  assert.deepEqual(outer(details(own as Style), button('a')), [])
+})

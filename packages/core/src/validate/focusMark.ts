@@ -569,15 +569,18 @@ function treeProblems(tree: Node): Found[] {
       w,
       ...p,
     }))
+    const own = ringsWithin(w.style)
     if (found.length && ringed) {
-      if (!leaning.has(ringed)) leaning.set(ringed, new Map())
-      leaning.get(ringed)!.set(w, found)
+      // a details' own ring tells it from what is beside it, not from what is in it
+      const ring = own ? w : ringed
+      if (!leaning.has(ring)) leaning.set(ring, new Map())
+      leaning.get(ring)!.set(w, found)
     } else out.push(...found)
     // what repeats is many controls on the page, and a layer is drawn away from the blocks around it
     const inner =
       w.repeat !== undefined || w.live !== undefined
         ? undefined
-        : ringsWithin(w.style)
+        : own
           ? w
           : w.props?.layer !== undefined
             ? undefined
