@@ -847,6 +847,8 @@ export function surfaceProblems(
         'a setting that moves focus with the arrow keys',
         'props.keys',
       )
+    if (kind === 'button' && p.shortcut !== undefined)
+      no('trigger', 'a key that presses a button', 'props.shortcut')
     // the base script starts a film, and a surface does not run it
     if (kind === 'video') {
       const film = setOf(['autoplay', 'playing'])

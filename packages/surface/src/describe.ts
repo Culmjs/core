@@ -104,7 +104,7 @@ const MAIN: Readonly<Record<string, string>> = {
 }
 /** The settings of the built-in kinds a surface refuses or does nothing with, or no line can set (`sample`, `chrome`): no text names them. A plug-in kind keeps its own of these names, but for those of `NOT_PLUGIN`. */
 const NOT_HERE = new Set(
-  'track tag keys layer closedBy opens command openOn done busy chunk showFirst src post autocomplete dir days calendar visuallyHidden language announce autoplay playing under levels search anchor lang sample chrome'.split(
+  'track tag keys layer closedBy opens command openOn done busy chunk showFirst src post autocomplete dir days calendar visuallyHidden language announce autoplay playing under levels search anchor lang sample chrome shortcut'.split(
     ' ',
   ),
 )

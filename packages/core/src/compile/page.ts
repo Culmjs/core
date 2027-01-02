@@ -78,6 +78,7 @@ import {
   OPEN_SCRIPT,
   SAY_SCRIPT,
   SHARE_SCRIPT,
+  SHORTCUT_SCRIPT,
   STATES_SCRIPT,
   TABS_SCRIPT,
   TIMELINE_SCRIPT,
@@ -1360,6 +1361,10 @@ export function build(
     )
     const reads = anyElement(site, e => e.attrs?.['data-read'] !== undefined)
     const films = anyElement(site, e => e.attrs?.['data-auto'] !== undefined)
+    const shortcuts = anyElement(
+      site,
+      e => e.attrs?.['aria-keyshortcuts'] !== undefined,
+    )
     const code =
       (pattern ? BASE_SCRIPT : '') +
       (open ? OPEN_SCRIPT : '') +
@@ -1377,7 +1382,8 @@ export function build(
       (back ? BACK_SCRIPT : '') +
       (calendar ? CALENDAR_SCRIPT : '') +
       (reads ? READ_SCRIPT : '') +
-      (films ? FILM_SCRIPT : '')
+      (films ? FILM_SCRIPT : '') +
+      (shortcuts ? SHORTCUT_SCRIPT : '')
     if (code) scripts.push({ name: 'base', code })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     // a picture that waits in a block that scrolls or opens; a measured page has none

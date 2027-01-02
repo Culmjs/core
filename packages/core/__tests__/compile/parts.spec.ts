@@ -70,6 +70,7 @@ const NEEDS: Record<string, [Node[], Partial<SiteDocument>?][]> = {
       ],
     ],
   ],
+  SHORTCUT: [[[button({ shortcut: 'mod+b' })]]],
   HOVER: [
     [
       [
