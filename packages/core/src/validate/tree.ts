@@ -24,6 +24,7 @@ import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
 import {
+  DIR_CONTAINERS,
   ID_RE,
   SHAPE_LIMITS,
   WEEKDAYS,
@@ -2934,6 +2935,29 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         'One block is either announced or an alert: remove one.',
         'props.announce',
       )
+    if (pr.role !== undefined && oneOf(w.kind, DIR_CONTAINERS)) {
+      const has =
+        pr.as !== undefined && pr.as !== 'div'
+          ? 'as'
+          : isLinked(w)
+            ? 'link'
+            : ((['tabs', 'alert'] as const).find(k => pr[k]) ??
+              (pr.layer === 'dialog'
+                ? 'layer'
+                : drawsItems(w)
+                  ? 'repeat'
+                  : parent && drawsItems(parent)
+                    ? 'its list'
+                    : // a status is read out already
+                      pr.role === 'status' && pr.announce === true
+                      ? 'announce'
+                      : undefined))
+      if (has)
+        say(
+          `Its role would take the place of what ${has} makes it for a screen reader: remove the role, or put it on a block around or inside this one.`,
+          'props.role',
+        )
+    }
     if (w.kind === 'field') checkField(e, say)
     checkSettings(c, t, e, pr, say)
   }

@@ -12,6 +12,7 @@ import {
 } from '../document/index.ts'
 import {
   CLOSEDBY,
+  DIR_CONTAINERS,
   LAYERS,
   containerDir,
   isLinked,
@@ -525,14 +526,21 @@ function container(b: Build, spec: KindSpec): HtmlNode {
     ctx.parts && layer === 'dialog'
       ? dialogName(w, id => !!ctx.targets?.has(id))
       : p.labelledBy
+  // a plug-in's kind may use the name for something else
+  const own =
+    tag === 'div' && DIR_CONTAINERS.includes(w.kind)
+      ? str(p.role) || undefined
+      : undefined
   const named: Attrs =
     typeof by === 'string' && SAFE_ID.test(by) && ctx.targets?.has(by)
       ? {
           'aria-labelledby': domId(by),
           // a tab list or a tab panel keeps the role the tabs gave it
-          role: attrs.role ?? (tag === 'div' ? 'group' : undefined),
+          role: attrs.role ?? own ?? (tag === 'div' ? 'group' : undefined),
         }
-      : {}
+      : own
+        ? { role: attrs.role ?? own }
+        : {}
   // `autofocus` needs the `tabindex`; -1 keeps the block out of the tab order
   const alarm: Attrs =
     p.alert === true && ctx.mode === 'live' && !ctx.surface && !layer
@@ -542,13 +550,15 @@ function container(b: Build, spec: KindSpec): HtmlNode {
     p.announce === true && ctx.mode === 'live' && !ctx.surface
       ? { 'data-say': true }
       : {}
-  // A disabled block is a group a screen reader hears as disabled. One with a tag or role of its own keeps it, and ARIA takes `aria-disabled` on a group or a tab list only.
+  // A disabled block is a group a screen reader hears as disabled. One with a tag or role of its own keeps it, and ARIA takes `aria-disabled` on a group, a toolbar or a tab list only.
   const role = named.role ?? attrs.role ?? (tag === 'div' ? 'group' : undefined)
   const off: Attrs = isOff(w)
     ? {
         role,
         'aria-disabled':
-          role === 'group' || role === 'tablist' ? 'true' : undefined,
+          role === 'group' || role === 'toolbar' || role === 'tablist'
+            ? 'true'
+            : undefined,
       }
     : {}
   const rows = b.kids()
