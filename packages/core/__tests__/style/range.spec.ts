@@ -181,9 +181,9 @@ test("a range's value is a number inside its bounds (0 to 100 when it sets none)
 
 const S = (k: string) =>
   k === 'appearance'
-    ? 'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
+    ? 'Its appearance applies to a checkbox, radio, switch, range or select field, or to a file field with an icon: remove it, or set input to one of them.'
     : k === 'mark'
-      ? 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
+      ? 'Its mark applies to a checkbox, radio, switch or range field, or to a select or a file field with an icon: remove it, or set input to one of them.'
       : `Its ${k} applies to a checkbox, radio, switch or range field only: remove it, or set input to one of them.`
 const RANGE_MARK =
   'Its mark is the thumb, drawn only when the control is: set style.base.appearance to "none".'

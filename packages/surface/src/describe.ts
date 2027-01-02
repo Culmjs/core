@@ -104,7 +104,7 @@ const MAIN: Readonly<Record<string, string>> = {
 }
 /** The settings of the built-in kinds a surface refuses or does nothing with, or no line can set (`sample`, `chrome`): no text names them. A plug-in kind keeps its own of these names, but for those of `NOT_PLUGIN`. */
 const NOT_HERE = new Set(
-  'track tag keys layer closedBy opens command openOn done busy chunk showFirst src post autocomplete dir days calendar visuallyHidden language announce autoplay playing under levels search anchor lang sample chrome shortcut'.split(
+  'track tag keys layer closedBy opens command openOn done busy chunk showFirst src post autocomplete dir days calendar visuallyHidden language announce autoplay playing under levels search anchor lang sample chrome shortcut fileTypes multiple'.split(
     ' ',
   ),
 )
@@ -124,8 +124,8 @@ const inMain = (kind: string, key: string, keys: string[]) =>
   Object.hasOwn(MAIN, kind)
     ? MAIN[kind]!.split(' ').includes(key)
     : taken(kind, key, keys)
-/** The `field.input` choices the main text leaves out: a surface refuses a password (`surface.password`), and takes `tel` and `time`. */
-const NO_INPUT = new Set(['password', 'tel', 'time'])
+/** The `field.input` choices the main text leaves out: a surface refuses a password and a file (`surface.password`, `surface.file`), and takes `tel` and `time`. */
+const NO_INPUT = new Set(['password', 'tel', 'time', 'file'])
 /** The `which` choices of a menu the texts leave out: a surface has no set of pages (`surface.menu`). */
 const NO_MENU = new Set(['groups', 'next', 'page'])
 /** The widths a menu or a details may fold at beside `phone`: a surface takes them, and the texts leave them out. */
@@ -138,7 +138,7 @@ const named = (kind: string, key: string, o: string, inTopic = false) =>
   !(
     kind === 'field' &&
     key === 'input' &&
-    (inTopic ? o === 'password' : NO_INPUT.has(o))
+    (inTopic ? o === 'password' || o === 'file' : NO_INPUT.has(o))
   ) &&
   !(ROLE_KINDS.has(kind) && key === 'role' && o === 'status') &&
   !(kind === 'menu' && key === 'which' && NO_MENU.has(o))
@@ -503,7 +503,9 @@ const settingLine = (kind: string, r: Row) => {
       ? 'a number above 0: seconds for a time, days for a date'
       : TAKES[r.type]) ??
     (r.hint && !['text', 'number'].includes(r.type) ? '' : plain)
-  return `- ${r.key}: ${[takes, r.hint].filter(Boolean).join('. ')}`
+  // a surface takes no file
+  const hint = r.hint?.replace(/; a file field.*/, '')
+  return `- ${r.key}: ${[takes, hint].filter(Boolean).join('. ')}`
 }
 
 /** One topic: what it is about, then its examples in the spelling asked for. */

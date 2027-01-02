@@ -111,7 +111,7 @@ A message field's `rows` (1 to 20), a field's `fieldSizing` and a message field'
 
 A block whose look lists an optional part (`optional`, put in or taken out by a `choose` option's `parts`) is judged on the nodes it holds: inserted without the part it has no node of the part's kind, so a profile that does not list that kind accepts it, and once a setting puts the part in the profile refuses the block with `surface.kind` at the part, as for any node. `describeSurface` and its hash are unchanged.
 
-A `field` takes every `input` a site's does but `password`: a select, checkbox, radio, switch and range are drawn as on a site, with `options`, `min`, `max`, `step` and `checked`. A number field with no `step` takes decimals.
+A `field` takes every `input` a site's does but `password` and `file`: a select, checkbox, radio, switch and range are drawn as on a site, with `options`, `min`, `max`, `step` and `checked`. A number field with no `step` takes decimals.
 
 A `when` entry takes `hover`, `dark` and `darkHover` beside its `decl` on a surface as on a site, and `setStyle` names one as `{ when: { state, is, layer } }`. Its `state` may be a field of the row, `item.<field>`, and a button takes `current` and `disabled` from one with `bind` ([lists and rows](../lists.md#dress-a-row-by-its-data)): a `setData` that changes the field changes attributes of the same element, so the focus stays and no style is sent again. A button's `expanded` layer follows the popover or dialog it opens, which a surface does not have, so a surface refuses it (`surface.overlay`), and `anchor`, `backdrop` and `closedBy` with it: the sentence says to remove the setting.
 

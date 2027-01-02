@@ -556,6 +556,15 @@ const judged = (w: Node) =>
   (Array.isArray(w.on) &&
     w.on.some(x => isObj(x) && isObj(x.do) && 'from' in x.do))
 
+/** The first live block inside a block. */
+const liveIn = (w: Node): Node | undefined => {
+  for (const k of w.children ?? []) {
+    const found = k.live ? k : liveIn(k)
+    if (found) return found
+  }
+  return undefined
+}
+
 /**
  * What depends on the composed tree: a form's fields (their keys, and the keys `send` and `from` read) and a live list's surroundings
  * (no repeat around it or inside it). A problem on a part from a component is reported on the authored node that contributes it.
@@ -632,7 +641,22 @@ export function checkComposedLive(
       if (w.kind === 'form') {
         form = new Map()
         const keys = form
+        // a surface refuses every file field
+        const inner = c.site && !w.live && liveIn(w)
         const scan = (n: Node) => {
+          if (
+            c.site &&
+            (w.live || inner) &&
+            n.kind === 'field' &&
+            n.props?.input === 'file'
+          )
+            say(
+              n,
+              w.live
+                ? 'A live form sends JSON, which holds no file: send the form to an address instead, without live.'
+                : `The page does not send a form around a live block, so its file would go nowhere: move "${(inner as Node).id}" out of the form.`,
+              'props.input',
+            )
           if (n.kind === 'field' && nameOk(n.props?.key)) {
             if (keys.has(n.props!.key as string))
               say(n, 'Two fields of one form have the same key.', 'props.key')
@@ -695,6 +719,8 @@ export function checkComposedLive(
                 'A range with more than one handle has no single value to copy: use one range for each number.',
                 `on.${i}`,
               )
+            else if (f.props?.input === 'file')
+              say(w, 'A file is no value that can be copied.', `on.${i}`)
           }
         })
       const tpl = list ? w.children?.[templateIndex(w)] : undefined

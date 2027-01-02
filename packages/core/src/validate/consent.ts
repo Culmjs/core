@@ -12,7 +12,7 @@ const isTick = (w: Node) =>
 /** A box a visitor cannot send the form without: "I agree". */
 export const asksTick = (w: Node) => isTick(w) && w.props?.required === true
 
-/** Why a field, of a site or of a surface, may not start as it does: a required box is a consent, which only the visitor gives, and a password is typed. */
+/** Why a field, of a site or of a surface, may not start as it does: a required box is a consent, which only the visitor gives, a password is typed and a file is chosen. */
 export function startBad(w: Node): [string, string] | undefined {
   if (asksTick(w)) {
     if (w.bind?.checked)
@@ -22,8 +22,9 @@ export function startBad(w: Node): [string, string] | undefined {
       ]
     if (w.props?.checked === true) return ['props.checked', TICKED]
   }
-  if (w.kind === 'field' && w.props?.input === 'password' && w.bind?.value)
-    return ['bind.value', 'A password field takes no value.']
+  const input = w.kind === 'field' && w.props?.input
+  if ((input === 'password' || input === 'file') && w.bind?.value)
+    return ['bind.value', `A ${input} field takes no value.`]
 }
 
 /** The same of a field that a look, a property or an override makes so: what is wrong as it is written is told there, and only there. */

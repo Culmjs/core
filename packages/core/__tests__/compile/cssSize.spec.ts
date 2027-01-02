@@ -61,6 +61,9 @@ const CALENDAR =
 // beta.12: the handles of one range
 const HANDLES =
   /\.s-many\{display:grid.*?\.s-many>input:first-child\{border:1px solid\}\}/
+// beta.12: a field for a file
+const FILE =
+  /input\[type=file\]::file-selector-button\{.*?\.s-file>input\+svg\{[^}]*\}/
 const TWO =
   ':where(.s-two){--s-ar:var(--s-ar-w)}:where(.s-two>svg:last-of-type){display:none}@media (max-width:600px){:where(.s-two){--s-ar:var(--s-ar-p)}:where(.s-two>svg:first-of-type){display:none}:where(.s-two>svg:last-of-type){display:inline}}'
 // code reads left to right on a right-to-left page (beta.11)
@@ -95,6 +98,7 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
     .replace(LONG_FORM, '')
     .replace(PICTURE, '')
     .replace(HANDLES, '')
+    .replace(FILE, '')
     .replace(TWO, '')
     .replace(LINKS, '')
     .replace(READ, '')

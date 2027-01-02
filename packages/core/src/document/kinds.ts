@@ -1011,6 +1011,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         'switch',
         'range',
         'tel',
+        'file',
       ]),
       // help under the control, read out with it; what is wrong with the answer, which marks the control invalid
       hint: { type: 'text', maxLength: 200 },
@@ -1048,6 +1049,18 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       dir: { ...sel(['ltr', 'rtl']), unlisted: true },
       // a range only: which way it runs
       orientation: { ...sel(['horizontal', 'vertical']), unlisted: true },
+      // a file field only: what may be chosen (`accept` in HTML, a word Culm has for a finding), and whether more than one may (validate/tree.ts)
+      fileTypes: {
+        type: 'text',
+        maxLength: 200,
+        hint: 'a file field only: what may be chosen, for example ".pdf,image/*"',
+        unlisted: true,
+      },
+      multiple: {
+        type: 'switch',
+        hint: 'a file field only: more than one file may be chosen',
+        unlisted: true,
+      },
       // a date field only: chosen in this calendar, sent as YYYY-MM-DD all the same
       calendar: { ...sel(['persian']), unlisted: true },
       // a message field's textarea shows this many lines (default 3): checked with `input` in validate/tree.ts
@@ -1062,7 +1075,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       icon: {
         type: 'text',
         maxLength: 40,
-        hint: 'a select only: an icon of core, drawn at its end (needs style.base.appearance none)',
+        hint: 'a select: an icon of core, drawn at its end (needs style.base.appearance none); a file field: the icon that is its button (needs it too)',
       },
     },
     styles: [

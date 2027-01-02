@@ -27,6 +27,7 @@ import type { hasSignIn } from '../document/app.ts'
 import type { checkAnchor, checkArrow } from './anchors.ts'
 import type { checkBarOff } from './disabled.ts'
 import type { checkRangeHandles } from './rangeHandles.ts'
+import type { checkFileField } from './fileField.ts'
 import type { checkComposedStarts } from './consent.ts'
 import type { checkFollows } from './follows.ts'
 import type { checkHeadingAnchors } from './headingAnchors.ts'
@@ -126,6 +127,7 @@ export type SiteChecks = {
   linkedHover?: typeof linkedHover
   checkBarOff?: typeof checkBarOff
   checkRangeHandles?: typeof checkRangeHandles
+  checkFileField?: typeof checkFileField
   checkHeadingAnchors?: typeof checkHeadingAnchors
   languageProblems?: typeof languageProblems
   checkPageMenus?: typeof checkPageMenus

@@ -27,6 +27,7 @@ export type InputRow = {
 /** Read top to bottom, first match wins. A field takes no row that has a `setting`. A setting type with no row cannot be an input. */
 export const INPUT_TABLE: readonly InputRow[] = [
   { input: 'password', type: 'refused' },
+  { input: 'file', type: 'refused' },
   { input: 'number', type: 'number' },
   { input: 'range', type: 'number' },
   { input: 'checkbox', type: 'boolean' },

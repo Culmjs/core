@@ -34,10 +34,10 @@ export const tickOf = (
   }
 }
 
-/** The icon of a select field: a name from core's table, or undefined (a select with none, another input, or a name core lacks draws no icon). */
-export const selectIcon = (props: unknown): string | undefined =>
+/** The icon of a select or a file field: a name from core's table, or undefined (a field with none, another input, or a name core lacks draws no icon). */
+export const fieldIcon = (props: unknown): string | undefined =>
   isObj(props) &&
-  props.input === 'select' &&
+  (props.input === 'select' || props.input === 'file') &&
   typeof props.icon === 'string' &&
   Object.hasOwn(ICONS, props.icon)
     ? props.icon

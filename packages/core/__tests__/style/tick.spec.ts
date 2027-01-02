@@ -194,8 +194,8 @@ test('appearance and mark apply to a checkbox, a radio or a switch field (a sele
     )
   const S = (k: string) =>
     k === 'appearance'
-      ? 'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
-      : 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
+      ? 'Its appearance applies to a checkbox, radio, switch, range or select field, or to a file field with an icon: remove it, or set input to one of them.'
+      : 'Its mark applies to a checkbox, radio, switch or range field, or to a select or a file field with an icon: remove it, or set input to one of them.'
   for (const input of [undefined, 'text', 'email', 'select', 'number'])
     for (const [key, path] of [
       ['appearance', 'style.base.appearance'],

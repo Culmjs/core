@@ -77,6 +77,7 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
     'A tool cannot be on, inside or run through a form that holds a password',
   handles:
     'A tool cannot be on, inside or run through a form with a range that has more than one handle: use one range for each number',
+  file: 'A tool cannot be on, inside or run through a form with a field that takes a file: only the visitor can choose one',
   rowSends:
     'Its click may load only a block with live.load: "trigger" and no field in its form: a call would send what the visitor typed, or a form that waits for them. Load a block outside the form, or remove the tool.',
   unconfirmed:

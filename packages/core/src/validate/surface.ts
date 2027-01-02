@@ -305,7 +305,7 @@ export function onSurface(
     }
   }
   if (p.path === 'props.input')
-    return { ...p, message: without(p.message, ['password']) }
+    return { ...p, message: without(p.message, ['password', 'file']) }
   if (p.path?.startsWith('bind.'))
     return { ...p, message: without(p.message, ['src', 'tag']) }
   if (!p.allowed || p.path !== 'kind') return p
@@ -695,6 +695,13 @@ export function surfaceProblems(
       const start = startBad(w as unknown as Node)
       if (start) refuse('consent', start[1], id, { path: start[0] })
     }
+    if (kind === 'field' && p.input === 'file')
+      no(
+        'file',
+        'a field that takes a file',
+        'props.input',
+        'Remove the field: a surface sends JSON, which holds no file.',
+      )
     // a surface posts nothing, so a post name has nowhere to go
     if (kind === 'field' && p.post !== undefined)
       refuse(

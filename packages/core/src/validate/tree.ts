@@ -792,6 +792,7 @@ function checkComposedTrees(
           x && ({ w: x, parent: up(parentMap.get(x) ?? null) } as Entry)
         checkField({ w, parent: up(parent) } as Entry, say)
         c.site?.checkRangeHandles?.(w, say)
+        c.site?.checkFileField?.(w, say)
       }
       // an island a component use put together: the use may have changed which island a part names, how it runs or what it is set to
       if (w.kind === 'island') {
@@ -2033,11 +2034,11 @@ const RANGE_MARK =
 const RANGE_CHECKED_MARK =
   'A range has no checked state, so its thumb has no checked look: remove style.checked.mark.'
 const SELECT_MARK =
-  'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
+  'Its mark is drawn only when the field has an icon: set props.icon, or remove mark.'
 const BUTTON_ICON_SIZE =
   "Its iconSize sizes the button's icon, and it has none: set props.icon, or remove iconSize."
 const SELECT_CHECKED_MARK =
-  'A select has no checked state, so its icon has no checked look: remove style.checked.mark.'
+  'A select or a file field has no checked state, so its icon has no checked look: remove style.checked.mark.'
 const PLACEHOLDER_ONLY =
   'Its placeholder applies to a text, email, password, search, number or message field only: remove it, or set input to one of them.'
 const SIZING_ONLY =
@@ -2064,16 +2065,17 @@ function checkTickStyle(
     (isObj(style.base) && style.base.appearance === 'none')
   const pick = p.input === 'select'
   const range = p.input === 'range'
+  const file = p.input === 'file'
   const layers: [string, unknown][] = declPaths(style as Style)
   const only = (k: string) =>
     k === 'appearance'
-      ? 'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
-      : 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
+      ? 'Its appearance applies to a checkbox, radio, switch, range or select field, or to a file field with an icon: remove it, or set input to one of them.'
+      : 'Its mark applies to a checkbox, radio, switch or range field, or to a select or a file field with an icon: remove it, or set input to one of them.'
   for (const [at, d] of layers) {
     if (!isObj(d)) continue
     for (const k of ['appearance', 'mark'])
       if (d[k] !== undefined) {
-        if (pick) {
+        if (pick || file) {
           if (k === 'mark' && at === 'style.checked')
             say(SELECT_CHECKED_MARK, `${at}.mark`)
           else if (k === 'mark' && p.icon === undefined)
@@ -2112,7 +2114,7 @@ function checkTickStyle(
     if (isObj(d.input) && d.input.size !== undefined && (tick || range))
       say(SIZE_ONLY, `${at}.input.size`)
     // a tick box and a slider have no text to size to, and only a textarea has a grip
-    if (d.fieldSizing !== undefined && (tick || range))
+    if (d.fieldSizing !== undefined && (tick || range || file))
       say(SIZING_ONLY, `${at}.fieldSizing`)
     if (d.resize !== undefined && !isTextarea(p))
       say(RESIZE_ONLY, `${at}.resize`)
@@ -2124,7 +2126,12 @@ function checkTickStyle(
     // a select, a date, a time, a tick box and a slider show no placeholder
     if (
       d.placeholder !== undefined &&
-      (tick || range || pick || p.input === 'date' || p.input === 'time')
+      (tick ||
+        range ||
+        pick ||
+        file ||
+        p.input === 'date' ||
+        p.input === 'time')
     )
       say(PLACEHOLDER_ONLY, `${at}.placeholder`)
     // a switch's thumb is its track's height less 4 px
@@ -2245,6 +2252,9 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
         say('Only a date field can start today.', `props.${k}`)
   if (p.calendar !== undefined && p.input !== 'date')
     say('Only a date field takes a calendar.', 'props.calendar')
+  for (const k of ['fileTypes', 'multiple'])
+    if (p[k] !== undefined && p.input !== 'file')
+      say(`Only a file field takes ${k}.`, `props.${k}`)
   if (p.days !== undefined && p.input !== 'date')
     say('Only a date field takes days.', 'props.days')
   else if (Array.isArray(p.days) && typeof p.value === 'string') {
@@ -2316,9 +2326,9 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
   // a value that is no text is refused with every other prop's type
   if (typeof p.icon === 'string') {
     const base = isObj(w.style) && isObj(w.style.base) ? w.style.base : {}
-    if (p.input !== 'select')
+    if (p.input !== 'select' && p.input !== 'file')
       say(
-        'Only a select field takes icon. Remove icon, or make the input a select.',
+        'Only a select or a file field takes icon. Remove icon, or make the input one of them.',
         'props.icon',
       )
     else if (!Object.hasOwn(ICONS, p.icon))
@@ -2328,7 +2338,7 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       )
     else if (base.appearance !== 'none')
       say(
-        'Its icon would be drawn beside the browser\'s own arrow: set style.base.appearance to "none", or remove icon.',
+        'Its icon would be drawn beside the browser\'s own arrow or button: set style.base.appearance to "none", or remove icon.',
         'props.icon',
       )
   }
@@ -2342,10 +2352,10 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
     )
   if (
     p.autocomplete !== undefined &&
-    oneOf(p.input, ['checkbox', 'radio', 'switch'])
+    oneOf(p.input, ['checkbox', 'radio', 'switch', 'file'])
   )
     say(
-      'A checkbox, a radio or a switch field takes no autocomplete: a browser fills in only what is typed or picked from a select. Remove autocomplete.',
+      'A checkbox, a radio, a switch or a file field takes no autocomplete: a browser fills in only what is typed or picked from a select. Remove autocomplete.',
       'props.autocomplete',
     )
   if (typeof p.value === 'string' && p.value.length > 500 && !isTextarea(p))
@@ -3027,6 +3037,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     if (w.kind === 'field') {
       checkField(e, say)
       c.site?.checkRangeHandles?.(w, say)
+      c.site?.checkFileField?.(w, say)
     }
     checkSettings(c, t, e, pr, say)
   }

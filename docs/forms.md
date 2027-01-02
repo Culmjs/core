@@ -181,6 +181,7 @@ Everything a live form can do, and what it refuses, is in [live-data.md](app/liv
 | `time`                               | A time of day                     | `min` and `max` as `HH:MM` (or `HH:MM:SS`), `step` in seconds, `value`        |
 | `select`, `radio`                    | One of a list                     | `options`, `value`                                                            |
 | `checkbox`, `switch`                 | Yes or no                         | `checked`                                                                     |
+| `file`                               | A file                            | `fileTypes`, `multiple`, `icon`                                               |
 
 A field with `"name": "message"`, and `text` or no `input`, is a box of several lines, and `rows` says how many.
 
@@ -192,7 +193,31 @@ In a page that runs from right to left, `"dir": "ltr"` on a field sets the direc
 
 A `range` with a list as its `value` has a handle for each number, 2 to 10 of them: `"value": [20, 80]` for a lowest and a highest price. It needs `"style": { "base": { "appearance": "none" } }`. A form posts the numbers under one name, one after the other, and a live form sends a list. `"orientation": "vertical"` stands a range up, as long as the field's `height`.
 
-There is no field for a file.
+A `file` field takes a file, or more with `"multiple": true`. `fileTypes` names what may be chosen, by the ending of the name or by media type: `".pdf,image/*"`. Its form must be a static one: it then posts as `multipart/form-data`, so check that your form service takes files. A live form sends JSON, which holds no file, so it takes no such field, and neither does a form with a live block inside it, which the page does not send; nor can a [tool](app/actions.md) or a [surface](app/surfaces.md) use it. The size and the kind of a file are for the server to check.
+
+For a round button with a paper clip or a plus, take the browser's own button away and give an icon. The `placeholder` names it for a screen reader; with a `label` the words stand above it, or beside it with `"direction": "row"`:
+
+```json fragment
+{
+  "id": "attach",
+  "kind": "field",
+  "props": {
+    "input": "file",
+    "post": "attachment",
+    "placeholder": "Attach a file",
+    "icon": "plus"
+  },
+  "style": {
+    "base": {
+      "appearance": "none",
+      "input": { "width": 36, "height": 36 },
+      "radius": 999
+    }
+  }
+}
+```
+
+It does not show which file was chosen. A [state that follows the field](states.md) is `on` once there is one.
 
 ## A date
 

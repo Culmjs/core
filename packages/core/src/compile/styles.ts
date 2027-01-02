@@ -44,7 +44,7 @@ import {
 import {
   FIELD_INPUT,
   labelKeys,
-  selectIcon,
+  fieldIcon,
   tickOf,
 } from '../style/openingPlan.ts'
 import { openingPlan } from '../style/openingPlan.ts'
@@ -2352,10 +2352,12 @@ export function prepareStyles(
                 'resize',
                 ...motion,
                 // a select drops the browser's arrow with it, a range its native track
-                ...(props.input === 'select' || range ? ['appearance'] : []),
+                ...(props.input === 'select' || range || props.input === 'file'
+                  ? ['appearance']
+                  : []),
               ]
       ) as (keyof Decl)[]
-      const icon = selectIcon(props)
+      const icon = fieldIcon(props)
       const isSwitch = props.input === 'switch'
       // in a row the control takes the width the words leave (its own `width:100%` would shorten them); back to a column it is the size it was. A select's icon holder is the label's item, not the select.
       // a row whose control has its own `input.width` (a range) keeps it: `flex:1 1 0%` would override it. The width and the direction cascade base, tablet, md, sm, phone, so each layer takes only what reaches it; a state layer's width never does.
@@ -2428,7 +2430,7 @@ export function prepareStyles(
         const d = pick(st[v], ctlKeys)
         const s = declCss(d, declStyle, v !== 'base')
         // room for the icon at the end of the text, ahead of the author's own padding
-        if (icon && v === 'base')
+        if (icon && v === 'base' && props.input !== 'file')
           control.base.push(
             'padding-inline-end:calc(.8em + 14px + var(--s-mk,16px))',
           )
@@ -2545,12 +2547,26 @@ export function prepareStyles(
           )
           if (s) holder[v].push(s)
           if (flexOf(v)) holder[v].push(flexOf(v))
+          // the icon stands in the middle of the button, so the holder is as wide as it
+          if (props.input === 'file' && st[v]?.input?.width !== undefined)
+            holder[v].push('width:fit-content')
         }
-        const hw = whenRules(['mark'], false, 'field-pick').map(x => ({
-          ...x,
-          css: asColour(x.css),
-        }))
-        const ha = atRules(['mark']).map(x => ({ ...x, css: asColour(x.css) }))
+        const fits = <T extends { css: string }>(rules: T[]) =>
+          rules.flatMap(x =>
+            /(^|;)width:/.test(x.css) ? { ...x, css: 'width:fit-content' } : [],
+          )
+        const sized: 'input'[] = props.input === 'file' ? ['input'] : []
+        const hw = [
+          ...whenRules(['mark'], false, 'field-pick').map(x => ({
+            ...x,
+            css: asColour(x.css),
+          })),
+          ...fits(whenRules(sized, false, 'field-pick')),
+        ]
+        const ha = [
+          ...atRules(['mark']).map(x => ({ ...x, css: asColour(x.css) })),
+          ...fits(atRules(sized)),
+        ]
         add(
           `${w.id}:icon`,
           'field-pick',

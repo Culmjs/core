@@ -83,6 +83,17 @@ const FORMS: [string, string, Obj, Obj?][] = [
         ],
       ] as [string, string, Obj, Obj?][],
   ),
+  [
+    'file field',
+    'field',
+    { label: 'L', input: 'file', fileTypes: '.pdf,image/*', multiple: true },
+  ],
+  [
+    'drawn file',
+    'field',
+    { label: 'L', input: 'file', icon: 'plus' },
+    { base: { appearance: 'none' } },
+  ],
 ]
 /** Settings beta.10 added or widened, and the forms each takes. */
 const SETTINGS: [string, Obj][] = [

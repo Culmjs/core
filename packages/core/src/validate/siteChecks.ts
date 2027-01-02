@@ -13,6 +13,7 @@ import {
 import type { SiteChecks } from './common.ts'
 import { checkComposedLayers, checkSheet } from './composedLayers.ts'
 import { checkComposedStarts } from './consent.ts'
+import { checkFileField } from './fileField.ts'
 import { checkFollows } from './follows.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
 import { nestedForms } from './nestedForms.ts'
@@ -58,6 +59,7 @@ export const SITE: SiteChecks = {
   linkedHover,
   checkBarOff,
   checkRangeHandles,
+  checkFileField,
   checkHeadingAnchors,
   languageProblems,
   checkPageMenus,
