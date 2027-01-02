@@ -180,6 +180,7 @@ Everything a live form can do, and what it refuses, is in [live-data.md](app/liv
 | `date`                               | A day                             | `min` and `max` as `YYYY-MM-DD` or `"today"`, `step` in days, `days`, `value` |
 | `select`, `radio`                    | One of a list                     | `options`, `value`                                                            |
 | `checkbox`, `switch`                 | Yes or no                         | `checked`                                                                     |
+| `file`                               | A file                            | `fileTypes`, `multiple`, `icon`                                               |
 
 A field with `"name": "message"`, and `text` or no `input`, is a box of several lines, and `rows` says how many.
 
@@ -189,7 +190,32 @@ The words of a radio's question are styled apart from its choices with `legend`:
 
 In a page that runs from right to left, `"dir": "ltr"` on a field sets the direction of what is typed, for a phone number or an email. A checkbox, a radio, a switch and a range have no text of their own and take none.
 
-There is no field for a file.
+A `file` field takes a file, or more with `"multiple": true`. `fileTypes` names what may be chosen, by the ending of the name or by media type: `".pdf,image/*"`. Its form must be a static one: it then posts as `multipart/form-data`, so check that your form service takes files. A live form sends JSON, which holds no file, so it cannot send the field; nor can a [tool](app/actions.md) or a [surface](app/surfaces.md) use it. The size and the kind of a file are for the server to check.
+
+For a round button with a paper clip or a plus, take the browser's own button away and give an icon. The `placeholder` names it for a screen reader:
+
+```json
+{
+  "id": "attach",
+  "kind": "field",
+  "props": {
+    "input": "file",
+    "post": "attachment",
+    "placeholder": "Attach a file",
+    "icon": "plus"
+  },
+  "style": {
+    "base": {
+      "appearance": "none",
+      "maxWidth": { "n": 36, "unit": "px" },
+      "height": { "n": 36, "unit": "px" },
+      "radius": 999
+    }
+  }
+}
+```
+
+It does not show which file was chosen. A [state that follows the field](states.md) is `on` once there is one.
 
 ## A date
 

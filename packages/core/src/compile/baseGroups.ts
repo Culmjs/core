@@ -40,6 +40,7 @@ export function baseGroups(tree: HtmlNode | HtmlNode[]): Set<BaseGroup> {
     const { tag, attrs } = n
     if (attrs?.['data-s-pattern'] !== undefined) used.add('pattern')
     if (attrs?.['data-cal'] !== undefined) used.add('calendar')
+    if (attrs?.type === 'file') used.add('file')
     if (attrs?.['data-read'] !== undefined) used.add('read')
     if (tag === 'dialog' || attrs?.popover !== undefined) used.add('layer')
     if (tag === 'form') used.add('form')

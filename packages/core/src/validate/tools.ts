@@ -75,6 +75,7 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
     'A required radio of its form has no starting value and is no parameter, so no call could choose it: add it to live.send, or on a form write tool.confirm: "visitor"',
   password:
     'A tool cannot be on, inside or run through a form that holds a password',
+  file: 'A tool cannot be on, inside or run through a form with a field that takes a file: only the visitor can choose one',
   rowSends:
     'Its click may load only a block with live.load: "trigger" and no field in its form: a call would send what the visitor typed, or a form that waits for them. Load a block outside the form, or remove the tool.',
   unconfirmed:

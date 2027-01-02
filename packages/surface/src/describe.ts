@@ -124,8 +124,8 @@ const inMain = (kind: string, key: string, keys: string[]) =>
   Object.hasOwn(MAIN, kind)
     ? MAIN[kind]!.split(' ').includes(key)
     : taken(kind, key, keys)
-/** The `field.input` choices the texts leave out: a surface refuses a password (`surface.password`), and takes `tel`. */
-const NO_INPUT = new Set(['password', 'tel'])
+/** The `field.input` choices the texts leave out: a surface refuses a password and a file (`surface.password`, `surface.file`), and takes `tel`. */
+const NO_INPUT = new Set(['password', 'tel', 'file'])
 /** The `which` choices of a menu the texts leave out: a surface has no set of pages (`surface.menu`). */
 const NO_MENU = new Set(['groups', 'next', 'page'])
 /** The widths a menu or a details may fold at beside `phone`: a surface takes them, and the texts leave them out. */

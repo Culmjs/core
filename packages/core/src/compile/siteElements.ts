@@ -593,7 +593,7 @@ export function siteForm({ p, attrs, ctx, kids, w }: Build): HtmlNode {
     to !== undefined &&
     !live &&
     (action !== undefined || expected) &&
-    inner.some(holdsPassword)
+    inner.some(x => holdsInput(x, 'password'))
       ? passwordBar(to, expected)
       : undefined
   if (bar) {
@@ -623,6 +623,10 @@ export function siteForm({ p, attrs, ctx, kids, w }: Build): HtmlNode {
       ...attrs,
       action,
       method: live ? 'dialog' : 'post',
+      enctype:
+        !live && inner.some(x => holdsInput(x, 'file'))
+          ? 'multipart/form-data'
+          : undefined,
       novalidate: p.validate === 'server' ? '' : undefined,
       ...said,
     },
@@ -650,10 +654,10 @@ export function siteForm({ p, attrs, ctx, kids, w }: Build): HtmlNode {
   )
 }
 
-const holdsPassword = (e: HtmlNode | string): boolean =>
+const holdsInput = (e: HtmlNode | string, type: string): boolean =>
   typeof e !== 'string' &&
-  ((e.tag === 'input' && e.attrs?.type === 'password') ||
-    (e.children ?? []).some(holdsPassword))
+  ((e.tag === 'input' && e.attrs?.type === type) ||
+    (e.children ?? []).some(x => holdsInput(x, type)))
 
 const holdsLazy = (e: HtmlNode | string): boolean =>
   typeof e !== 'string' &&

@@ -102,7 +102,7 @@ test('an icon on any input but a select is refused at props.icon with what to do
       [
         [
           'props.icon',
-          'Only a select field takes icon. Remove icon, or make the input a select.',
+          'Only a select or a file field takes icon. Remove icon, or make the input one of them.',
         ],
       ],
       JSON.stringify(props),

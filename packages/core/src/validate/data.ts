@@ -237,7 +237,8 @@ export function checkData(
 function fieldBindBad(c: Ctx, { w, items }: Entry, k: string, r: unknown) {
   const p = isObj(w.props) ? w.props : {}
   const tick = p.input === 'checkbox' || p.input === 'switch'
-  if (p.input === 'password') return 'A password field takes no value.'
+  if (p.input === 'password' || p.input === 'file')
+    return `A ${p.input} field takes no value.`
   if (tick !== (k === 'checked'))
     return tick
       ? `A ${String(p.input)} binds "checked", not "value".`

@@ -19,7 +19,7 @@ import {
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
 import { href } from './links.ts'
-import { selectIcon } from '../style/openingPlan.ts'
+import { fieldIcon } from '../style/openingPlan.ts'
 
 /** The kinds that gather others: embed, menu, form, field and details. */
 export function formElement(b: Build): HtmlNode | null {
@@ -45,6 +45,7 @@ const INPUT: Record<string, { type: string; autocomplete?: string }> = {
   number: { type: 'number' },
   date: { type: 'date' },
   range: { type: 'range' },
+  file: { type: 'file' },
   tel: { type: 'tel', autocomplete: 'tel' },
 }
 
@@ -285,9 +286,9 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
       ]
         .filter(Boolean)
         .join(' ') || undefined,
-    // a range takes no placeholder
+    // a range and a file field take no placeholder
     placeholder:
-      choice || p.input === 'range'
+      choice || p.input === 'range' || p.input === 'file'
         ? undefined
         : str(p.placeholder) || undefined,
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
@@ -324,13 +325,19 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
   const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
   // `value` names the option a radio or a select starts on
   const start = (v: unknown) => typeof p.value === 'string' && p.value === v
-  const picked = selectIcon(p)
+  const picked = fieldIcon(p)
   const withIcon = (select: HtmlNode): HtmlNode | string =>
     picked
-      ? el('span', { class: ctx.classOf.get(`${w.id}:icon`) }, [
-          select,
-          glyph(picked, {}, ctx.icons),
-        ])
+      ? el(
+          'span',
+          {
+            class:
+              [ctx.classOf.get(`${w.id}:icon`), p.input === 'file' && 's-file']
+                .filter(Boolean)
+                .join(' ') || undefined,
+          },
+          [select, glyph(picked, {}, ctx.icons)],
+        )
       : select
   if (choice === 'select')
     return el('label', attrs, [
@@ -438,10 +445,14 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
             ? [(p.value[0] === '\n' && !ctx.surface ? '\n' : '') + p.value]
             : [],
         )
-      : {
+      : withIcon({
           tag: 'input',
           attrs: {
             ...input,
+            accept:
+              p.input === 'file' ? str(p.fileTypes) || undefined : undefined,
+            multiple:
+              p.input === 'file' && p.multiple === true ? '' : undefined,
             type: kind?.type ?? (role === 'email' ? 'email' : undefined),
             'data-cal':
               kind?.type === 'date' && p.calendar === 'persian' && !ctx.surface
@@ -479,7 +490,7 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
                     : undefined),
             maxlength: role === 'subject' ? 200 : undefined,
           },
-        },
+        }),
     ...under,
   ])
 }

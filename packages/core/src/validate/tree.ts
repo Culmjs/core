@@ -2008,6 +2008,10 @@ const RANGE_CHECKED_MARK =
   'A range has no checked state, so its thumb has no checked look: remove style.checked.mark.'
 const SELECT_MARK =
   'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
+/** One entry of `fileTypes`: a file name ending, a media type, or all of audio, image or video. */
+const FILE_TYPE = /^(\.[\w.+-]+|(audio|image|video)\/\*|[a-z]+\/[\w.+-]+)$/i
+const FILE_BARE =
+  "Without the browser's button a file field shows nothing to press: set props.icon, or remove appearance."
 const BUTTON_ICON_SIZE =
   "Its iconSize sizes the button's icon, and it has none: set props.icon, or remove iconSize."
 const SELECT_CHECKED_MARK =
@@ -2038,6 +2042,7 @@ function checkTickStyle(
     (isObj(style.base) && style.base.appearance === 'none')
   const pick = p.input === 'select'
   const range = p.input === 'range'
+  const file = p.input === 'file'
   const layers: [string, unknown][] = declPaths(style as Style)
   const only = (k: string) =>
     k === 'appearance'
@@ -2047,8 +2052,10 @@ function checkTickStyle(
     if (!isObj(d)) continue
     for (const k of ['appearance', 'mark'])
       if (d[k] !== undefined) {
-        if (pick) {
-          if (k === 'mark' && at === 'style.checked')
+        if (pick || file) {
+          if (k === 'appearance' && file && p.icon === undefined)
+            say(FILE_BARE, `${at}.appearance`)
+          else if (k === 'mark' && at === 'style.checked')
             say(SELECT_CHECKED_MARK, `${at}.mark`)
           else if (k === 'mark' && p.icon === undefined)
             say(SELECT_MARK, `${at}.mark`)
@@ -2071,9 +2078,14 @@ function checkTickStyle(
             `Its input.${k} is over 96 px, the most this field takes.`,
             `${at}.input.${k}`,
           )
-        else if (k === 'width' && d.input[k] !== undefined && pick && p.icon)
+        else if (
+          k === 'width' &&
+          d.input[k] !== undefined &&
+          (pick || file) &&
+          p.icon
+        )
           say(
-            'A select with an icon takes no input.width: set maxWidth on the field.',
+            'A field with an icon takes no input.width: set maxWidth on the field.',
             `${at}.input.width`,
           )
     if (
@@ -2086,7 +2098,7 @@ function checkTickStyle(
     if (isObj(d.input) && d.input.size !== undefined && (tick || range))
       say(SIZE_ONLY, `${at}.input.size`)
     // a tick box and a slider have no text to size to, and only a textarea has a grip
-    if (d.fieldSizing !== undefined && (tick || range))
+    if (d.fieldSizing !== undefined && (tick || range || file))
       say(SIZING_ONLY, `${at}.fieldSizing`)
     if (d.resize !== undefined && !isTextarea(p))
       say(RESIZE_ONLY, `${at}.resize`)
@@ -2098,7 +2110,7 @@ function checkTickStyle(
     // a select, a date, a tick box and a slider show no placeholder
     if (
       d.placeholder !== undefined &&
-      (tick || range || pick || p.input === 'date')
+      (tick || range || pick || file || p.input === 'date')
     )
       say(PLACEHOLDER_ONLY, `${at}.placeholder`)
     // a switch's thumb is its track's height less 4 px
@@ -2199,6 +2211,18 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
     say('Only a date field can start today.', `props.${['min', 'max'][today]}`)
   if (p.calendar !== undefined && p.input !== 'date')
     say('Only a date field takes a calendar.', 'props.calendar')
+  for (const k of ['fileTypes', 'multiple'])
+    if (p[k] !== undefined && p.input !== 'file')
+      say(`Only a file field takes ${k}.`, `props.${k}`)
+  if (
+    typeof p.fileTypes === 'string' &&
+    p.input === 'file' &&
+    !p.fileTypes.split(',').every(x => FILE_TYPE.test(x.trim()))
+  )
+    say(
+      'Its fileTypes is not a list of file name endings and media types with commas between, for example ".pdf,image/*".',
+      'props.fileTypes',
+    )
   if (p.days !== undefined && p.input !== 'date')
     say('Only a date field takes days.', 'props.days')
   else if (Array.isArray(p.days) && typeof p.value === 'string') {
@@ -2269,9 +2293,9 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
   // a value that is no text is refused with every other prop's type
   if (typeof p.icon === 'string') {
     const base = isObj(w.style) && isObj(w.style.base) ? w.style.base : {}
-    if (p.input !== 'select')
+    if (p.input !== 'select' && p.input !== 'file')
       say(
-        'Only a select field takes icon. Remove icon, or make the input a select.',
+        'Only a select or a file field takes icon. Remove icon, or make the input one of them.',
         'props.icon',
       )
     else if (!Object.hasOwn(ICONS, p.icon))
@@ -2295,10 +2319,10 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
     )
   if (
     p.autocomplete !== undefined &&
-    oneOf(p.input, ['checkbox', 'radio', 'switch'])
+    oneOf(p.input, ['checkbox', 'radio', 'switch', 'file'])
   )
     say(
-      'A checkbox, a radio or a switch field takes no autocomplete: a browser fills in only what is typed or picked from a select. Remove autocomplete.',
+      'A checkbox, a radio, a switch or a file field takes no autocomplete: a browser fills in only what is typed or picked from a select. Remove autocomplete.',
       'props.autocomplete',
     )
   if (typeof p.value === 'string' && p.value.length > 500 && !isTextarea(p))
@@ -2322,7 +2346,12 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
         else if (p.value > hi!)
           say('Its value is above its max.', 'props.value')
       }
-    } else if (
+    } else if (p.input === 'file')
+      say(
+        'A file field takes no value: only the visitor chooses a file. Remove value.',
+        'props.value',
+      )
+    else if (
       p.input === 'password' ||
       p.input === 'checkbox' ||
       p.input === 'switch'

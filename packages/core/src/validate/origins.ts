@@ -111,6 +111,8 @@ export type Reason =
   | 'unfillable'
   /** The node, or its fire node, is on or inside a form that holds a password `field`. */
   | 'password'
+  /** The same, of a field that takes a file. */
+  | 'file'
   /** The block a row's button loads does not wait for a trigger, or has a field in or around it. */
   | 'rowSends'
   /** Its form asks the visitor to confirm, but something else than their press sends it. */
@@ -355,14 +357,19 @@ function fieldsBy(
     : []
 }
 // the outermost form, which holds the fields of every form around the node
-const passwordBy = (spot: Spot, spots: Spot[]) =>
+const noTypeBy = (spot: Spot, spots: Spot[]) =>
   fieldsBy(spot, spots, chain(spot).findLast(isFormSpot)).find(
     s => fieldType({ ...s.node.props }) === 'refused',
   )?.node
-/** The password in the form around a node. */
+/** The password or the file field in the form around a node. */
 const refusedBy = (spot: Spot, spots: Spot[]): Judged | undefined => {
-  const password = passwordBy(spot, spots)
-  return password && { reason: 'password', field: password }
+  const field = noTypeBy(spot, spots)
+  return (
+    field && {
+      reason: field.props?.input === 'password' ? 'password' : 'file',
+      field,
+    }
+  )
 }
 
 /** Whether a button submits the form it is in, by the rule the compiler writes `type="submit"` by (`button` in compile/elementsText.ts). */

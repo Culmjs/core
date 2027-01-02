@@ -668,6 +668,12 @@ export function checkComposedLive(
                 at,
                 'POLICY_VIOLATION',
               )
+            else if (f.props?.input === 'file')
+              say(
+                w,
+                'A live form sends JSON, which holds no file: send the form to an address instead, without live.',
+                at,
+              )
           }
       }
       if (Array.isArray(w.on))
@@ -689,6 +695,8 @@ export function checkComposedLive(
                 `on.${i}`,
                 'POLICY_VIOLATION',
               )
+            else if (f.props?.input === 'file')
+              say(w, 'A file is no value that can be copied.', `on.${i}`)
           }
         })
       const tpl = list ? w.children?.[templateIndex(w)] : undefined
