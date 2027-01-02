@@ -1871,7 +1871,7 @@ test("a tool that only reads asks questions of its own, each checked as a field 
   }
   assert.deepEqual(
     validateSite(reads([{ ...q, input: 'file' }]), reg)[0]!.allowed,
-    ['text', 'email', 'number', 'date', 'select', 'switch'],
+    ['text', 'email', 'number', 'date', 'time', 'select', 'switch'],
   )
   // a form asks with its fields, and a request that writes asks nothing the visitor does not see
   const only = [
@@ -2957,6 +2957,7 @@ test('an ordinary layout of a waiting form leaves room for the value it sends, a
     ],
     ['a select of 80 px', control(select({ base: slim(80) }))],
     ['a date of 80 px', control(field({ base: slim(80) }, 'date'))],
+    ['a time of 80 px', control(field({ base: slim(80) }, 'time'))],
     ...[12, 16].map((n): [string, string[]] => [
       `96 px with ${n} px at each side`,
       control(field({ base: { ...slim(96), ...sides(n) } })),
@@ -3120,6 +3121,11 @@ test('an ordinary layout of a waiting form leaves room for the value it sends, a
     [
       'a date of 72 px',
       control(field({ base: slim(72) }, 'date')),
+      /of the 80 px/,
+    ],
+    [
+      'a time of 72 px',
+      control(field({ base: slim(72) }, 'time')),
       /of the 80 px/,
     ],
     ...[

@@ -55,6 +55,16 @@ CI runs the unit tests with Node 22.18 and Node 24, and the browser suite, on Li
 
 Keep a pull request to one change. Describe what changed and how you checked it.
 
+## Skills
+
+A skill is a folder `skills/<name>` with a `SKILL.md`. It is merged only when it helps: an agent does the same tasks with it and without it, and either more of the work is right or it takes clearly fewer tokens, with neither worse. The tasks are in [`tasks.ts`](scripts/skill-bench/tasks.ts) and the rule is in [`verdict.ts`](scripts/skill-bench/verdict.ts).
+
+`npm test` reads each skill and looks for its `results.json`, so the pull request of a new skill fails until the maintainer has read it and started the paid run (the `skills` workflow). A pass is then saved beside the skill. After a change to `SKILL.md` it needs a new run. To try one yourself, with your own account of Claude Code:
+
+```sh fragment
+node --conditions=@culmjs/source --import tsx scripts/skill-bench/run.ts skills/<name>/SKILL.md --runs 1 --task edit
+```
+
 ## Releases
 
 Pushing a tag such as `v0.0.1-beta.1` to a commit of `main` runs the [release workflow](.github/workflows/release.yml). It runs everything CI runs, the browser suite included, checks that the tag matches every package version, publishes the five packages to npm by trusted publishing, with no npm token stored, and attaches the tarballs to a GitHub release. If a run stops after some packages are published, run it again: it publishes the ones that are missing. The workflows name each action by commit, and no test can tell that a commit exists, so after changing one, see a CI run pass on the branch before you tag.

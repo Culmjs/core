@@ -250,7 +250,7 @@ export const DECL_SCHEMAS = {
     transition: obj(
       {
         // a summary has no transform, opacity or size to change
-        what: oneOf(['colour', 'all']),
+        what: oneOf(['colour', 'paint', 'all']),
         ms: num(0, 2000),
         ease: oneOf(Object.keys(EASES)),
         delay: num(0, 2000),
