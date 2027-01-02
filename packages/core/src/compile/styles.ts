@@ -1081,9 +1081,15 @@ export function prepareStyles(
     // the css of a layer after base or an entry: without the ellipsis, the block's own `nowrap` and `overflow` hold again
     const overCss = (d: Decl, under: Decl = {}) =>
       layerCss(
-        w.kind === 'text' && d.truncate === false
-          ? { ...pick(under, ['nowrap', 'overflow']), ...d }
-          : d,
+        w.kind !== 'text'
+          ? d
+          : {
+              ...(d.truncate === false && pick(under, ['nowrap', 'overflow'])),
+              // both write `white-space`: with one taken back, the other holds again
+              ...(d.preWrap === false && under.nowrap && { nowrap: true }),
+              ...(d.nowrap === false && under.preWrap && { preWrap: true }),
+              ...d,
+            },
         true,
       )
     const floor = (v: string) => `min-width:${floors ? `var(--s-ww,${v})` : v}`
