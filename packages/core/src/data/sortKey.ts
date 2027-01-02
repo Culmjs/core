@@ -26,7 +26,7 @@ export function sortKey(lang: string): (s: string) => string {
     LAST.find(x => x.split(' ').includes(code))
       ?.split(' ')
       .pop() ?? ''
-  // One page can sort the same texts in several lists.
+  // a text is compared many times, and in several lists of a page
   const keys = new Map<string, string>()
   return s => {
     const known = keys.get(s)
