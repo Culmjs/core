@@ -90,7 +90,7 @@ test('scrollbar, scrollPadding, overscroll and edgeFade take their values, and e
   const ok = {
     scrollbar: ['none', 'thin'],
     scrollPadding: [0, 4, 200],
-    overscroll: ['contain'],
+    overscroll: ['contain', 'auto'],
     edgeFade: [true, false],
   }
   for (const [k, vs] of Object.entries(ok))
@@ -106,8 +106,7 @@ test('scrollbar, scrollPadding, overscroll and edgeFade take their values, and e
     ['scrollPadding', -1, 'px from 0 to 200, for example 4'],
     ['scrollPadding', 201, 'px from 0 to 200, for example 4'],
     ['scrollPadding', '4px', 'px from 0 to 200, for example 4'],
-    ['overscroll', 'none', 'one of contain, for example "contain"'],
-    ['overscroll', 'auto', 'one of contain, for example "contain"'],
+    ['overscroll', 'none', 'one of contain, auto, for example "contain"'],
     ['edgeFade', 'yes', 'true or false, for example true'],
     ['edgeFade', 1, 'true or false, for example true'],
   ]
@@ -646,5 +645,31 @@ test('scrollbarGutter compiles across responsive layers, atWidth, has, RTL and s
     desktop.css.includes('scrollbar-gutter:stable') &&
       !desktop.css.includes('scrollbar-gutter:auto') &&
       phone.css.includes('scrollbar-gutter:auto'),
+  )
+})
+
+test('overscroll "auto" lets the page scroll on at the end of a block, and a later layer keeps it until it says otherwise', () => {
+  const rules = (style: unknown) => compiled(siteWith([row(style)])).css
+  const on =
+    'overflow-y:auto;overscroll-behavior:contain;overscroll-behavior:auto'
+  assert.ok(
+    rules({ base: { overflow: 'scroll-y', overscroll: 'auto' } }).includes(on),
+  )
+  // a layer that sets `overflow` again writes `contain` again, so it takes the inherited `auto` along
+  const again = rules({
+    base: { overflow: 'scroll-x', overscroll: 'auto' },
+    phone: { overflow: 'scroll-y' },
+  })
+  assert.ok(again.includes(on), again)
+  // back to `contain`: the vertical scroll is held again too
+  const back = rules({
+    base: { overflow: 'scroll-y', overscroll: 'auto' },
+    phone: { overscroll: 'contain' },
+  })
+  assert.ok(
+    back.includes(
+      'overflow-y:auto;overscroll-behavior:contain;overscroll-behavior-x:contain',
+    ),
+    back,
   )
 })

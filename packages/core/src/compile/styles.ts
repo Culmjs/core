@@ -1078,12 +1078,19 @@ export function prepareStyles(
               Math.max(0, (WIDTH_LAYERS as readonly string[]).indexOf(v)),
             ).map(l => st[l])),
       )
-    // the css of a layer after base or an entry: without the ellipsis, the block's own `nowrap` and `overflow` hold again
+    // the css of a layer after base or an entry: without the ellipsis, the block's own `nowrap` and `overflow` hold again,
+    // and over `overscroll: "auto"` an `overflow` keeps the `auto` and a `contain` holds both ways again
     const overCss = (d: Decl, under: Decl = {}) =>
       layerCss(
-        w.kind === 'text' && d.truncate === false
-          ? { ...pick(under, ['nowrap', 'overflow']), ...d }
-          : d,
+        {
+          ...(w.kind === 'text' && d.truncate === false
+            ? pick(under, ['nowrap', 'overflow'])
+            : {}),
+          ...(under.overscroll === 'auto' && (d.overflow || d.overscroll)
+            ? pick(under, ['overflow', 'overscroll'])
+            : {}),
+          ...d,
+        },
         true,
       )
     const floor = (v: string) => `min-width:${floors ? `var(--s-ww,${v})` : v}`
