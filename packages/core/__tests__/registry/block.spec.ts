@@ -709,6 +709,27 @@ test('isAsInserted asks a setting function only when the plain copy differs, and
   }
 })
 
+test('isAsInserted follows a setting put back to its default, where the function writes the default out', () => {
+  // the look has no `gap`, which reads as 3; the function writes the 3
+  const gap: SettingFn = {
+    read: root => String(find(root, `${root.id}.bars`)!.style?.base?.gap ?? 3),
+    apply(root, value) {
+      const bars = find(root, `${root.id}.bars`)!
+      bars.style = {
+        ...bars.style,
+        base: { ...bars.style?.base, gap: Number(value) },
+      }
+      return root
+    },
+  }
+  const { r, root, set } = chart({ gap })
+  const back = set(set(root, 'gap', '5'), 'gap', '3')
+  assert.equal(isAsInserted(r, back), true)
+  const painted: Node = JSON.parse(JSON.stringify(back))
+  find(painted, 'abc.bar0')!.style!.base!.bg = 'brand'
+  assert.equal(isAsInserted(r, painted), false, 'a bar painted by hand')
+})
+
 test('isAsInserted leaves no mark on the block, and a setting function that fails is no setting', () => {
   const { r, root, set } = chart()
   const own = set(root, 'bars', '10,20')

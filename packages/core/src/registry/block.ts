@@ -448,19 +448,22 @@ function setValueOk(
 
 /**
  * The fresh copy `made` with what each setting function makes of the value it reads in `root`, so only a change by hand is left to differ.
- * shortcut: one pass in the order of the block's settings, so a function that draws from the value of a later setting, or of one made with `actions`, still differs; seed those values first when a block needs it
+ * With `same`, a setting that reads alike in both is made too: one put back to its default may have left the default written out.
+ * shortcut: one pass in the order of the block's settings, so a function that draws from the value of a later setting, or of one made with `actions`, still differs; seed those values first when a block needs it; `same` makes all such settings or none, so of two that write their default out only one may be put back; try them one by one when a block needs it
  */
 function withFnSettings(
   registry: Registry,
   block: BlockDef,
   made: Node,
   root: Node,
+  same: boolean,
 ): Node {
   for (const s of block.settings) {
     if (!s.fn) continue
     try {
       const v = readOne(registry, root, s)
-      if (v === undefined || equal(v, readOne(registry, made, s))) continue
+      if (v === undefined) continue
+      if (!same && equal(v, readOne(registry, made, s))) continue
       const next = applySetting(registry, made, s.key, v)
       if (next.ok) made = next.root
     } catch {
@@ -493,13 +496,15 @@ export function isAsInserted(
     : fresh.root
   // most blocks are as the plain copy, and a function may read a part removed by hand as another value: it is asked only when they differ
   if (sameBlock(block, root, made, parent)) return true
-  const set = withFnSettings(registry, block, made, root)
-  try {
-    return set !== made && sameBlock(block, root, set, parent)
-  } catch {
-    // what plug-in code gave is no tree of nodes
-    return false
-  }
+  return [false, true].some(same => {
+    try {
+      const set = withFnSettings(registry, block, made, root, same)
+      return set !== made && sameBlock(block, root, set, parent)
+    } catch {
+      // what plug-in code gave is no tree of nodes
+      return false
+    }
+  })
 }
 
 /** Whether `root` is the copy `asMade`, except for what `isAsInserted` lets differ. */
