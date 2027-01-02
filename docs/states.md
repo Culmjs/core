@@ -103,7 +103,7 @@ A button that `toggle`s a state says that it opens something (`aria-expanded`), 
 
 ## Words that are said when they change
 
-A screen reader does not notice that a price or a message changed. `"announce": true` in the `props` of a text, row, column, grid or box has it say the block's words each time those that show change. It waits its turn and takes no focus. (`alert` interrupts and takes the focus: use it for what went wrong.)
+A screen reader does not notice that a price or a message changed. `"announce": true` in the `props` of a text, row, column, grid or box has it say the block's words each time those that show change. It waits its turn and takes no focus. (`alert` interrupts and takes the focus: use it for what went wrong. For words that only come and go in a block that stays, [`role: "status"`](nodes.md#the-kinds) needs no script.)
 
 With `lasts` on the state, a message leaves by itself:
 

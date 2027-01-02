@@ -12,7 +12,7 @@ import { PAGE_MENUS } from '../document/pageMenus.ts'
 import { choices, isObj, oneOf } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
 import { isToolName, textBad } from '../document/tools.ts'
-import { kindSpec } from '../document/kinds.ts'
+import { DIR_CONTAINERS, kindSpec } from '../document/kinds.ts'
 import { templateIndex } from '../document/tree.ts'
 import { ASSET_RE, checkColor } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
@@ -740,6 +740,13 @@ export function surfaceProblems(
         'A surface announces its own changes: remove announce.',
         id,
         { path: 'props.announce' },
+      )
+    if (p.role === 'status' && oneOf(kind, DIR_CONTAINERS))
+      refuse(
+        'trigger',
+        'A surface announces its own changes: remove the role "status".',
+        id,
+        { path: 'props.role' },
       )
     if (p.current === 'auto')
       refuse(
