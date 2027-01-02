@@ -889,6 +889,7 @@ function param(
   const num = type === 'number'
   const tick = type === 'boolean'
   const date = input === 'date'
+  const time = input === 'time'
   // the browser checks an address in what compile draws as `type=email`
   const mail =
     input === 'email' ||
@@ -906,9 +907,32 @@ function param(
     stepped && from % stepped === 0 && Number.isInteger(stepped * 1024)
       ? stepped
       : 0
-  // JSON Schema has no date bound
+  // JSON Schema has no date or local time bound; JSON Schema `format: "time"` requires a timezone offset, which HTML `<input type="time">` refuses
   // an HTML date step counts days from `min`, else from the epoch; a step of 1 is the default
   const days = date && typeof step === 'number' && step > 1 ? step : 0
+  // an HTML time step counts seconds from `min`, else from `value`, else from 00:00; a step of 60 is the default, and goes without saying where it counts from a whole minute
+  // a field an answer shows is drawn without its `value`, which a script sets later, so the browser does not count from that
+  const start = String(min || (!asked && value) || '00:00')
+  const tempo = time ? (typeof step === 'number' ? step : 60) : 0
+  const secs =
+    tempo !== 60 ||
+    [start, value].some(v => Number(String(v).split(':')[2] ?? 0) !== 0)
+      ? tempo
+      : 0
+  // what a value must be able to say: a part of a second, where a bound, the start or the step has one
+  const split =
+    tempo % 1 !== 0 ||
+    [min, max, value].some(v => typeof v === 'string' && /\.0*[1-9]/.test(v))
+  const timeFormat =
+    time &&
+    (split
+      ? 'HH:MM:SS.sss'
+      : (typeof min === 'string' && min.length > 5) ||
+          (typeof max === 'string' && max.length > 5) ||
+          (typeof value === 'string' && value.length > 5) ||
+          (secs > 0 && secs % 60 !== 0)
+        ? 'HH:MM:SS'
+        : 'HH:MM')
   const note = [
     days && `every ${days} days from ${min || value || '1970-01-01'}`,
     date && !days && typeof min === 'string' && `from ${min}`,
@@ -916,6 +940,10 @@ function param(
     date &&
       Array.isArray(field.props!.days) &&
       `on ${(field.props!.days as string[]).join(', ')}`,
+    timeFormat,
+    secs && `every ${secs} second${secs === 1 ? '' : 's'} from ${start}`,
+    time && !secs && typeof min === 'string' && `from ${min}`,
+    time && typeof max === 'string' && `to ${max}`,
     stepped &&
       !multiple &&
       `steps of ${stepped}${from || typeof low === 'number' ? ` from ${from}` : ''}`,
@@ -963,7 +991,8 @@ function param(
     ...(fieldRole({ ...field.props }) === 'subject' &&
       type === 'string' &&
       !choices &&
-      !date && { maxLength: 200 }),
+      !date &&
+      !time && { maxLength: 200 }),
   }
 }
 

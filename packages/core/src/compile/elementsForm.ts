@@ -44,6 +44,7 @@ const INPUT: Record<string, { type: string; autocomplete?: string }> = {
   search: { type: 'search' },
   number: { type: 'number' },
   date: { type: 'date' },
+  time: { type: 'time' },
   range: { type: 'range' },
   file: { type: 'file' },
   tel: { type: 'tel', autocomplete: 'tel' },
@@ -424,7 +425,10 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
   const bound = (k: string) =>
     p[k] !== 'today' &&
     kind &&
-    (p.input === 'number' || p.input === 'date' || p.input === 'range') &&
+    (p.input === 'number' ||
+      p.input === 'date' ||
+      p.input === 'time' ||
+      p.input === 'range') &&
     p[k] !== undefined
       ? str(p[k])
       : undefined

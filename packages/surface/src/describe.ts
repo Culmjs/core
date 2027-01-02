@@ -124,16 +124,20 @@ const inMain = (kind: string, key: string, keys: string[]) =>
   Object.hasOwn(MAIN, kind)
     ? MAIN[kind]!.split(' ').includes(key)
     : taken(kind, key, keys)
-/** The `field.input` choices the texts leave out: a surface refuses a password and a file (`surface.password`, `surface.file`), and takes `tel`. */
-const NO_INPUT = new Set(['password', 'tel', 'file'])
+/** The `field.input` choices the main text leaves out: a surface refuses a password and a file (`surface.password`, `surface.file`), and takes `tel` and `time`. */
+const NO_INPUT = new Set(['password', 'tel', 'time', 'file'])
 /** The `which` choices of a menu the texts leave out: a surface has no set of pages (`surface.menu`). */
 const NO_MENU = new Set(['groups', 'next', 'page'])
 /** The widths a menu or a details may fold at beside `phone`: a surface takes them, and the texts leave them out. */
 const NO_FOLD = new Set(['sm', 'md', 'tablet'])
 /** Whether a text names a choice of a setting. */
-const named = (kind: string, key: string, o: string) =>
+const named = (kind: string, key: string, o: string, inTopic = false) =>
   !(Object.hasOwn(MAIN, kind) && key === 'foldOn' && NO_FOLD.has(o)) &&
-  !(kind === 'field' && key === 'input' && NO_INPUT.has(o)) &&
+  !(
+    kind === 'field' &&
+    key === 'input' &&
+    (inTopic ? o === 'password' : NO_INPUT.has(o))
+  ) &&
   !(kind === 'menu' && key === 'which' && NO_MENU.has(o))
 /** The kinds a surface refuses wherever they are (`surface.kind`). */
 const NO_KIND = new Set(['island', 'embed'])
@@ -480,11 +484,11 @@ const TAKES: Record<string, string> = {
   id: 'the id of a node',
   options: JSON.stringify(OPTIONS_EXAMPLE),
   list: '[{"text":"Hello "},{"text":"there","style":{"weight":700}}]',
-  bound: 'a number, or a date for a date',
+  bound: 'a number, a date for a date, or a time for a time',
   scalar: 'a text or a number',
 }
 const settingLine = (kind: string, r: Row) => {
-  const values = r.options?.filter(o => named(kind, r.key, o)).join(', ')
+  const values = r.options?.filter(o => named(kind, r.key, o, true)).join(', ')
   const range =
     r.min !== undefined && r.max !== undefined ? `, ${r.min} to ${r.max}` : ''
   const long = r.maxLength ? `, at most ${r.maxLength} characters` : ''
@@ -492,7 +496,9 @@ const settingLine = (kind: string, r: Row) => {
   // the hint says it all of a type with a form of its own, as a shape's geometry
   const takes =
     values ??
-    TAKES[r.type] ??
+    (r.type === 'bound' && r.key === 'step'
+      ? 'a number above 0: seconds for a time, days for a date'
+      : TAKES[r.type]) ??
     (r.hint && !['text', 'number'].includes(r.type) ? '' : plain)
   return `- ${r.key}: ${[takes, r.hint].filter(Boolean).join('. ')}`
 }
