@@ -81,9 +81,9 @@ A page is a tree of nodes. A node has:
     - A range takes `value` as a number (not text: `A range field takes value as a number, the position it starts at: write it without quotes, for example 50.`) between its `min` and `max` (0 and 100 when it sets none; `Its value is below its min.` or `Its value is above its max.`), written as the input's `value`.
     - **More than one handle.** A `value` that is a list of 2 to 10 numbers, from low to high and each within the bounds, gives the range a handle for each: `"value": [20, 80]`.
       - It is drawn as a group with the field's name that holds one `<input type="range">` for each number, one over the other, named "Price 1/2" and "Price 2/2". Only the first draws the line; the handles alone take the pointer, so a press on the line moves none. The one that has the keyboard gets a ring of its own. It needs `style.base.appearance: "none"`.
-      - A handle may pass another. A static form posts the numbers under one name, one after the other (`price=20&price=80`); a live `send` gives a list from low to high (`[20, 80]`).
+      - A handle may pass another. A static form posts the numbers under one name, one after the other (`price=20&price=80`); a live `send` gives a list from low to high (`[20, 80]`), which a `GET` source gets as one text with a comma (`20,80`).
       - **Refused.** A list is refused on another input, on a surface, in a form with a tool, in a filter of a list and in a trigger that copies a field's value: each of these reads one number, so use one range for each.
-    - **A vertical range.** `"orientation": "vertical"` stands a range up, with its lowest value at the bottom. The field's `height` is its length (`10em` without one), and on a drawn one `input.width` is the thickness of the track. It takes no `direction`, and a surface refuses it.
+    - **A vertical range.** `"orientation": "vertical"` stands a range up, with its lowest value at the bottom. The field's `height` is its length (`10em` without one), and on a drawn one `input.width` is the thickness of the track (an `input.height` is refused). It takes no `direction`, and a surface refuses it.
     - A `text`, `email`, `search`, `number` and `date` field, a field with no `input` and a `message` field take `value` as text, up to 500 characters, or 5,000 on a `message` drawn as a textarea (an option's own value is 1 to 64): the text the control starts with, written as the input's `value` attribute, or as the content of a `message`'s `<textarea>` (a text that starts with a newline is written with one more, since the parser drops the first).
       - **Numbers and dates.** A number given to them is told to write it in quotes. A `number` field's text must be a number (`"3.5"`) and a `date` field's a day written `YYYY-MM-DD` (`Its value is not a number: ...`, `Its value is not a day: ...`), since a browser empties a value it cannot read (a number is `-`, digits and one `.`, with an optional exponent: no `+`, no spaces, no hex, no bare `.`). A number or a date value is not held to the field's `min` and `max`, which only mark it invalid.
       - A form reset returns to it, and a tool or a live `send` reads what the control holds, a `number` or a `range` field's as a number and the others' as text.
@@ -868,7 +868,7 @@ registry.limits // { depth: 17, appScripts: 21000 }
 | Limit        | Default | Allowed                                |
 | ------------ | ------- | -------------------------------------- |
 | `depth`      | 12      | a whole number, 12 to 32               |
-| `appScripts` | 13,508  | a whole number, 13,508 to 48,000 bytes |
+| `appScripts` | 13,575  | a whole number, 13,575 to 48,000 bytes |
 
 Any other value, or another key, makes `createRegistry` throw (`Registry refused: limits.depth must be a whole number from 12 to 32.`). A limit can only be raised: the defaults are the lowest values. The validator, `compilePage`, `compileSite` and `compileSurface` all read the registry's limits, so a node nested deeper than 12 is checked like any other. `CompileOptions.limits` and the MCP `limits` op take `css` only. A folder's `culm.json` `limits` may also set `depth` and `appScripts`, which go to the registry it makes; an agent cannot write either. A registry made with no `limits` behaves as in 0.0.1-beta.2.
 
@@ -1306,7 +1306,7 @@ The inline scripts and the opt-in script files are built with esbuild's `es2017`
 | CSS per page (a site can change it: `limits.css` in `culm.json`)                        | 40,000 bytes                |
 | Elements per page (the skip link and the cookie prompt are not counted)                 | 2,000                       |
 | Nesting depth                                                                           | 12                          |
-| Live, navigation, islands, pointer and tools scripts, island modules and frame runtimes | 13,508 bytes (`appScripts`) |
+| Live, navigation, islands, pointer and tools scripts, island modules and frame runtimes | 13,575 bytes (`appScripts`) |
 | Tool script (`toolScript`), checked when its plug-in registers                          | 3,456 bytes                 |
 
 A host can raise the nesting depth and `appScripts` for every page it builds ([Plug-ins](#plug-ins)); the table gives the defaults.
@@ -1317,7 +1317,7 @@ The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm
 
 | File                  | Bytes |
 | --------------------- | ----- |
-| `_culm/live.js`       | 5,466 |
+| `_culm/live.js`       | 5,533 |
 | `_culm/nav.js`        | 2,701 |
 | `_culm/islands.js`    | 3,035 |
 | `_culm/pointer.js`    | 1,065 |
@@ -1325,9 +1325,9 @@ The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm
 | `_culm/list-tools.js` | 2,909 |
 | `_culm/tools.js`      | 4,229 |
 
-On a site with a list that loads `every` few seconds, `_culm/live.js` is 5,787 bytes on each page, 321 more. A page has one of the three files of list tools, with 276 bytes more when it has a scheme button. A frame's runtime is 734 bytes for each frame on a page.
+On a site with a list that loads `every` few seconds, `_culm/live.js` is 5,854 bytes on each page, 321 more. A page has one of the three files of list tools, with 276 bytes more when it has a scheme button. A frame's runtime is 734 bytes for each frame on a page.
 
-- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 11,202, so a page with them passes the default `appScripts` of 13,508 until its island modules and frames add 2,307 bytes. Live, islands, pointer and `tools.js` are 13,795 (14,071 with a scheme button), over 13,508 before any module or frame; with `page.js` they are 11,160.
+- **What a page can load together.** No page loads all of them: a page loaded in full (`track`, a timeline, a GPU effect or host scripts, or scripts that would pass the ceiling with `nav.js`) loads no `nav.js`. Live, navigation and islands are 11,202, so a page with them passes the default `appScripts` of 13,575 until its island modules and frames add 2,307 bytes. Live, islands, pointer and `tools.js` are 13,862 (14,138 with a scheme button), over 13,575 before any module or frame; with `page.js` they are 11,227.
 - A host raises `limits.appScripts` ([Plug-ins](#plug-ins)); a folder site sets it in `culm.json`. See [app/live-data.md](app/live-data.md).
 
 The tool script (`_culm/agent.js`) is also a separate file with an integrity hash; its bytes are reported and are not counted against `appScripts`, and it is held to 3,456 bytes when its plug-in registers.

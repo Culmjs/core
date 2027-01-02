@@ -387,3 +387,30 @@ test('a vertical range runs from the bottom up, as tall as its height, drawn or 
     },
   )
 })
+
+test('beside its label a range with two handles takes the room one with a single handle takes', async () => {
+  const beside = (d: object): Style =>
+    DRAWN({ base: { ...DRAWN().base, ...d } })
+  const row = beside({ direction: 'row' })
+  const sized = beside({ direction: 'row', input: { width: 90 } })
+  await open(
+    [
+      forms(
+        range('one', row),
+        range('two', row, { value: [20, 80] }),
+        range('sone', sized),
+        range('stwo', sized, { value: [20, 80] }),
+      ),
+    ],
+    'light',
+    async p => {
+      const one = await box(p, CTL('one'))
+      assert.ok(one.w > 400, JSON.stringify(one))
+      // the two names differ by a pixel
+      const two = await box(p, CTL('two'))
+      assert.ok(Math.abs(two.w - one.w) < 2, JSON.stringify(two))
+      for (const name of ['sone', 'stwo'])
+        assert.equal((await box(p, CTL(name))).w, 90, name)
+    },
+  )
+})

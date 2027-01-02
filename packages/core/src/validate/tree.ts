@@ -2152,7 +2152,17 @@ function checkFieldDirection(
     ),
   ]
   for (const [at, d] of layers) {
-    if (!isObj(d) || d.direction === undefined) continue
+    if (!isObj(d)) continue
+    if (
+      p.orientation === 'vertical' &&
+      isObj(d.input) &&
+      d.input.height !== undefined
+    )
+      say(
+        'The track of a vertical range is as thick as its input.width and as long as the height of the field: use one of them in place of input.height.',
+        `${at}.input.height`,
+      )
+    if (d.direction === undefined) continue
     if (p.orientation === 'vertical')
       say(
         'A vertical range stands below its label: remove its direction, or its orientation.',

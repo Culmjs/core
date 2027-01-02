@@ -120,6 +120,19 @@ test('orientation stands a range up, and belongs to a range', () => {
     ),
     ['style.base.direction'],
   )
+  // across a range that stands up, the thickness is a width
+  assert.deepEqual(
+    said(
+      range(
+        { orientation: 'vertical' },
+        {
+          base: { appearance: 'none', input: { height: 8 } },
+          phone: { input: { height: 6 } },
+        },
+      ),
+    ),
+    ['style.base.input.height', 'style.phone.input.height'],
+  )
   assert.ok(
     found(surfaceDoc(range({ orientation: 'vertical', post: undefined })))
       .length,

@@ -340,7 +340,7 @@ test('describe states the registry depth and appScripts ceilings', async () => {
   const plain = await at()
   assert.deepEqual(
     [plain.page.depth, plain.page.appScripts, plain.treeDepth],
-    [12, 13508, 12],
+    [12, 13575, 12],
   )
 })
 

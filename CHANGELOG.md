@@ -22,7 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
-- The default [`appScripts`](docs/overview.md#budgets) of a page is 13,508 bytes, up from 12,073. It counts bytes before compression, and Culm's scripts are now up to 277 bytes smaller once compressed but longer before it ([#90](https://github.com/Culmjs/core/issues/90)). A list that loads `every` few seconds, an island and all the list tools still fit on one page. It is also the lowest value a site may set: remove a `limits.appScripts` from 12,073 to 13,507 in `culm.json`, or raise it.
+- The default [`appScripts`](docs/overview.md#budgets) of a page is 13,575 bytes, up from 12,073. It counts bytes before compression, and Culm's scripts are now up to 277 bytes smaller once compressed but longer before it ([#90](https://github.com/Culmjs/core/issues/90)). A list that loads `every` few seconds, an island and all the list tools still fit on one page. It is also the lowest value a site may set: remove a `limits.appScripts` from 12,073 to 13,574 in `culm.json`, or raise it.
 - `client.js` of `@culmjs/surface` may now be up to 180,000 bytes with Brotli ([limits](docs/app/limits.md)); the ceiling was 175,000. It no longer holds the id patterns and addresses of the embed providers.
 - A page with a loop, such as a shimmer, a pulse or a drifting pattern, has up to about 200 bytes more CSS, for the rule that pauses it off screen. If your own `limits.css` leaves less room than that, raise it.
 - The head of a page with [live data](docs/app/live-data.md) names the live script, so a phone on a slow connection asks for the data about 0.2 seconds earlier on a page of usual length ([#85](https://github.com/Culmjs/core/issues/85)).

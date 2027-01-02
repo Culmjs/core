@@ -2348,9 +2348,17 @@ export function prepareStyles(
         dir = d ?? dir
       }
       const flexOf = (v: Variant) => flexAt[v] ?? ''
+      // the handles of one range lie in a holder, and that is the label's item
+      const many = range && Array.isArray(props.value)
+      if (many) {
+        const holder = noRules()
+        for (const v of VARIANTS)
+          if (OWN(spec, v) && flexOf(v)) holder[v].push(flexOf(v))
+        add(`${w.id}:many`, 'field-many', holder)
+      }
       for (const v of VARIANTS) {
         if (!OWN(spec, v)) continue
-        if (!icon && !ticked && flexOf(v)) control[v].push(flexOf(v))
+        if (!icon && !many && !ticked && flexOf(v)) control[v].push(flexOf(v))
         // a drawn radio is a circle until the author's own corners say otherwise
         if (drawn && v === 'base' && props.input === 'radio')
           control.base.push('border-radius:50%')
