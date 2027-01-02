@@ -113,6 +113,14 @@ const PLACED: Record<string, (value: unknown) => Obj> = {
       style: { anchor },
       children: [heading],
     }),
+  arrow: arrow =>
+    layered('popover-auto', 'toggle-popover', {
+      style: { anchor: { side: 'bottom', gap: 8 } },
+      children: [
+        heading,
+        { kind: 'box', style: { arrow, width: 10, height: 10, bg: 'brand' } },
+      ],
+    }),
   input: input => field(email, { style: { input } }),
   placeholder: placeholder =>
     field({ ...email, placeholder: 'a@b.org' }, { style: { placeholder } }),
