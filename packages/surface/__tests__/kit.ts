@@ -792,7 +792,7 @@ export const HOSTILE_PATCHES: {
     patch: holding({ a: el('div', { role: 'group', [name]: v }) }),
     reason: new RegExp(`value that is not allowed: ${name}`),
   })),
-  // nor that a control which works is off: `aria-disabled` stands beside a group's or a tab list's role, and neither mark on a control
+  // nor that a control which works is off: `aria-disabled` stands beside the role of a group, a toolbar or a tab list, and neither mark on a control
   ...[
     el('div', { 'aria-disabled': 'true' }),
     el('div', { role: 'tabpanel', 'aria-disabled': 'true' }),

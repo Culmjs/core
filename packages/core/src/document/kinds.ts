@@ -1,5 +1,5 @@
 import { CODE_NAMES } from './codeLanguages.ts'
-import { declsOf } from './layers.ts'
+import { declPaths, declsOf, scrollsBy } from './layers.ts'
 import { drawsItems } from './tree.ts'
 import { EMBED_PROVIDERS } from './embed.ts'
 import { PAGE_MENUS } from './pageMenus.ts'
@@ -228,13 +228,15 @@ const disabled: PropField = {
   type: 'switch',
   hint: 'shown as not available; a block may hold no control that still works, and a link cannot be disabled',
 }
-/** What opens first, by kind: Position, Transform, Effects and Motion; `cursor` goes with every kind. */
+/** What opens first, by kind: Position, Transform, Effects and Motion; `cursor`, `userSelect` and `pointerEvents` go with every kind. */
 const FX = [
   ...POSITION,
   ...TRANSFORM,
   ...EFFECTS,
   ...MOTION,
   'cursor',
+  'userSelect',
+  'pointerEvents',
   'follow',
 ] as (keyof Decl)[]
 const prop = (w: Node, k: string) => w.props?.[k]
@@ -345,6 +347,11 @@ const isDialog = (w: Node) => prop(w, 'layer') === 'dialog'
 const lang = { type: 'text', maxLength: 35, unlisted: true } as const
 /** Explicit reading direction on a layout container, overriding the page's or an outer container's. */
 const containerDirProp: PropField = { ...sel(['ltr', 'rtl']), unlisted: true }
+/** What a screen reader takes a layout container for. Words that come into a `status` are read out. */
+const containerRole: PropField = {
+  ...sel(['status', 'toolbar', 'group']),
+  unlisted: true,
+}
 
 /** What a page says first when it comes back with something wrong: it takes the focus and is read out. */
 const alert = { type: 'switch' } as const
@@ -420,6 +427,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...EFFECTS,
       ...MOTION,
       'cursor',
+      'userSelect',
+      'pointerEvents',
       ...BOX_FX,
       ...LAYER_STYLES,
     ],
@@ -435,6 +444,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(AS),
       dir: containerDirProp,
+      role: containerRole,
       pattern,
       track,
       tag,
@@ -477,6 +487,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(['div', 'nav', 'breadcrumb']),
       dir: containerDirProp,
+      role: containerRole,
       divide: { type: 'switch' },
       link: linkOn,
       pattern,
@@ -512,6 +523,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(AS),
       dir: containerDirProp,
+      role: containerRole,
       side: sel(['left']),
       divide: { type: 'switch' },
       link: linkOn,
@@ -551,6 +563,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tabletCols: { type: 'number', min: 1, max: 12 },
       phoneCols: { type: 'number', min: 1, max: 12 },
       dir: containerDirProp,
+      role: containerRole,
       // a thin line between the items (`--s-line`), where they touch
       divide: { type: 'switch' },
       current: currentInside,
@@ -570,6 +583,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...EFFECTS,
       ...MOTION,
       'cursor',
+      'userSelect',
+      'pointerEvents',
       'columns',
       'rows',
       'areas',
@@ -647,7 +662,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     tag: () => 'tr',
     display: () => 'table-row',
     props: {},
-    styles: [...PAINT, ...MOTION, 'cursor'],
+    styles: [...PAINT, ...MOTION, 'cursor', 'userSelect', 'pointerEvents'],
     bindable: [],
     label: 'Table row',
     icon: 'rows',
@@ -666,7 +681,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         hint: 'a header cell only: "asc" or "desc", or {"value":"<site value>","asc":"<its text>","desc":"<its text>"} with at least one of the two',
       },
     },
-    styles: [...BOX, ...PAINT, ...TYPE, ...TYPE_MORE, 'cursor'],
+    styles: [
+      ...BOX,
+      ...PAINT,
+      ...TYPE,
+      ...TYPE_MORE,
+      'cursor',
+      'userSelect',
+      'pointerEvents',
+    ],
     bindable: [],
     label: 'Table cell',
     icon: 'square',
@@ -713,6 +736,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'dropCap',
       'hangQuotes',
       'overflowWrap',
+      'preWrap',
     ],
     states: ['current', 'disabled'],
     bindable: ['text', 'link'],
@@ -972,6 +996,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         'search',
         'number',
         'date',
+        'time',
         'select',
         'checkbox',
         'radio',
@@ -984,7 +1009,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       error: { type: 'text', maxLength: 200 },
       // HTML's words for what a browser may fill in, for example "tel" or "shipping postal-code": checked in validate/tree.ts
       autocomplete: { type: 'text', maxLength: 80 },
-      // the choices of a `select` or `radio` (1 to 50, each { value, label }; a select option may add `group`, the label of the `<optgroup>` it is written in), and the bounds of a `number`, `date` or `range`: checked with `input` in validate/tree.ts
+      // the choices of a `select` or `radio` (1 to 50, each { value, label }; a select option may add `group`, the label of the `<optgroup>` it is written in), and the bounds of a `number`, `date`, `time` or `range`: checked with `input` in validate/tree.ts
       options: {
         type: 'options',
         hint: 'a list of {"value","label"}; a select option may add "group"',
@@ -1009,7 +1034,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       value: {
         type: 'scalar',
         maxLength: 5000,
-        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
+        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number, date or time input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
       },
       // the direction of what is typed, on the control: a phone number or an email in a page that runs from right to left
       dir: { ...sel(['ltr', 'rtl']), unlisted: true },
@@ -1223,22 +1248,46 @@ export const isOff = (w: Pick<Node, 'kind' | 'props' | 'style'>): boolean =>
     w.style.when.some(x => x?.props?.disabled === false)
   )
 
+/** Whether a block of this kind takes keyboard focus where it scrolls: a core container with no focus of its own (a details' focus is its summary's). */
+export const focusScrolls = (
+  kind: Kind,
+  extra?: ReadonlyMap<string, KindSpec>,
+) => {
+  const spec = kindSpec(kind, extra)
+  return (
+    !!spec &&
+    spec === KINDS[kind as CoreKind] &&
+    spec.role === 'container' &&
+    spec.styles.includes('overflow') &&
+    !spec.states.includes('focus')
+  )
+}
+/** Whether some layer of a style makes its block scroll on a screen; a browser gives such a block keyboard focus. */
+export const scrolls = (style: unknown): boolean =>
+  declPaths(style as Node['style']).some(
+    ([at, d]) => at !== 'style.print' && scrollsBy(d),
+  )
+
 const linkedSpecs = new WeakMap<KindSpec, KindSpec>()
 /**
  * The spec a node is judged and compiled by. A row, column or box with a `link` (`linked`) is an `a` that takes focus, so it also takes the `focus` layer
- * (and `darkFocus` with it) and the `outline` decl; without one it keeps refusing both. Every other kind, and a plug-in's, is its own spec.
+ * (and `darkFocus` with it) and the `outline` decl, and so does a container that scrolls (`scrolling`); without either it keeps refusing both.
+ * Every other kind, and a plug-in's, is its own spec.
  */
 export function specFor(
   kind: Kind,
   linked: boolean,
   extra?: ReadonlyMap<string, KindSpec>,
+  scrolling = false,
 ): KindSpec | undefined {
   const spec = kindSpec(kind, extra)
   if (
     !spec ||
-    !linked ||
-    !LINKABLE.includes(kind) ||
-    spec !== KINDS[kind as CoreKind]
+    spec !== KINDS[kind as CoreKind] ||
+    !(
+      (linked && LINKABLE.includes(kind)) ||
+      (scrolling && focusScrolls(kind, extra))
+    )
   )
     return spec
   let out = linkedSpecs.get(spec)

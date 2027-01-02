@@ -1230,9 +1230,9 @@ const ONLY: Readonly<Record<string, string>> = {
 /** The name of a radio group, as the compiler writes it: never the name of something a form or the document has. */
 const GROUP = /^(r-.+|_\d+)$/
 /** The types of input the compiler writes: never a password, a file or a hidden one. */
-const INPUT = /^(text|email|search|tel|number|date|range|checkbox|radio)$/
-/** A bound or a step: a number, a day, or `any`. */
-const BOUND = /^(any|-?\d*\.?\d+(e[+-]?\d+)?|\d{4}-\d\d-\d\d)$/i
+const INPUT = /^(text|email|search|tel|number|date|time|range|checkbox|radio)$/
+/** A bound or a step: a number, a day, a time, or `any`. */
+const BOUND = /^(any|(-?|(\d\d:)+)\d*\.?\d+(e[+-]?\d+)?|\d{4}-\d\d-\d\d)$/i
 /** The attributes that hold an address. */
 export const ADDRESS = ['href', 'src', 'poster'] as const
 
@@ -1273,18 +1273,15 @@ function checkElement(e: unknown): void {
     if (!ATTRS.has(name) && !STATE_ATTR.test(name)) no('an attribute', name)
     // the compiler writes `name` only on `details`, a radio and the slot of an island, every `id` with a dash (`w-...`); neither may clobber a DOM property
     if (
-      name === 'name' &&
-      e.tag !== 'details' &&
-      !(e.tag === 'slot' && /^i-/.test(v as string)) &&
-      !(e.tag === 'input' && e.attrs.type === 'radio')
-    )
-      no('an attribute', name)
-    // the disabled marks never say that a control is off, which has the browser's own `disabled`
-    if (
+      (name === 'name' &&
+        e.tag !== 'details' &&
+        !(e.tag === 'slot' && /^i-/.test(v as string)) &&
+        !(e.tag === 'input' && e.attrs.type === 'radio')) ||
+      // the disabled marks never say that a control is off, which has the browser's own `disabled`
       (/^(aria-disabled|data-off)$/.test(name) &&
         /^(a|button|input|select|textarea)$/.test(e.tag)) ||
       (name === 'aria-disabled' &&
-        !/^(group|tablist)$/.test(e.attrs.role as string))
+        !/^(group|toolbar|tablist)$/.test(e.attrs.role as string))
     )
       no('an attribute', name)
     if (

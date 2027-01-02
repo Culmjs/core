@@ -165,7 +165,9 @@ test('without a link a row, a column and a box refuse the focus layer, the dark 
     for (const layer of ['focus', 'darkFocus'])
       assert.deepEqual(
         checkStyle(kind as 'box', { [layer]: { bg: 'ink' } }).problems,
-        [`style.${layer} does not apply to ${kind} unless it has a link`],
+        [
+          `style.${layer} does not apply to ${kind} unless it has a link or scrolls`,
+        ],
         `${kind} ${layer}`,
       )
     assert.deepEqual(
@@ -183,7 +185,7 @@ test('without a link a row, a column and a box refuse the focus layer, the dark 
   // a link in the same node, bad or absent, does not lend it
   assert.deepEqual(
     checkStyle('box', { focus: {} }, undefined, undefined, false).problems,
-    ['style.focus does not apply to box unless it has a link'],
+    ['style.focus does not apply to box unless it has a link or scrolls'],
   )
 })
 
@@ -203,7 +205,9 @@ test('the outline still belongs to the focus layers of a linked block, and no ot
   for (const kind of ['text', 'image', 'grid', 'list'] as const)
     assert.deepEqual(
       checkStyle(kind, { focus: {} }, undefined, undefined, true).problems,
-      [`style.focus does not apply to ${kind}`],
+      [
+        `style.focus does not apply to ${kind}${['grid', 'list'].includes(kind) ? ' unless it scrolls' : ''}`,
+      ],
       kind,
     )
 })

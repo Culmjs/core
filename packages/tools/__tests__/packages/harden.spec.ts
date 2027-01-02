@@ -296,6 +296,14 @@ test('parseListing reads what the real tar prints: the same names and kinds as t
     entries.map(e => e.name),
   )
   assert.deepEqual(read.kinds, ['-', 'd', 'l', 'h', 'c', 'p', '-'])
+  // Windows tar ends its lines with CRLF; the names must not keep the carriage return.
+  assert.deepEqual(
+    parseListing(
+      names.replace(/\r?\n/g, '\r\n'),
+      verbose.replace(/\r?\n/g, '\r\n'),
+    ),
+    read,
+  )
   const walked = walkTar(gunzipSync(await readFile(file)))
   assert.ok(typeof walked !== 'string')
   assert.deepEqual(

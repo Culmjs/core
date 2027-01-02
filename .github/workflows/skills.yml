@@ -1,0 +1,90 @@
+name: skills
+# Runs an agent with a skill and without it, and says whether the skill helps (scripts/skill-bench). It costs money, so a person starts it.
+# A skill tells an agent what to do, and may come from a stranger: READ IT FIRST. The code that runs is that of main. Of a pull request
+# only SKILL.md is read, and the agent has no shell, files or web. Keep ANTHROPIC_API_KEY in the environment `skill-benchmark`, with a
+# spending limit of its own, and let only main use that environment.
+on:
+  workflow_dispatch:
+    inputs:
+      skill:
+        description: The folder of the skill under skills/, such as culm-site
+        required: true
+      pr:
+        description: The number of the pull request it is in; empty for main
+      runs:
+        description: Runs of each task, with the skill and without it
+        default: '5'
+      model:
+        description: The model of the agent
+        default: claude-sonnet-5-6
+      max_usd:
+        description: Start no more runs once this much is spent
+        default: '20'
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment: skill-benchmark
+    defaults:
+      run:
+        shell: bash # with pipefail, which the default shell lacks: tee would hide a failure
+    env:
+      SKILL: ${{ inputs.skill }}
+      PR: ${{ inputs.pr }}
+      RUNS: ${{ inputs.runs }}
+      MODEL: ${{ inputs.model }}
+      MAX_USD: ${{ inputs.max_usd }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm install --global @anthropic-ai/claude-code@2.1.358
+      - name: read the skill
+        run: |
+          [[ "$SKILL" =~ ^[a-z0-9-]{1,64}$ && "$PR" =~ ^[0-9]*$ ]] || { echo "::error::skill is a folder name and pr a number"; exit 1; }
+          commit=HEAD
+          if [ -n "$PR" ]; then
+            git fetch --quiet --depth=1 origin "refs/pull/$PR/head"
+            commit=FETCH_HEAD
+          fi
+          mkdir -p "$RUNNER_TEMP/skill/$SKILL"
+          git show "$commit:skills/$SKILL/SKILL.md" > "$RUNNER_TEMP/skill/$SKILL/SKILL.md"
+          echo "Skill $SKILL of commit $(git rev-parse "$commit")" | tee -a "$GITHUB_STEP_SUMMARY"
+      # the browser of ci.yml: the Chrome for Testing headless shell 156.0.8078.4, pinned by hash, with its libraries and the fonts the pages fall back to
+      - name: install Chrome for Testing and fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libcups2t64 libdrm2 libgbm1 libnss3 libpango-1.0-0 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 fontconfig fonts-dejavu-core fonts-liberation fonts-noto-color-emoji
+          curl -fsSLo "$RUNNER_TEMP/shell.zip" https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+          echo "c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20  $RUNNER_TEMP/shell.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/shell.zip" -d "$RUNNER_TEMP"
+          echo "CULM_CHROME=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >> "$GITHUB_ENV"
+      # Ubuntu 24.04 denies unprivileged user namespaces to binaries without an AppArmor profile, so Chrome's sandbox cannot start
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: run the agent
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          node --conditions=@culmjs/source --import tsx scripts/skill-bench/run.ts "$RUNNER_TEMP/skill/$SKILL/SKILL.md" \
+            --runs "$RUNS" --model "$MODEL" --max-usd "$MAX_USD" --out "$RUNNER_TEMP/results.json" | tee "$RUNNER_TEMP/log.txt"
+      - name: show the results
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/log.txt" ] || exit 0
+          {
+            echo '```'; cat "$RUNNER_TEMP/log.txt"; echo '```'
+            if [ -f "$RUNNER_TEMP/results.json" ]; then
+              echo "On a pass, save this as skills/$SKILL/results.json:"
+              echo '```json'; cat "$RUNNER_TEMP/results.json"; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

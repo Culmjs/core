@@ -675,6 +675,8 @@ export function prepare(
   const r = resolve(doc, o)
   const plugin = o.registry.styles()
   const styles = resolveStyles(stylesOf(doc), doc.look, plugin)
+  // one for the page, so its lists share the keys, and they go with it
+  const order = parts?.sortKey(r.lang ?? 'en')
   const done = roots.map((root, i) =>
     expand(root, {
       kinds: r.kinds,
@@ -691,7 +693,7 @@ export function prepare(
         slots: parts.SEARCH_SLOTS,
       },
       row: i === 0 ? row : undefined,
-      order: parts?.sortKey(r.lang ?? 'en'),
+      order,
     }),
   )
   // A published page leaves out untouched sample content; the editor keeps it, it says what to write.
