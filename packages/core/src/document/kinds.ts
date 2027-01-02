@@ -1,5 +1,5 @@
 import { CODE_NAMES } from './codeLanguages.ts'
-import { declsOf } from './layers.ts'
+import { declPaths, declsOf, scrollsBy } from './layers.ts'
 import { drawsItems } from './tree.ts'
 import { EMBED_PROVIDERS } from './embed.ts'
 import { PAGE_MENUS } from './pageMenus.ts'
@@ -1248,22 +1248,46 @@ export const isOff = (w: Pick<Node, 'kind' | 'props' | 'style'>): boolean =>
     w.style.when.some(x => x?.props?.disabled === false)
   )
 
+/** Whether a block of this kind takes keyboard focus where it scrolls: a core container with no focus of its own (a details' focus is its summary's). */
+export const focusScrolls = (
+  kind: Kind,
+  extra?: ReadonlyMap<string, KindSpec>,
+) => {
+  const spec = kindSpec(kind, extra)
+  return (
+    !!spec &&
+    spec === KINDS[kind as CoreKind] &&
+    spec.role === 'container' &&
+    spec.styles.includes('overflow') &&
+    !spec.states.includes('focus')
+  )
+}
+/** Whether some layer of a style makes its block scroll on a screen; a browser gives such a block keyboard focus. */
+export const scrolls = (style: unknown): boolean =>
+  declPaths(style as Node['style']).some(
+    ([at, d]) => at !== 'style.print' && scrollsBy(d),
+  )
+
 const linkedSpecs = new WeakMap<KindSpec, KindSpec>()
 /**
  * The spec a node is judged and compiled by. A row, column or box with a `link` (`linked`) is an `a` that takes focus, so it also takes the `focus` layer
- * (and `darkFocus` with it) and the `outline` decl; without one it keeps refusing both. Every other kind, and a plug-in's, is its own spec.
+ * (and `darkFocus` with it) and the `outline` decl, and so does a container that scrolls (`scrolling`); without either it keeps refusing both.
+ * Every other kind, and a plug-in's, is its own spec.
  */
 export function specFor(
   kind: Kind,
   linked: boolean,
   extra?: ReadonlyMap<string, KindSpec>,
+  scrolling = false,
 ): KindSpec | undefined {
   const spec = kindSpec(kind, extra)
   if (
     !spec ||
-    !linked ||
-    !LINKABLE.includes(kind) ||
-    spec !== KINDS[kind as CoreKind]
+    spec !== KINDS[kind as CoreKind] ||
+    !(
+      (linked && LINKABLE.includes(kind)) ||
+      (scrolling && focusScrolls(kind, extra))
+    )
   )
     return spec
   let out = linkedSpecs.get(spec)

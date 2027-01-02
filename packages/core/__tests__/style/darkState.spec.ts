@@ -86,8 +86,10 @@ test('darkHover is a layer of every kind, darkFocus of the kinds that take focus
     'menu',
   ]) {
     const unlinked = ['row', 'box', 'column'].includes(kind)
-      ? ' unless it has a link'
-      : ''
+      ? ' unless it has a link or scrolls'
+      : kind === 'grid'
+        ? ' unless it scrolls'
+        : ''
     assert.deepEqual(check(kind, { focus: { opacity: 0.5 } }).problems, [
       `style.focus does not apply to ${kind}${unlinked}`,
     ])
@@ -133,7 +135,7 @@ test('each layer takes the paint its light layer takes, and refuses a bad one at
     assert.deepEqual(check('box', { [layer]: { outline: OUT } }).problems, [
       layer === 'darkHover'
         ? 'style.darkHover.outline does not apply to box'
-        : 'style.darkFocus does not apply to box unless it has a link',
+        : 'style.darkFocus does not apply to box unless it has a link or scrolls',
     ])
     // `appearAfter` and the like stay on the base layer
     assert.deepEqual(
@@ -366,7 +368,7 @@ test('a surface takes both layers, refuses a darkFocus on a kind without focus, 
   )
   assert.equal(
     refused[0]!.message,
-    'Its style.darkFocus does not apply to box unless it has a link.',
+    'Its style.darkFocus does not apply to box unless it has a link or scrolls.',
   )
 })
 

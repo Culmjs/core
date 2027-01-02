@@ -26,6 +26,7 @@ import {
   STYLE_GROUPS,
   containerDir,
   isLinked,
+  scrolls as scrollsSome,
   isOff,
   openedBy,
   opensOnHover,
@@ -557,7 +558,7 @@ export function prepareStyles(
   const styleNode = (w: Node, p: Node | null, rtl: boolean) => {
     const declStyle = rtl ? rtlDeclStyle : ltrDeclStyle
     const link = isLinked(w)
-    const spec = specFor(w.kind, link, ctx.kinds)
+    const spec = specFor(w.kind, link, ctx.kinds, scrollsSome(w.style))
     // a kind the core does not know (a plug-in's) has no defaults here: it writes no rules
     if (!spec) return
     const r = noRules()
@@ -572,6 +573,8 @@ export function prepareStyles(
         siteStyles,
         ctx.kinds,
         link,
+        // a `has` or a change may have stopped the scrolling: its focus layer is then left out below, not the whole style
+        true,
       ).style ?? {}
     const st = pageStyle(checked, rtl) ?? {}
     // a disabled block, field or button answers no pointer: no hover or press look (`answers`), no lifting letters and no hand
