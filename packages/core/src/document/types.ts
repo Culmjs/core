@@ -65,6 +65,8 @@ export type Look = {
   labelCase?: 'caps'
   /** Headings in capitals. Absent: as typed. */
   headingCase?: 'caps'
+  /** All text a little thinner on a Mac (`-webkit-font-smoothing`); other systems draw it as before. Absent: the browser's own. */
+  fontSmoothing?: 'antialiased'
   /** 100 to 900 in steps of 100. Absent: the browser's bold. */
   headingWeight?: number
   /** Letter spacing of headings in em (-0.1 to 0.3). Absent: normal. */
