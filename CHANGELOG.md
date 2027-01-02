@@ -25,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A page with a loop, such as a shimmer, a pulse or a drifting pattern, has up to about 200 bytes more CSS, for the rule that pauses it off screen. If your own `limits.css` leaves less room than that, raise it.
 - The head of a page with [live data](docs/app/live-data.md) names the live script, so a phone on a slow connection asks for the data about 0.2 seconds earlier on a page of usual length ([#85](https://github.com/Culmjs/core/issues/85)).
 - The settings of [live data](docs/app/live-data.md), sorts and filters by data, islands and GPU effects, and a page's `jsonLd`, are written with their keys in one fixed order, so a tool that rewrites the JSON in another key order no longer changes the page ([#56](https://github.com/Culmjs/core/issues/56)). The bytes of a page that uses one of them change once. A live request now lists what it sends by name (`?page=0&q=abc`, even where `q` was written first), so a cache that keeps answers by the exact address fetches them once more.
+- [`culm init`](docs/folder-sites.md) now prints its next steps for the package manager that started it: pnpm, Yarn, Bun or npm. It always said `npm install` (part of [#33](https://github.com/Culmjs/core/issues/33)).
 
 ### Fixed
 

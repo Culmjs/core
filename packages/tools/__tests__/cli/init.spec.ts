@@ -414,11 +414,14 @@ test('the next steps use the package manager that ran init', () => {
 test('the printed next steps run culm with the command each manager has for a binary', async () => {
   const was = process.env.npm_config_user_agent
   try {
-    for (const [agent, run] of [
-      ['npm/11.0.0 node/v24', 'npx culm dev'],
-      ['pnpm/10.0.0 npm/? node/v24', 'pnpm exec culm dev'],
-      ['yarn/4.0.0 npm/? node/v24', 'yarn culm dev'],
-      ['bun/1.3.0 npm/? node/v24', 'bunx culm dev'],
+    for (const [agent, next] of [
+      ['npm/11.0.0 node/v24', 'npm install && npx culm dev'],
+      [
+        'pnpm/10.0.0 npm/? node/v24',
+        'pnpm install --ignore-scripts && pnpm exec culm dev',
+      ],
+      ['yarn/4.0.0 npm/? node/v24', 'yarn install && yarn culm dev'],
+      ['bun/1.3.0 npm/? node/v24', 'bun install && bunx culm dev'],
     ] as const) {
       process.env.npm_config_user_agent = agent
       const cwd = await tmp()
@@ -427,7 +430,7 @@ test('the printed next steps run culm with the command each manager has for a bi
       let out = ''
       const io = { cwd, out: (s: string) => void (out += s), err: () => {} }
       assert.equal(await main(['init', '.'], io), 0)
-      assert.ok(out.includes(`install && ${run}\n`), out)
+      assert.ok(out.includes(` && ${next}\n`), out)
     }
   } finally {
     if (was === undefined) delete process.env.npm_config_user_agent
