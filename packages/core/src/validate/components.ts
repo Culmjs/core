@@ -4,9 +4,11 @@ import {
   type Kind,
   type KindSpec,
   type Node,
+  type UseOverride,
 } from '../document/index.ts'
 import { MAX_ROWS, scrolls } from '../document/kinds.ts'
 import {
+  applyOverride,
   BIND_KEY,
   CONTROL_FIELDS,
   changeFor,
@@ -173,13 +175,20 @@ export function overrideBad(
       o.style,
       (isObj(o.props) && o.props.link !== undefined) ||
         part?.props?.link !== undefined,
-      scrolls(part?.style),
+      !!part && scrolls(changed(part, o.style)),
     )
     if (p.length) return `has a style that is not allowed: ${p[0].message}`
   }
   if (o.hide !== undefined && !hideOk(o.hide))
     return 'has a hide setting that is not valid.'
   return null
+}
+
+/** The style of a part with a change laid on it. */
+const changed = (part: Node, style: unknown) => {
+  const w = { ...part, style: structuredClone(part.style) }
+  applyOverride(w, { style } as UseOverride)
+  return w.style
 }
 
 /** The save check for one change to a part of a kind, for a caller with no document (render-time data binding): a reason, or null. `kinds` are the plug-in kinds; core kinds are always known. Any reference shape that validation accepts passes. */

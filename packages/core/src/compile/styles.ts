@@ -573,6 +573,8 @@ export function prepareStyles(
         siteStyles,
         ctx.kinds,
         link,
+        // a `has` or a change may have stopped the scrolling: its focus layer is then left out below, not the whole style
+        true,
       ).style ?? {}
     const st = pageStyle(checked, rtl) ?? {}
     // a disabled block, field or button answers no pointer: no hover or press look (`answers`), no lifting letters and no hand

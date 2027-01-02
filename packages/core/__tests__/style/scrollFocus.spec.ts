@@ -123,3 +123,57 @@ test('a change for a part that scrolls may style its focus; for one that does no
     /does not apply to grid unless it scrolls/,
   )
 })
+
+test('a block that does not scroll once its conditions are read keeps the rest of its style', () => {
+  const css = (child: 'image' | 'text') => {
+    const page = compilePage(
+      siteWith([
+        block('grid', {
+          base: { padding: 19 },
+          focus: OUT,
+          has: [{ child, decl: { overflow: 'scroll-y' } }],
+        }),
+      ]),
+      'home',
+      { registry: reg },
+    )
+    assert.ok(page.ok, JSON.stringify(!page.ok && page.problems))
+    return page.html
+  }
+  assert.match(css('text'), /padding:19px/)
+  assert.match(css('image'), /padding:19px/)
+})
+
+test('a change that stops a part from scrolling may not style its focus, and alone it keeps the style of the part', () => {
+  const env = { fonts: [], styles: defaultSiteStyles(LOOK) }
+  const part = block('grid', {
+    base: { overflow: 'scroll-y', padding: 19 },
+    focus: OUT,
+  })
+  const clip = { base: { overflow: 'clip' } } as const
+  assert.match(
+    overrideProblem({ style: { ...clip, focus: OUT } }, 'grid', env, part)!,
+    /does not apply to grid unless it scrolls/,
+  )
+  // the other layers of the part may still make it scroll
+  assert.equal(
+    overrideProblem({ style: { ...clip, focus: OUT } }, 'grid', env, {
+      ...part,
+      style: { phone: { overflow: 'scroll-x' } },
+    }),
+    null,
+  )
+  const site = siteWith([
+    {
+      ...node('u', 'instance'),
+      component: 'c',
+      overrides: { b: { style: clip } },
+    } as Node,
+  ])
+  site.components = [
+    { id: 'c', name: 'C', root: part, props: [], variants: [] },
+  ] as never
+  const page = compilePage(site, 'home', { registry: reg })
+  assert.ok(page.ok, JSON.stringify(!page.ok && page.problems))
+  assert.match(page.html, /padding:19px/)
+})
